@@ -1104,6 +1104,45 @@ class ProofTest(unittest.TestCase):
         comments.insert(3, copy.deepcopy(comments[2]))
         self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof")])
 
+    def test_one_verdict_id_never_proves_two_threads(self):
+        """E5034705708: an identical copy of one verdict in another thread credits neither thread."""
+        def reissued(document, grouped):
+            history = document["history"]
+            if grouped:  # Issue the index for the recorded threads, as a fresh grouped response would.
+                history["indexes"] = [record(history["threads"])]
+                history["timeline"] = [index(body=history["indexes"][0]["rendered"]),
+                                       comment(901, f"triage: resolve E10 E30 @{history['indexes'][0]['code']}",
+                                               "2026-12-03T00:00:00Z")]
+            return document
+
+        for grouped in (False, True):
+            for where in ("replacing its verdict", "beside its verdict"):
+                with self.subTest(grouped=grouped, where=where):
+                    document = acknowledged((10, 30), grouped)
+                    threads = document["history"]["threads"]
+                    copied = copy.deepcopy(threads[0]["comments"][2])
+                    lost = ("outstanding", "missing_proof" if grouped else "edit")
+                    if where == "replacing its verdict":
+                        threads[1]["comments"][2] = copied
+                        expected = [("E10", *lost), ("E30", *lost)]
+                    else:  # E30 keeps its own, later verdict; only the reused ID loses its credit.
+                        threads[1]["comments"].insert(2, copied)
+                        expected = [("E10", *lost), ("E30", "proven_fix", "matching_proof")]
+                    self.assertEqual(classified(reissued(document, grouped)), expected)
+                    links = [i["links"] for i in report.render(report.load(document))["items"]]
+                    self.assertEqual(["verdict" in found for found in links],
+                                     [state == "proven_fix" for _, state, _ in expected])
+                    self.assertNotIn("#discussion_r12", json.dumps(links[1]))
+        # Controls: one thread's own verdicts, even observed twice in that thread, still prove each fix.
+        for grouped in (False, True):
+            document = acknowledged((10, 30), grouped)
+            self.assertEqual(classified(document), [("E10", "proven_fix", "matching_proof"),
+                                                    ("E30", "proven_fix", "matching_proof")])
+            comments = document["history"]["threads"][0]["comments"]
+            comments.insert(3, copy.deepcopy(comments[2]))
+            self.assertEqual(classified(reissued(document, grouped)), [("E10", "proven_fix", "matching_proof"),
+                                                                       ("E30", "proven_fix", "matching_proof")])
+
     def test_malformed_escalation_blocks_current_and_historical_proof(self):
         malformed = triage(19, "🙋 **Escalated:** newer boundary", "2026-12-01T99:00:00Z")
         document = acknowledged((10,))
@@ -1546,6 +1585,52 @@ class EffectTest(unittest.TestCase):
             self.assertIn((HEAD, "resolution", state), found)
             self.assertIn((OLD, "resolution", "uncertain"), found)
 
+    def test_transition_without_a_valid_source_or_root_is_never_absence(self):
+        """E5034705803: a malformed source or root could still be this reading's transition, so it never
+        reads as absence or confirms; a valid other source, root, revision or (rootless) node never counts."""
+        transition = {"event": "review_thread_resolution", "source": 901, "root": 10, "thread": "PRRT_10",
+                      "revision": HEAD, "run": RUN, "attempt": 1, "before": False, "after": True}
+        uncertain = [(HEAD, "uncertain", True, ("transition",))]
+
+        def resolution(document):
+            return [(e.revision, e.state, e.blocking, e.missing)
+                    for e in report.effects(report.load(document)) if e.kind == "resolution"]
+
+        malformed = ("omitted", None, True, 0, -1, 1.0, "901", "E10")
+        cases = [{field: value} for field in ("source", "root") for value in malformed]
+        cases += [{"root": True, "thread": "omitted"}, {"root": True, "thread": 5},
+                  {"source": None, "root": None}, {"source": True, "root": True, "thread": "omitted"}]
+        for case in cases:
+            for start in (interrupted, lambda: acknowledged((10,))):
+                with self.subTest(case=case, start=start.__name__):
+                    document = start()
+                    observation = {k: v for k, v in {**transition, **case}.items() if v != "omitted"}
+                    document["history"]["timeline"].append(observation)
+                    self.assertEqual(resolution(document), uncertain)
+            # It also withholds a confirmation that the attributed transition alone would earn.
+            document = self.resolved()
+            document["history"]["timeline"].append({k: v for k, v in {**transition, **case}.items()
+                                                    if v != "omitted"})
+            self.assertEqual(effects(document), [self.CONFIRMED, ("E10", "resolution", "uncertain", ("transition",))])
+        # Controls: valid evidence of another reading is never attributed to this one.
+        for case in ({"source": 999, "root": None}, {"source": None, "root": 30},
+                     {"root": None, "revision": OLD}, {"source": None, "revision": OLD},
+                     {"root": None, "thread": "PRRT_30"}, {"source": None, "root": None, "thread": "PRRT_30"}):
+            for start, state in ((interrupted, "absent"), (self.resolved, "confirmed")):
+                with self.subTest(control=case, start=start.__name__):
+                    document = start()
+                    document["history"]["timeline"].append({**transition, **case})
+                    self.assertIn((HEAD, state, False, ()), resolution(document))
+        # A grouped command shares one source: a rootless transition naming E10's node blocks only E10.
+        document = six()
+        document["history"]["timeline"].append({**transition, "root": None})
+        found = [(f"E{e.thread.root}", e.state) for e in report.effects(report.load(document))
+                 if e.kind == "resolution"]
+        self.assertEqual(found, [("E10", "uncertain")] + [(f"E{root}", "absent") for root in ROOTS[1:]])
+        del document["history"]["timeline"][-1]["thread"]
+        self.assertEqual({e.state for e in report.effects(report.load(document)) if e.kind == "resolution"},
+                         {"uncertain"})
+
     def resolved(self):
         document = interrupted()
         self.resolve(document)
@@ -1647,7 +1732,10 @@ class EffectTest(unittest.TestCase):
                         threads.append(thread(30, copied))
                     reply = next(e for e in report.effects(report.load(document))
                                  if e.kind == "reply" and e.thread.root == 10)
-                    expected = ("confirmed", (), True) if name == "none" else ("uncertain", ("observation",), False)
+                    # E5034705708: one comment ID belongs to one thread, so even an identical copy elsewhere
+                    # disputes it; only a repeated observation within its own thread still confirms.
+                    same = name == "none" and where == "same thread"
+                    expected = ("confirmed", (), True) if same else ("uncertain", ("observation",), False)
                     self.assertEqual((reply.state, reply.missing, "reply" in reply.links), expected)
 
     def test_conflicting_readbacks_from_the_same_attempt_are_uncertain(self):

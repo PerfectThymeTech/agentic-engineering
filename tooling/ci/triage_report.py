@@ -819,10 +819,13 @@ def _proof_reference(snapshot: Snapshot, body: str, revision: str) -> tuple[str,
 
 
 def _disputed(snapshot: Snapshot, comment: dict) -> bool:
-    """Repeated observations of one thread comment must agree; a disputed copy proves nothing."""
-    return any(isinstance(c, dict) and _number(c.get("databaseId")) == comment["databaseId"] and c != comment
-               for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)
-               for c in recorded["comments"])
+    """Repeated observations of one thread comment must agree and stay in one thread; a disputed copy,
+    even an identical one recorded in another thread, proves nothing for any of them."""
+    holders = [[c for c in recorded["comments"]
+                if isinstance(c, dict) and _number(c.get("databaseId")) == comment["databaseId"]]
+               for recorded in snapshot.history["threads"] if isinstance(recorded.get("comments"), list)]
+    holders = [copies for copies in holders if copies]
+    return len(holders) > 1 or any(c != comment for copies in holders for c in copies)
 
 
 def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
@@ -1061,14 +1064,19 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
     observations: dict[tuple[int, int], set[tuple[bool, bool]]] = {}
     malformed = False
     for event in snapshot.history["timeline"]:
-        if (event.get("event") != "review_thread_resolution" or _number(event.get("source")) != source
-                or f"E{_number(event.get('root'))}" != entry):
+        if event.get("event") != "review_thread_resolution":
             continue
-        if not _HEAD.fullmatch(_text(event.get("revision"))):
-            malformed = True  # No revision to attribute it to: it can never prove this one's absence.
+        known_source, known_root = _number(event.get("source")), _number(event.get("root"))
+        recorded, node = _text(event.get("revision")), _text(event.get("thread"))
+        # A valid other source, root or revision is that reading's evidence, never this one's; without a
+        # root, a valid node naming another thread identifies that thread instead.
+        if ((known_source and known_source != source) or (known_root and f"E{known_root}" != entry)
+                or (_HEAD.fullmatch(recorded) and recorded != revision)
+                or (not known_root and _NODE.fullmatch(node) and node != thread["id"])):
             continue
-        if event.get("revision") != revision:
-            continue  # A valid other revision is that revision's evidence, never this one's.
+        if not known_source or not known_root or not _HEAD.fullmatch(recorded):
+            malformed = True  # Missing its identity, it could be this one's: it can never prove absence.
+            continue
         before, after = event.get("before"), event.get("after")
         run, attempt = _number(event.get("run")), _number(event.get("attempt"))
         if (event.get("thread") != thread["id"] or not isinstance(before, bool) or not isinstance(after, bool)
