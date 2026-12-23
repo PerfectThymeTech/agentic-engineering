@@ -1006,6 +1006,45 @@ class OrdinaryResumeTest(unittest.TestCase):
                     self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
                     self.assert_facts(result, **tips(), pending=[])
 
+    def test_later_unavailable_evidence_keeps_the_prefix_before_a_rejected_integration(self):
+        tips = self.tips
+        genuine = self.introducing_reads
+
+        def reads_for(commit, state):
+            def introducing(*args, head_sha, **kwargs):
+                page = genuine(*args, head_sha=head_sha, **kwargs)
+                if head_sha == commit and state == "unavailable":
+                    page.update(total_count=0, workflow_runs=[])
+                elif head_sha == commit:
+                    page["workflow_runs"][0].update(status="in_progress", conclusion=None)
+                return page
+            return introducing
+
+        # Clean control: with all evidence available, the host credits tested ticks on both sides.
+        self.integrate_then_tick(False)
+        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+        self.assertEqual(("consistent", "T003"), (result["result"], result["task"]), result)
+        self.assert_facts(result, **tips(), confirmed=["T001", "T002"], unproven=[], pending=[])
+        for case, (change, reason) in self.rejected_integrations().items():
+            if case in ("spec", "task_intent"):
+                reason = "Resolve approval transition, scope or design drift"
+            self.integrate_then_tick(change)
+            earlier, later = (item["commit"] for item in self.evidence["checkpoint"]["transitions"])
+            for state in ("unavailable", "changed"):
+                with self.subTest(case=case, state=state):
+                    # Evidence for T002, after the refused integration, can neither erase T001 nor earn credit.
+                    with patch.object(self, "introducing_reads", reads_for(later, state)):
+                        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", reason, []), (result["actor"], result["reason"], result["scope"]))
+                    self.assert_facts(result, **tips(), confirmed=["T001"], unproven=[], pending=[])
+                    # The same change to T001's own evidence still credits nothing.
+                    with patch.object(self, "introducing_reads", reads_for(earlier, state)):
+                        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
+                    self.assert_facts(result, **tips(), pending=[])
+
     def test_host_progress_requires_a_successful_transition(self):
         self.prepare("- [ ] T003 Third\n")
         self.evidence["session"]["scope"] = ["T002", "T003"]
@@ -2299,6 +2338,57 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.assertEqual(2, len(reads))
                 self.assert_facts(result, **known)
 
+    def test_host_keeps_proven_progress_when_the_first_writer_check_stops(self):
+        tips, progress = self.tips(), dict(confirmed=["T001"], unproven=[], pending=[])
+        genuine = self.introducing_reads
+        writer = "Verify the open PR and resolve holds, triage or takeover requests"
+
+        def changed(*args, **kwargs):
+            page = genuine(*args, **kwargs)
+            page["workflow_runs"][0].update(status="in_progress", conclusion=None)
+            return page
+
+        def missing(*args, **kwargs):
+            return dict(genuine(*args, **kwargs), total_count=0, workflow_runs=[])
+
+        def taken(head=None):
+            first = self.host_reads()
+            first[1]["takeovers"] = ["new owner"]
+            if head:
+                first[1]["pr"]["head"]["sha"] = head
+            return first
+
+        # No change: the writer holds and the host credits what both checks prove.
+        result, _ = self.host_resume(self.host_reads(), self.host_reads())
+        self.assertEqual(("consistent", "T002"), (result["result"], result["task"]), result)
+        self.assert_facts(result, **tips, **progress)
+        # A first-read takeover keeps its stop and empty scope, but still reports the facts it independently proves.
+        for introducing, known in ((genuine, dict(tips, **progress)), (changed, dict(tips, pending=[])),
+                                   (missing, dict(tips, pending=[]))):
+            with self.subTest(introducing=introducing.__name__), patch.object(self, "introducing_reads", introducing):
+                result, host = self.host_resume(taken(), taken())
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", writer, []), (result["actor"], result["reason"], result["scope"]))
+                self.assertEqual(1, host.assignment.call_count)
+                self.assert_facts(result, **known)
+        # A head that no longer matches its remote-tracking ref proves no checkpoint facts.
+        result, _ = self.host_resume(taken("0" * 40), taken("0" * 40))
+        self.assert_inspection(result)
+        self.assertEqual(writer, result["reason"])
+        self.assert_facts(result, local=tips["local"], unfinished=False)
+        # Host and child must agree; a forged child never earns credit for the host.
+        child = json.loads(self.resume(self.evidence).stdout)
+        for code, claims in ((0, dict(confirmed=["T001", "T002"], unproven=[])),
+                             (0, dict(confirmed=[], unproven=["T001"])),
+                             (1, dict(child, result="stop", actor="agent", task=None, reason="Forged",
+                                      confirmed=["T001", "T002"], unproven=[]))):
+            with self.subTest(code=code, claims=claims["confirmed"]), \
+                    patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                        [], code, json.dumps(dict(child, **claims)), "")):
+                result, _ = self.host_resume(taken(), taken())
+            self.assertEqual(writer, result["reason"])
+            self.assert_facts(result, **tips, pending=[])
+
     def test_host_checks_and_passes_only_detached_reads(self):
         first, last = self.host_reads(), self.host_reads()
         checked = deepcopy(first[2])
@@ -2411,8 +2501,9 @@ class OrdinaryResumeTest(unittest.TestCase):
                 rival = deepcopy(first)
                 rival[2]["session"]["active"].append(dict(rival[2]["session"]["caller"], session="session-3"))
                 result, _ = self.host_resume(rival, deepcopy(rival), before="T002")
-                self.assertEqual(2, child.call_count)
-                self.assertEqual(("stop", "maintainer"), (result["result"], result["actor"]))
+                # A first-read writer stop runs the installed check only to inspect; the stop and empty scope stand.
+                self.assertEqual(3, child.call_count)
+                self.assertEqual(("stop", "maintainer", []), (result["result"], result["actor"], result["scope"]))
         refused = "Installed check refused; inspect current status"
         stop = dict(event="before", result="stop", actor="agent", task=None, reason="Refresh the local revision")
         for code, output in ((1, "not json"), (1, json.dumps(dict(stop, result="consistent"))),

@@ -178,6 +178,18 @@ def withdraw(report, *facts):
         report["observed"].pop(key, None)
 
 
+def tracked(repo, github, evidence, side):
+    """Whether the PR side matches its remote-tracking ref and the installed check's projection of it."""
+    tip = github["pr"][side]
+    try:
+        ref = git("show-ref", "--verify", "--hash", "refs/remotes/origin/" + tip["ref"])
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (tip["repo"]["full_name"] == repo and re.fullmatch("[a-f0-9]{40}", tip["sha"])
+            and ref == tip["sha"]
+            and evidence["action"][side] == dict(repository=repo, ref="refs/heads/" + tip["ref"], sha=tip["sha"]))
+
+
 def verify_writer(assignment, github, evidence, report):
     caller = assignment["caller"]
     session = evidence["session"]
@@ -185,14 +197,7 @@ def verify_writer(assignment, github, evidence, report):
     pr = github["pr"]
 
     def refreshed(side):
-        tip = pr[side]
-        try:
-            tracked = git("show-ref", "--verify", "--hash", "refs/remotes/origin/" + tip["ref"])
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return (tip["repo"]["full_name"] == repo and re.fullmatch("[a-f0-9]{40}", tip["sha"])
-                and tracked == tip["sha"]
-                and evidence["action"][side] == dict(repository=repo, ref="refs/heads/" + tip["ref"], sha=tip["sha"]))
+        return tracked(repo, github, evidence, side)
 
     if report["head"] is not None and not all(pr[side]["sha"] == report[side] and refreshed(side)
                                               for side in ("head", "base")):
@@ -508,12 +513,20 @@ def introducing_result(host, pr, workflow, name, commit, base):
                 result=result)
 
 
-def verify_transitions(github, evidence, rules, host):
-    """Credit introducing-commit results only as the host itself observes them; the child binds the commits."""
+def verify_transitions(feature, github, evidence, rules, host):
+    """Credit introducing-commit results only as the host itself observes them; the child binds the commits.
+
+    After a base integration the host refuses, only transitions before it are read: a later result that is
+    unavailable or changed can't erase that prefix, and nothing from the integration onward is credited.
+    """
     pr = github["pr"]
+    try:
+        commits, refused = walk(feature, evidence)
+    except (Stop, ordinary.Stop, *INCOMPLETE):
+        commits, refused = None, None
     for transition in evidence["checkpoint"]["transitions"]:
         records = transition.get("validation")
-        if not records:
+        if not records or (refused and transition.get("commit") not in commits):
             continue
         require(isinstance(records, list) and all(isinstance(record, dict) for record in records)
                 and len({record.get("base") for record in records}) == 1, INTRODUCING)
@@ -539,26 +552,39 @@ def rejection(feature, sha, parents, base):
     return None
 
 
+def walk(feature, evidence):
+    """First-parent commits since approval before the host's first refused base integration, and its reason.
+
+    Every merge must be the host's own accepted base integration; the walk stops before the first one it refuses.
+    """
+    action = evidence["action"]
+    head, transition = action["head"]["sha"], evidence["approval"]["transition"]
+    rows = git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
+               f"{transition}..{head}").splitlines()
+    require(len(rows) <= 256, "Reconcile complete approval and launch history")
+    commits = []
+    for sha, *parents in ([transition], *(row.split() for row in rows)):
+        if len(parents) > 1:
+            refused = rejection(feature, sha, parents, action["base"]["sha"])
+            if refused:
+                return commits, refused
+        commits.append(sha)
+    return commits, None
+
+
 def host_progress(feature, evidence, prefix=False):
     """Split tasks ticked at the PR head by host-verified validation of the commit that introduced each tick.
 
-    Every merge must be the host's own accepted base integration; the walk stops before the first one it
-    refuses, so only the tasks ticked before it can count. With prefix, return that prefix; otherwise raise
-    Rejected with it, whatever the installed check reports. Return None if the host can't establish either,
-    so a caller never falls back to supplied claims.
+    Only the tasks ticked before the host's first refused base integration can count (walk). With prefix,
+    return that prefix; otherwise raise Rejected with it, whatever the installed check reports. Return None
+    if the host can't establish either, so a caller never falls back to supplied claims.
     """
     action = evidence["action"]
     try:
-        head, transition = action["head"]["sha"], evidence["approval"]["transition"]
-        rows = git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
-                   f"{transition}..{head}").splitlines()
-        require(len(rows) <= 256, "Reconcile complete approval and launch history")
-        ticked, introduced, refused = set(), {}, None
-        for sha, *parents in ([transition], *(row.split() for row in rows)):
-            if len(parents) > 1:
-                refused = rejection(feature, sha, parents, action["base"]["sha"])
-                if refused:
-                    break
+        transition = evidence["approval"]["transition"]
+        commits, refused = walk(feature, evidence)
+        ticked, introduced = set(), {}
+        for sha in commits:
             states = ordinary.tasks(task_text(sha, feature))
             current = {task for task, (_, done) in states.items() if done}
             if sha != transition:
@@ -681,7 +707,8 @@ def frozen(value):
     return json.loads(json.dumps(value, allow_nan=False))
 
 
-def collect(feature, host, report):
+def collect(feature, host, report, request=None):
+    """Verify the host's own reads; request (event, task) marks the first read, before any agreement exists."""
     assignment = frozen(host.assignment()) if host is not None else None
     require(assignment, "Native host binding unavailable; inspect only")
     github = frozen(host.github())
@@ -701,7 +728,7 @@ def collect(feature, host, report):
             ordinary.observe(report, "local Git and exact-commit publisher tests", pending=pending)
 
     def verify_history(earlier, rules):
-        verify_transitions(github, evidence, rules, host)
+        verify_transitions(feature, github, evidence, rules, host)
         if earlier["confirmed"] is not None and host_progress(feature, evidence) == earlier:
             ordinary.observe(report, "host-read history and introducing-commit validation", **earlier)
 
@@ -712,13 +739,15 @@ def collect(feature, host, report):
         claimed, local = bool(report["pending"]), report["local"]
         earlier = {key: report[key] for key in PROGRESS}
         withdraw(report, *PROGRESS, *(["pending"] if claimed else []))
-        with contextlib.suppress(Stop, *INCOMPLETE):
+        with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
             observe_local(report)
             require(report["local"] == local, "Reconcile local work")
             verify_approval(feature, github, evidence)
             rules = frozen(host.validation_policy())
             if earlier["confirmed"] is not None:
                 verify_history(earlier, rules)
+            elif request is not None:
+                recover(feature, host, request, assignment, github, evidence, rules, report)
             if claimed:
                 require(pending == [report["local"]] and not report["unfinished"], "Reconcile local work")
                 verify_pending(rules)
@@ -830,6 +859,39 @@ def keep_prefix(feature, evidence, child, event, report):
     return stop
 
 
+def recover(feature, host, request, assignment, github, evidence, rules, report):
+    """A first-read writer stop has no earlier agreement to recheck: re-prove the checkpoint facts as a refusal does.
+
+    The writer stop and its empty scope stand. Keep only the host's own matching revisions and the progress that
+    both the installed check and the host's history verify; claimed pending work needs the publisher's own tests.
+    """
+    event, task = request
+    sides = ("head", "base")
+    if not all(tracked(assignment["caller"]["repository"], github, evidence, side) for side in sides):
+        withdraw(report, *sides, "pending")
+        return
+    ordinary.observe(report, "GitHub PR and matching remote-tracking refs",
+                     **{side: github["pr"][side]["sha"] for side in sides})
+    if report["local"] == report["head"]:
+        ordinary.observe(report, "local Git", pending=[])
+    action = evidence["action"]
+    require(action["event"] == event and (event == "resume" or task == action["task"]),
+            "Match the requested event and task")
+    verify_transitions(feature, github, evidence, rules, host)
+    child = installed(feature, host, task, evidence)
+    if child.returncode != 0:
+        _, claims = refusal(child, event)
+        progress = host_progress(feature, evidence, prefix=True)
+    else:
+        claims = json.loads(child.stdout)
+        try:
+            progress = host_progress(feature, evidence)
+        except Rejected as refused:
+            progress = refused.progress
+    if isinstance(claims, dict) and claims.get("event") == event:
+        credit(report, dict(claims, pending=None), progress)
+
+
 def resume(feature: Path, host: Publisher | None = None) -> dict:
     return verify(feature, host, "resume", None)
 
@@ -870,14 +932,14 @@ def check(feature, host, event, task, report):
             "Run Git from outside the inspected checkout; inspect only")
     trusted_dependencies()
     try:
-        evidence, first = collect(feature, host, report)
+        evidence, first = collect(feature, host, report, (event, task))
     except Drift as drift:
         # The refusal and its empty scope stand; both checks may only agree on the prefix before a refused integration.
         with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
             action = drift.evidence["action"]
             require(action["event"] == event and (event == "resume" or task == action["task"]),
                     "Match the requested event and task")
-            verify_transitions(drift.github, drift.evidence, frozen(host.validation_policy()), host)
+            verify_transitions(feature, drift.github, drift.evidence, frozen(host.validation_policy()), host)
             child = installed(feature, host, task, drift.evidence)
             if child.returncode != 0:
                 keep_prefix(feature, drift.evidence, child, event, report)
