@@ -15,7 +15,7 @@ implement: pending
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 5
+review_rounds: 6
 updated: 2026-12-23
 ---
 
@@ -98,3 +98,4 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated: T017 (head₀–head₄), T018 (record the FR-010 blocker in the docs; no workflow change) and T019 reworded for P278d; dependency T018 needs Q13 removed
 - 2026-12-23 — analyze reset for design revision 2 (P278d); Q11's approval of 0a034d8 superseded
 - 2026-12-23 — analyze pass 3: 2 finding(s) posted as questions (P278e, round 5: Q14 T1 Phase 6 structure, Q15 I1 blocker wording) at design c150dc5
+- 2026-12-23 — review round 6: 0 applied, 0 rejected, 4 escalated
