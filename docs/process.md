@@ -517,8 +517,9 @@ When every gate passes, `/speckit-agentic-pr` refreshes the status block.
 commit still matches the PR head, and links to artifacts at that commit.)
 Locally, it marks the pull request ready for review. In the cloud, finish
 the session. The [triage sweep](setup.md#cloud-draft-readiness) automatically
-marks an eligible same-repository `copilot/*` feature ready after the session
-ends and the mandatory draft checks pass on the approved, converged revision.
+marks an eligible same-repository `copilot/*` feature or bug fix ready after
+the session ends and the mandatory draft checks pass on the approved,
+converged revision.
 No extra push, opt-in or pre-review is needed.
 
 Read the state, revision and next action at the top of the PR status or in
@@ -527,7 +528,10 @@ wait for the author to finish. **Held** means leave the draft alone: a
 maintainer can remove `sdd:hold-ready`, but a human return to draft persists
 across pushes until a person marks it ready. For **Manual action required**
 (for example, a fork, restricted author or manual policy), a maintainer
-checks prerequisites and holds before selecting **Ready for review**. If
+checks prerequisites and holds before selecting **Ready for review**. When
+the closing issue isn't an eligible SDD request type, a maintainer gives it
+the `sdd:feature` or `bug` label without `assess:idea` so the next sweep
+rechecks, or selects **Ready for review** after the same checks. If
 the result is disputed or tracking history is missing, inspect the timeline
 instead; don't repeat the operation or remove `sdd:ready-tracked`.
 

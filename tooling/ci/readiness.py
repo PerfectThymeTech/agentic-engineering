@@ -15,6 +15,12 @@ TRACKING_LABEL = "sdd:ready-tracked"
 TRACKING_MARKER = "<!-- sdd-readiness:v1 "
 
 
+def eligible_request(labels) -> bool:
+    """A closing issue is an SDD request when it is a feature or a bug, and never an idea assessment."""
+    names = set(labels)
+    return ("sdd:feature" in names or "bug" in names) and "assess:idea" not in names
+
+
 @dataclass(frozen=True)
 class Policy:
     revision: str
