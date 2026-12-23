@@ -19,13 +19,14 @@ items. The author of the check doesn't tick them.
 - [ ] No pull request code or input is executed. The input goes through `env`
   and must be digits.
 - [ ] No existing reader, gate, triage or sweep file changed (FR-015).
-- [ ] The trusted entry point matches the Q13 answer: either the documented
-  run-record check binds the definition and the script to the reviewed
-  default-branch revision, or the feature is blocked. No claim rests only on
-  the job condition, the script's own checks or a checkout pin.
-- [ ] Head stability is described as sampled. Every head sample is compared
-  with the authorized head, and the documentation names the gap between
-  samples.
+- [ ] The hosted run is recorded as blocked (FR-010, Q13: B): the ledger and
+  the documentation say the workflow must not be dispatched and no run's
+  result counts, and the workflow file is unchanged by design revision 2. No
+  claim of a trusted entry point rests on the job condition, the script's
+  own checks or a checkout pin.
+- [ ] Head stability is described as sampled. head₀ to head₄ bracket every
+  read, every sample is compared with the authorized head, and the
+  documentation names the gap between samples.
 
 ## Budgets
 

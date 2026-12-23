@@ -41,7 +41,7 @@ APIs (plan *Budget*). It counts toward the 60 requests in total only.
    `source_unavailable`.
 
 Checks 2 to 8 stop with `authorization_mismatch`, except a failed read in
-check 8. Every later head sample (plan *Reads*, placement open as Q12) must
+check 8. Every later head sample (head₀–head₄, plan *Reads*, Q12) must
 equal the authorized head, or the run stops with `head_changed`. The authorization is
 single-use: it names one run number, and only attempt 1 runs. A stopped run
 uses it up.

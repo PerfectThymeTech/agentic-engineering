@@ -10,10 +10,11 @@ or start the run. FR-017 makes the hosted run a later maintainer action.
 recorded in the [spec](spec.md#design-revision-2-review-decisions-2026-12-23):
 sampled head stability (FR-007), repeated page content (FR-008), reserve
 checks before and after every request (FR-009) and a trusted entry point
-(FR-010). Two choices are open: where the head is sampled (Q12) and whether
-the entry point can be established at all (Q13). Sections that depend on them
-say so. The implementation from design `0a034d8` stays on the branch, but no
-code changes until the revised design is approved again.
+(FR-010). The P278d answers settle the two choices: REST head samples around
+every read (Q12: A), and the hosted run is **blocked** because no trusted entry
+point can be established within FR-011 (Q13: B). The workflow isn't changed
+further or dispatched. The implementation from design `0a034d8` stays on the
+branch, but no code changes until the revised design is approved again.
 
 ## Summary
 
@@ -34,9 +35,10 @@ three parts:
    [fixed vocabulary](contracts/output.md) and nothing else (FR-013).
 
 A new manually dispatched workflow runs the module from the default branch
-with a read-only job token. A new documentation page explains how to authorize
-and start the single run, what each outcome means, and what remains for human
-review.
+with a read-only job token; its hosted run is blocked by FR-010 (Q13: B). A
+new documentation page states that blocker first, then explains how to
+authorize and start the single run, what each outcome means, and what
+remains for human review.
 
 ## Technical Context
 
@@ -74,7 +76,7 @@ and 1 GraphQL page.
 | III. Test first | Each task writes failing offline tests before the code. Every stop reason and classification has a test (SC-001). |
 | IV. Isolation | The changes are this feature's directory, one new module, one test file, one workflow and one docs page. Existing readers (`triage_sweep.py`, `sdd-gates.yml`, triage) are not changed (FR-015). |
 | V. Separation of duties | The usual review agents and the merging maintainer review the change, using the [review checklist](contracts/review-checklist.md) (FR-018). |
-| VI. Secure by default | The trusted entry point is open (Q13); until it is settled, the design doesn't claim one. Read-only permissions, actions pinned to SHAs, `persist-credentials: false`, no secrets beyond the job token, the dispatch input validated as digits, and output limited to a fixed vocabulary. Tests use hostile inputs. |
+| VI. Secure by default | No trusted entry point can be established within FR-011, so the hosted run is blocked (FR-010, Q13: B) and the design claims none. Read-only permissions, actions pinned to SHAs, `persist-credentials: false`, no secrets beyond the job token, the dispatch input validated as digits, and output limited to a fixed vocabulary. Tests use hostile inputs. |
 | VII. Simplicity | One module, no new dependencies, and no shared state. Rejected alternatives are listed below. |
 
 ## Project Structure
@@ -137,19 +139,19 @@ the live readers can't be affected (FR-015).
   Head samples are REST reads of #185's head, plus the `headRefOid` that every
   GraphQL page reports. Every sample must equal the head named in the
   authorization; a differing, missing or unreadable sample stops with
-  `head_changed` or `source_unavailable`. Where the REST samples go is open
-  (**Q12**):
+  `head_changed` or `source_unavailable`. The REST samples bracket every read
+  (**Q12: A**):
 
-  | Option | REST head samples | Samples with the earlier sizes | History requests with the earlier sizes |
-  | --- | --- | --- | --- |
-  | Around every read (recommended) | before and after each of the four reads: head₀ … head₄ | 5 REST + 2 GraphQL | 21 of 40 |
-  | Before every REST page | before each REST page and after each read | 18 REST + 2 GraphQL | 34 of 40 |
-  | Pass boundaries (design `0a034d8`) | before pass 1, after pass 1, after pass 2: head₀ … head₂ | 3 REST + 2 GraphQL | 19 of 40 |
+  ```text
+  head₀ → REST₁ → head₁ → GraphQL₁ → head₂ → REST₂ → head₃ → GraphQL₂ → head₄
+  ```
 
-  A REST timeline page carries no revision, so in every option a head change
-  and return between two samples can go undetected (FR-007). More samples
-  narrow that gap and use more of the 40 history requests; none of them
-  closes it. Each read must prove completion ([R2](research.md#r2-proven-completion)).
+  With the earlier sizes that is 16 history pages plus 5 REST samples, 21 of
+  the 40 history requests; each GraphQL page's `headRefOid` is a sample too.
+  head₀ replaces the old pass-start sample, and head₁ to head₄ follow each
+  read. A REST timeline page carries no revision, so a head change and return
+  between two samples can go undetected (FR-007); sampling before every page
+  (Q12 option B) would narrow that gap but not close it. Each read must prove completion ([R2](research.md#r2-proven-completion)).
   Then both passes must give identical observations.
 - **Repeated pages** ([R2](research.md#r2-proven-completion)): within one read,
   each nonempty page's parsed content is serialized canonically (sorted keys,
@@ -173,14 +175,17 @@ the live readers can't be affected (FR-015).
     the last included, and below 50% stops with `rate_reserve`. A GraphQL
     response must also report `rateLimit.cost` no higher than the declared
     charge, or the run stops with `rate_reserve`.
-- **Trusted entry point** (FR-010, open as **Q13**): the job token is
-  issued to every job GitHub starts, and a manual dispatch runs the workflow
-  definition and checkout of the selected ref. Within FR-011 (read-only job
-  token, no new credential or infrastructure) no workflow can stop a
-  definition from another ref from running with a job token. What can be
-  bound is the result: see [research R9](research.md#r9-trusted-entry-point)
-  and [contracts/workflow.md](contracts/workflow.md). The design for this
-  part waits for Q13.
+- **Trusted entry point** (FR-010, **Q13: B**): the job token is issued to
+  every job GitHub starts, and a manual dispatch runs the workflow definition
+  and checkout of the selected ref. Within FR-011 (read-only job token, no
+  new credential or infrastructure) no workflow can stop a definition from
+  another ref from running with a job token
+  ([research R9](research.md#r9-trusted-entry-point)). The hosted run is
+  therefore blocked: the workflow file stays as approved in design `0a034d8`
+  and isn't changed or dispatched, the ledger records the blocker, and the
+  documentation says first that no run's result counts
+  ([contracts/workflow.md](contracts/workflow.md)). Lifting the block is a
+  separate human decision outside this feature.
 - **Output**: `main()` catches every exception and prints one line from the
   vocabulary. It never prints tracebacks, response bodies, identifiers or
   logins. A classification exits with 0 and a stop exits with 1.

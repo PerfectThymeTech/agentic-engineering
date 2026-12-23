@@ -35,5 +35,7 @@ output (SC-004), and that the fake transport saw no write method (SC-005).
 Not part of validation and not authorized by merging. The documentation page
 `docs/timeline-omission-check.md` covers the steps: the maintainer amends the
 #185 hold, posts the [authorization](contracts/authorization.md) and
-dispatches the workflow once from the default branch. Whether a result
-counts also depends on the trusted entry point (FR-010, open as Q13).
+dispatches the workflow once from the default branch. That run is
+**blocked** (FR-010, Q13: B): no trusted entry point can be established, so
+the workflow isn't dispatched and no run's result counts until a separate
+human decision lifts the block.

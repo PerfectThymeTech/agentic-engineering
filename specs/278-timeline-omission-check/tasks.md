@@ -186,25 +186,31 @@ run offline with the fake transport. No hosted run, dispatch or live read.
   was never sent; a last response below the reserve stops; the baseline read
   counts toward the total limit only, and a run without a valid
   authorization still makes zero history requests (SC-003).
-- [ ] T017 [US2] In `tooling/ci/timeline_omission.py`, sample #185's head as
-  plan *Reads* specifies (placement per Q12) and compare every sample, GraphQL
-  `headRefOid` included, with the head named in the authorization (FR-007).
-  Write tests first in `tooling/tests/test_timeline_omission.py`: a differing
-  sample at each sample point stops with `head_changed`; a failed sample stops
-  with `source_unavailable`; a test pins the order of samples and history
-  requests, and the earlier sizes (7 REST pages, 1 GraphQL page) stay within
-  the limits.
-- [ ] T018 [US2] Apply the Q13 outcome described in `contracts/workflow.md`
-  *Trusted entry point* and research R9 (FR-010). Write tests first in
-  `tooling/tests/test_timeline_omission.py` for whatever the contract then
-  requires of the workflow text or the documentation. Check: the test command
-  above, `python3 tooling/ci/check_action_pins.py` and CI's *Lint workflows*
-  (actionlint) if the workflow changes.
+- [ ] T017 [US2] In `tooling/ci/timeline_omission.py`, sample #185's head
+  over REST before the first read and after each of the four reads (head₀ to
+  head₄, plan *Reads*, Q12) and compare every sample, GraphQL `headRefOid`
+  included, with the head named in the authorization (FR-007). Write tests
+  first in `tooling/tests/test_timeline_omission.py`: a differing sample at
+  each of head₀ to head₄ stops with `head_changed`; a failed sample stops with
+  `source_unavailable`; a test pins the order head₀, REST pages, head₁,
+  GraphQL pages, head₂, REST pages, head₃, GraphQL pages, head₄; and the
+  earlier sizes (7 REST pages, 1 GraphQL page) use 21 history requests,
+  within the limits.
+- [ ] T018 [US3] Record the FR-010 blocker (Q13, `contracts/workflow.md`
+  *Trusted entry point*) in `docs/timeline-omission-check.md`: before the
+  steps to authorize and start the run, state that the hosted run is blocked,
+  that the workflow must not be dispatched, and that no run's result counts
+  until a separate human decision lifts the block (FR-016, FR-017). Write the
+  test first in `tooling/tests/test_timeline_omission.py`: the page states
+  the blocker before the authorization steps. Don't change the workflow.
+  Check: the test command above; `git diff e6a4d41 -- .github/workflows/timeline-omission-check.yml`
+  is empty; and the History in `specs/278-timeline-omission-check/gates.md`
+  has the `blocked: hosted run` entry.
 - [ ] T019 [US3] Update `docs/timeline-omission-check.md` (FR-016): head
-  stability is sampled and a change and return between samples can go
-  undetected (FR-007); repeated page content (FR-008); the reserve checks
-  before and after each request (FR-009); and the trusted entry point per
-  T018. Keep the test that every stop reason appears in the page.
+  stability is sampled at head₀ to head₄ and a change and return between
+  samples can go undetected (FR-007); repeated page content (FR-008); and the
+  reserve checks before and after each request (FR-009). Keep T018's blocker
+  statement and the test that every stop reason appears in the page.
 - [ ] T020 Rerun T013's checks on the revised code, and keep the FR-018
   checklist link in the pull request description, pointing at the revised
   `contracts/review-checklist.md`. Check: T013's commands pass, and the link
@@ -215,7 +221,7 @@ run offline with the fake transport. No hosted run, dispatch or live read.
 T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
 T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
 T011 needs T009. T012 and T013 come last, then T014. In Phase 6, T015, T016 and T017
-follow T014 in any order, T018 needs Q13, T019 needs T015–T018, and T020
+follow T014 in any order, T018 follows T014, T019 needs T015–T018, and T020
 comes last. All tasks share
 `tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
 

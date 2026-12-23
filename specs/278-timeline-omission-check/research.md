@@ -146,7 +146,7 @@ and from how this repository already uses those APIs.
 - **Question**: can the workflow definition and the script both be bound to
   reviewed default-branch code before the job token is used, within FR-011
   (job token with read access only, no personal token, no new credential or
-  infrastructure)? Open as Q13 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021150)).
+  infrastructure)? Asked as Q13 ([decision](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#discussion_r5033021150)).
 - **Facts** (GitHub Actions documentation):
   - A manual dispatch runs the workflow definition from the ref the
     dispatcher selects, and `GITHUB_SHA` is that ref's last commit
@@ -168,9 +168,15 @@ and from how this repository already uses those APIs.
   authorization and attempt 1 ran the reviewed definition and script. The
   reviewed definition also skips its job before the script starts on any
   other ref or attempt.
-- **Options** (Q13): bind the result through GitHub's run record and document
-  the remaining gap, or block the feature as the decision directs when the
-  boundary can't be established. A repository environment limited to the
-  default branch was considered: it needs a settings change and a changed
-  definition can leave it out, so it doesn't close the gap either.
+- **Decision** (Q13: B, @marvinbuss,
+  [reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7994963693)):
+  the hosted run is blocked. The workflow isn't changed further or
+  dispatched, no run's result counts, and the ledger records the blocker.
+- **Alternatives**:
+  - Binding the result through GitHub's run record (Q13 option A). Not
+    chosen: it binds whether a result counts, not token use, which the
+    maintainer's decision requires.
+  - A repository environment limited to the default branch. Rejected: it
+    needs a settings change and a changed definition can leave it out, so it
+    doesn't close the gap either.
 

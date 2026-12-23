@@ -63,8 +63,8 @@ One of:
 ```text
 rate baselines → authorize (checks 1–7, then the authorization head read) ─fail→ Stopped
     │ok
-pass1(REST, GraphQL) → pass2(REST, GraphQL), with head samples placed per Q12,
-every sample equal to the authorized head ─any change/limit/invalid→ Stopped
+head₀ → REST₁ → head₁ → GraphQL₁ → head₂ → REST₂ → head₃ → GraphQL₂ → head₄ (Q12),
+every sample and every GraphQL headRefOid equal to the authorized head ─any change/limit/invalid→ Stopped
     │all equal
 compare(pass1.REST, pass1.GraphQL) → Classified
 ```
