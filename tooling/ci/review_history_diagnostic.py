@@ -185,6 +185,13 @@ class Budget:
             self.stage_requests += 1
         return deadlines[0][0] - now if deadlines else None
 
+    def expired(self) -> None:
+        """Stop when a deadline has passed, the run's first: an outcome finalized after a cap doesn't stand (FR-006)."""
+        now = self.clock()
+        passed = [(scope != "run", reason, scope) for deadline, reason, scope in self._deadlines() if deadline <= now]
+        if passed:
+            raise Stop(*min(passed)[1:])
+
     def observe(self, headers: dict, path: str) -> None:
         api = _api(path)
         if not api:
@@ -1944,12 +1951,26 @@ def run_python_stage(transport: Transport, stage: str, reader, digests: dict, *,
     def result(outcome, reason, counts=None):
         return StageResult(stage, outcome, reason, binding, counts or {}, (started, clock()))
     try:
-        return _python_stage(transport, stage, reader, digests, binding, result, approved_head=approved_head,
-                             revision=revision, pinned_digest=pinned_digest, identify=identify, unchanged=unchanged)
+        found = _python_stage(transport, stage, reader, digests, binding, result, approved_head=approved_head,
+                              revision=revision, pinned_digest=pinned_digest, identify=identify, unchanged=unchanged)
     except Stop as stop:
         if stop.scope == "run":
             raise
-        return result("stopped", stop.reason, _attempted(transport, stage, digests))
+        found = result("stopped", stop.reason, _attempted(transport, stage, digests))
+    return _finalized(transport, found, lambda reason: result("stopped", reason, _attempted(transport, stage, digests)))
+
+
+def _finalized(transport: Transport, found: StageResult, stopped: Callable[[str], StageResult]) -> StageResult:
+    """The stage's outcome, if no deadline passed before it was final; a passed run deadline ends the run (FR-006)."""
+    if transport.budget:
+        try:
+            transport.budget.expired()
+        except Stop as stop:
+            if stop.scope == "run":
+                raise
+            if found.outcome != "stopped":
+                return stopped(stop.reason)
+    return found
 
 
 def _python_stage(transport, stage, reader, digests, binding, result, *, approved_head, revision, pinned_digest,
@@ -2231,7 +2252,11 @@ def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_
     started = clock()
 
     def result(outcome, reason, counts=None):
-        return StageResult("precheck", outcome, reason, binding, counts or {}, (started, clock()))
+        def stopped(cap):
+            return StageResult("precheck", "stopped", cap, binding, _attempted(transport, "precheck", digests),
+                               (started, clock()))
+        return _finalized(transport, StageResult("precheck", outcome, reason, binding, counts or {},
+                                                 (started, clock())), stopped)
     try:
         pull = _live_pull(transport)
         live_head = pull["head"]["sha"]

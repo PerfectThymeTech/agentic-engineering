@@ -1510,6 +1510,29 @@ def history_calls(calls):
     return [c for c in calls if not re.search(r"/pulls/14(?:/files)?$", urlsplit(c[1]).path)]
 
 
+def budgeted(opener, clock, created=NOW):
+    """A transport under a started run budget (run deadline `created` plus 10 minutes) whose responses carry rate
+    headers, so the stage and run deadlines apply as in a hosted run."""
+    def rated(*args):
+        found = opener(*args)
+        found.headers.setdefault("x-ratelimit-remaining", "4000")
+        found.headers.setdefault("x-ratelimit-limit", "5000")
+        return found
+    budget = diagnostic.Budget(clock)
+    budget.start(utc(created))
+    return diagnostic.Transport("octo/repo", 14, opener=rated, budget=budget)
+
+
+def late(clock, seconds, done, calls):
+    """An `unchanged` check that runs after the stage's last response and takes `seconds`; `done` records how many
+    requests were sent by then."""
+    def unchanged():
+        done.append(len(calls))
+        clock.now += seconds
+        return True
+    return unchanged
+
+
 VIEWS_ORDER = ("rest", "graphql")
 
 
@@ -2130,6 +2153,57 @@ class StageRunnerTest(unittest.TestCase):
                 self.assertEqual(history_calls(calls), [])
                 self.assertFalse(any(view.read for view in transport.views.values()))
 
+    def test_a_deadline_that_passes_after_the_last_response_stops_the_stage(self):
+        # aw_finishcap: an outcome is final only while the stage and run deadlines still hold once it's finalized,
+        # so local work after the last response can't carry a stage past either cap (FR-006, SC-005).
+        skipped = control()
+        skipped["pull"]["state"] = "closed"
+
+        def run(stage, seconds, data=None, created=NOW, **changes):
+            data, clock, calls, done = data or control(), Clock(), [], []
+            transport = budgeted(stage_opener(data, calls), clock, created)
+            options = dict(approved_head=data["head"], revision=REVISION, pinned_digest=READER_DIGEST,
+                           identify=lambda transport: True, unchanged=late(clock, seconds, done, calls))
+            options.update(changes)
+            with patch.dict(os.environ, STAGE_ENV):
+                try:
+                    return diagnostic.run_python_stage(transport, stage, triage_sweep, self.reference, **options), \
+                        calls, done
+                finally:
+                    # Nothing is sent once the deadline has passed.
+                    self.assertEqual(done, [len(calls)])
+
+        reviewed = {"rest": (None, 19, None, 7), "graphql": (None, 19, None, 7)}
+        for stage, data, counts, within in (("gates", None, reviewed, ("agree", "none")),
+                                            ("sweep", None, reviewed, ("agree", "none")),
+                                            ("sweep", skipped, {}, ("source skipped", "not read"))):
+            with self.subTest(stage=stage, skipped=bool(data), cap="stage"):
+                result, calls, done = run(stage, diagnostic.STAGE_SECONDS, data)
+                self.assertEqual(len(done), 1)
+                self.assertOutcome(result, "stopped", "stage time cap")
+                self.assertEqual(result.counts, counts)
+            with self.subTest(stage=stage, skipped=bool(data), cap="within"):
+                result, _, _ = run(stage, diagnostic.STAGE_SECONDS - 1, data)
+                self.assertOutcome(result, *within)
+            with self.subTest(stage=stage, skipped=bool(data), cap="run"):
+                # The run deadline comes first: a run-scope stop ends the run, not just the stage.
+                with self.assertRaises(diagnostic.Stop) as stop:
+                    run(stage, 60, data, created=NOW - diagnostic.RUN_SECONDS + 60)
+                self.assertEqual((stop.exception.reason, stop.exception.scope), ("run time cap", "run"))
+        clock = Clock()
+
+        def slow_identity(transport):
+            clock.now += diagnostic.STAGE_SECONDS
+            return False
+        transport = budgeted(stage_opener(control(), []), clock)
+        with patch.dict(os.environ, STAGE_ENV):
+            result = diagnostic.run_python_stage(transport, "sweep", triage_sweep, self.reference,
+                                                 approved_head=control()["head"], revision=REVISION,
+                                                 pinned_digest=READER_DIGEST, identify=slow_identity)
+        self.assertOutcome(result, "stopped", "stage time cap")
+        result, _, _ = self.run_stage("sweep", identify=lambda transport: False)
+        self.assertOutcome(result, "equivalence not established", "identity unknown")
+
     def test_an_unreadable_pull_for_the_sweep_precheck_stops_only_that_stage(self):
         def status(code, body):
             def override(method, path, request):
@@ -2712,6 +2786,28 @@ class PrecheckStageTest(unittest.TestCase):
             with self.subTest(name=name):
                 result, transport, _ = self.run_stage(data)
                 self.assertOutcome(result, *MALFORMED_PAGINATION.get(name, ("agree", "none")))
+
+    @needs_node
+    def test_a_deadline_that_passes_after_the_last_response_stops_the_stage(self):
+        # aw_finishcap: the pre-check stage's outcome holds only while its stage and run deadlines do once it's
+        # finalized, after the Node child and the last response (FR-006, SC-005).
+        def run(seconds, created=NOW):
+            data, clock, calls, done = control(), Clock(), [], []
+            transport = budgeted(precheck_opener(data, calls), clock, created)
+            try:
+                return diagnostic.run_precheck_stage(
+                    transport, triage_sweep, self.reference, approved_head=data["head"], revision=REVISION,
+                    identify=lambda transport: True, lock_text=LOCK_TEXT, source_text=SOURCE_TEXT,
+                    unchanged=late(clock, seconds, done, calls))
+            finally:
+                self.assertEqual(done, [len(calls)])
+        result = run(diagnostic.STAGE_SECONDS)
+        self.assertOutcome(result, "stopped", "stage time cap")
+        self.assertEqual(result.counts, {"rest": (None, 19, None, 7), "graphql": (None, 19, None, 7)})
+        self.assertOutcome(run(diagnostic.STAGE_SECONDS - 1), "agree", "none")
+        with self.assertRaises(diagnostic.Stop) as stop:
+            run(60, created=NOW - diagnostic.RUN_SECONDS + 60)
+        self.assertEqual((stop.exception.reason, stop.exception.scope), ("run time cap", "run"))
 
     @needs_node
     def test_a_malformed_comment_continuation_is_a_stage_local_graphql_fault(self):
