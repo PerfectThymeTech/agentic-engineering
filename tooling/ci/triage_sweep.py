@@ -885,11 +885,26 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
         return None
 
     def linked(entry: str, reply: dict) -> triage_decisions.Response | None:
-        """The verified source whose exact audit line for this finding the reply carries."""
-        found = re.search(rf"^Decision {entry}: [^\n]+#issuecomment-([0-9]+)\)\)$", reply.get("body") or "", re.M)
-        source = verified(int(found[1])) if found else None
-        return source if (source and entry in source.ids and source.created < reply["createdAt"]
-                          and triage_decisions.audit_line(url, entry, source) == found[0]) else None
+        """The verified grouped source linked by a trusted audit or original-branch handoff."""
+        if reply.get("lastEditedAt") or reply.get("isMinimized"):
+            return None
+        body = reply["body"]
+        links = triage_decisions.linked_decisions(body, url)
+        if not links or links.conflict or links.entry != entry or not links.decisions:
+            return None
+        target = next(iter(links.decisions))
+        prefix = f"{url}#issuecomment-"
+        if not target.startswith(prefix):
+            return None
+        source = verified(int(target.removeprefix(prefix)))
+        if not source or entry not in source.ids or source.created >= reply["createdAt"]:
+            return None
+        if triage_decisions.audit_line(url, entry, source) in body.splitlines():
+            return source
+        receipt = triage_decisions.handoff(reply)
+        if receipt and receipt.source == target and source.action in ("apply", "resolve"):
+            return source
+        return None
 
     checked = []
     selected = {}

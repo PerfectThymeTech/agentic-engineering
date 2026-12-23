@@ -2601,6 +2601,23 @@ class FindingStateTest(unittest.TestCase):
         threads = [finding(11, escalate(12, 2), decide(77, "triage: apply", 3), outcome(14, blocked(11), 4))]
         self.assertEqual(self.observed(threads), {("E11", "human", "handoff", None)})
 
+    def test_legacy_grouped_handoff_without_audit_preserves_verified_source(self):
+        source = comment("triage: apply E11 @1a2b3c4d5e6f", 4400, 3, "owner", "User")
+        receipt = outcome(14, blocked(11, "issuecomment-4400"), 4)
+        for update, verified, expected in (({}, True, "handoff"), ({}, False, "escalated"),
+                                           ({"lastEditedAt": at(5)}, True, "escalated"),
+                                           ({"isMinimized": True}, True, "escalated")):
+            with self.subTest(update=update, verified=verified), \
+                    patch.object(sweep, "fetch_timeline", return_value=[source]), \
+                    patch.object(sweep, "fetch_threads", return_value=[finding(11, escalate(12, 2),
+                                                                               dict(receipt, **update))]), \
+                    patch.object(sweep, "_review_head", return_value=HEAD), \
+                    patch.object(sweep, "original_response", return_value=verified), redirect_stdout(StringIO()):
+                timeline, threads = sweep.verified_review_history(REPO, PR["number"], self.decides, head=HEAD)
+                self.assertEqual(sweep.thread_state(threads[0], self.decides).reason, expected)
+                view = sweep.decision_view(REPO, PR, threads, self.decides, timeline)
+                self.assertEqual(view.entries["E11"][2], "handoff" if expected == "handoff" else "")
+
     def test_a_same_second_tie_across_feeds_asks_again(self):
         threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3))]
         self.assertEqual(self.observed(threads, {"E1": [grouped_decision(4400, "reject", 3)]}),
