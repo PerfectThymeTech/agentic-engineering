@@ -98,6 +98,8 @@ class View:
     starts: list = field(default_factory=list)
     boundaries: list = field(default_factory=list)
     cursors: set = field(default_factory=set, repr=False)
+    # Lock starts counted before actor enrichment, as the pre-check counts them without reading actors (Q39).
+    locks: int = 0
 
 
 @dataclass
@@ -410,6 +412,24 @@ def _continuation(first: str, page: int, following: str) -> str | None:
     return url
 
 
+def _later_page(headers: dict, first: str, page: int) -> bool:
+    """The `Link` header still advertises a page after `page` of `first` without a usable `rel="next"` (R8).
+
+    Only a listing with no `next` relation in any form, and no `last` page beyond this one, is exhausted: a matching
+    prefix of a longer listing can't pass for the whole timeline (E5031496334).
+    """
+    for part in (headers.get("link") or "").split(","):
+        kinds = {kind.lower() for rel in re.findall(r'(?:^|;)\s*rel\s*=\s*"?([^";]*)"?', part) for kind in rel.split()}
+        if "next" in kinds:
+            return True
+        if "last" in kinds:
+            target = re.match(r"\s*<([^>]*)>", part)
+            last = _page_number(urljoin(first, target[1])) if target else None
+            if last is None or last > page:
+                return True
+    return False
+
+
 def _page_number(url: str) -> int | None:
     """The `page` a first request asks for: 1 when it names none, None when it isn't one plain number."""
     pages = [value for name, value in parse_qsl(urlsplit(url).query, keep_blank_values=True) if name == "page"]
@@ -629,7 +649,8 @@ class Transport:
             response = self.send("GET", url, purpose=purpose)
             data = self._json(response, purpose, view, path)
             following = _next_link(response.headers or {})
-            if not isinstance(data, list) or (not data and following):
+            if (not isinstance(data, list) or (not data and following)
+                    or (not following and _later_page(response.headers or {}, first, page))):
                 self._fault(purpose, view, "partial", path)
                 raise HttpError(response.status)
             self._record(view, purpose, "GET", path, data)
@@ -1156,7 +1177,9 @@ def _starts(view: str, records: list[Record], actors: dict | None, state: View) 
             previous = stamp
             if label["name"] != LOCK_LABEL:
                 continue
-            starts.append({"event_id": _id(event_id), "actor_id": _id(actor_id), "action": "labeled",
+            event = _id(event_id)
+            state.locks += 1
+            starts.append({"event_id": event, "actor_id": _id(actor_id), "action": "labeled",
                            "label": label["name"], "utc": stamp, "order": len(starts), "eligible": True})
         except InvalidRecord:
             state.faults.add("invalid")
@@ -1572,7 +1595,9 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
         return "observation changed", "head changed"
     if input_changed:
         return "observation changed", "input changed"
-    if any(c and c["drift"] for c in compared.values()):
+    # Drift rests on the records already derived, whether or not the full boundary digests could be (E5031496338).
+    if any(derivation.views[s].pages and digest_view(derivation.views[s].starts, derivation.views[s].boundaries,
+                                                     digests["cutoff"])["drift"] for s in VIEWS):
         return "observation changed", "drift"
     if not category and any(not derivation.views[s].read and not reasons[s] for s in VIEWS):
         return "source skipped", "not read"
@@ -1864,7 +1889,7 @@ def _report_matches(stats, transport: Transport, source: str, view: View) -> boo
             nodes = _label_nodes(record.data)
             events += len(nodes) if isinstance(nodes, list) else 0
     return (isinstance(stats, dict) and view.read
-            and (stats.get("pages"), stats.get("events"), stats.get("locks")) == (view.pages, events, len(view.starts)))
+            and (stats.get("pages"), stats.get("events"), stats.get("locks")) == (view.pages, events, view.locks))
 
 
 def precheck_decision(hosted: HostResult, transport: Transport, derivation: Derivation) -> tuple[str, bool | None]:
@@ -1888,8 +1913,9 @@ def precheck_decision(hosted: HostResult, transport: Transport, derivation: Deri
         return "", False
     if not derivation.boundaries_known:
         return "", any(view.faults for view in views.values())
-    eligible = any(b["eligible"] for b in views["graphql"].boundaries)
-    return "", eligible == (timeline != "not required")
+    # The reader's decisive replies, not the boundaries kept: a start dropped for a missing actor keeps its fault
+    # (classify), while the script, which reads no actor, still needed its timeline (E5031496341).
+    return "", bool(derivation.reply_times) == (timeline != "not required")
 
 
 def run_precheck_stage(transport: Transport, reader, digests: dict, *, approved_head: str, revision: str,

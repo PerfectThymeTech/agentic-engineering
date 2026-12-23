@@ -433,6 +433,49 @@ class TransportTest(unittest.TestCase):
                 self.assertEqual(len(pages), 3)
                 self.assertTrue(transport.views["gates", "rest"].complete)
 
+    def test_an_advertised_later_page_without_a_usable_next_link_is_partial(self):
+        # E5031496334: only a `Link` header with no `next` in any form and no `last` page beyond this one is exhaustion.
+        url = f"{API}/repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"
+        endpoint = f"repos/{self.REPO}/issues/{self.PR}/timeline?per_page=100"
+        event = {"id": 1, "event": "labeled"}
+
+        def served(*links):
+            pages = iter(links)
+
+            def opener(method, url, headers, body, timeout):
+                link = next(pages)
+                return response(200, [event], **({"link": link} if link else {}))
+            transport = self.transport(opener)
+            transport.begin_stage("gates")
+            return transport
+        partial = {"last page later": (f'<{url}&page=3>; rel="last"',),
+                   "last page later after a next": (f'<{url}&page=2>; rel="next"', f'<{url}&page=3>; rel="last"'),
+                   "unreadable last page": (f'<{url}&page=02>; rel="last"',),
+                   "last page without a target": ('rel="last"',),
+                   "unquoted next": (f'<{url}&page=2>; rel=next',),
+                   "next among other relations": (f'<{url}&page=2>; rel="next last"',),
+                   "upper-case next": (f'<{url}&page=2>; rel="NEXT"',)}
+        for name, links in partial.items():
+            with self.subTest(name):
+                transport = served(*links)
+                with self.assertRaises(subprocess.CalledProcessError):
+                    transport.gh_text(["api", "--paginate", "--slurp", endpoint])
+                view = transport.views["gates", "rest"]
+                self.assertIn("partial", view.faults)
+                self.assertFalse(view.complete)
+                self.assertEqual(view.pages, len(links) - 1)
+        exhausted = {"no link": (None,),
+                     "first and prev only": (f'<{url}&page=2>; rel="next"', f'<{url}&page=1>; rel="prev", <{url}&page=1>; rel="first"'),
+                     "last is this page": (f'<{url}&page=2>; rel="next", <{url}&page=2>; rel="last"',
+                                           f'<{url}&page=1>; rel="prev", <{url}&page=2>; rel="last"'),
+                     "last without a page": (f'<{url}>; rel="last"',)}
+        for name, links in exhausted.items():
+            with self.subTest(name):
+                transport = served(*links)
+                pages = json.loads(transport.gh_text(["api", "--paginate", "--slurp", endpoint]))
+                view = transport.views["gates", "rest"]
+                self.assertEqual((len(pages), view.pages, view.complete, view.faults), (len(links), len(links), True, set()))
+
     def test_http_errors_reach_the_reader_as_gh_failures_and_are_recorded(self):
         transport = self.transport(lambda *a: response(404, {"message": "Not Found"}))
         transport.begin_stage("gates")
@@ -1970,6 +2013,40 @@ def lock_nodes(data):
             if n["label"]["name"] == "sdd:review-triage"]
 
 
+def late_start(data):
+    """`data` with one more lock start after the cut-off in both views: drift."""
+    data["rest_timeline_pages"][-1].append({"id": 6999, "node_id": "LE_S99", "event": "labeled",
+                                            "created_at": "2000-01-05T00:00:00Z",
+                                            "actor": dict(lock_events(data)[0]["actor"]),
+                                            "label": {"name": "sdd:review-triage", "color": "ededed"}})
+    data["graphql_label_pages"][-1]["nodes"].append({"id": "LE_S99", "createdAt": "2000-01-05T00:00:00Z",
+                                                     "label": {"name": "sdd:review-triage"}})
+    return data
+
+
+def timeline_links(*links):
+    """An override serving the control's REST timeline pages in turn, page `n` with `links[n]` as `Link`; each
+    stage reads the listing from its first page again."""
+    served = []
+
+    def override(method, path, request):
+        if path == "/repos/octo/repo/issues/14/timeline":
+            index = len(served) % len(links)
+            served.append(index)
+            extra = {"link": links[index]} if links[index] else {}
+            return response(200, control()["rest_timeline_pages"][index], x_accepted_github_permissions=accepted(path),
+                            **extra)
+    return override
+
+
+def missing_actor(method, path, request):
+    """The actor query with no actor for its first label event (E5031496341)."""
+    if "nodes(ids:" in request.get("query", ""):
+        ids = request["variables"]["ids"]
+        return response(200, {"data": {"nodes": [{"id": i, "actor": None if i == ids[0] else {"id": "BOT_x"}}
+                                                 for i in ids]}})
+
+
 class OutcomePrecedenceTest(unittest.TestCase):
     """T007: research.md R6 and the data-model.md Outcome state machine, per fault class, for gates and sweep."""
 
@@ -2054,6 +2131,52 @@ class OutcomePrecedenceTest(unittest.TestCase):
             self.assertEqual((result.outcome, result.reason), ("observation changed", "head changed"))
         self.assertBoth(("observation changed", "input changed"), unchanged=lambda: False)
         self.assertBoth(("observation changed", "input changed"), unchanged=lambda: 1 / 0)
+
+    def test_a_later_page_without_a_usable_next_link_never_agrees(self):
+        # E5031496334: every lock start is on the first REST page, so its prefix matches the reviewed set; a `Link`
+        # header that still shows a later page without a usable `next` leaves the view partial, never `agree`.
+        timeline = f"{API}/repos/octo/repo/issues/14/timeline?per_page=100"
+        self.assertEqual(len(lock_events(control())), len(lock_events({"rest_timeline_pages":
+                                                                         control()["rest_timeline_pages"][:1]})))
+        for name, link in {"last page later": f'<{timeline}&page=2>; rel="last", <{timeline}&page=1>; rel="first"',
+                           "unreadable last page": f'<{timeline}&page=two>; rel="last"',
+                           "unquoted next": f'<{timeline}&page=2>; rel=next',
+                           "next among other relations": f'<{timeline}&page=2>; rel="next last"'}.items():
+            with self.subTest(name):
+                self.assertBoth(("rest incomplete", "partial page"), override=timeline_links(link))
+        for stage in self.STAGES:
+            with self.subTest("explicit exhaustion", stage=stage):
+                result, transport, _ = self.runner.run_stage(stage, override=timeline_links(
+                    f'<{timeline}&page=2>; rel="next", <{timeline}&page=2>; rel="last"',
+                    f'<{timeline}&page=1>; rel="prev", <{timeline}&page=1>; rel="first", <{timeline}&page=2>; rel="last"'))
+                self.assertEqual((result.outcome, result.reason), ("agree", "none"))
+                self.assertEqual(transport.views[stage, "rest"].pages, 2)
+
+    def test_drift_survives_an_undetermined_boundary_digest(self):
+        # E5031496338: a corroborated thread or auxiliary fault leaves the boundary digests undetermined, but a start
+        # already derived after the cut-off is still drift; access and reader disagreement keep their precedence.
+        malformed = control()
+        del malformed["issue_comment_nodes"]["IC_9401"]["databaseId"]
+        cases = {name: comment_continuation(MALFORMED_CONTINUATIONS[name]) for name in ("number node", "null data")}
+        cases["auxiliary shape"] = (malformed, None)
+        for name, (data, override) in cases.items():
+            late_start(data)
+            with self.subTest(name):
+                self.assertBoth(("observation changed", "drift"), data=data, override=override)
+            # A reader category goes through the table; the pre-check's own report through its decision.
+            with self.subTest(name, precedence="reader decision differs"), \
+                    patch.object(diagnostic, "decision_agrees", return_value=False), \
+                    patch.object(diagnostic, "precheck_decision", return_value=("", False)):
+                self.assertBoth(("equivalence not established", "reader decision differs"), data=data,
+                                override=override)
+        data, override = comment_continuation(lambda page: {"data": {"node": None}})
+        with self.subTest("null node", precedence="access differs"):
+            self.assertBoth(("equivalence not established", "access differs"), data=late_start(data),
+                            override=override)
+
+    def test_a_missing_actor_is_a_graphql_fault_not_a_decision_difference(self):
+        # E5031496341: the readers count lock starts without actors; the dropped starts keep `invalid record`.
+        self.assertBoth(("graphql inconsistent", "invalid record"), override=missing_actor)
 
     def test_graphql_unread_by_the_readers_own_rule_is_source_skipped(self):
         quiet = control()
@@ -2240,12 +2363,38 @@ class PrecheckStageTest(unittest.TestCase):
                     return response(200, dict(body, errors=[{"type": "NOT_FOUND"}]) if errors else body)
             return override
         expected, _, _ = self.run_stage(override=incomplete(False))
+        self.assertOutcome(expected, "graphql inconsistent", "invalid record")
         result, transport, _ = self.run_stage(override=incomplete(True))
         self.assertNotEqual(result.reason, "access differs")
         self.assertEqual((result.outcome, result.reason, result.counts),
                          (expected.outcome, expected.reason, expected.counts))
         self.assertEqual(transport.views["precheck", "graphql"].faults, {"invalid"})
         self.assertFalse(any(f["kind"] == "access" for f in transport.faults))
+
+    @needs_node
+    def test_the_lock_count_cross_check_uses_starts_before_actor_enrichment(self):
+        # E5031496341: the script reads no actor, so its lock counts match the derivation's before enrichment; a
+        # missing actor keeps `invalid record`, and a report that really counts differently still differs.
+        result, transport, _ = self.run_stage(override=missing_actor)
+        self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        view = transport.views["precheck", "graphql"]
+        self.assertEqual(view.faults, {"invalid"})
+        self.assertEqual(result.counts["graphql"][0], 0)
+        real = diagnostic.host_precheck
+
+        def miscounted(source, field):
+            def host(*args, **kwargs):
+                hosted = real(*args, **kwargs)
+                hosted.report[source][field] -= 1
+                return hosted
+            return host
+        for override in (None, missing_actor):
+            for source in ("labels", "timeline"):
+                for field in ("locks", "events", "pages"):
+                    with self.subTest(source=source, field=field, actor="missing" if override else "present"), \
+                            patch.object(diagnostic, "host_precheck", side_effect=miscounted(source, field)):
+                        result, _, _ = self.run_stage(override=override)
+                        self.assertOutcome(result, "equivalence not established", "reader decision differs")
 
     @needs_node
     def test_a_stage_stopped_after_a_read_keeps_which_views_it_requested(self):
