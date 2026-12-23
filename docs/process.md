@@ -446,14 +446,34 @@ and the human merge decision still apply.
 1. **Spec-conformance review.** The agentic workflow reads the feature directory
    and the constitution. It posts one review with a requirement → code → test
    table, and labels the PR `sdd:spec-conformant` or
-   `sdd:spec-changes-requested`. It also requests Copilot code review.
+   `sdd:spec-changes-requested`. It also requests Copilot code review if no
+   request is pending and Copilot hasn't reviewed the pull request yet.
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
-   the ruleset requests it automatically on every push.
+   the ruleset requests it when the pull request becomes ready and on every
+   push ([optional: only at checkpoints](setup.md#copilot-review-only-at-checkpoints)).
+   After a triage round whose own push changed reviewable files, or a CI
+   repair that pushed, the workflow requests one review if the head still
+   needs it. A round that only updated the ledger, or whose head someone else
+   moved, requests nothing. While a Copilot change request is outstanding,
+   they request only after the head provably changed reviewable files since
+   the commit it reviewed; that request doesn't clear the change request. The
+   two requesters take turns per pull request
+   and read the evidence again just before they write. Workflows stop after three automatic
+   reviews since the pull request became ready, the first one included. One 🔔
+   then asks the maintainers to re-request a review from Copilot or leave the
+   pull request unmerged. Apart from the first one, only the workflows' own
+   requests count. People can always request another review.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
-   thread resolved, and no triage in progress. `CI` runs the harness tests
-   and your project's build and tests.
+   thread resolved, and no triage in progress. A feature pull request also
+   needs a completed Copilot code review of its final material revision;
+   merges of the base branch and the ledger's counters, date and new History
+   lines don't need another one. A Copilot review that requests changes
+   blocks until Copilot approves or a person dismisses it; a later review that
+   only reports an error doesn't count, and doesn't remove earlier coverage.
+   `CI` runs the harness tests and your
+   project's build and tests.
 
 ### Automated review triage
 
@@ -617,6 +637,65 @@ inline. Don't replay a consumed command. If a reply landed but the thread
 still says **resolution pending**, inspect the linked evidence before
 resolving it; the sweep won't repeat the fix.
 
+**When a grouped decision stops.** A grouped decision that can't proceed
+reports one line, in the failing step and in the sweep's summary for the
+PR: `Grouped decision <stage>: <code>. Next: <actor>. <action>`. The stage
+is `selection`, `preparation`, `publication` or `recovery`. The code names
+the first check that failed, so later checks didn't run. The line never
+shows logins, comment text or the code. The
+[status contract](../specs/253-recover-grouped-claims/contracts/grouped-status.md)
+lists every code with its next actor and action. In short:
+
+- **Wait** (`waiting`, `lock_held`). A round is running or holds the
+  lock, or the claim is younger than three hours. `waiting` names the
+  recheck time. Don't post the command again.
+- **Decide again** (`selection_*`, `claim_mismatch`, `response_mismatch`,
+  `lock_multiple`, `lock_released`, `original_unverified` at preparation or
+  publication, `checkout_changed`, `threads_changed`). The selection, code,
+  head or threads changed, the response was edited or a newer one arrived,
+  or the claim no longer matches this round. Answer the refreshed index with
+  its new code, or reply inline.
+- **Restore evidence** (`history_incomplete`, `authority_unavailable`,
+  `lock_incomplete`, `lock_disagrees`, `original_unverified` at selection).
+  The review or lock history or the response can't be read. Nothing was
+  claimed or written. Restore access and refresh
+  on a stable head. While the two lock histories disagree (#241), reply
+  inline or use the reset below.
+- **Check what landed** (`outputs_invalid`). Publication stopped before
+  this check published anything more. Read the round summary and the
+  thread replies, then use the reset below for anything left.
+- **Completed** (`rotation_unproven`). The claimed round published
+  successfully. The claim stays in place and the sweep doesn't touch the
+  index: GitHub can't update a comment only if nobody edited it, so any
+  rewrite could overwrite a person's newer edit. Confirm the round's
+  replies, then delete the **Review decisions** comment; the next sweep
+  posts a fresh one with a new code. A repeated sweep reports the same line
+  and writes nothing. Don't edit the comment instead: an edit restarts the
+  claim's clock, so the line shows `waiting` for three hours and then
+  `run_missing`, though the round's replies are still there. Nothing is
+  written either way; confirm the replies and delete the comment.
+
+The sweep never rewrites a claimed index and never retires a failed claim
+itself. It can't prove which claim a failed round checked, or keep other
+triage rounds and people out while it writes, so automatic recovery is a
+separate proposal
+([#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267)).
+A run whose kind (grouped or inline) can't be determined reports a
+completed round as `publication_possible` instead once its publisher ran in
+any attempt, even successfully.
+
+**Manual reset.** After the three-hour window, a failed claim stays in
+place and its line names the reset: `reset_required` when nothing else is
+wrong, or the specific reason (`run_missing`, `run_ambiguous`,
+`run_unverifiable`, `lock_missing` or `publication_possible`). The sweep
+can't prove the round published nothing. First check the round's run and
+the threads it lists: a triage reply that links your response, a
+resolution or a pushed commit means part of the work landed. Those
+replies remain the record of what was done; don't repeat them. Then
+delete the **Review decisions** comment. Preparation and publication
+refuse the old claim, and the next sweep posts a fresh index with a new
+code. Decide again from that index or reply inline.
+
 **Reading the evidence.** The round summary separates two views:
 
 - **Local verification** names the commands triage ran and their limits.
@@ -684,7 +763,9 @@ triage a shell command or URL in the round, the `denied` job, which runs
 only when threat detection passed, posts a 🔔 that names the fix for each
 command or host not yet announced on the pull request
 ([setup](setup.md#let-review-triage-run-your-checks-and-read-sources)).
-The last job also starts the
+A separate `request_review` job requests one Copilot review after a round that
+pushed, [if the head still needs one](#8-review-by-separate-agents-then-automated-triage).
+The last job starts the
 spec-conformance review again when triage added `sdd:re-review`. For
 `SDD gates`, it waits for active runs on the head to finish, then reruns the
 pull request's own failed or cancelled runs at most once each. The lock can
@@ -736,11 +817,12 @@ in the thread wins. A newer question supersedes an earlier decision
 even if triage already applied or rejected the finding, and answering the
 question doesn't change that. Triage resolves the thread once it carries out
 the decision. Anyone else's **Resolve** doesn't decide the escalation:
-Copilot code review, for one, resolves its own threads once a push makes them
-outdated (seen on #88). `SDD gates` keeps counting such a thread as
-escalated, so the check fails and `sdd:needs-input` stays set, until a person
-decides it inline or through the current index. You don't
-need to unresolve it first: triage carries out a `triage: apply` or
+usually, Copilot code review resolved its own thread because a re-review
+found the comment addressed, outdated or not (seen on #88). The index marks
+such an entry as `resolved on GitHub, not a decision`. `SDD gates` keeps
+counting the thread as escalated, so the check fails and `sdd:needs-input`
+stays set, until a person decides it inline or through the current index. You
+don't need to unresolve it first: triage carries out a `triage: apply` or
 `triage: <instructions>` in a resolved thread too, and answers a
 `triage: explain`. It replies there without resolving it again, and
 `SDD gates` keeps failing until that reply is there (#109). A
@@ -1082,6 +1164,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `Review history incomplete`, or gates and triage disagree | [Compare the two reads](#comparing-review-history). Restore access and refresh the check on a stable PR head before acting on counts. |
 | `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
+| `SDD gates` says *Copilot code review required* | The last completed review doesn't cover the files it names. If no review is running, select 🔄 next to Copilot under **Reviewers**. The triage sweep refreshes the check after the review, a Copilot change request or its dismissal, usually within 15 minutes; with `AGENTIC_WORKFLOWS` off, rerun `SDD gates` yourself. If it says the workflow didn't load the reviews, update the branch from `main`. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |
 | A `triage:` reply got no response | Add `sdd:re-triage`. The reply's own run uses the triage workflow from the pull request's merge commit, so on a pull request behind `main` an older copy can skip it (#63). The triage sweep also starts triage for a reply that no triage reply followed, within minutes or by schedule (best effort). Updating the branch from `main` avoids the older copy. |
