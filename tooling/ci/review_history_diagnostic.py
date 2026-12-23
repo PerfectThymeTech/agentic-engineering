@@ -1976,6 +1976,15 @@ def _python_stage(transport, stage, reader, digests, binding, result, *, approve
         except Exception:
             raise Stop("visibility uncertain") from None
         if skip:
+            # R6: a changed observation outranks the skip; neither check reads history.
+            if _live_pull(transport)["head"]["sha"] != live_head:
+                return result("observation changed", "head changed")
+            try:
+                input_changed = unchanged() is not True
+            except Exception:
+                input_changed = True
+            if input_changed:
+                return result("observation changed", "input changed")
             return result("source skipped", "not read")
     category, reader_times = "", None
     with mock.patch.object(reader, "gh_text", side_effect=transport.gh_text), \

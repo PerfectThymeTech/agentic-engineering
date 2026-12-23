@@ -2097,6 +2097,39 @@ class StageRunnerTest(unittest.TestCase):
                 self.assertOutcome(result, "agree", "none")
                 self.assertNotEqual(history_calls(calls), [])
 
+    def test_a_sweep_skip_still_reports_a_changed_observation(self):
+        # aw_sweepskip: R6 ranks `observation changed` above `source skipped`, so the sweep's early skip re-reads the
+        # head and checks the bound inputs first, still without reading either history timeline.
+        def moved(after):
+            reads = []
+
+            def override(method, path, request):
+                if path == "/repos/octo/repo/pulls/14":
+                    reads.append(path)
+                    pull = control()["pull"]
+                    pull["state"] = "closed"
+                    if len(reads) > 1:
+                        pull["head"]["sha"] = after
+                    return response(200, pull, x_accepted_github_permissions=accepted(path))
+            return override, reads
+
+        def failing():
+            raise OSError("digest file unreadable")
+        for name, head, unchanged, expected in (
+                ("stable", "a" * 40, lambda: True, ("source skipped", "not read")),
+                ("head moved", "b" * 40, lambda: True, ("observation changed", "head changed")),
+                ("input changed", "a" * 40, lambda: False, ("observation changed", "input changed")),
+                ("input unreadable", "a" * 40, failing, ("observation changed", "input changed")),
+                ("head and input", "b" * 40, lambda: False, ("observation changed", "head changed")),
+                ("head unreadable", "not-a-sha", lambda: True, ("stopped", "visibility uncertain"))):
+            with self.subTest(name):
+                override, reads = moved(head)
+                result, transport, calls = self.run_stage("sweep", override=override, unchanged=unchanged)
+                self.assertOutcome(result, *expected)
+                self.assertEqual(len(reads), 2)
+                self.assertEqual(history_calls(calls), [])
+                self.assertFalse(any(view.read for view in transport.views.values()))
+
     def test_an_unreadable_pull_for_the_sweep_precheck_stops_only_that_stage(self):
         def status(code, body):
             def override(method, path, request):
