@@ -130,6 +130,53 @@ class NormalizeTest(unittest.TestCase):
         self.assertStops("invalid_event", lambda: tom.graphql_start(graphql_node(), pull_request=186))
 
 
+def observation(*names, **actors):
+    return tuple(start(name, f"2026-01-01T00:00:{i:02d}Z", *actors.get(name, (41898282, "Bot")))
+                 for i, name in enumerate(names, 1))
+
+
+class ObservationTest(unittest.TestCase):
+    def assertStops(self, reason, make):
+        with self.assertRaises(tom.Stop) as caught:
+            make()
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_a_valid_observation_is_returned_unchanged(self):
+        obs = observation("A", "B", "C")
+        self.assertEqual(tom.validate(obs), obs)
+
+    def test_no_starts(self):
+        self.assertStops("no_starts", lambda: tom.validate(()))
+
+    def test_repeated_event_identity(self):
+        obs = observation("A", "B") + (start("A", "2026-01-01T00:00:09Z"),)
+        self.assertStops("repeated_page", lambda: tom.validate(obs))
+
+    def test_untrusted_actors(self):
+        for actor in ((41898283, "Bot"), (41898282, "User"), (None, None), (None, "User"),
+                      (1, "Bot")):
+            with self.subTest(actor=actor):
+                obs = observation("A", "B", B=actor)
+                self.assertStops("untrusted_actor", lambda: tom.validate(obs))
+
+    def test_matching_login_with_another_id_is_untrusted(self):
+        login = {"login": "github-actions[bot]", "id": 7, "type": "Bot"}
+        obs = (tom.rest_start(rest_event(actor=login)),)
+        self.assertStops("untrusted_actor", lambda: tom.validate(obs))
+
+    def test_same_second_or_backwards_is_ambiguous(self):
+        tie = (start("A", "2026-01-01T00:00:01Z"), start("B", "2026-01-01T00:00:01Z"))
+        back = (start("A", "2026-01-01T00:00:02Z"), start("B", "2026-01-01T00:00:01Z"))
+        for obs in (tie, back):
+            with self.subTest(obs=obs):
+                self.assertStops("ambiguous_order", lambda: tom.validate(obs))
+
+    def test_other_values_are_invalid(self):
+        for value in (None, [start()], (start(), None), (HOSTILE,)):
+            with self.subTest(value=value):
+                self.assertStops("invalid_event", lambda: tom.validate(value))
+
+
 class RenderTest(unittest.TestCase):
     def test_classified_lines(self):
         cases = (

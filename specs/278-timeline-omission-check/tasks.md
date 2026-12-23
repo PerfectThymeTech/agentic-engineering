@@ -47,7 +47,7 @@ run without network access or credentials.
   trusted-actor constants (research R4) and tests that pin them. Write tests
   first in `tooling/tests/test_timeline_omission.py`, covering each field
   missing, of the wrong type or holding hostile text.
-- [ ] T003 [US1] In `tooling/ci/timeline_omission.py`, add observation
+- [X] T003 [US1] In `tooling/ci/timeline_omission.py`, add observation
   validation (data-model.md Observation) for `no_starts`, `repeated_page` (a
   repeated event identity), `untrusted_actor` (another account ID, a type
   other than Bot, a matching login with another ID, or a missing actor) and

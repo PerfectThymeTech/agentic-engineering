@@ -162,6 +162,22 @@ def graphql_start(node: object, repository: str = REPOSITORY,
                   node.get("createdAt"))
 
 
+def validate(observation: object) -> tuple[ReviewStart, ...]:
+    """Check one complete read's ordered starts (data-model.md Observation)."""
+    if type(observation) is not tuple or any(type(item) is not ReviewStart for item in observation):
+        raise Stop("invalid_event")
+    if not observation:
+        raise Stop("no_starts")
+    if len({item.event_id for item in observation}) != len(observation):
+        raise Stop("repeated_page")
+    if any((item.actor_id, item.actor_type) != (TRUSTED_ACTOR_ID, TRUSTED_ACTOR_TYPE)
+           for item in observation):
+        raise Stop("untrusted_actor")
+    if any(later.time <= earlier.time for earlier, later in zip(observation, observation[1:])):
+        raise Stop("ambiguous_order")
+    return observation
+
+
 def render(outcome: Outcome) -> str:
     """Return the single output line for an outcome."""
     if type(outcome) is Stopped:
