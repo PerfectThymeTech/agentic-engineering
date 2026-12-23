@@ -977,6 +977,47 @@ class ProofTest(unittest.TestCase):
                     self.assertEqual(classified(document), [("E10", "outstanding", reason)])
                     self.assertNotIn("verdict", report.render(report.load(document))["items"][0]["links"])
 
+    def test_proof_needs_exactly_one_unambiguous_applied_line(self):
+        """E5032965555: a second Applied in line, even after a valid first one, makes the proof ambiguous."""
+        applied = f"Applied in `{FIX}`."
+        checks = f"Evidence: passed at `{HEAD[:12]}`: [checks](https://github.com/octo/repo/actions/runs/7/attempts/1)"
+        extra = {
+            "conflicting line": f"Applied in `{OLD}`.",
+            "repeated line": applied,
+            "indented conflicting line": f"  Applied in `{OLD}`.",
+            "lowercase conflicting line": f"applied in `{OLD}`.",
+            "malformed second line": "Applied in unrelated work.",
+            "indented second evidence line": f"  Evidence: passed at `{HEAD[:12]}`: other",
+        }
+        controls = {"none": "", "prose line": "No further changes.", "mid-line mention": "See the Applied in line."}
+
+        def found(grouped, where, line):
+            document = acknowledged((10,), grouped=grouped)
+            recorded = document["history"]
+            verdict_comment = recorded["threads"][0]["comments"][2]
+            if line:
+                anchor = applied if where == "after the first line" else checks
+                verdict_comment["body"] = verdict_comment["body"].replace(anchor, f"{anchor}\n{line}")
+            if grouped:  # Issue the index over the recorded thread, so only the proof differs.
+                recorded["indexes"] = [record(recorded["threads"])]
+                recorded["timeline"] = [index(body=recorded["indexes"][0]["rendered"]),
+                                        comment(901, f"triage: resolve E10 @{recorded['indexes'][0]['code']}",
+                                                "2026-12-03T00:00:00Z")]
+            return classified(document), report.render(report.load(document))["items"][0]["links"]
+
+        for grouped in (False, True):
+            for where in ("after the first line", "at the end"):
+                for name, line in controls.items():
+                    with self.subTest(grouped=grouped, where=where, control=name):
+                        classes, links = found(grouped, where, line)
+                        self.assertEqual(classes, [("E10", "proven_fix", "matching_proof")])
+                        self.assertIn("verdict", links)
+                for name, line in extra.items():
+                    with self.subTest(grouped=grouped, where=where, case=name):
+                        classes, links = found(grouped, where, line)
+                        self.assertEqual(classes, [("E10", "outstanding", "missing_proof" if grouped else "edit")])
+                        self.assertNotIn("verdict", links)
+
     def test_malformed_later_verdict_blocks_older_proof(self):
         document = acknowledged((10,), grouped=False)
         document["history"]["threads"][0]["comments"].insert(3, verdict(15, at="2026-12-01T99:00:00Z"))
@@ -1882,6 +1923,51 @@ class EffectTest(unittest.TestCase):
                     comment = self.comments(document)[-1]
                     comment["body"] = comment["body"].replace(before, after)
                 self.assertEqual(self.changed(forged)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_published_reply_needs_exactly_one_applied_line(self):
+        """E5032965555: a reply whose valid Applied in line is followed by another confirms nothing."""
+        applied = f"Applied in `{FIX}`."
+        self.assertEqual(self.changed(lambda document: None)[0], self.CONFIRMED)
+        for line in (f"Applied in `{OLD}`.", applied, f"  Applied in `{OLD}`.", f"applied in `{OLD}`."):
+            with self.subTest(line=line):
+                def ambiguous(document):
+                    comment = self.comments(document)[-1]
+                    comment["body"] = comment["body"].replace(applied, f"{applied}\n{line}")
+                self.assertEqual(self.changed(ambiguous)[0], ("E10", "reply", "uncertain", ("observation",)))
+
+    def test_lost_write_with_absent_readback_never_proves_absence(self):
+        """E5032965680: a lost write leaves its result unknown, so an absent readback alone is not absence."""
+        def readings(document):
+            return [(e.kind, e.state, e.blocking, e.missing, "reply" in e.links)
+                    for e in report.effects(report.load(document))]
+
+        def unreplied(*publications):
+            document = interrupted()
+            self.comments(document).pop()
+            document["history"]["publications"] = list(publications)
+            return document
+        absent = {"reply": ("reply", "absent", False, (), False),
+                  "resolution": ("resolution", "absent", False, (), False)}
+        lost = {kind: (kind, "uncertain", True, ("readback",), False) for kind in absent}
+        failed = {kind: receipt(kind, outcome="failure", readback="absent") for kind in absent}
+        # Genuine absence controls: no receipt, or a failed write with an absent readback.
+        self.assertEqual(readings(unreplied()), list(absent.values()))
+        self.assertEqual(readings(unreplied(*failed.values())), list(absent.values()))
+        for kind in absent:
+            others = [failed[other] for other in absent if other != kind]
+            with self.subTest(kind=kind, case="lost write alone"):
+                found = readings(unreplied(receipt(kind, outcome="lost", readback="absent"), *others))
+                self.assertIn(lost[kind], found)
+                self.assertTrue(all(row == absent[row[0]] for row in found if row[0] != kind))
+            with self.subTest(kind=kind, case="beside a failed attempt"):
+                document = unreplied(failed[kind], receipt(kind, run=41, outcome="lost", readback="absent"), *others)
+                document["history"]["runs"].append(dict(document["history"]["runs"][-1], id=41))
+                self.assertIn(lost[kind], readings(document))
+        # A lost write beside another attempt's confirmed reply does not undo that reply.
+        document = interrupted()
+        document["history"]["runs"].append(dict(document["history"]["runs"][-1], id=41))
+        document["history"]["publications"].append(receipt("reply", run=41, outcome="lost", readback="absent"))
+        self.assertEqual(effects(document)[0], self.CONFIRMED)
 
     def test_unreceipted_disposition_with_conflicting_head_is_uncertain(self):
         def unreceipted(document, body):

@@ -784,10 +784,13 @@ def _contains_commit(snapshot: Snapshot, revision: str, fix: str) -> bool:
 def _proof_reference(snapshot: Snapshot, body: str, revision: str) -> tuple[str, tuple[int, int]] | None:
     if not triage_decisions.completed(body, "resolve", revision):
         return None
-    # Only the canonical lines, whole: extra text around a SHA or checks URL proves nothing.
-    commit = re.match(r"Applied in `([0-9a-f]{40})`\.$", body, re.M)
+    # Only the canonical lines, whole and unique: extra text around a SHA or checks URL, or a second
+    # (even indented or lowercase) proof line beside a valid one, makes the proof ambiguous.
+    def proof_lines(label: str) -> list[str]:
+        return [line for line in body.splitlines() if line.lstrip().lower().startswith(label)]
+    applied, lines = proof_lines("applied in"), proof_lines("evidence:")
+    commit = re.fullmatch(r"Applied in `([0-9a-f]{40})`\.", applied[0]) if len(applied) == 1 else None
     server = re.escape(f"https://github.com/{snapshot.pr.repository}/actions/runs/")
-    lines = [line for line in body.splitlines() if line.startswith("Evidence:")]
     evidence = re.fullmatch(rf"Evidence: passed at `{revision[:12]}`: "
                             rf"\[checks\]\({server}([1-9][0-9]*)/attempts/([1-9][0-9]*)\)", lines[0]) \
         if len(lines) == 1 else None
@@ -1126,6 +1129,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         return effect(UNCERTAIN, "transition", seen=count)
     if claimed:
         return effect(UNCERTAIN, "observation", seen=count)
+    if any(r["outcome"] == "lost" for r in receipts):
+        return effect(UNCERTAIN, "readback", seen=count)  # A lost write's result is unknown, never absence.
     return effect(ABSENT, seen=count)
 
 
