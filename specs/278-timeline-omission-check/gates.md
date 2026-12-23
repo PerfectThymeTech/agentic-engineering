@@ -1,13 +1,13 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 8
+analyze: passed
+analyze_passes: 9
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -186,3 +186,6 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated: design revision 6 (P278l Q22: A): Phase 12 covers design revisions 5 and 6; T026 reworded to read the cost before a missing required allowance too and to add the one-request cost-2 control without a usable allowance (GraphQL 200 with errors, non-200 readable body, 200 without errors) and the positive control with neither a usable allowance nor a usable excess cost; T001-T025 and T024 unchanged
 - 2026-12-23 — analyze reset for design revision 6; no approval in force
 - 2026-12-23 — plan and tasks refined before analyze pass 9: plan Every reported cost names a successful response with neither its required allowance nor a usable excess cost as source_unavailable (as contracts/output.md and the code already do); T026's positive controls name failed or successful responses with neither report and an adequate allowance for the successful cost controls; plan=done and tasks=done stay
+- 2026-12-23 — analyze pass 9 at a841ef3 (design revision 6): scan {SIZE}; SIZE story_phases 9 > 4 settled as the verified continuing keep (Q16: B, size.py measure --compare with ["story_phases"] added []); decisions.py: Q16 settled, no reply issues, SIZE dispositioned; FR-009, US2 acceptance 7, edge cases and SC-003 now agree with plan Every reported cost, contracts/output.md, data-model, research R5, quickstart, review checklist and T026; every FR-001–FR-018 mapped to tasks (FR-009 → T023, T025, T026); no constitution conflict; T026 keeps tests first; no evidence direction in tasks.md; checklists: 0 unchecked
+- 2026-12-23 — analyze passed after 9 pass(es); waiting for approval
+- 2026-12-23 — approval question posted (P278m, round 13, Q23) for design revision a841ef3

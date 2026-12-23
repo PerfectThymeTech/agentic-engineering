@@ -1,91 +1,55 @@
 ---
 feature: 278-timeline-omission-check
 gate: analyze
-round: 12
+round: 13
 status: open
-presentation_id: P278l
+presentation_id: P278m
 ---
 
-# Open questions: analyze round 12
+# Implementation approval (round 13)
 
-**P278l** covers design revision 5 at
-[`461f887`](https://github.com/PerfectThymeTech/agentic-engineering/blob/461f88750b2bf1601debb86a96c601b8ad81fc1a/specs/278-timeline-omission-check/plan.md)
-(the plan, research, data model, contracts, quickstart and tasks revised for
-the P278k Q21: A
-[answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042);
-`spec.md` unchanged since `7f75f56`). Analyze pass 8 found one finding that
-needs a human and the settled size advisory. There is no constitution
-conflict, every FR-001–FR-018 maps to tasks (FR-009 → T023, T025, T026), and
-no task records evidence in `tasks.md`.
+**P278m**: analyze pass 9 found no unresolved findings on design revision 6 at
+[`a841ef3`](https://github.com/PerfectThymeTech/agentic-engineering/blob/a841ef309946d50683ff0283e63cb3534aa74e6e/specs/278-timeline-omission-check/spec.md#design-revision-6-analyze-question-2026-12-23).
+It applies P278k Q21: **A** and P278l Q22: **A**: a GraphQL response that
+reports a usable integer `data.rateLimit.cost` (not a boolean) above the
+request's declared charge stops with `rate_reserve`, whatever its status,
+with or without `errors`, and even when it reports no usable allowance. The
+cost is checked after the allowances and before a failure is mapped or a
+missing required allowance stops the run. A failure with neither a usable
+allowance nor a usable cost above the charge still stops with
+`source_unavailable`, and nothing is retried. FR-009, US2 acceptance 7, the
+edge cases and SC-003 now say the same as the plan, research R5, the data
+model, contracts/output.md, the quickstart, the review checklist and T026.
+No risks were accepted. Size: 26 tasks (24 done, 2 open: T026 and T024),
+9 story phases (limit 4), largest phase 5 tasks. The story-phase advisory is
+settled by Q16: **B**, one pull request with #176 checkpoints (one
+`tasks.md` phase per implement session, one commit and push per task).
 
-The agent paused because this decision needs a human. Answer it from any
-device (GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
+The agent paused because this decision needs a human. Answer from any device
+(GitHub web, GitHub Mobile, VS Code, Copilot CLI, or the Copilot app):
 
 - **On the pull request**, add one comment that starts with `@copilot`, for
-  example: `@copilot P278l Q22: A`. Copy the presentation ID P278l.
+  example: `@copilot P278m Q23: A` or `@copilot approve`. Keep the
+  presentation ID.
 - **In a live agent session**, answer in chat when the agent asks.
 
-`Q22: yes` or `Q22: recommended` accepts the recommendation. A short answer
-allows ten words. I1 is HIGH, so it can't be accepted as a known risk.
-
-Nothing here approves implementation, changes the workflow, dispatches it,
-authorizes a hosted read or the use of a hosted result, lifts the FR-010
-block (Q13: B), decides a review thread or amends the
+Approval starts implementation of T026 and T024 only: the tests-first reader
+repair for every reported cost, including the one-request cost-2 control
+without an allowance (Phase 12), and the rerun of the offline checks
+(Phase 13). It doesn't change the workflow, dispatch it, authorize a hosted
+read or the use of a hosted result, lift the FR-010 block (Q13: B), decide
+any review thread or amend the
 [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
-Implementation approval is asked separately after a clean pass.
 
 ### Analysis scan
 
 ```json
-{"revision": "461f887", "pass": 8, "finding_ids": ["SIZE", "I1"]}
+{"revision": "a841ef3", "pass": 9, "finding_ids": ["SIZE"]}
 ```
 
 ## Ready
 
-## Q22: Cost above the charge on a failure without a usable allowance
-
-**Question:** How should a failed GraphQL response stop when it reports a usable cost above the declared charge but no usable allowance? (FR-009, I1, HIGH)
-
-Why it matters: the spec and the revised plan give different stop reasons
-for this response, so T026 can't test it against one rule.
-
-**Recommended:** Option A: Q21: A asked for *any* usable reported cost above
-the charge to stop with `rate_reserve`, and that is the more cautious result,
-as Q19: B chose for allowances.
-
-| Option | Description |
-| --- | --- |
-| A | Amend the spec: FR-009 adds that a GraphQL response reporting a usable integer cost above the request's declared charge stops with `rate_reserve`, whatever its status and with or without `errors`, even without a usable allowance; its last sentence becomes "A failure without any usable reported allowance and without a usable cost above the charge stops with `source_unavailable`". The US2 edge case and SC-003 say the same. T026 adds a test: a failed response with cost 2 and no usable allowance stops with `rate_reserve` after 1 request. A spec change reopens clarify, so a fresh clarify scan, the plan and tasks check and a new analyze pass come before approval. |
-| B | Keep the spec and narrow the plan: in *Budget* → *Every reported cost* and the `rate_reserve` and `source_unavailable` rows of contracts/output.md, a failed response's cost is checked only when the response also reports a usable GraphQL allowance; without one it stops with `source_unavailable`, as FR-009 says. T026 adds that case as a positive control. Plan-level only: tasks, analyze and approval reopen. This departs from "any usable reported cost" in Q21: A for this one case. |
-| Short | Your own resolution (10 words or fewer) |
-
-Depends on: none. Covers: finding I1 (HIGH, pass 8):
-[spec.md FR-009](https://github.com/PerfectThymeTech/agentic-engineering/blob/461f88750b2bf1601debb86a96c601b8ad81fc1a/specs/278-timeline-omission-check/spec.md#L398-L401),
-[plan *Every reported cost*](https://github.com/PerfectThymeTech/agentic-engineering/blob/461f88750b2bf1601debb86a96c601b8ad81fc1a/specs/278-timeline-omission-check/plan.md#L244-L255),
-[contracts/output.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/461f88750b2bf1601debb86a96c601b8ad81fc1a/specs/278-timeline-omission-check/contracts/output.md)
-(`rate_reserve` and `source_unavailable` rows),
-[T026](https://github.com/PerfectThymeTech/agentic-engineering/blob/461f88750b2bf1601debb86a96c601b8ad81fc1a/specs/278-timeline-omission-check/tasks.md#L340-L362).
-
-Scope, premises and consequences:
-
-- **The conflict (I1, Inconsistency).** FR-009 ends: "A failure without any
-  usable reported allowance stops with `source_unavailable`." The plan's
-  *Every reported cost* (design revision 5) says a usable cost above the
-  declared charge stops with `rate_reserve` on any failed GraphQL response,
-  and the revised `source_unavailable` row in contracts/output.md follows the
-  plan. For a failed response with, for example, `data.rateLimit` =
-  `{"cost": 2}` and no usable `remaining` or `limit`, the spec says
-  `source_unavailable` and the plan says `rate_reserve`. T026 doesn't test
-  this case.
-- **Not affected:** a failure that reports a usable allowance (above or
-  below the reserve), a failure without a usable cost, and every successful
-  response. Their stop reasons are the same under A and B.
-- **P278k Q21: A** covered a response with errors or a non-200 status that
-  reports an adequate allowance; it didn't consider a response without a
-  usable allowance, so it doesn't decide this case.
-- Either way, nothing is retried, no request follows the stop, the workflow
-  isn't changed or dispatched, and implementation waits for a separate
-  approval.
+None besides Q23.
 
 ## Blocked
 
@@ -93,23 +57,37 @@ None.
 
 ## Settled
 
-- Q16 (delivery size): **B**, keep one PR with #176 checkpoints. Answered by
-  @marvinbuss ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544))
-  to P278f at `799b3ae`. Covers: finding SIZE (MEDIUM, pass 8). Pass 8
-  measures 26 tasks, 9 story phases (limit 4) and a largest phase of 5
-  tasks (Phase 3, `tasks.md` line 74); `size.py measure --compare` against
-  the answered `["story_phases"]` adds no limit, so this is the verified
-  continuing keep. Not a size reduction, a risk acceptance or
-  implementation approval.
+- SIZE (story phases 9 > 4, MEDIUM, pass 9): settled by Q16: **B**
+  ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544)),
+  verified again at `a841ef3`: `size.py measure --compare` with the
+  answered limits `["story_phases"]` adds none. Not a size reduction, a
+  risk acceptance or implementation approval.
+- Q22 (cost above the charge on a failure without a usable allowance):
+  **A**, answered by @marvinbuss
+  ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009298972))
+  to P278l, frozen at
+  [`befd5ec`](https://github.com/PerfectThymeTech/agentic-engineering/blob/befd5ec3bb3057f8735f023028434bb2989bba05/specs/278-timeline-omission-check/questions.md).
+  Applied as design revision 6 in `4744eb1` (spec), `9c17a0d` (plan and
+  design), `aa63c61` and `a841ef3` (tasks and plan controls). Covers
+  finding I1 (HIGH, pass 8), which pass 9 no longer finds.
 - Q21 (GraphQL cost on a failed response): **A**, answered by @marvinbuss
   ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042))
-  to the implement question P278k, frozen at
+  to P278k, frozen at
   [`b32edf1`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b32edf100835e37dd2f8a16d49a2ed929f812220/specs/278-timeline-omission-check/questions.md).
-  Applied as design revision 5 in `dc23412` and `461f887`.
-- Q20 (approval, P278j, frozen at
-  [`2357107`](https://github.com/PerfectThymeTech/agentic-engineering/blob/2357107891e66676c1e6afed3bebd0a49f109ef7/specs/278-timeline-omission-check/questions.md))
-  approved design `7f75f56` for T025 and T024 only. It doesn't carry over to
-  design revision 5.
+  Applied as design revision 5.
+- Q20 (approval, P278j) approved design `7f75f56` for T025 and T024 only.
+  It doesn't carry over to design revision 6.
 - Earlier decisions (P278a–P278i: Q1–Q19) are recorded in the spec's
   *Clarifications*, the [ledger](gates.md) and their frozen
   `questions.md` versions linked there.
+
+## Q23: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation?
+
+Why it matters: implementation starts automatically once you approve.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
