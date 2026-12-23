@@ -140,6 +140,14 @@ class Stop(Exception):
         self.actor = actor
 
 
+class Rejected(Stop):
+    """The host's own refusal of a base integration, with only the progress it verified before that merge."""
+
+    def __init__(self, reason, progress):
+        super().__init__(reason)
+        self.progress = progress
+
+
 def require(condition, reason, actor="maintainer"):
     if not condition:
         raise Stop(reason, actor)
@@ -517,19 +525,27 @@ def verify_transitions(github, evidence, rules, host):
         require(records == observed, INTRODUCING)
 
 
-def integrated(feature, sha, parents, base):
-    """Whether a first-parent merge is the exact clean merge of a base commit that leaves the feature unchanged."""
-    return (len(parents) == 2 and git("merge-base", parents[1], base) == parents[1]
-            and not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", parents[0], sha, "--", str(feature))
-            and ordinary.exact_merge(sha, *parents))
+def rejection(feature, sha, parents, base):
+    """The host's own reason to refuse a first-parent merge, or None for the exact clean merge of a base commit
+    that leaves the feature unchanged."""
+    if not (len(parents) == 2 and git("merge-base", parents[1], base) == parents[1]
+            and not git("diff", "--no-ext-diff", "--no-textconv", "--name-only", parents[0], sha, "--", str(feature))):
+        return "Reconcile a merge outside the observed base history"
+    expected = ordinary.merged_tree(*parents)
+    if expected is None:
+        return "Await maintainer reconciliation of the conflicted base integration"
+    if ordinary.parents(sha) != parents or git("rev-parse", sha + "^{tree}") != expected:
+        return "Reconcile a base integration that differs from its clean merge"
+    return None
 
 
 def host_progress(feature, evidence, prefix=False):
     """Split tasks ticked at the PR head by host-verified validation of the commit that introduced each tick.
 
-    With prefix, stop before the first merge the host itself can't accept as a base integration, so a
-    refused integration keeps only the tasks ticked before it. Return None if the host can't establish
-    either, so a caller never falls back to supplied claims.
+    Every merge must be the host's own accepted base integration; the walk stops before the first one it
+    refuses, so only the tasks ticked before it can count. With prefix, return that prefix; otherwise raise
+    Rejected with it, whatever the installed check reports. Return None if the host can't establish either,
+    so a caller never falls back to supplied claims.
     """
     action = evidence["action"]
     try:
@@ -537,10 +553,12 @@ def host_progress(feature, evidence, prefix=False):
         rows = git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
                    f"{transition}..{head}").splitlines()
         require(len(rows) <= 256, "Reconcile complete approval and launch history")
-        ticked, introduced = set(), {}
+        ticked, introduced, refused = set(), {}, None
         for sha, *parents in ([transition], *(row.split() for row in rows)):
-            if prefix and len(parents) > 1 and not integrated(feature, sha, parents, action["base"]["sha"]):
-                break
+            if len(parents) > 1:
+                refused = rejection(feature, sha, parents, action["base"]["sha"])
+                if refused:
+                    break
             states = ordinary.tasks(task_text(sha, feature))
             current = {task for task, (_, done) in states.items() if done}
             if sha != transition:
@@ -555,9 +573,11 @@ def host_progress(feature, evidence, prefix=False):
                 proven = (len(records) == 1 and records[0].get("result") == "success"
                           and ordinary.tested(records[0].get("validation"), introduced[task], action["base"]["sha"]))
                 result["confirmed" if proven else "unproven"].append(task)
-        return result
     except (Stop, ordinary.Stop, *INCOMPLETE):
         return None
+    if refused and not prefix:
+        raise Rejected(refused, result)
+    return result
 
 
 def credit(report, claims, progress):
@@ -868,7 +888,15 @@ def check(feature, host, event, task, report):
     child = installed(feature, host, task, evidence)
     if child.returncode != 0:
         raise keep_prefix(feature, evidence, child, event, report)
-    progress = host_progress(feature, evidence)
+    try:
+        progress = host_progress(feature, evidence)
+    except Rejected as refused:
+        # Even a successful installed check can't pass a merge the host refuses: keep only the prefix both verify.
+        with contextlib.suppress(ValueError):
+            claims = json.loads(child.stdout)
+            if isinstance(claims, dict) and claims.get("event") == event:
+                credit(report, claims, refused.progress)
+        raise
     claims = json.loads(child.stdout)
     current = task_text(action["head"]["sha"], feature)
     confirmed = re.findall(r"^\s*- \[[xX]\] (T[0-9]+)\b", current, re.M)

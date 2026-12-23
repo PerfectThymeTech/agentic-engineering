@@ -944,6 +944,68 @@ class OrdinaryResumeTest(unittest.TestCase):
                 # The drift refusal keeps an empty action scope and never credits the later tick.
                 self.assertEqual([], result["scope"])
 
+    def test_host_verifies_every_base_integration_after_a_successful_child(self):
+        tips = self.tips
+
+        def integrate(change, tick):
+            self.prepare("- [ ] T003 Third\n")
+            self.evidence["session"]["scope"] = ["T002", "T003"]
+            if change is None:
+                self.integrate("first.txt", "base result\n", resolve="both results\n")
+            else:
+                clean = self.integrate("later.txt", "later\n")
+                if change:
+                    self.forge_integration(clean, change)
+            if tick:
+                self.finish_task(2)
+            # What an installed check that skipped the integration rule would claim: success on every tick.
+            ticked = ["T001", "T002"] if tick else ["T001"]
+            remaining = [task for task in ("T002", "T003") if task not in ticked]
+            child = json.loads(self.resume(self.evidence).stdout)
+            return dict(child, result="consistent", actor="agent", reason="Ordinary checks agree", confirmed=ticked,
+                        unproven=[], task=remaining[0], scope=remaining, pending=[], unfinished=False)
+
+        def succeed(claims):
+            with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                    [], 0, json.dumps(claims), "")):
+                return self.host_resume(self.published_reads(), self.published_reads())[0]
+
+        def progress(prefix):
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                return ordinary_host.host_progress(FEATURE, self.evidence, prefix=prefix)
+
+        cases = self.rejected_integrations()
+        for tick in (True, False):
+            # Clean control, with and without a later tick: every merge is the exact clean base integration.
+            with self.subTest(case="clean", tick=tick):
+                claims = integrate(False, tick)
+                for result in (self.host_resume(self.published_reads(), self.published_reads())[0], succeed(claims)):
+                    self.assertEqual(("consistent", claims["task"], claims["scope"]),
+                                     (result["result"], result["task"], result["scope"]), result)
+                    self.assert_facts(result, **tips(), confirmed=claims["confirmed"], unproven=[], pending=[])
+            for case in ("extra", "conflict"):
+                change, reason = cases[case]
+                with self.subTest(case=case, tick=tick):
+                    claims = integrate(change, tick)
+                    # The host's own history ends at the rejected integration on every path, not only on refusal.
+                    with self.assertRaises(ordinary_host.Rejected) as refused:
+                        progress(False)
+                    self.assertEqual((reason, dict(confirmed=["T001"], unproven=[])),
+                                     (str(refused.exception), refused.exception.progress))
+                    self.assertEqual(dict(confirmed=["T001"], unproven=[]), progress(True))
+                    result = succeed(claims)
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", reason, []), (result["actor"], result["reason"], result["scope"]))
+                    # Only the prefix both checks verify is kept; a claimed later tick leaves nothing creditable.
+                    verdict = {} if tick else dict(confirmed=["T001"], unproven=[])
+                    self.assert_facts(result, **tips(), **verdict, pending=[])
+                    with patch.object(ordinary_host.ordinary, "merged_tree", side_effect=subprocess.CalledProcessError(
+                            128, "git")):
+                        result = succeed(claims)
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
+                    self.assert_facts(result, **tips(), pending=[])
+
     def test_host_progress_requires_a_successful_transition(self):
         self.prepare("- [ ] T003 Third\n")
         self.evidence["session"]["scope"] = ["T002", "T003"]
