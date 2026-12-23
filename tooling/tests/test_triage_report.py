@@ -1012,9 +1012,33 @@ class GroupSelectionTest(unittest.TestCase):
                 self.assertEqual(result["effects"], [])
                 [row] = result["items"]
                 self.assertEqual((row["state"], row["reason"], row["revision"]),
-                                 ("reconfirmation_required", reason, None))
+                                 ("reconfirmation_required", reason, HEAD if reason == "invalid_selection" else None))
                 source = "https://github.com/octo/repo/pull/14#issuecomment-901"
                 self.assertEqual(row["links"].get("instruction"), source if link else None)
+
+    def test_wrong_code_response_shows_its_known_revision_for_its_named_targets_only(self):
+        """E5038046690: display only, so no proof, effects or credit; an unparseable response or an ambiguous
+        head shows nothing."""
+        threads = [thread(10), thread(30)]
+        wrong = "triage: resolve E10 @ffffffffffff"
+        ambiguous = self.group(wrong, threads=threads)
+        ambiguous["history"]["commits"].append({"sha": "e" * 40, "pushed_at": "2026-12-03T00:00:00Z"})
+        for name, document, shown in (
+            ("one target", self.group(wrong, threads=threads), {"E10": HEAD}),
+            ("two targets", self.group("triage: resolve E10 E30 @ffffffffffff", threads=threads),
+             {"E10": HEAD, "E30": HEAD}),
+            ("unparseable", self.group("triage: resolve E10 @fff", threads=threads), {"E10": None}),
+            ("ambiguous head", ambiguous, {"E10": None}),
+        ):
+            with self.subTest(name):
+                loaded = report.load(document)
+                expected = [(entry, None, "reconfirmation_required", "invalid_selection", revision)
+                            for entry, revision in shown.items()]
+                self.assertEqual([(s.entry, s.instruction, s.state, s.reason, s.display_revision)
+                                  for s in report.select(loaded)], expected)
+                self.assertEqual([(c.entry, None, c.state, c.reason, c.revision) for c in report.classify(loaded)],
+                                 expected)
+                self.assertEqual(report.effects(loaded), [])
 
 
 class ProofTest(unittest.TestCase):
@@ -1450,6 +1474,54 @@ class ProofTest(unittest.TestCase):
         for moved in (False, True):
             self.assertEqual(reading(controls["other run"], moved),
                              [("reply", "confirmed", []), ("resolution", "absent", [])])
+
+    def test_a_job_or_run_record_without_a_valid_run_identity_blocks_proof(self):
+        """E5038246966: a record whose run identity is missing or malformed could belong to the cited run, so
+        the job set or run history can't be shown complete, current and historical; a record with a valid
+        other run identity, or a valid distinct attempt, stays separate."""
+        def reading(change, moved=False):
+            document = interrupted()
+            change(document["history"])
+            if moved:
+                document["head"] = "e" * 40
+                document["history"]["commits"].append({"sha": "e" * 40, "pushed_at": "2026-12-04T00:00:00Z"})
+            return [(e["kind"], e["state"], e["missing"]) for e in report.render(report.load(document))["effects"]]
+
+        job = {"attempt": 1, "conclusion": "failure", "checkout": "head", "tested": HEAD}
+        run = {"attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "status": "completed",
+               "conclusion": "failure"}
+        cases = {}
+        for value in (True, 7.0, "7", 0, -1, None, "omitted"):
+            cases[f"job run {value!r}"] = (
+                (lambda h: h["jobs"].append(dict(job))) if value == "omitted"
+                else (lambda h, v=value: h["jobs"].append(dict(job, run=v))),
+                [("reply", "uncertain", ["observation"]), ("resolution", "absent", [])])
+            cases[f"run id {value!r}"] = (
+                (lambda h: h["runs"].append(dict(run))) if value == "omitted"
+                else (lambda h, v=value: h["runs"].append(dict(run, id=v))),
+                # The same record could also be the publishing triage run, so the receipt is void too.
+                [("reply", "uncertain", ["receipt"]), ("resolution", "uncertain", ["receipt"])])
+        for name, (change, effects) in cases.items():
+            with self.subTest(name):
+                document = six()
+                change(document["history"])
+                self.assertEqual(classified(document), [(f"E{r}", "outstanding", "missing_proof") for r in ROOTS])
+                for moved in (False, True):
+                    self.assertEqual(reading(change, moved), effects)
+        # Controls: records of a positively identified other run stay separate; a duplicate cited attempt blocks.
+        controls = {"other job run": (lambda h: h["jobs"].append(dict(job, run=8)), "proven_fix"),
+                    "other run id": (lambda h: h["runs"].append(dict(run, id=8)), "proven_fix"),
+                    "duplicate cited attempt": (lambda h: h["runs"].append(dict(run, id=7)), "outstanding")}
+        for name, (change, state) in controls.items():
+            with self.subTest(name):
+                document = six(grouped=False)
+                change(document["history"])
+                self.assertEqual([r[:2] for r in classified(document)], [(f"E{r}", state) for r in ROOTS])
+        for name in ("other job run", "other run id"):
+            for moved in (False, True):
+                with self.subTest(name, moved=moved):
+                    self.assertEqual(reading(controls[name][0], moved),
+                                     [("reply", "confirmed", []), ("resolution", "absent", [])])
 
     def test_dismissals_need_an_explicit_reason(self):
         threads = [thread(10, person(20, "triage: reject -- duplicate of E30", "2026-12-03T00:00:00Z")),
@@ -3302,6 +3374,28 @@ class EffectReportTest(unittest.TestCase):
                 self.assertEqual(build(dict(run, attempt=2), moved),
                                  [("reply", "uncertain", ["attempt"], not moved), absent])
 
+    def test_run_record_without_a_valid_run_id_voids_the_receipt(self):
+        """E5038247060: a run record whose ID is missing or malformed could be the receipt's run, so the
+        receipt no longer identifies its publisher, current and after a head move; a run with a valid other ID
+        stays separate."""
+        def build(record, moved):
+            document = interrupted()
+            document["history"]["runs"].append(record)
+            return [(e["kind"], e["state"], e["missing"], e["current"])
+                    for e in (self.moved(document) if moved else report.render(report.load(document)))["effects"]]
+
+        run = {"attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH,
+               "status": "completed", "conclusion": "failure"}
+        for moved in (False, True):
+            for value in (True, float(RUN), str(RUN), 0, -1, None, "omitted"):
+                record = dict(run) if value == "omitted" else dict(run, id=value)
+                with self.subTest(id=value, moved=moved):
+                    self.assertEqual(build(record, moved), [("reply", "uncertain", ["receipt"], not moved),
+                                                            ("resolution", "uncertain", ["receipt"], not moved)])
+            with self.subTest("other run", moved=moved):
+                self.assertEqual(build(dict(run, id=99), moved), [("reply", "confirmed", [], not moved),
+                                                                  ("resolution", "absent", [], not moved)])
+
     def test_effect_without_an_identifiable_response_misses_its_source(self):
         """E5037755373: a receipt or transition whose response can't be identified names the missing source,
         never unavailable history or a bad receipt; an identifiable response still misses history."""
@@ -3503,6 +3597,24 @@ class TimelineMetadataTest(unittest.TestCase):
                                  ("E10", "reconfirmation_required", "unclear_claim"))
                 # Without a recorded `minimized` the response is not linked; the verified thread still is.
                 self.assertEqual(row["links"], {"thread": "https://github.com/octo/repo/pull/14#discussion_r10"})
+
+    def test_claim_conflict_counts_only_attempts_no_older_than_the_claimed_response(self):
+        """E5038046704: an attempt between issuance and the claimed response never superseded the claim."""
+        command = f"triage: resolve E10 @{CODE}"
+        for moment, reason in (("2026-12-02T12:00:00Z", None), ("2026-12-03T00:00:00Z", "unclear_claim"),
+                               ("2026-12-03T01:00:00Z", "unclear_claim")):
+            for body in ("triage: reject E10 @ffffffffffff -- no", command):
+                with self.subTest(moment=moment, body=body):
+                    document = GroupSelectionTest().group(command, comment(902, body, moment), claim=901)
+                    del document["history"]["timeline"][-1]["minimized"]
+                    loaded = report.load(document)
+                    result = report.render(loaded)
+                    self.assertTimelineGap(loaded, result)
+                    [row] = [row for row in result["items"] if row["kind"] == "thread"]
+                    self.assertEqual((row["entry"], row["state"], row["reason"]),
+                                     ("E10", "reconfirmation_required", reason) if reason
+                                     else ("E10", "incomplete", "history_gap"))
+                    self.assertEqual(result["effects"], [])
 
 
 class CommandTest(unittest.TestCase):

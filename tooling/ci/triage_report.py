@@ -541,13 +541,18 @@ def _public(snapshot: Snapshot, source: int) -> bool:
     return len(events) == 1 and events[0].get("minimized") is False
 
 
-def _claim_conflict(snapshot: Snapshot, attempts: list[dict], claim: int, issued: str, updated: str) -> bool:
-    """A bound claim conflicts with any newer authorized response that isn't the claim (Q17)."""
+def _claim_conflict(snapshot: Snapshot, attempts: list[dict], claim: int, updated: str) -> bool:
+    """A bound claim conflicts with any authorized response that isn't the claim and is no older than the
+    claimed response (Q17); an attempt between issuance and the claim never superseded it."""
+    responses = _timeline_comments(snapshot, claim)
+    claimed = _time(responses[0].get("created_at")) if len(responses) == 1 else ""
+    if not claimed:
+        return True  # Without the claimed response's time, no attempt can be ordered against it.
     for event in attempts:
         created = _time(event.get("created_at"))
         user = event.get("user") if isinstance(event.get("user"), dict) else {}
         login = user.get("login")
-        if (created and created > issued and user.get("type") == "User" and isinstance(login, str)
+        if (created and created >= claimed and user.get("type") == "User" and isinstance(login, str)
                 and decides(snapshot, login) and (_number(event.get("id")) != claim or created > updated)):
             return True
     return False
@@ -642,7 +647,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
     def everyone(state: str, reason: str, response: dict | None = None, shown: bool = False) -> list[Selection]:
         if response is None and len(attempts) == 1 and not unread:
             response = attempts[0]
-        # Display only: a changed response's recorded revision, on the targets it names, binds nothing.
+        # Display only: a changed or wrong-code response's recorded revision, on the targets it names, binds nothing.
         revision = revision_at(snapshot, response["created_at"]) if shown and response else None
         displayed = _named(response["body"]) if revision else ()
         source = None
@@ -669,7 +674,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
     claim, issued = record["claim"], record["issued"]
     if not snapshot.covered("timeline") or not snapshot.covered("indexes"):
         # A conflicting bound claim still needs reconfirmation; the gap is reported as its own row.
-        if claim is not None and _claim_conflict(snapshot, attempts, claim, issued, index["updated_at"]):
+        if claim is not None and _claim_conflict(snapshot, attempts, claim, index["updated_at"]):
             return everyone(RECONFIRM, UNCLEAR)
         return everyone(INCOMPLETE, GAP)
     if any(not _time(event.get("created_at")) for event in unread):
@@ -710,8 +715,11 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
             or latest.get("last_edited_at")):
         return everyone(RECONFIRM, STALE, latest, shown=True)
     winner = triage_decisions.parse(latest)
-    if not winner or winner.code != record["code"]:
+    if not winner:
         return everyone(RECONFIRM, INVALID, latest)
+    if winner.code != record["code"]:
+        # Display only: the uniquely identified response's recorded revision, on the targets it names.
+        return everyone(RECONFIRM, INVALID, latest, shown=True)
     reused = [e for e in attempts if e is not latest and (parsed := triage_decisions.parse(e))
               and parsed.code == winner.code and decides(snapshot, parsed.login) is not False]
     selectable = {e.get("key") for e in record["entries"] if isinstance(e, dict) and e.get("decision") == ""}
@@ -846,6 +854,14 @@ def _disputed(snapshot: Snapshot, comment: dict) -> bool:
     return len(holders) > 1 or any(c != comment for copies in holders for c in copies)
 
 
+def _of_run(records: tuple[dict, ...], field: str, run: int) -> list[dict] | None:
+    """The records of one run, or None when any record's run identity is missing or malformed: that record
+    could belong to this run. A record with a valid other run ID belongs to that run and stays separate."""
+    if any(not _number(record.get(field)) for record in records):
+        return None
+    return [record for record in records if record[field] == run]
+
+
 def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | None:
     """A trusted, unedited triage verdict in the same thread, after its escalation and before the
     instruction, naming a landed commit and a successful latest run attempt at the instruction's revision.
@@ -879,16 +895,18 @@ def proof(snapshot: Snapshot, entry: str, instruction: Instruction) -> Proof | N
     if not reference or not _contains_commit(snapshot, instruction.revision, reference[0]):
         return None
     commit, (run, attempt) = reference
-    attempts = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run]
-    current = [r for r in attempts if _number(r.get("attempt")) == attempt]
-    if (len(current) != 1 or any(not _number(r.get("attempt")) or r["attempt"] > attempt for r in attempts)
+    attempts = _of_run(snapshot.history["runs"], "id", run)
+    current = [r for r in attempts or () if _number(r.get("attempt")) == attempt]
+    if (attempts is None or len(current) != 1 or any(not _number(r.get("attempt")) or r["attempt"] > attempt for r in attempts)
             or current[0].get("head_sha") != instruction.revision
             or current[0].get("ref") != f"refs/heads/{snapshot.pr.branch}"
             or current[0].get("status") != "completed" or current[0].get("conclusion") != "success"):
         return None
     # Every job of the cited run needs a valid attempt no later than the cited one, so a malformed or newer
     # record never disappears from the job set; earlier attempts stay their own evidence.
-    recorded = [j for j in snapshot.history["jobs"] if _number(j.get("run")) == run]
+    recorded = _of_run(snapshot.history["jobs"], "run", run)
+    if recorded is None:
+        return None
     jobs = [j for j in recorded if _number(j.get("attempt")) == attempt]
     if (not jobs or any(not _number(j.get("attempt")) or j["attempt"] > attempt for j in recorded)
             or any(j.get("conclusion") != "success" or j.get("checkout") != "head"
@@ -1086,10 +1104,11 @@ def _receipt(snapshot: Snapshot, receipt: dict, instruction: Instruction | None,
     """A receipt belongs to its instruction only if every recorded field matches the original records,
     including a triage workflow run on this PR's branch; a shared SHA alone never identifies the publisher."""
     run, attempt = _number(receipt.get("run")), _number(receipt.get("attempt"))
-    # A record of the same run without a valid attempt could be this attempt: the run history is ambiguous.
-    recorded = [r for r in snapshot.history["runs"] if _number(r.get("id")) == run]
-    runs = [r for r in recorded if _number(r.get("attempt")) == attempt]
-    return bool(instruction and thread and run and attempt and len(runs) == 1
+    # A record of the same run without a valid attempt could be this attempt, and so could a record without a
+    # valid run ID: either way the run history is ambiguous.
+    recorded = _of_run(snapshot.history["runs"], "id", run)
+    runs = [r for r in recorded or () if _number(r.get("attempt")) == attempt]
+    return bool(instruction and thread and run and attempt and recorded is not None and len(runs) == 1
                 and all(_number(r.get("attempt")) for r in recorded)
                 and receipt.get("thread") == thread.get("id") and receipt.get("revision") == instruction.revision
                 and runs[0].get("head_sha") == instruction.revision
