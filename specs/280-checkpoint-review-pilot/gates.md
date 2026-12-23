@@ -1,7 +1,7 @@
 ---
 feature: 280-checkpoint-review-pilot
 issue: 280
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -47,3 +47,4 @@ on the human's behalf.
 - 2026-12-23 — plan created or updated
 - 2026-12-23 — tasks created or updated
 - 2026-12-23 — analyze passed after 1 pass(es); waiting for approval
+- 2026-12-23 — approved for implementation by @marvinbuss (live session answer, design revision 0fe7c352c65a72e33c3af6533f1c666e2e14401c)
