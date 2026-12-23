@@ -113,8 +113,8 @@ and from how this repository already uses those APIs.
     transport returns the headers with a body cut at `MAX_BODY + 1` bytes and
     reads HTTP error bodies the same way. Any one below 50% stops with
     `rate_reserve`; the most cautious becomes the last known allowance. A
-    failure without any usable reported allowance stops with
-    `source_unavailable`.
+    failure without any usable reported allowance and without a usable
+    GraphQL cost above the declared charge stops with `source_unavailable`.
   - Every reported cost (design revision 5,
     [P278k Q21: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009013042)):
     a readable GraphQL body can report `data.rateLimit.cost` with `errors`
@@ -124,7 +124,12 @@ and from how this repository already uses those APIs.
     without exception. A missing or unusable cost on a failed response
     leaves it `source_unavailable`; on a successful response a cost that
     isn't an integer from 0 to the declared charge still stops with
-    `rate_reserve`.
+    `rate_reserve`. Design revision 6
+    ([P278l Q22: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-8009298972))
+    puts the rule in FR-009 and applies it even when the response reports
+    no usable allowance, a successful response missing its `rateLimit`
+    allowance included: the cost is read before a failure is mapped or a
+    missing required allowance stops the run.
   - The baselines come from one `GET /rate_limit` before the authorization.
     It reports `resources.core` and `resources.graphql`, and GitHub doesn't
     charge it against the REST allowance. It counts toward the 60 requests in
@@ -152,6 +157,9 @@ and from how this repository already uses those APIs.
     response that reports a usable cost above the declared charge would stop
     with `source_unavailable`, against the contract's `rate_reserve` row,
     and `rate_reserve` is the more cautious result.
+  - Checking a failed response's cost only when it also reports a usable
+    allowance (option B of P278l). Rejected by Q22: A: Q21: A asked for any
+    usable reported cost above the charge to stop with `rate_reserve`.
   - Keeping only the last of several reports for one API. Rejected: when
     the headers and the body disagree, the higher one could let the next
     request spend the reserve; the most cautious one can't.

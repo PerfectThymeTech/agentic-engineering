@@ -62,7 +62,10 @@ becomes the last known allowance (design revision 4). A usable (integer)
 GraphQL `data.rateLimit.cost` above the declared charge in a readable body
 refuses with `rate_reserve` whatever the status, with or without `errors`,
 before a failure is reported; a missing or unusable cost on a failed
-response leaves it `source_unavailable` (design revision 5). States: `open → refused(<limit>)`. A refusal is final for
+response leaves it `source_unavailable` (design revision 5). The cost
+refuses even when the response reports no usable allowance (design
+revision 6, FR-009); a failure with neither a usable allowance nor such a
+cost is `source_unavailable`. States: `open → refused(<limit>)`. A refusal is final for
 the run.
 
 ## Outcome

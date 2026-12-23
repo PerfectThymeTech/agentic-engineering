@@ -28,8 +28,9 @@ Expected results:
 | Last response below the reserve (US2-7) | `stopped=rate_reserve` |
 | Response below the reserve in headers or body, any status: REST error, REST body too large, baseline with an invalid body, GraphQL with `errors` or an unreadable body, GraphQL headers below with `rateLimit` above (US2-7) | `stopped=rate_reserve`, with no further request |
 | Two reports for one API, the lower one just at the reserve | the next request of that API is refused with `stopped=rate_reserve` and never sent |
-| Failed response without any usable reported allowance | `stopped=source_unavailable` |
+| Failed response without any usable reported allowance and without a usable GraphQL cost above the charge | `stopped=source_unavailable` |
 | GraphQL cost above the declared charge with `errors` or a non-200 status, the allowance adequate | `stopped=rate_reserve`, with no further request |
+| GraphQL cost 2 without any usable allowance, with `errors`, with a non-200 status or as a 200 without `errors` (US2-7) | `stopped=rate_reserve` after 1 request |
 | GraphQL failure whose cost is missing, not an integer or within the charge, the allowance adequate | `stopped=source_unavailable` |
 | Each limit reached (US2-4) | `stopped=page_limit`, `request_limit`, `time_limit` or `rate_reserve` |
 | Attempt 2 (US2-5) | `stopped=not_first_attempt`, with zero history requests |

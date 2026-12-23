@@ -45,10 +45,12 @@ items. The author of the check doesn't tick them.
   the status and even when the body is unreadable or too large: below the
   reserve stops with `rate_reserve` and no further request, and the most
   cautious report becomes the last known allowance; without any usable
-  reported allowance the stop is `source_unavailable`.
+  reported allowance and without a usable GraphQL cost above the declared
+  charge the stop is `source_unavailable`.
 - [ ] A usable (integer) GraphQL cost above the declared charge stops with
   `rate_reserve` and no further request, whatever the status and with or
-  without `errors`, before a source failure. A missing or unusable cost
+  without `errors`, before a source failure, even when the response
+  reports no usable allowance (FR-009). A missing or unusable cost
   leaves a failed response `source_unavailable`, and a successful response
   whose cost isn't an integer from 0 to the declared charge stops with
   `rate_reserve`.

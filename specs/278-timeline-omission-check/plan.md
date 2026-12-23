@@ -49,6 +49,19 @@ doesn't mention the cost. The implementation from design `7f75f56` stays on
 the branch; the reader repair is one offline change, made only after this
 design is approved again. The FR-010 block and the workflow are unchanged.
 
+**Design revision 6** (2026-12-23) follows the answer to P278l
+([Q22: A](spec.md#design-revision-6-analyze-question-2026-12-23)): the
+spec now states the cost rule. FR-009, US2 acceptance 7, the edge cases and
+SC-003 say that a usable GraphQL cost above the declared charge stops with
+`rate_reserve` whatever the response's status, with or without `errors`,
+and even when the response reports no usable allowance; a failure that
+reports neither a usable allowance nor such a cost stops with
+`source_unavailable`. *Every reported cost* below already checks the cost
+before a failure is mapped; it now says so for a response without a usable
+allowance, a successful one included. T026 gains the one-request cost-2
+control without an allowance. The FR-010 block and the workflow are
+unchanged.
+
 ## Summary
 
 Add one standard-library Python module that answers one question: are
@@ -241,12 +254,15 @@ the live readers can't be affected (FR-015).
     missing or unusable required source stops with `source_unavailable`, as
     before. A transport failure without a response reports no allowance and
     stops with `source_unavailable`. Nothing retries.
-  - **Every reported cost** (design revision 5, P278k Q21: A): after the
-    allowances and before a failed GraphQL response is mapped, the reader
+  - **Every reported cost** (design revision 5, P278k Q21: A; design
+    revision 6, P278l Q22: A): after the
+    allowances and before a failed GraphQL response is mapped or a missing
+    required allowance stops the run, the reader
     reads `data.rateLimit.cost` from a body within `MAX_BODY` that parses as
     JSON, whatever the status and with or without `errors`. A cost is usable
     when it is an integer (a JSON boolean isn't). A usable cost above the
-    declared charge stops with `rate_reserve` and no further request. A
+    declared charge stops with `rate_reserve` and no further request, even
+    when the response reports no usable allowance (FR-009). A
     missing or unusable cost, or a usable one no higher than the charge,
     changes nothing here, so a failed response still stops with
     `source_unavailable` (unless an allowance already stopped it), and a

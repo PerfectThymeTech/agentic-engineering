@@ -41,7 +41,7 @@ stopped=<reason>
 | `page_limit` | A read would need more than 10 pages |
 | `request_limit` | The next request would exceed 40 history requests or 60 in total |
 | `time_limit` | A deadline from FR-009 is reached |
-| `rate_reserve` | The next request's charge would take its API below 50% of its limit, the allowance is unknown, any usable allowance a response reports, in its headers or body, is less than 50% (whatever its status, the baseline, an error response and an unreadable or too large body included), or a GraphQL response reports a cost above the declared charge (whatever its status, with or without `errors`) |
+| `rate_reserve` | The next request's charge would take its API below 50% of its limit, the allowance is unknown, any usable allowance a response reports, in its headers or body, is less than 50% (whatever its status, the baseline, an error response and an unreadable or too large body included), or a GraphQL response reports a usable cost above the declared charge (whatever its status, with or without `errors`, even without a usable allowance) |
 | `internal_error` | Any other exception |
 
 A stop never includes a classification or counts (FR-008).
