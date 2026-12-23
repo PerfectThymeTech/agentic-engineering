@@ -1,13 +1,13 @@
 ---
 feature: 228-verify-preflight-evidence
 issue: 228
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 3
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -177,3 +177,7 @@ on the human's behalf.
 - 2026-12-23 — design reopened by maintainer decision D1: B (https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926) on e24ecc3: a historical base integration must equal its exact clean merge when one exists, an extra-change merge is not credited, a conflicted merge stops for maintainer reconciliation; spec, contract, data model, plan and tasks change, so clarify, plan, tasks, analyze, approval, implement and converge reset to pending and the prior approval (5afe136) no longer authorizes implementation
 - 2026-12-23 — clarify round 2: 1 answered (D1: B by @marvinbuss, https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926), 0 deferred; spec c084158 adds Session 2026-12-23, an edge case, US2 scenario 4 and the FR-005 base-integration rule
 - 2026-12-23 — clarify passed after 2 round(s); fresh scan found no remaining questions (decisions.py: no ready, blocked or reply issues on c084158)
+- 2026-12-23 — plan updated for D1 on 48ff83d: contract Work and base row, data model step 1, plan step 4 and quickstart step 2
+- 2026-12-23 — tasks updated on 48ff83d: Phase 8 adds open T014 (clean, extra-change and conflicted base integrations); T001-T013 unchanged
+- 2026-12-23 — analyze passed after 4 pass(es); waiting for approval (pass 4 on 48ff83d: no findings; T014 covers FR-005, US2 scenario 4 and the D1 edge case)
+- 2026-12-23 — awaiting human: implementation approval P228e Q8 for design 48ff83d
