@@ -17,6 +17,10 @@ observation time and an unavailable reason. Never persist raw responses.
    head, including base integrations. Attribute task ticks to unique
    tested commits, not merge parents or unrelated ledger pushes. Reject
    duplicate IDs, unexplained reversals, altered wording or missing history.
+   A base integration counts only as the exact clean merge of its parents.
+   Other content is an unexplained advance; a conflict awaits maintainer
+   reconciliation. Either stops: tasks confirmed before it stay
+   **confirmed**, and nothing from it onward is credited ([D1](spec.md#session-2026-12-23)).
 2. A dirty tree is **unfinished**. A clean, tested single-task commit
    directly above the unchanged remote is **pending**, not completed.
    Preserve its SHA and recheck all save guards before publication.

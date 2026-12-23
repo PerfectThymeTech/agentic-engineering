@@ -72,6 +72,8 @@ EOF
    Compare safe `save` with a dirty tree, altered tip and lost ownership.
    Interrupt before push and after fixture acceptance. Check `confirm`,
    discard the checkout, resume and verify exactly the [expected IDs](data-model.md#recovery-transitions).
+   Add a base integration after confirmed work: accept the exact clean
+   merge; stop for the maintainer on extra content or a resolved conflict.
    Read both status formats with missing observations. Assert no repeat
    publication, no duplicate completion and no write on takeover.
 3. Test phase end, tasks ten/eleven, requests eight/nine, no progress,

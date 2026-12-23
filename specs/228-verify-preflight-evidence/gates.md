@@ -2,8 +2,8 @@
 feature: 228-verify-preflight-evidence
 issue: 228
 awaiting: agent
-clarify: in-progress
-clarify_rounds: 1
+clarify: passed
+clarify_rounds: 2
 plan: pending
 tasks: pending
 analyze: pending
@@ -175,3 +175,5 @@ on the human's behalf.
 - 2026-12-23 — review fixes E5031819303, E5031819383: the host loads auto_continue, sdd_gates, gates and ordinary by file from its own distribution and never resolves them through sys.path or checkout packages (a hostile checkout ahead on sys.path executed 5 files before, none now); provider verifier digests must equal the host's own trusted gates.py and ordinary.py bytes, so a self-attested verifier stays inspection only; frozen-input and progress regressions pass; full suite 1497 (2 CI-only supply-chain prerequisites), approval drift none (5afe136), source/installed ordinary.py identical; no spec, plan or task change, gates unchanged
 - 2026-12-23 — review fixes E5032628167, E5032628101: the host accepts a current test merge only via ordinary.exact_merge (equivalent to the old head-tree check while applicable_checks requires base in head, now independent of it); a preloaded tooling dependency or parent package is reused only from its distribution file or namespace, else loading stops with ImportError before the host reads it (earlier execution is not undone); closed, merged and stateless PRs already stop via pr_skip_reason; full suite 1496 (2 CI-only supply-chain prerequisites), approval drift none (5afe136); no spec, plan or task change, gates unchanged
 - 2026-12-23 — design reopened by maintainer decision D1: B (https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926) on e24ecc3: a historical base integration must equal its exact clean merge when one exists, an extra-change merge is not credited, a conflicted merge stops for maintainer reconciliation; spec, contract, data model, plan and tasks change, so clarify, plan, tasks, analyze, approval, implement and converge reset to pending and the prior approval (5afe136) no longer authorizes implementation
+- 2026-12-23 — clarify round 2: 1 answered (D1: B by @marvinbuss, https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926), 0 deferred; spec c084158 adds Session 2026-12-23, an edge case, US2 scenario 4 and the FR-005 base-integration rule
+- 2026-12-23 — clarify passed after 2 round(s); fresh scan found no remaining questions (decisions.py: no ready, blocked or reply issues on c084158)

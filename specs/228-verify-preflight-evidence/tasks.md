@@ -160,3 +160,16 @@ in isolated fixtures. None changes the single-writer rule.
   maintainer. Check: `python3 -m unittest tooling.tests.test_ordinary`
   exercises the recorded-binding path with a timer refusal (agent) and an
   ownership conflict (maintainer); no refusal becomes consistent.
+
+## Phase 8: Base integrations
+
+- [ ] T014 In `tooling/tests/test_ordinary.py` and `ordinary.py` verify each historical base integration against its exact clean merge per FR-005 and [D1](spec.md#session-2026-12-23).
+  Write the failing regressions first, with a merge after a confirmed
+  task: a clean merge, the same parents with an extra change, and a
+  hand-resolved conflict. Expect `consistent` with the task confirmed for
+  the clean merge. Expect `stop` with the maintainer and no task for the
+  other two, keeping the earlier confirmed task and crediting nothing
+  from the merge onward; the conflict names reconciliation. Keep the
+  ordinary conflict rule, host and trust root unchanged. Check:
+  `python3 -m unittest tooling.tests.test_ordinary` passes, including
+  installed-copy parity after the existing sync recipe.

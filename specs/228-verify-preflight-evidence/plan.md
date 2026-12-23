@@ -100,6 +100,12 @@ a verified revision and its results to #244 for separate rollout review.
    using exact advertised refs, immutable Git objects and one checked task
    delta. The current authorized publisher alone can attempt a normal
    fast-forward. Report uncertainty separately from known progress.
+   Per [D1](spec.md#session-2026-12-23), verify each historical base
+   integration in `ordinary.py` with the existing `merged_tree` and
+   `exact_merge` helpers: accept only the exact clean merge, stop on
+   other content, and stop for the maintainer when the parents conflict.
+   Keep earlier confirmed tasks; credit nothing from that merge onward.
+   The ordinary conflict rule, the host and its trust root are unchanged.
 5. **Measure (US3).** Extend the ordinary replay in `tooling/tests/`
    using the [measurement rules](data-model.md#comparison). Report
    workload, coverage and evidence class alongside results. Do not
