@@ -373,9 +373,8 @@ class RequestTest(Repository):
                 self.hub = FakeGitHub(self.git)
                 with mock.patch.object(code_review.sweep, "gh_text", self.hub.gh):
                     self.hub.ready(login)
-                    for _ in range(2):
-                        self.reviewed_then_pushed()
-                        self.request("requested", 1)
+                    self.reviewed_then_pushed()
+                    self.request("requested", 1)
                     self.reviewed_then_pushed()
                     self.request("exhausted")
 
@@ -384,23 +383,21 @@ class RequestTest(Repository):
         for _ in range(2):
             self.reviewed_then_pushed()
             self.hub.asked("marvinbuss")
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("requested", 1)
         self.reviewed_then_pushed()
         self.request("exhausted")
 
     def test_a_new_ready_event_resets_the_count_and_a_person_who_asks_after_a_draft_is_not_counted(self):
         self.hub.ready()
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("requested", 1)
         self.reviewed_then_pushed()
         self.request("exhausted")
         self.hub.draft()
         self.request("draft")
         self.hub.ready(requested_by="marvinbuss")
-        for _ in range(3):
+        for _ in range(2):
             self.reviewed_then_pushed()
             self.request("requested", 1)
         self.reviewed_then_pushed()
@@ -411,10 +408,9 @@ class RequestTest(Repository):
         for cycle in range(1, 3):
             with self.subTest(cycle=cycle):
                 self.hub.ready(requested_by="github-actions[bot]")
-                for _ in range(2):
-                    self.reviewed_then_pushed()
-                    self.assertFalse(recovery.code_review_exhausted(7, self.head()))
-                    self.request("requested", 1)
+                self.reviewed_then_pushed()
+                self.assertFalse(recovery.code_review_exhausted(7, self.head()))
+                self.request("requested", 1)
                 self.assertEqual(len(self.hub.notices), cycle - 1)
                 self.reviewed_then_pushed()
                 if cycle == 1:
@@ -426,14 +422,13 @@ class RequestTest(Repository):
                 self.assertEqual(len(self.hub.notices), cycle)
                 self.hub.draft()
         self.assertEqual(self.hub.notices[0], self.hub.notices[1])
-        self.assertIn("@ada @grace: Three automatic Copilot reviews ran since", self.hub.notices[0])
+        self.assertIn("@ada @grace: Two automatic Copilot reviews ran since", self.hub.notices[0])
         self.assertIn("<!-- sdd-notify:code-review-budget -->", self.hub.notices[0])
 
     def test_a_person_can_still_ask_after_the_budget_is_spent(self):
         self.hub.ready()
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("requested", 1)
         self.reviewed_then_pushed()
         self.request("exhausted")
         self.assertFalse(code_review.coverage(self.hub.reviews, "main", self.git("rev-parse", "HEAD")).covered)
@@ -445,8 +440,7 @@ class RequestTest(Repository):
 
     def test_an_unconfirmed_notice_fails_and_is_posted_next_time(self):
         self.hub.ready(requested_by="github-actions[bot]")
-        for _ in range(2):
-            self.hub.asked("github-actions[bot]")
+        self.hub.asked("github-actions[bot]")
         self.reviewed_then_pushed()
         gh = self.hub.gh
 
@@ -484,6 +478,7 @@ class RequestTest(Repository):
         self.assertEqual([e["event"] for e in self.hub.timeline].count("review_requested"), 2)
 
     def test_a_triage_round_requests_only_for_its_own_material_push(self):
+        self.hub.draft()  # so the readiness request isn't counted
         self.hub.ready()
         self.reviewed_then_pushed()
         start = self.git("rev-parse", "HEAD")
@@ -554,8 +549,7 @@ class RequestTest(Repository):
 
     def test_a_change_request_at_the_budget_limit_posts_no_notice_until_a_proven_repair(self):
         self.hub.ready(requested_by="github-actions[bot]")
-        for _ in range(2):
-            self.hub.asked("github-actions[bot]")
+        self.hub.asked("github-actions[bot]")
         self.hub.reviewed(state="CHANGES_REQUESTED")
         recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         self.request("blocked")
@@ -570,8 +564,7 @@ class RequestTest(Repository):
 
     def test_recovery_posts_no_budget_notice_for_an_unrepaired_change_request(self):
         self.hub.ready(requested_by="github-actions[bot]")
-        for _ in range(2):
-            self.hub.asked("github-actions[bot]")
+        self.hub.asked("github-actions[bot]")
         self.hub.reviewed(state="CHANGES_REQUESTED")
         recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         self.assertFalse(recovery.code_review_exhausted(7, self.head()))
@@ -599,8 +592,6 @@ class RequestTest(Repository):
             recovery.request_review(7, "code", verified)
         self.hub.asked("github-actions[bot]")
         self.reviewed_then_pushed()
-        self.hub.asked("github-actions[bot]")
-        self.reviewed_then_pushed()
         verified = self.head()
         self.push()
         with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
@@ -620,6 +611,7 @@ class RequestTest(Repository):
         self.assertEqual(self.hub.mutations, [])
 
     def test_a_failed_review_is_not_requested_again_for_the_same_head(self):
+        self.hub.draft()  # so the readiness request isn't counted
         self.hub.ready()
         self.hub.reviewed()
         start = self.head()
@@ -650,9 +642,8 @@ class RequestTest(Repository):
 
     def test_a_failed_last_automatic_review_still_asks_a_person_once(self):
         self.hub.ready(requested_by="github-actions[bot]")
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("requested", 1)
         self.hub.reviewed(body=ERROR)
         for _ in range(2):
             self.request("exhausted")

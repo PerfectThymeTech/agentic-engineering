@@ -59,10 +59,10 @@ authoritative:
    thread too, unless it's `triage: reject`: someone resolved the thread
    before you carried the decision out. Other people's `triage:` replies
    don't count.
-4. **Round limit.** Count the PR comments by `github-actions[bot]` that are triage
+4. **Round limit: one batch of fixes.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
-   If there are already 3, stop deciding on your own: escalate every thread
+   If there is already one, stop deciding on your own: escalate every thread
    that needs action but has no person's decision, giving the reason "triage
    round limit reached". A person's decision still gets carried out in full,
    as in any round (step 7): `triage: apply` (commit the fix and push, or

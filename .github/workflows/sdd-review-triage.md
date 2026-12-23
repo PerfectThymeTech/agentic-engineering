@@ -758,7 +758,7 @@ jobs:
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
           grouped = bool(re.fullmatch("[1-9][0-9]*", os.environ.get("DECISION_ID", "")))
           # Guard 4 in .github/agents/review-triager.agent.md.
-          ROUND_LIMIT = 3
+          ROUND_LIMIT = 1
           PAGE = "pageInfo { hasNextPage endCursor }"
           permissions = {}
 
@@ -1044,8 +1044,8 @@ jobs:
           explain_only = not grouped and bool(acting) and all(t["explain_only"] for t in acting)
 
           # Route the round to a model tier (docs/setup.md#models-per-agent). Cheap: a few short Copilot code
-          # review threads without replies, on nothing security-relevant, before the last round. Everything else
-          # stays on the strong tier: a person's `triage:` reply (a decision or a question), round 3 and later, a
+          # review threads without replies, on nothing security-relevant, in round 1. Everything else
+          # stays on the strong tier: a person's `triage:` reply (a decision or a question), round 2 and later, a
           # thread that a person or the spec-conformance review started, a security-relevant path or topic, or more
           # or longer threads.
           TIERS = {"strong": "gpt-6.2-sol?effort=high", "cheap": "gpt-6.2-sol?effort=medium"}
@@ -1093,15 +1093,13 @@ jobs:
                   if n:
                       strong.append(f"{why} ({count(n, 'thread')})")
               if rounds >= ROUND_LIMIT:
-                  strong.append(f"round limit reached ({rounds} rounds)")
-              elif rounds >= ROUND_LIMIT - 1:
-                  strong.append(f"last round before the limit (round {rounds + 1} of {ROUND_LIMIT})")
+                  strong.append(f"round limit reached ({count(rounds, 'round')})")
               if len(acting) > CHEAP_MAX_THREADS:
                   strong.append(f"{len(acting)} threads (the cheap tier takes at most {CHEAP_MAX_THREADS})")
               if strong:
                   return "strong", "; ".join(strong)
               return "cheap", (f"{count(len(acting), 'short Copilot code review thread')} without replies, "
-                               f"nothing security-relevant, round {rounds + 1} of {ROUND_LIMIT}")
+                               f"nothing security-relevant, round {rounds + 1}")
 
           tier, reason = ("strong", "grouped response requires validation") if grouped else route(acting, rounds)
           line = f"Model tier: **{tier}** (`{TIERS[tier]}`): {reason}."
@@ -1566,7 +1564,7 @@ How this workflow carries out your decisions:
   contains root IDs still pending outside this round. Do not act on them
   or start another run; the maintainer can add `sdd:re-triage`.
   `completed_rounds` is the guard 4 round count, and `round_limit_reached`
-  says whether it's 3 or more. Handle only threads with
+  says whether it's 1 or more. Handle only threads with
   `needs_action: true`. Carry out the comment with `pending_decision: true`:
   the workflow chose it by the shared decision rule, which links each
   finding to the decision that answers it, not by round times. A decision

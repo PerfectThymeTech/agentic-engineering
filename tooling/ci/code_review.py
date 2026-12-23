@@ -52,7 +52,7 @@ HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
 CHANGES_REQUESTED = ("a Copilot review requests changes; it blocks until Copilot approves or a person dismisses "
                      "it")
 SHOWN_PATHS = 3
-LIMIT = 3
+LIMIT = 2
 BUDGET_NOTICE = "code-review-budget"
 REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
 # The REST API can't request a review from a bot.
@@ -198,7 +198,7 @@ def exhausted(api: GitHub, pr: dict, timeline: list[dict]) -> bool:
         return False
     if not notify.earlier(timeline, BUDGET_NOTICE, notify.ready_since(pr, timeline)):
         people = notify.mention_line(notify.load_maintainers()) or "Maintainers"
-        body = (f"🔔 {people}: Three automatic Copilot reviews ran since this pull request became ready, and the "
+        body = (f"🔔 {people}: Two automatic Copilot reviews ran since this pull request became ready, and the "
                 "current head still needs one. Decide: re-request a review from Copilot, or leave the pull request "
                 f"unmerged.\n\n{notify.marker(BUDGET_NOTICE)}")
         api.request(["--method", "POST", f"repos/{api.repo}/issues/{pr['number']}/comments", "-f", f"body={body}"])
