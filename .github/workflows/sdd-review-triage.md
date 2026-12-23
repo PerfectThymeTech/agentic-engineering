@@ -1590,15 +1590,16 @@ How this workflow carries out your decisions:
   `triage: reject` there, reply `Not applied: <reason>` with the
   `decision_line` and don't resolve again. Your reply records that the
   decision was carried out; `SDD gates` fails until it's there.
-- **At the round limit** (`round_limit_reached: true`), stop deciding on
+- **At the round limit** (`round_limit_reached: true`), make no fixes on
   your own, but carry out every person's pending decision exactly as in any
   other round: `apply` (verify the change and push, or cite a verified
   existing fix and resolve), `reject` (reply and resolve), and
   `instructions` (follow them within the rubric). Never answer a decision
   with "triage round limit reached" or "resolve manually". Escalate a decided
   thread only when you can't carry the decision out (for example a fix in
-  `.github/workflows/`), and say what blocks it. Escalate threads without a
-  decision, giving the reason "triage round limit reached".
+  `.github/workflows/`), and say what blocks it. For threads without a
+  decision, follow up on minor agent findings as the rubric allows and
+  escalate the rest, giving the reason "triage round limit reached".
 - A pending comment with `explain_request: true` is a
   `triage: explain <question>`: no decision. When it's a thread's newest
   pending reply (`explain_only: true` on the thread), answer it as in

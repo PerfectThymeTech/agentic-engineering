@@ -30,7 +30,8 @@ and how to upgrade a repository created from the template.
 - The ruleset no longer requests a Copilot review
   [on every push](docs/setup.md#copilot-review-only-at-checkpoints), only when
   a pull request becomes ready. Review triage fixes one batch of findings on
-  its own instead of three; after that, a person decides what is left.
+  its own instead of three. After that, it lists minor findings from agent
+  reviewers as follow-ups, and a person decides the rest.
 - **Action needed:** ready SDD feature pull requests now need a completed
   Copilot code review of their final material revision to pass `SDD gates`.
   Merges of the base branch and ledger bookkeeping don't need another one. A

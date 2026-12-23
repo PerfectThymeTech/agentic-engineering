@@ -40,7 +40,7 @@ GitHub Mobile.
 | 4 | Plan and tasks | Agent | `plan.md`, `tasks.md` and [applicable evidence](#evidence-by-scope) | Both written; required designs present |
 | 5 | Analyze loop | Human ↔ agent | Fixes applied in the spec, plan, or tasks | A fresh pass finds **no** findings, and a human approves (`analyze: passed`, `approval: approved`) |
 | 6 | Implement and converge | Agent | Code and tests; every task checked | `/speckit-converge` reports `Converged`; tests pass |
-| 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, or decided by a human); checks green |
+| 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, listed as a follow-up, or decided by a human); checks green |
 | 8 | Merge | Maintainer | Squash merge closes the issue | — |
 
 `NNN` is the issue number, zero-padded to three digits. Issue #42 becomes
@@ -641,6 +641,7 @@ rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-tr
 | --- | --- | --- |
 | ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
 | ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
+| 📌 **Follow up** | After triage's one batch of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
 | 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
 
 The references are the constitution plus the feature's spec, plan, and
@@ -915,8 +916,9 @@ checks before adding `sdd:re-triage`. Cleanup removes the lock even when
 the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. After one round per PR, triage stops deciding on its
-own and escalates threads nobody has decided yet. Your decisions still get
+nothing needs action. After one round per PR, triage makes no more fixes on its
+own. It records minor agent findings as follow-ups and escalates other threads
+nobody has decided yet. Your decisions still get
 carried out in full: `triage: apply` (it verifies and pushes the fix, or
 resolves the thread with evidence of an existing fix), `triage: reject`, and
 `triage: <instructions>`. It escalates a decided thread again only when it
