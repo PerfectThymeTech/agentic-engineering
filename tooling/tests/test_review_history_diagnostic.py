@@ -3399,7 +3399,164 @@ class PrecheckStageTest(unittest.TestCase):
                 result, _, report, derivation = self.staged(data, override, ref_data=control())
                 self.assertEqual(report["reason"], "review data unavailable or invalid")
                 self.assertEqual(derivation.views["rest"].faults, {"invalid"} if reached else set())
-                self.assertOutcome(result, "rest incomplete" if reached else "graphql inconsistent", "invalid record")
+                if reached and later:
+                    # The source's time and the later thread's time are both possible throw sites (Q77 A).
+                    self.assertOutcome(result, "equivalence not established", "fault source unknown")
+                else:
+                    self.assertOutcome(result, "rest incomplete" if reached else "graphql inconsistent",
+                                       "invalid record")
+
+    def later_thread(self, data, change):
+        """Drop the second source's completion so the script reads on, then add an open thread `change` breaks."""
+        thread = next(t for t in data["review_threads"] if t["id"] == "PRRT_T08")
+        del thread["comments"]["nodes"][-1]
+        broken = json.loads(json.dumps(data["review_threads"][-1]))
+        broken.update(id="PRRT_T99", isResolved=False)
+        for index, comment in enumerate(broken["comments"]["nodes"]):
+            comment["databaseId"] = str(9901 + index)
+        change(broken["comments"]["nodes"])
+        data["review_threads"].append(broken)
+        return data
+
+    # Later thread values the script throws on without a category of its own: untyped throw sites (R5, Q77).
+    UNTYPED_LATER = {
+        "time": lambda cs: cs[0].update(createdAt="nope"),
+        "zero id": lambda cs: cs[0].update(databaseId="0"),
+        "text id": lambda cs: cs[0].update(databaseId="x"),
+        "duplicate id": lambda cs: cs[0].update(databaseId=control()["review_threads"][0]["comments"]["nodes"][0][
+            "databaseId"]),
+    }
+
+    def unknown_case(self, change, later, ref_data=None, override=None, time=False, **changes):
+        data = self.later_thread(self.two_sources(), later)
+        if time:
+            data["issue_comment_nodes"]["IC_9401"]["createdAt"] = "nope"
+        source = self.first_source(data, change)
+
+        def combined(method, path, request):
+            return (override and override(method, path, request)) or source(method, path, request)
+        return self.staged(data, combined, ref_data=ref_data or control(), **changes)
+
+    @needs_node
+    def test_an_unproven_fault_source_is_unknown(self):
+        # E5034153418, Q76 A, Q77 A: a source the script may have thrown on, then a later thread value it may have
+        # thrown on instead. The records can't tell which, so neither view is blamed and nothing agrees.
+        for reached, cases in ((True, self.REACHED_THROWS), (False, self.UNREACHED_THROWS)):
+            for name, change in cases.items():
+                for later_name, later in self.UNTYPED_LATER.items():
+                    with self.subTest(name, reached=reached, later=later_name):
+                        result, _, report, derivation = self.unknown_case(change, later,
+                                                                          time=reached and name == "time")
+                        self.assertEqual(report["reason"], "review data unavailable or invalid")
+                        self.assertEqual({s: v.faults for s, v in derivation.views.items()},
+                                         {"rest": {"invalid"}, "graphql": {"invalid"}})
+                        self.assertTrue(derivation.source_unknown)
+                        self.assertOutcome(result, "equivalence not established", "fault source unknown")
+                        self.assertEqual(result.binding["decision"], "demonstrated")
+
+    @needs_node
+    def test_a_proven_fault_source_keeps_its_view(self):
+        # Controls: one possible throw site, or a typed later value, keeps precise attribution.
+        for later_name, later in self.UNTYPED_LATER.items():
+            with self.subTest("no source fault", later=later_name):
+                result, _, report, derivation = self.unknown_case(lambda c: None, later)
+                self.assertEqual(report["reason"], "review data unavailable or invalid")
+                self.assertFalse(derivation.source_unknown)
+                self.assertOutcome(result, "graphql inconsistent", "invalid record")
+        for name, change in self.REACHED_THROWS.items():
+            for later_name, later in (("none", lambda cs: None),
+                                      ("typed url", lambda cs: cs[0].update(url="")),
+                                      ("typed body", lambda cs: cs[0].update(body=5))):
+                with self.subTest(name, later=later_name):
+                    result, _, report, derivation = self.unknown_case(change, later, time=name == "time")
+                    self.assertEqual(report["reason"], "review data unavailable or invalid")
+                    self.assertFalse(derivation.source_unknown)
+                    self.assertOutcome(result, "rest incomplete", "invalid record")
+
+    @needs_node
+    def test_an_unknown_fault_source_yields_to_earlier_outcomes(self):
+        change, later = self.REACHED_THROWS["login"], self.UNTYPED_LATER["time"]
+        reads = []
+
+        def moved(method, path, request):
+            if path == "/repos/octo/repo/pulls/14":
+                reads.append(1)
+                pull = control()["pull"]
+                if len(reads) == 2:
+                    pull["head"]["sha"] = "b" * 40
+                return response(200, pull, x_accepted_github_permissions=accepted(path))
+        result, _, _, _ = self.unknown_case(change, later, override=moved)
+        self.assertOutcome(result, "observation changed", "head changed")
+        result, _, _, derivation = self.unknown_case(change, later, unchanged=lambda: False)
+        self.assertTrue(derivation.source_unknown)
+        self.assertOutcome(result, "observation changed", "input changed")
+        data = self.later_thread(self.two_sources(), later)
+        data["rest_timeline_pages"][-1].append({"id": 6999, "node_id": "LE_S99", "event": "labeled",
+                                                "created_at": "2000-01-05T00:00:00Z",
+                                                "actor": dict(lock_events(data)[0]["actor"]),
+                                                "label": {"name": "sdd:review-triage", "color": "ededed"}})
+        data["graphql_label_pages"][-1]["nodes"].append({"id": "LE_S99", "createdAt": "2000-01-05T00:00:00Z",
+                                                         "label": {"name": "sdd:review-triage"}})
+        result, _, _, derivation = self.staged(data, self.first_source(data, change), ref_data=control())
+        self.assertTrue(derivation.source_unknown)
+        self.assertOutcome(result, "observation changed", "drift")
+
+        real_derive = diagnostic.derive
+
+        def stopped(*args, **kwargs):
+            self.assertTrue(real_derive(*args, **kwargs).source_unknown)
+            raise diagnostic.Stop("stage request cap", "stage")
+        data, ref = self.later_thread(self.two_sources(), later), control_reference(control())
+        with patch.object(diagnostic, "derive", side_effect=stopped):
+            result, _, _ = self.run_stage(data, override=self.first_source(data, change), ref=ref)
+        self.assertOutcome(result, "stopped", "stage request cap")
+
+        def refused(*args, **kwargs):
+            derivation = real_derive(*args, **kwargs)
+            self.assertTrue(derivation.source_unknown)
+            derivation.access = True
+            return derivation
+        with patch.object(diagnostic, "derive", side_effect=refused):
+            result, _, _ = self.run_stage(data, override=self.first_source(data, change), ref=ref)
+        self.assertOutcome(result, "equivalence not established", "access differs")
+
+        def faulted(transport, stage, *args, **kwargs):
+            # A recorded transport fault names its view: the source is then not unproven (R5).
+            transport.faults.append({"stage": stage, "purpose": "auxiliary", "view": None, "kind": "invalid",
+                                     "path": "/repos/octo/repo/issues/comments/9401"})
+            return real_derive(transport, stage, *args, **kwargs)
+        with patch.object(diagnostic, "derive", side_effect=faulted):
+            result, _, _ = self.run_stage(data, override=self.first_source(data, change), ref=ref)
+        self.assertOutcome(result, "rest incomplete", "invalid record")
+
+    @needs_node
+    def test_a_rejected_source_then_a_faulty_node_leaves_rest_clean(self):
+        # The script throws on the accepted second source's node read itself: the only possible site is GraphQL.
+        for name, change in self.UNREACHED_THROWS.items():
+            with self.subTest(name):
+                data = self.two_sources()
+                source = self.first_source(data, change)
+
+                def override(method, path, request, source=source):
+                    if method == "POST" and request["variables"].get("id") == "IC_9402":
+                        return response(200, {"data": None})
+                    return source(method, path, request)
+                result, _, report, derivation = self.staged(data, override, ref_data=control())
+                self.assertEqual(report["reason"], "review data unavailable or invalid")
+                self.assertEqual(derivation.views["rest"].faults, set())
+                self.assertFalse(derivation.source_unknown)
+                self.assertOutcome(result, "graphql inconsistent", "invalid record")
+
+    def test_gates_and_sweep_never_leave_a_fault_source_unknown(self):
+        # Their derivation replays the reader's own code, which locates its throw: no thrown flag, no unknown.
+        runner = StageRunnerTest()
+        runner.reference = control_reference()
+        for stage in ("gates", "sweep"):
+            for later_name, later in self.UNTYPED_LATER.items():
+                with self.subTest(stage=stage, later=later_name):
+                    result, _, _ = runner.run_stage(stage, self.later_thread(self.two_sources(), later))
+                    self.assertNotEqual(result.reason, "fault source unknown")
+                    self.assertNotEqual(result.outcome, "agree")
 
     @needs_node
     def test_an_out_of_order_comment_gives_the_same_class_as_gates(self):

@@ -1125,14 +1125,16 @@ class Derivation:
     threads: list = field(default_factory=list)
     reply_times: set = field(default_factory=set)
     boundaries_known: bool = True
+    # A pre-check throw both views' records could explain: `fault source unknown` (R5 Unproven fault source).
+    source_unknown: bool = False
 
 
 def _pull(data) -> dict:
     return data["data"]["repository"]["pullRequest"]
 
 
-def _threads(records: list[Record]) -> list[dict]:
-    """Review threads as the Python reader holds them, from the recorded thread and comment pages."""
+def _thread_pages(records: list[Record]) -> tuple[list, dict]:
+    """The recorded review threads, and each thread's later comment pages by thread ID."""
     threads, extra = [], {}
     for record in records:
         if record.method != "POST" or record.purpose != "reader" or not isinstance(record.data, dict):
@@ -1146,6 +1148,67 @@ def _threads(records: list[Record]) -> list[dict]:
         node = data.get("node")
         if isinstance(node, dict) and "comments" in node:
             extra.setdefault((record.request or {}).get("variables", {}).get("id"), []).extend(node["comments"]["nodes"])
+    return threads, extra
+
+
+def _js_string(value) -> str | None:
+    """JavaScript's `String()` of a recorded JSON scalar; None for a value that can't read as an ID."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
+        return str(int(value))
+    return value if isinstance(value, str) else None
+
+
+def _untyped_thread_site(records: list[Record]) -> bool:
+    """Whether the first thread value the pre-check fails on is one it throws on without a category of its own.
+
+    The script's thread loop names a bad thread, order, body or URL; it throws untyped on a comment's time or
+    identity, a comment that isn't an object, or a thread with no comments (research.md R5, Q77).
+    """
+    try:
+        threads, extra = _thread_pages(records)
+    except (InvalidRecord, KeyError, TypeError, AttributeError):
+        return True
+    thread_ids, comment_ids = set(), set()
+    for thread in threads:
+        if not isinstance(thread, dict):
+            return thread is None
+        tid = thread.get("id")
+        if (not isinstance(tid, str) or not re.fullmatch(r"[A-Za-z0-9_+/=-]+", tid) or tid in thread_ids
+                or not isinstance(thread.get("isResolved"), bool)):
+            return False
+        thread_ids.add(tid)
+        try:
+            comments = list(thread["comments"]["nodes"]) + extra.get(tid, [])
+        except (KeyError, TypeError):
+            return True
+        previous = ""
+        for comment in comments:
+            if not isinstance(comment, dict):
+                return True
+            try:
+                created = _utc(comment.get("createdAt"))
+            except InvalidRecord:
+                return True
+            cid = _js_string(comment.get("databaseId"))
+            if cid is None or not re.fullmatch(r"[1-9][0-9]*", cid) or cid in comment_ids:
+                return True
+            comment_ids.add(cid)
+            if (created < previous or not isinstance(comment.get("body"), str)
+                    or not isinstance(comment.get("url"), str) or not comment["url"]):
+                return False
+            previous = created
+        if not comments:
+            return True
+    return False
+
+
+def _threads(records: list[Record]) -> list[dict]:
+    """Review threads as the Python reader holds them, from the recorded thread and comment pages."""
+    threads, extra = _thread_pages(records)
     shaped, thread_ids, comment_ids = [], set(), set()
     for thread in threads:
         thread_id = _id(thread["id"])
@@ -1230,11 +1293,14 @@ def _accepted_comments(records: list[Record]) -> list[tuple[Record, Record]]:
     return accepted
 
 
-def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = "", thrown: bool = False) -> bool:
+def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = "", thrown: bool = False,
+                     sites: set | None = None) -> bool:
     """Access checks, then the shape faults the stage's own reader reaches (research.md R5, Q54, Q63).
 
-    A value the reader rejects without throwing isn't a fault; returns whether access differs.
+    A value the reader rejects without throwing isn't a fault; returns whether access differs. A thrown run's
+    possible throw sites on a source are added to `sites`.
     """
+    sites = set() if sites is None else sites
     access = False
     reads = [r for r in records if r.purpose in ("reader", "auxiliary")]
     for record in records:
@@ -1282,12 +1348,14 @@ def _check_auxiliary(records: list[Record], views: dict, reader, stage: str = ""
             envelope = last.data.get("data") if isinstance(last.data, dict) else None
             if last is record and not isinstance(user["login"], str):
                 views["rest"].faults.add("invalid")
+                sites.add("rest")
             elif node_read and isinstance(envelope, dict) and isinstance(envelope.get("node"), dict) \
                     and data.get("updated_at") == data.get("created_at"):
                 try:
                     _utc(data.get("created_at"))
                 except InvalidRecord:
                     views["rest"].faults.add("invalid")
+                    sites.add("rest")
     return access
 
 
@@ -1483,7 +1551,8 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         views[source] = View(source, read=seen.read, pages=seen.pages, complete=seen.complete,
                              faults=set(seen.faults))
     before = {source: set(views[source].faults) for source in VIEWS}
-    access = _check_auxiliary(records, views, reader, stage, thrown)
+    sites = set()
+    access = _check_auxiliary(records, views, reader, stage, thrown, sites)
     missing, reached = [], []
     nodes = {_id_key(r.request["variables"]["id"]): r.data["data"].get("node") for r in records
              if r.purpose == "auxiliary" and r.path == "/graphql" and r.request
@@ -1516,6 +1585,11 @@ def derive(transport: Transport, stage: str, reader, *, actors: dict | None = No
         return {"node": nodes[key]}
 
     derivation = Derivation(views, access)
+    # A throw on the source the script may have stopped at, or on a later thread value it may have read on to: with
+    # no transport fault to name either, the records can't tell which (research.md R5, Q76, Q77).
+    derivation.source_unknown = (thrown and "rest" in sites and _untyped_thread_site(records)
+                                 and not any(f["stage"] == stage and f["purpose"] != "diagnostic"
+                                             for f in transport.faults))
     # Boundaries rest on the auxiliary reads; a body fault there leaves them undetermined in both views (Q54).
     derivation.boundaries_known = all(views[source].faults == before[source] for source in VIEWS)
     starts = {source: _starts(source, records, actors, views[source]) for source in VIEWS if views[source].pages}
@@ -1814,6 +1888,8 @@ def classify(transport: Transport, stage: str, reader, derivation: Derivation, d
                     and (c["starts"], c["boundaries"]) == (r["starts"], r["boundaries"])
                     and c["boundary_digest"] != r["boundary_digest"]):
                 return "equivalence not established", "eligibility at later head"
+    if derivation.source_unknown:
+        return "equivalence not established", "fault source unknown"
     if reasons["rest"]:
         return "rest incomplete", reasons["rest"]
     if reasons["graphql"]:
@@ -2472,7 +2548,7 @@ REASONS = (
     "refused request", "page cap", "stage request cap", "run request cap", "stage time cap", "run time cap",
     "rate limit reserve", "visibility uncertain", "head changed", "input changed", "drift", "partial page",
     "duplicate event", "ambiguous order", "invalid record", "digest mismatch", "count mismatch", "not read",
-    "eligibility at later head", "diagnostic error", "needs controlled integration verification (#258)",
+    "eligibility at later head", "fault source unknown", "diagnostic error", "needs controlled integration verification (#258)",
 )
 STAGES = {"gates": 1, "sweep": 1, "precheck": 1, "snapshot": 2, "publication": 2}
 LEVEL2_REASON = "needs controlled integration verification (#258)"
