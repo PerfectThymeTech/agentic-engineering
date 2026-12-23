@@ -54,6 +54,10 @@ the core text, these rules take precedence:
   as already confirmed. This question can't be deferred. For interaction
   evidence also put `Visual decision: <answer and decision ID>` on its own
   line in the spec, tracing the actual human answer and reading order.
+  Ask whether a diagram is required and record the human's answer as one
+  `Diagram decision: required` or `Diagram decision: not required` line.
+  Never write that line without the human answer; a missing, duplicate or
+  unknown decision keeps the diagram and its index entry required.
 
 ### Interaction mode
 

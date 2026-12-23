@@ -239,7 +239,9 @@ diff proves low risk.
   or diagrams, or ask questions just to fill them.
 - **Standard** keeps `research.md`, `data-model.md` and `quickstart.md`.
   Add **all** applicable evidence. Keyboard navigation needs a human visual
-  decision, flow, layout, reading order and accessible use. An optional
+  decision, flow, layout, reading order and accessible use. Its diagram
+  and index entry stay required unless the human's recorded
+  `Diagram decision:` in the spec is `not required`. An optional
   field in a shared result still needs a populated contract in `contracts/`
   and caller compatibility. Data changes need integrity and transition
   rules. Changed intent needs revised requirements and acceptance scenarios.

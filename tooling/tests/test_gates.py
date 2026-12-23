@@ -522,6 +522,41 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
 
 
+class DiagramDecisionTest(unittest.TestCase):
+    """Only one human `Diagram decision: not required` line waives an interaction diagram (Q12)."""
+
+    def test_decision_parsing_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            subprocess.run(["git", "init", "-q"], check=True)
+            gates._checkout_root.cache_clear()
+            feature = Path(tmp).resolve() / "specs/002-focus"
+            feature.mkdir(parents=True)
+            spec = feature / "spec.md"
+            for text, waived in (("Diagram decision: not required\n", True),
+                                 ("diagram decision:  Not Required.\n", True),
+                                 ("Diagram decision: required\n", False),
+                                 ("", False),
+                                 ("Diagram decision: not required\nDiagram decision: required\n", False),
+                                 ("Diagram decision: later\n", False),
+                                 ("<!-- Diagram decision: not required -->\n", False)):
+                with self.subTest(text=text):
+                    spec.write_text("# Focus\n" + text, encoding="utf-8")
+                    self.assertEqual(gates._diagram_waived(feature), waived)
+            spec.unlink()
+            self.assertFalse(gates._diagram_waived(feature))
+
+    def test_guidance_names_the_same_decision(self):
+        sources = ("REVIEW.md", ".github/workflows/sdd-spec-review.md", "docs/process.md",
+                   "tooling/speckit/presets/agentic-sdd/commands/speckit.clarify.wrap.md",
+                   "tooling/speckit/presets/agentic-sdd/commands/speckit.plan.wrap.md",
+                   "tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md")
+        for name in sources:
+            with self.subTest(source=name):
+                text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+                self.assertIn("Diagram decision:", text)
+                self.assertIn("not required", text)
+
+
 class SddGatesTest(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())

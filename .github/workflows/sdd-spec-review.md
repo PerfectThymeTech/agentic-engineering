@@ -283,7 +283,9 @@ its reviews, comments, and labels.
    legitimately omitted artifacts. Report missing
    applicable designs, unsafe downgrades or stale approval as findings.
    Check visual decisions, accessibility and required index companions
-   together. Don't infer safety from a label or a missing file.
+   together. For interaction work only a human `Diagram decision: not
+   required` line in the spec omits the diagram and its index entry.
+   Don't infer safety from a label or a missing file.
 
    If the pull request instead changes an
    idea assessment (`.specify/assessments/<NNN>-<slug>/`, body

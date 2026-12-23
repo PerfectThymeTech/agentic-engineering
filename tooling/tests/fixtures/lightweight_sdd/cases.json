@@ -19,7 +19,7 @@
     "track": "standard",
     "due": {
       "clarify": ["spec", "ledger", "scope", "expected outcome", "visual decision"],
-      "plan": ["plan", "rationale", "checks", "research", "data model", "quickstart", "flow", "layout", "reading order", "accessible use"],
+      "plan": ["plan", "rationale", "checks", "research", "data model", "quickstart", "flow", "layout", "reading order", "accessible use", "diagram", "diagram index"],
       "tasks": ["tasks"],
       "completion": ["current scope"]
     },

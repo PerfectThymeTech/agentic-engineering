@@ -303,8 +303,8 @@ class ScopeHistory(FeatureHistory):
         self.feature.mkdir()
         self.spec = self.feature / "spec.md"
 
-    def classify(self, scope):
-        self.spec.write_text(f"# Scope\n```sdd-scope\n{json.dumps(scope)}\n```\n", encoding="utf-8")
+    def classify(self, scope, extra=""):
+        self.spec.write_text(f"# Scope\n```sdd-scope\n{json.dumps(scope)}\n```\n{extra}", encoding="utf-8")
         return gates.classify_scope(self.feature)
 
 
@@ -325,15 +325,70 @@ class ScopeTest(ScopeHistory):
                 self.assertCountEqual(result["omitted"], expected["omitted"])
                 self.assertCountEqual(result["required"], sum(expected["due"].values(), []))
 
-    def test_interaction_leaves_diagram_to_the_visual_decision(self):
+    def test_only_a_human_not_required_decision_omits_the_diagram(self):
         unknown = self.scope(repair=False)
         unknown["impact"]["interaction"]["value"] = "unknown"
-        for name, scope in (("yes", self.scope("interaction", repair=False)), ("unknown", unknown)):
-            with self.subTest(interaction=name):
-                result = self.classify(scope)
-                self.assertNotIn("diagram", result["omitted"])
+        decisions = {"required": "Diagram decision: required\n", "missing": "",
+                     "duplicate": "Diagram decision: not required\nDiagram decision: not required\n",
+                     "unknown": "Diagram decision: maybe later\n",
+                     "commented": "<!-- Diagram decision: not required -->\n"}
+        for impact, scope in (("yes", self.scope("interaction", repair=False)), ("unknown", unknown)):
+            for name, line in decisions.items():
+                with self.subTest(interaction=impact, decision=name):
+                    result = self.classify(scope, "## Visual decision\n" + line)
+                    self.assertIn("diagram", result["due"]["plan"])
+                    self.assertIn("diagram index", result["due"]["plan"])
+                    self.assertNotIn("diagram", result["omitted"])
+            with self.subTest(interaction=impact, decision="not required"):
+                result = self.classify(scope, "## Visual decision\nDiagram decision: not required\n")
                 self.assertNotIn("diagram", result["required"])
-        self.assertIn("diagram", self.classify(self.scope("interface", repair=False))["omitted"])
+                self.assertNotIn("diagram index", result["required"])
+                self.assertIn("diagram", result["omitted"])
+        for line in ("", "Diagram decision: required\n"):
+            with self.subTest(nonvisual=line):
+                result = self.classify(self.scope("interface", repair=False), line)
+                self.assertNotIn("diagram", result["required"])
+                self.assertIn("diagram", result["omitted"])
+
+    def test_plan_needs_substantive_diagram_labels_unless_waived(self):
+        self.gates("init")
+        self.gates("set", "clarify=passed")
+        for line, labels, ok in (("Diagram decision: required\n", "", False),
+                                 ("", "Diagram: See flow.svg.\nDiagram index: Listed in docs/diagrams.md.\n", True),
+                                 ("Diagram decision: required\n", "Diagram: TODO\nDiagram index:\n", False),
+                                 ("Diagram decision: not required\n", "", True)):
+            with self.subTest(decision=line, labels=labels):
+                decision = self.classify(self.scope("interaction", repair=False), line)
+                inputs = {key: decision[key] for key in ("track", "reason", "required")}
+                design = ("Rationale: Focus order follows reading order.\nChecks: Run unittest.\n"
+                          "Flow: Tab reaches the filter, then results.\nLayout: Filter above results.\n"
+                          "Reading order: Filter, then results.\nAccessible use: Visible focus ring.\n")
+                (self.feature / "plan.md").write_text(design + labels + "Evidence: " + json.dumps(inputs))
+                for name in ("research.md", "data-model.md", "quickstart.md"):
+                    (self.feature / name).write_text("Keyboard navigation keeps the stored results unchanged.\n")
+                self.spec.write_text(self.spec.read_text() + "Visual decision: Keep the filter above results.\n")
+                code, output = run("check", "--feature-dir", str(self.feature), "--through", "plan")
+                self.assertEqual(code == 0, ok, output)
+                if not ok:
+                    self.assertIn("diagram", output)
+
+    def test_prior_grant_keeps_a_required_diagram(self):
+        scope = self.scope("interaction", repair=False)
+        self.gates("init")
+        approved = self.classify(scope, "Diagram decision: required\n")
+        self.assertIn("diagram", approved["required"])
+        (self.feature / "plan.md").write_text("Evidence: " + json.dumps(
+            {key: approved[key] for key in ("track", "reason", "required")}))
+        self.gates("set", "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                   "approval=approved", "approved_by=fixture")
+        (self.feature / "tasks.md").write_text("- [ ] T001 Change focus order\n")
+        self.commit("Approved interaction design")
+        self.classify(scope, "Diagram decision: not required\n")
+        self.assertIn("diagram", gates.classify_scope(self.feature)["omitted"])
+        decision = json.loads(self.gates("status", "--format", "json"))["evidence"]
+        self.assertIn("diagram", decision["required"])
+        self.assertIn("diagram index", decision["required"])
+        self.assertNotIn("diagram", decision["omitted"])
 
     def test_binding_versioned_manual_and_contract(self):
         for kind in ("manual", "contract"):
@@ -828,7 +883,9 @@ class StageTest(ScopeHistory):
                      "data-model.md": "Integrity: Unique IDs.\nTransition: Backfill IDs.",
                      "contracts/result.md": "Compatibility: Existing optional fields retained.",
                      "plan.md": "Flow: Filter to result.\nLayout: Filter above results.\nReading order: Filter first.\n"
-                                "Accessible use: Tab between items.\nImpact: Sensitive IDs.\nRollout: Pilot.\n"
+                                "Accessible use: Tab between items.\nDiagram: Filter-to-result flow.\n"
+                                "Diagram index: docs/diagrams/README.md lists the flow.\n"
+                                "Impact: Sensitive IDs.\nRollout: Pilot.\n"
                                 "Success and failure checks: Monitor rejects.\nRecovery: Restore backup."}
         for name, text in documents.items():
             path = self.feature / name

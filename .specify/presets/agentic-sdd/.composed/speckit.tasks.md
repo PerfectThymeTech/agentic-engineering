@@ -44,7 +44,9 @@ ledger history (`gates.py log`), never as task text or a new research file.
    or commented examples as checks.
 2. **Plan one pushed commit per task.** Starting from the existing files
    and completed prerequisites, name all paths needed for one valid change.
-   Where the rules require it, pair a diagram and its index entry, a citation
+   Where the rules require it (for interaction work, a diagram unless the
+   spec's `Diagram decision:` is `not required`), pair a diagram and its
+   index entry, a citation
    and its registration, or a setting and its revalidation row. Don't defer
    a required companion to another task or polish. Don't add redundant edits
    when the rule is already satisfied. Keep unrelated work separate. Check

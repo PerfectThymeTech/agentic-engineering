@@ -433,8 +433,22 @@ def classify_scope(feature_dir: Path) -> dict:
     return _classify(feature_dir, scope)
 
 
+def _diagram_waived(feature_dir: Path, at: str = "") -> bool:
+    """Only one human `Diagram decision: not required` line waives the diagram (Q12)."""
+    try:
+        if at:
+            text = _historical_document(feature_dir.parent.parent, at, f"specs/{feature_dir.name}/spec.md")
+            text = re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S)
+        else:
+            text = _document(feature_dir / "spec.md")
+    except EVIDENCE_ERRORS:
+        return False
+    return _label(text, "Diagram decision").strip(" \t*`.").lower() == "not required"
+
+
 def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
-              approved_impacts: set[str] | None = None, approved_repair: bool = False, at: str = "") -> dict:
+              approved_impacts: set[str] | None = None, approved_repair: bool = False, at: str = "",
+              approved_diagram: bool = False) -> dict:
     problems = [] if scope else ["Missing, malformed or duplicate sdd-scope"]
 
     repair = scope.get("repair")
@@ -485,12 +499,12 @@ def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
         reason = problems[0] if problems else "No proven internal repair"
 
     due = _obligations(track, possible, approved_repair or repair is not False)
+    # Missing, duplicate, unknown or unreadable decisions keep the diagram; an approved one stays.
+    if "interaction" in possible and (approved_diagram or not _diagram_waived(feature_dir, at)):
+        due["plan"].extend(["diagram", "diagram index"])
     required = [item for stage in due.values() for item in stage]
-    # The human visual decision may require a diagram, so interaction work never waives one.
-    undecided = {"diagram"} if "interaction" in possible else set()
     return {"track": track, "reason": reason, "due": due, "required": required,
-            "omitted": [item for item in DESIGNS if item not in required and item not in undecided],
-            "problems": problems}
+            "omitted": [item for item in DESIGNS if item not in required], "problems": problems}
 
 
 def _obligations(track: str, possible: set[str], repair: bool) -> dict[str, list[str]]:
@@ -744,7 +758,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     name = f"specs/{feature.name}"
     grants = _approvals(feature, data)
     impacts = set()
-    full = repair = False
+    full = repair = diagram = False
     prior = {}
     unresolved = []
     previous, resets = None, []
@@ -776,8 +790,9 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
         if re.search(r"(?m)^[ \t]*(`{3,}|~{3,})[ \t]*sdd-scope\b", design["spec"]):
             original = _parse_scope(design["spec"])
             # Judge each grant by its own revision; the current scope is checked against today below.
-            approved = _classify(feature, original, prior=full,
-                                 approved_impacts=impacts, approved_repair=repair, at=revision)
+            approved = _classify(feature, original, prior=full, approved_impacts=impacts,
+                                 approved_repair=repair, at=revision, approved_diagram=diagram)
+            diagram |= "diagram" in approved["required"]
             full = approved["track"] != "lightweight"
             if not _plan_matches(design["plan"], approved):
                 # Keep the obligations derived from the actual approved scope.
@@ -788,6 +803,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
                 full |= bool(declared & {"standard", "research", "data model", "quickstart"})
                 repair |= bool(declared & {"requirement link", "reproducer and linked fix",
                                            "failed reproduction", "passing regression"})
+                diagram |= bool(declared & {"diagram", "diagram index"})
                 for impact, items in {
                     "interaction": {"visual decision", "flow", "layout", "reading order", "accessible use"},
                     "interface": {"contract", "compatibility"},
@@ -814,12 +830,13 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             values = _impact_values(old["impact"], [])
             impacts.update(key for key in IMPACTS[1:] if values[key] != "no")
             repair |= old["repair"] is not False
+        diagram |= "interaction" in impacts and not _diagram_waived(feature, revision)
     if previous:
         current = {key: _regular_text(feature / f"{key}.md") for key in previous}
         outstanding = replay(previous, current, data)
     scope = prior["scope"] if prior else _scope_record(feature)
-    decision = _classify(feature, scope, prior=full,
-                         approved_impacts=impacts, approved_repair=repair)
+    decision = _classify(feature, scope, prior=full, approved_impacts=impacts,
+                         approved_repair=repair, approved_diagram=diagram)
     for revision in unresolved:
         decision["problems"].append(f"Unverified historical scope for {revision}")
     if outstanding:

@@ -57,7 +57,7 @@ then success. An unrelated failure doesn't count.
 | --- | --- |
 | Lightweight | Only an internal repair restoring one requirement from a verified approved spec, with unchanged intent and no other impact, may omit research, data model, quickstart, contracts and diagrams. |
 | Standard | Otherwise require substantive research, data model and quickstart. Add every applicable row below. |
-| Interaction | Human visual decision, flow, layout, reading order and accessible use. Group any required diagram and index entry in the same task and commit. Don't demand a diagram for nonvisual work. |
+| Interaction | Human visual decision, flow, layout, reading order and accessible use. A diagram and its diagram index entry are required unless the spec's human `Diagram decision:` says `not required`; a missing, duplicate or unknown decision keeps them. Group them in the same task and commit. Don't demand a diagram for nonvisual work. |
 | Interface | Populated contract and caller compatibility, even for a backward-compatible addition. |
 | Data | Model covering integrity and transition. |
 | Changed intent | Revised requirements and acceptance scenarios. |
