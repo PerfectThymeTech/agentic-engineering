@@ -257,29 +257,26 @@ The decision contract and the docs list these removals:
 
 ## Implementation notes — T003 (observed 2026-12-23)
 
-A first T003 attempt re-expressed the readers on `finding_state` and was reverted before push, because
-the test migration it triggers is larger than one session's remaining budget. Observed facts for the
-next attempt:
+A first cloud attempt was reverted before push because the test migration outgrew its session. A local
+session then finished T003. What the code does now:
 
-- **Reader mapping.** A `thread_state(thread, decides)` wrapper passes
-  `{E<root>: thread["grouped_decisions"]}` to `finding_state`. `with_group_history` attaches
-  `grouped_decisions` built from verified grouped sources that a trusted reply links (handoff source or
-  audit line). On top of it: `pending_decision` = newest `follow` decision; `review_thread_counts` =
-  open threads plus resolved ones not `handled`, escalated = `human`; `undecided_resolutions` = resolved
-  and `human`; `gates_stale_since` = newest trusted reply of a `human` thread unless `sdd:needs-input`;
-  `pending_escalation` and `awaited_decision` read the state; `decision_view` maps `human/handoff`,
-  `human`, `follow` and unresolved `handled` with a receipt to the existing `View` kinds. All lock-time
-  parameters disappear; `ci_recovery_github.py` and `main` drop `lock_times(timeline)`.
-- **Fixture impact.** `finding_state` requires a root `databaseId`, a pull request `url` and `createdAt`
-  on every comment (SC-003). `TriageSweepTest.thread`/`reply` and `TriageWorkflowTest.comment`
-  (`url: u<n>`) lack them; adding them clears the `HistoryIncomplete` errors.
-- **Semantic impact.** About 60 existing tests fail after the switch: the history-diagnostics,
-  offline-replay #185, `count_*` boundary and label-traversal tests (`test_gates.py`) assert the removed
-  round inference and belong with T007's removals; reader tests whose triage replies carry no link line
-  now see `human(legacy)` and need link lines (`recheck_line`, `audit_line`) or new expectations, in
-  `test_gates.py`, `test_triage_decisions.py`, `test_sweep_replay.py` and `test_ci_recovery_github.py`.
-  Plan a full session for T003 alone.
-- **Expectations to settle against the spec first.** In `TriageSweepTest`, a resolved escalation followed
-  by `triage: explain why` is `follow` under `finding_state` (the old reader flagged it as undecided), and
-  a resolved escalation whose triage reply has no link line now blocks as `human(legacy)`. Check each such
-  test against FR-002/FR-007 and the contract's reader table before changing an expectation.
+- **Reader mapping.** `thread_state(thread, decides)` passes the `grouped_decisions` that
+  `with_group_history` attached to `finding_state`. A grouped source is attached when a triage reply carries
+  its exact audit line and the source is verified. Every finding the source names gets the decision, so one
+  that the round didn't reach stays `follow` (US1 scenario 3).
+- **Waits on a person.** Every `human` finding does, and so does an unanswered `triage: explain` in an
+  escalated thread: the state is `follow`, but a question isn't a decision. `review_thread_counts`
+  (escalated), `undecided_resolutions` and `gates_stale_since` share this rule (`waiting_since`).
+- **No decision, but an escalation.** `finding_state` keeps `human(escalated)` unless the latest unedited,
+  unminimized triage reply comes after the escalation and links no decision. This is stricter than the
+  "otherwise `handled`" in contract step 2. It follows US2 scenario 5 and FR-009: an edited reply is never
+  a receipt, and a link to a decision that doesn't count clears nothing.
+- **Superseded decisions.** Access is looked up only until the newest valid inline decision, so a former
+  collaborator's older reply can't stop the read. A missing author still stops it.
+- **Legacy threads.** A triage reply without a link line after a decision is `human(legacy)`, even in a
+  resolved thread. The gates count it and the sweep lists it. T008 adds the per-finding link and action.
+- **CI recovery reader.** It converts GitHub's BigInt `databaseId` strings to integers, as the sweep does,
+  and reports `HistoryIncomplete` as unavailable evidence.
+- **Left for later tasks.** `decisive_boundaries` keeps the old round logic in two private helpers until
+  T007. The pre-check (T005), the snapshot (T006) and the publication guard's lock stamp (T004) are
+  unchanged, so on this branch they can still differ from the sweep and gates.

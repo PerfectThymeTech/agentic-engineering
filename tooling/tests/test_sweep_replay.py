@@ -196,6 +196,17 @@ def review_wait(event):
     return clock[0]
 
 
+def review_comment(number, comment_id, login, kind, body, at):
+    return {"databaseId": comment_id, "url": f"https://github.com/{REPO}/pull/{number}#discussion_r{comment_id}",
+            "author": {"login": login, "__typename": kind}, "body": body, "createdAt": at}
+
+
+def copilot_thread(number):
+    """An open thread that Copilot started and nobody answered."""
+    return {"id": "PRRT_11", "isResolved": False,
+            "comments": [review_comment(number, 11, "Copilot", "Bot", "Off by one.", "2026-12-05T10:00:00Z")]}
+
+
 def publication(change, already_visible):
     """Re-read synthetic evidence through the real decision and dispatch visibility checks."""
     number, name = change
@@ -203,12 +214,11 @@ def publication(change, already_visible):
     repo = {"full_name": "example/repo"}
     owner = {"login": "owner", "type": "User"}
     pr = {"number": number, "head": {"repo": repo}, "base": {"repo": repo}, "user": owner}
-    thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+    thread = copilot_thread(number)
     timeline = []
     runs = []
     if name.startswith("decision"):
-        thread["comments"].append({"author": {"login": "owner", "__typename": "User"},
-                                   "body": "triage: apply", "createdAt": at})
+        thread["comments"].append(review_comment(number, 12, "owner", "User", "triage: apply", at))
     else:
         timeline.append({"event": "reviewed", "submitted_at": at, "user": {"login": "Copilot"}})
     listed = {"id": number, "created_at": at, "display_title": f"SDD review triage: PR #{number}", "status": "queued"}
@@ -1405,7 +1415,7 @@ def recover_review(trace, visible, *, native_wait=False):
         return [{"workflow_runs": [r for r in runs if "event=workflow_dispatch" not in path
                                    or r["event"] == "workflow_dispatch"]}]
 
-    thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+    thread = copilot_thread(14)
     with patch.object(triage_sweep, "gh_pages", side_effect=listing):
         for at in sorted(checks):
             timeline = [request, review] if at >= visible else [request]
@@ -1511,14 +1521,14 @@ class ReviewRecoveryTest(unittest.TestCase):
         threads.append(dict(decisions.thread(22), isResolved=True))
         self.assertEqual(triage_sweep.review_thread_counts(threads, writer), (2, ["PRRT_11", "PRRT_22"]))
         stopped = dict(pull(14), labels=[{"name": "sdd:needs-input"}])
-        self.assertFalse(triage_sweep.gates_stale_since(stopped, threads, writer, []))
+        self.assertFalse(triage_sweep.gates_stale_since(stopped, threads, writer))
         for source in SOURCES:
             for eligible, trace in zip((True, False), completion_pair(source, "cancelled")):
                 with patch.object(triage_sweep, "run_gh") as write, redirect_stdout(None):
                     for delivery, _ in trace.observations:
                         view = triage_sweep.decision_view(REPO, pull(14), threads, writer, [index])
                         triage_sweep.refresh_index(view, False)
-                        if triage_sweep.gates_stale_since(pull(14), threads, writer, []):
+                        if triage_sweep.gates_stale_since(pull(14), threads, writer):
                             cancelled = {"id": 91, "status": "completed", "event": "pull_request",
                                          "conclusion": "cancelled"}
                             with patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": [cancelled]}]), \
@@ -2244,7 +2254,7 @@ def measure(trace, recovery):
             at = d.second + 2
             since = "2026-12-17T09:00:00Z"
             timeline = [{"event": "reviewed", "submitted_at": since, "user": {"login": "Copilot"}}]
-            thread = {"comments": [{"author": {"login": "Copilot", "__typename": "Bot"}}]}
+            thread = copilot_thread(number)
             reads = SweepRequests([listing, listing, listing, pr])
             with patch.object(triage_sweep, "gh_text", side_effect=reads):
                 action, _, actor = triage_sweep.plan(pr, timeline, lambda: [thread],

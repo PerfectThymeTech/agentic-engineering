@@ -485,15 +485,9 @@ def _newest_decision(comments: list[dict], since: str, decides: Callable[[str], 
     return None
 
 
-def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
-    """The person's `triage:` reply in a thread that triage still has to carry out, or None. One rule for
-    the triage workflow's pre-check and thread snapshot, this sweep, and SDD gates:
-    - the newest reply by someone who `decides` (write access, not blocked) wins;
-    - it counts after the start of the round that wrote the thread's last triage reply (a round reads the
-      threads after taking the lock), or at any time when triage hasn't replied yet (#112);
-    - an answered `triage: explain` question doesn't count;
-    - in a resolved thread it counts too, except `triage: reject`, which the resolution already carried
-      out (#109). Triage replies there without resolving it again."""
+def _round_decision(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The decision a round start would attribute. Only `decisive_boundaries` uses it, to choose which round
+    starts to corroborate; it never decides a finding's state (finding_state does)."""
     comments = thread.get("comments") or []
     # Only replies count as triage output: a reviewer's own comment may quote the footer.
     last = max((i for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)), default=-1)
@@ -513,18 +507,6 @@ def awaited_decision(thread: dict, decides: Callable[[str], bool], locks: list[s
     if thread.get("isResolved") and _kind(newest) == "reject":
         return None
     return newest
-
-
-def pending_decision(threads: list[dict], timeline: list[dict], decides: Callable[[str], bool]) -> tuple[str, str]:
-    """The newest person's `triage:` reply that triage still has to carry out (awaited_decision), in any
-    thread: (its time, its author), or ("", "")."""
-    locks = lock_times(timeline)
-    found = ("", "")
-    for thread in threads:
-        newest = awaited_decision(thread, decides, locks)
-        if newest and (newest.get("createdAt") or "") > found[0]:
-            found = (newest.get("createdAt") or "", _login(newest.get("author")))
-    return found
 
 
 # --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md) ---
@@ -585,23 +567,23 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     trusted = [(i, c) for i, c in replies if not c.get("lastEditedAt") and not c.get("isMinimized")]
 
     # 2. D: the newest valid decision, inline or grouped. Pages are chronological: ties go to the later one.
-    inline = []
-    for i, c in enumerate(comments):
-        if i == 0 or c.get("isMinimized") or not DECISION.search(c["body"]):
+    newest_inline = None
+    for i, c in reversed([*enumerate(comments)][1:]):
+        if c.get("isMinimized") or not DECISION.search(c["body"]):
             continue
         author = c.get("author") or {}
         if not author.get("__typename") or not _login(author):
             raise HistoryIncomplete("missing decision author")
-        if author["__typename"] != "User" or not decides(_login(author)):
+        # A superseded decision's access is never looked up: a former collaborator can't stop the read.
+        if newest_inline or author["__typename"] != "User" or not decides(_login(author)):
             continue
         if not isinstance(c.get("url"), str) or not c["url"].startswith(pr_url + "#discussion_r"):
             raise HistoryIncomplete("invalid review comment")
-        inline.append((i, Decision("inline", c["url"], _kind(c), _login(author), c["createdAt"],
-                                   c.get("lastEditedAt") or "")))
+        newest_inline = i, Decision("inline", c["url"], _kind(c), _login(author), c["createdAt"],
+                                    c.get("lastEditedAt") or "")
     groups = sorted((d for d in (grouped or {}).get(entry, ()) if d.kind == "grouped"
                      and re.fullmatch(re.escape(pr_url) + r"#issuecomment-[0-9]+", d.url) and decides(d.login)),
                     key=lambda d: (d.created, int(d.url.rsplit("-", 1)[1])))
-    newest_inline = inline[-1] if inline else None
     newest_group = groups[-1] if groups else None
     if newest_inline and newest_group and newest_inline[1].created == newest_group.created:
         # Two feeds can't order comments within one second: ask for a fresh decision.
@@ -621,8 +603,12 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     else:
         if any((found := links(c)) and found.conflict for _, c in trusted):
             return FindingState(entry, "human", "conflict")
-        if replies and escalations and escalations[-1] == replies[-1][0]:
-            return FindingState(entry, "human", "escalated")
+        if escalations:
+            # Only an unedited later reply answers an escalation, and never through a decision that doesn't
+            # count, such as one from a person without write access (US2 scenario 5).
+            answer = trusted[-1] if trusted and trusted[-1][0] > escalations[-1] else None
+            if not answer or ((found := links(answer[1])) and found.decisions):
+                return FindingState(entry, "human", "escalated")
         if not replies and not thread["isResolved"]:
             return FindingState(entry, "follow")
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
@@ -669,6 +655,29 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     if _evidence(receipt["body"], decision.action):
         return FindingState(entry, "handled", receipt=receipt)
     return FindingState(entry, "human", "unproven")
+
+
+def thread_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
+    """`finding_state` with the grouped decisions `with_group_history` verified for this thread."""
+    root = (thread.get("comments") or [{}])[0].get("databaseId")
+    return finding_state(thread, decides, {f"E{root}": thread.get("grouped_decisions", [])})
+
+
+def awaited_decision(thread: dict, decides: Callable[[str], bool]) -> dict | None:
+    """The inline `triage:` reply that triage still has to carry out in this thread, or None."""
+    decision = thread_state(thread, decides).decision
+    return next((c for c in thread["comments"] if decision and c.get("url") == decision.url), None)
+
+
+def pending_decision(threads: list[dict], decides: Callable[[str], bool]) -> tuple[str, str]:
+    """The newest decision, inline or grouped, that triage still has to carry out in any thread:
+    (its time, its author), or ("", "")."""
+    found = ("", "")
+    for thread in threads:
+        decision = thread_state(thread, decides).decision
+        if decision and decision.created > found[0]:
+            found = (decision.created, decision.login)
+    return found
 
 
 def _runs_for(runs: list[dict], number: int) -> list[dict]:
@@ -727,7 +736,7 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
     if reason:
         return "skip", reason, ""
     number = int(pr["number"])
-    decided_at, decider = pending_decision(load_threads(), timeline, has_write)
+    decided_at, decider = pending_decision(load_threads(), has_write)
     held = ""
     if decided_at:
         what = "the latest `triage:` reply"
@@ -930,13 +939,24 @@ ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
 NEEDS_INPUT = auto_continue.NEEDS_INPUT_LABEL
 
 
-def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
-    """The escalation reply a thread waits on a person for, or None. One rule for SDD gates' count and for
-    reopening: the newest `triage:` reply by a person who `decides` (write access, not blocked) since the
-    round that wrote the thread's latest escalation started is missing, or is a `triage: explain` question
-    (a newer question waits on a person again, even after an earlier decision was carried out). Like the
-    triage pre-check, a reply posted after that round took its lock counts even if it predates the
-    escalation: the round may not have read it. A decision hands the thread to triage."""
+def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
+    """When a thread last started to wait on a person, or "". A `human` finding waits, and so does an
+    unanswered `triage: explain` in an escalated thread: a question isn't a decision."""
+    state = thread_state(thread, decides)
+    comments = thread["comments"]
+    replies = [c for c in comments[1:] if is_triage_reply(c)]
+    asked = (state.decision and state.decision.action == "explain"
+             and any(ESCALATION.match(c["body"]) for c in replies))
+    if state.state != "human" and not asked:
+        return ""
+    # An edit of the finding, a triage reply or a decision can invalidate a decision after triage's last reply.
+    edited = [c.get("lastEditedAt") or "" for c in (comments[0], *replies, *filter(
+        lambda c: DECISION.search(c["body"]), comments[1:]))]
+    return max([c["createdAt"] for c in (comments[0], *replies)] + edited)
+
+
+def _round_escalation(thread: dict, decides: Callable[[str], bool], locks: list[str]) -> dict | None:
+    """The escalation a round start would leave waiting. Only `decisive_boundaries` uses it (_round_decision)."""
     comments = thread.get("comments") or []
     # Only replies count: a reviewer's own comment may quote an escalation.
     escalations = [c for i, c in enumerate(comments)
@@ -955,14 +975,16 @@ def pending_escalation(thread: dict, decides: Callable[[str], bool], locks: list
         if newest.get("url") == receipt.source:
             return escalation
         # Manual resolution and an unsupported "Applied" reply cannot retire a blocked fix.
-        if not awaited_decision(thread, decides, locks) and not verified_recheck(comments, newest):
+        if not _round_decision(thread, decides, locks) and not verified_recheck(comments, newest):
             return escalation
     return escalation if newest is None or _is_explain(newest) else None
 
 
 def with_group_history(repo: str, number: int, threads: list[dict], timeline: list[dict],
                        decides: Callable[[str], bool], *, graphql: Callable[..., dict] | None = None) -> list[dict]:
-    """A completed grouped decision needs both the live source and triage's own reply after the escalation."""
+    """A completed grouped decision needs both the live source and triage's own reply after the escalation.
+    A reply that links a verified source proves its selection, so every finding the source names gets the
+    decision: one that the round didn't reach still needs follow-through."""
     url = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}/pull/{number}"
     sources = {c["id"]: c for c in timeline if c.get("event") == "commented" and c.get("id")}
 
@@ -973,66 +995,81 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
             return source._replace(created=_ordered_time(source.created, ""))
         return None
 
+    def linked(entry: str, reply: dict) -> triage_decisions.Response | None:
+        """The verified source whose exact audit line for this finding the reply carries."""
+        found = re.search(rf"^Decision {entry}: [^\n]+#issuecomment-([0-9]+)\)\)$", reply.get("body") or "", re.M)
+        source = verified(int(found[1])) if found else None
+        return source if (source and entry in source.ids and source.created < reply["createdAt"]
+                          and triage_decisions.audit_line(url, entry, source) == found[0]) else None
+
     checked = []
+    selected = {}
     for thread in threads:
         comments = thread["comments"]
+        key = f"E{comments[0].get('databaseId')}"
         escalation = None
         for c in comments[1:]:
             if not is_triage_reply(c):
                 continue
             body = c.get("body") or ""
+            source = linked(key, c)
+            if source:
+                selected[source.id] = source
             if ESCALATION.match(body):
                 escalation = c
                 receipt = triage_decisions.handoff(c)
-                if receipt and receipt.entry == f"E{comments[0].get('databaseId')}" and "#issuecomment-" in receipt.source:
-                    source = verified(int(receipt.source.rsplit("-", 1)[1]))
-                    if (source and receipt.source == f"{url}#issuecomment-{source.id}" and receipt.entry in source.ids
-                            and source.action in ("apply", "resolve") and source.created < c["createdAt"]
-                            and triage_decisions.audit_line(url, receipt.entry, source) in body.splitlines()):
-                        thread = dict(thread, grouped_handoff=c["databaseId"])
+                if (source and receipt and receipt.entry == key and source.action in ("apply", "resolve")
+                        and receipt.source == f"{url}#issuecomment-{source.id}"):
+                    thread = dict(thread, grouped_handoff=c["databaseId"])
                 continue
-            if not escalation or c.get("lastEditedAt") or c.get("isMinimized"):
-                continue
-            key = f"E{comments[0].get('databaseId')}"
-            found = re.search(rf"^Decision {key}: [^\n]+#issuecomment-([0-9]+)\)\)$", body, re.M)
-            if not found:
-                continue
-            source = verified(int(found[1]))
-            if (source and key in source.ids and escalation["createdAt"] < source.created < c["createdAt"]
-                    and triage_decisions.audit_line(url, key, source) == found[0]
+            if (source and escalation and not c.get("lastEditedAt") and not c.get("isMinimized")
+                    and escalation["createdAt"] < source.created
                     and triage_decisions.completed(body, source.action)):
                 thread = dict(thread, grouped_completed=source.created, completed_action=source.action,
                               completed_reply=c["databaseId"])
         checked.append(thread)
-    return checked
+    decisions = {}
+    for source in selected.values():
+        for entry in source.ids:
+            decisions.setdefault(entry, []).append(
+                Decision("grouped", f"{url}#issuecomment-{source.id}", source.action, source.login, source.created))
+    return [dict(t, grouped_decisions=found) if (found := decisions.get(f"E{t['comments'][0].get('databaseId')}"))
+            else t for t in checked]
 
 
 def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[str], bool],
                   timeline: list[dict]) -> triage_decisions.View:
-    locks = lock_times(timeline)
+    """The escalated threads that still need someone, with what each waits for: "" for a person's decision,
+    "handoff" for a fix on the original branch, a decision's kind for triage, or "resolution pending"."""
     entries = []
     for thread in threads:
         escalation = next((c for c in reversed(thread["comments"][1:])
                            if is_triage_reply(c) and ESCALATION.match(c.get("body") or "")), None)
         if not escalation:
             continue
-        pending = awaited_decision(thread, decides, locks)
-        waiting = pending_escalation(thread, decides, locks)
-        receipt = blocked_fix(thread, escalation, decides)
-        if waiting and receipt and not pending:
-            entries.append((dict(thread, handoff=receipt), escalation, "handoff"))
-        elif pending or waiting:
-            entries.append((thread, escalation, _kind(pending) if pending else ""))
-        elif not thread["isResolved"] and thread.get("grouped_completed", "") > escalation["createdAt"]:
+        state = thread_state(thread, decides)
+        grouped = thread.get("grouped_decisions", [])
+        if grouped:
+            # The code covers what GitHub shows, not what this read derived from it.
+            thread = {key: value for key, value in thread.items() if key != "grouped_decisions"}
+        if state.state == "human":
+            # An answered question leaves an earlier handoff in place: read the finding as the escalation left it.
+            asked = dict(thread, comments=thread["comments"][:thread["comments"].index(escalation) + 1],
+                         grouped_decisions=grouped)
+            if state.reason in ("handoff", "escalated") and thread_state(asked, decides).reason == "handoff":
+                entries.append((dict(thread, handoff=triage_decisions.handoff(escalation)), escalation, "handoff"))
+            else:
+                entries.append((thread, escalation, ""))
+        elif state.decision:
+            # A grouped decision that its round didn't carry out stays selectable (manual reset).
+            entries.append((thread, escalation, state.decision.action if state.decision.kind == "inline" else ""))
+        elif not thread["isResolved"] and state.receipt:
             # The reply landed but its dependent resolution didn't. Never repeat the fix.
-            entries.append((thread, escalation, "resolution pending"))
-        elif not thread["isResolved"] and receipt:
-            source = next((c for c in reversed(thread["comments"]) if (c.get("createdAt") or "") > escalation["createdAt"]
-                           and DECISION.search(c.get("body") or "") and (c.get("author") or {}).get("__typename") == "User"
-                           and decides(_login(c["author"]))), None)
-            if source and (reply := verified_recheck(thread["comments"], source)):
-                entries.append((dict(thread, completed_action="apply", completed_reply=reply["databaseId"]),
-                                escalation, "resolution pending"))
+            body, reply = state.receipt["body"], state.receipt["databaseId"]
+            action = (thread["completed_action"] if thread.get("completed_reply") == reply
+                      else next((kind for kind in ("apply", "reject") if triage_decisions.completed(body, kind)), "reply"))
+            entries.append((dict(thread, completed_action=action, completed_reply=reply),
+                            escalation, "resolution pending"))
     view = triage_decisions.View(repo, pr, timeline, entries)
     # Recovery scans every thread, not only the escalated entries, for replies citing a claim.
     view.threads = threads
@@ -1272,7 +1309,7 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     locks = lock_times(timeline)
     for guard in guards:
         thread = by_id.get(guard["thread"])
-        current = awaited_decision(thread, decides, locks) if thread else None
+        current = awaited_decision(thread, decides) if thread else None
         # An edit after this round's lock may postdate the snapshot: the latest wording must govern.
         edited = (current or {}).get("lastEditedAt") or ""
         if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
@@ -1295,37 +1332,29 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         triage_decisions.check_inline_outputs(guards, items)
 
 
-def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool],
-                          locks: list[str] = ()) -> list[dict]:
-    """Resolved threads that still wait on a person (pending_escalation): Copilot code review resolves its
-    own threads when a re-review finds them addressed, outdated or not, and a person can select Resolve;
-    neither decides.
+def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
+    """Resolved threads that still wait on a person (waiting_since): Copilot code review resolves its own
+    threads when a re-review finds them addressed, outdated or not, and a person can select Resolve; neither
+    decides.
     (The workflows' GITHUB_TOKEN can't unresolve a thread someone else resolved, so they're flagged
     instead: SDD gates keeps counting them.)"""
-    return [t for t in threads if t.get("isResolved") and pending_escalation(t, decides, list(locks))]
+    return [t for t in threads if t.get("isResolved") and waiting_since(t, decides)]
 
 
-def review_thread_counts(threads: list[dict], decides: Callable[[str], bool],
-                         locks: list[str] = ()) -> tuple[int, list[str]]:
+def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:
     """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
-    An escalation resolved without a decision still counts as both: unresolved and escalated. A resolved
-    thread with a decision that triage still has to carry out (awaited_decision) blocks too (#109)."""
-    locks = list(locks)
-    open_threads = [t for t in threads if not t.get("isResolved")]
-    undecided = undecided_resolutions(threads, decides, locks)
-    awaiting = [t for t in threads if t.get("isResolved") and t not in undecided
-                and awaited_decision(t, decides, locks)]
-    escalated = [t["id"] for t in open_threads if pending_escalation(t, decides, locks)] + [t["id"] for t in undecided]
-    return len(open_threads) + len(undecided) + len(awaiting), sorted(escalated)
+    Every open thread blocks, and so does a resolved one that isn't handled: resolving neither decides a
+    finding nor proves that its decision was carried out (#109)."""
+    blocking = [t for t in threads if thread_state(t, decides).state != "handled" or not t["isResolved"]]
+    return len(blocking), sorted(t["id"] for t in blocking if waiting_since(t, decides))
 
 
-def gates_stale_since(pr: dict, threads: list[dict], decides: Callable[[str], bool], locks: list[str]) -> str:
-    """The latest escalation still waiting on a person without `sdd:needs-input`, or empty."""
+def gates_stale_since(pr: dict, threads: list[dict], decides: Callable[[str], bool]) -> str:
+    """When the latest thread started to wait on a person without `sdd:needs-input`, or empty. Every thread is
+    read first, so an incomplete one stops the sweep whatever the labels say."""
+    since = max((waiting_since(t, decides) for t in threads), default="")
     labels = {label.get("name") for label in pr.get("labels") or []}
-    if NEEDS_INPUT in labels:
-        return ""
-    return max((reply["createdAt"] for thread in threads if (reply := pending_escalation(thread, decides, locks))),
-               default="")
+    return "" if NEEDS_INPUT in labels else since
 
 
 def owns_run(repo: str, pr: dict, run: dict) -> bool:
@@ -1563,10 +1592,10 @@ def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool], loc
     for thread in threads:
         if not thread["isResolved"]:
             # Open threads use the observed starts and never need a second history.
-            awaited_decision(thread, decides, locks)
-            pending_escalation(thread, decides, locks)
+            _round_decision(thread, decides, locks)
+            _round_escalation(thread, decides, locks)
             continue
-        decision = awaited_decision(thread, decides, [""])
+        decision = _round_decision(thread, decides, [""])
         replies = [c for c in thread["comments"][1:] if is_triage_reply(c)]
         if not replies:
             continue
@@ -1578,7 +1607,7 @@ def decisive_boundaries(threads: list[dict], decides: Callable[[str], bool], loc
         escalation = next((c for c in reversed(replies) if ESCALATION.match(c["body"])), None)
         if escalation:
             at = escalation["createdAt"]
-            if pending_escalation(thread, decides, [""]) != pending_escalation(thread, decides, [at]):
+            if _round_escalation(thread, decides, [""]) != _round_escalation(thread, decides, [at]):
                 boundaries.add(at)
     return boundaries
 
@@ -2063,8 +2092,8 @@ def _main() -> int:
         if not only:
             print("::error::--count-review-threads needs PR.")
             return 1
-        timeline, checked = verified_review_history(repo, int(only), has_write)
-        unresolved, escalated = review_thread_counts(checked, has_write, lock_times(timeline))
+        _, checked = verified_review_history(repo, int(only), has_write)
+        unresolved, escalated = review_thread_counts(checked, has_write)
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -2089,7 +2118,7 @@ def _main() -> int:
         if not reason:
             try:
                 timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
-                escalated_since = gates_stale_since(pr, threads, has_write, lock_times(timeline))
+                escalated_since = gates_stale_since(pr, threads, has_write)
                 action, reason, actor = plan(pr, timeline, lambda: threads, load_runs, has_write,
                                              lambda since: fetch_recent_triage_runs(repo, since))
             except (HistoryIncomplete, PermissionUnavailable) as err:
@@ -2172,7 +2201,7 @@ def _main() -> int:
             if not blocker and snapshot and not grouped:
                 # A newly visible dispatch may already cover this decision, but a
                 # completed run before the decision must not suppress a later one.
-                decided_at, _ = pending_decision(threads, timeline, has_write)
+                decided_at, _ = pending_decision(threads, has_write)
                 blocker = dispatched_since(snapshot, number, max(decided_at, latest_copilot_review(timeline)),
                                            "the pending work")
             if blocker:

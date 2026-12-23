@@ -67,3 +67,6 @@ on the human's behalf.
 - 2026-12-23 — implement session: T003–T006 (Phase 3: User Story 1)
 - 2026-12-23 — T003 partial: reader rewrite drafted and reverted unpushed; ~60 legacy reader tests need migration (research.md, T003 notes)
 - 2026-12-23 — paused after T003 attempt: T003 needs a full session for the test migration (research.md, T003 notes)
+- 2026-12-23 — resumed: T003 in a local session after the cloud attempt stopped
+- 2026-12-23 — T003 done: sweep and gates readers use finding_state; agreement test over the T002 matrix and SC-003 cases added; full suite 1458 tests, only the 50 failures the untouched base also has in this local environment (git 2.34); 43 of them (code review, final-revision gate) pass with git 2.56
+- 2026-12-23 — paused after T003: local fallback scope done; next is T004

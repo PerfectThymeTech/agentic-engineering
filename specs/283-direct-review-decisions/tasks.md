@@ -94,7 +94,7 @@ pre-check, snapshot and publication agree on each finding's state.
 returns the same `(E<root>, state, decision URL)` set, and publication
 accepts only a reply whose link line matches the guarded decision.
 
-- [ ] T003 [US1] Re-express the sweep and gates readers in
+- [X] T003 [US1] Re-express the sweep and gates readers in
   `tooling/ci/triage_sweep.py` on `finding_state`: `pending_decision`,
   `decision_view`, `review_thread_counts`, `undecided_resolutions` and
   `gates_stale_since`. Drop their `locks` parameters, the round logic of

@@ -33,7 +33,8 @@ def at(second):
 
 
 def reply(number, body, second=2, author=BOT):
-    return {"databaseId": number, "body": body, "author": author, "createdAt": at(second),
+    return {"databaseId": number, "url": f"https://github.com/{REPO}/pull/14#discussion_r{number}",
+            "body": body, "author": author, "createdAt": at(second),
             "lastEditedAt": None, "isMinimized": False}
 
 
@@ -267,8 +268,13 @@ class DecisionTest(unittest.TestCase):
         self.assertNotIn("triage: apply", self.view().render())
         self.assertIn("inline", self.view().render())
         self.threads = [thread(1)]
-        self.threads[0]["comments"][0]["databaseId"] = None
+        self.threads[0]["id"] = None
         self.assertNotIn("triage: apply", self.view().render())
+        # A comment GitHub returned without its ID is an incomplete read, not an index with a gap (FR-009).
+        self.threads = [thread(1)]
+        self.threads[0]["comments"][0]["databaseId"] = None
+        with self.assertRaises(sweep.HistoryIncomplete):
+            self.view()
 
     def published(self):
         view = self.view()
@@ -418,8 +424,9 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(self.guidance([index], live=moved), ("", set()))
         self.threads[-1]["comments"][0]["lastEditedAt"] = at(5)
         self.assertEqual(self.guidance([index], ["PRRT_11"]), ("", set()))
+        index = comment(self.view().render())
         self.threads[-1]["comments"][0]["databaseId"] = None
-        self.assertEqual(self.guidance([comment(self.view().render())]), ("", set()))
+        self.assertEqual(self.guidance([index]), ("", set()))
 
     def test_notice_requires_unambiguous_thread_and_root_ids(self):
         self.threads[-1]["id"] = "PRRT_11"
@@ -1482,7 +1489,7 @@ class DecisionTest(unittest.TestCase):
 
         def counts():
             threads = sweep.with_group_history(REPO, 14, self.threads, events, self.writer)
-            return sweep.review_thread_counts(threads, self.writer, sweep.lock_times(events))
+            return sweep.review_thread_counts(threads, self.writer)
 
         with patch.object(sweep, "original_response", return_value=True):
             self.assertEqual(counts(), (2, ["PRRT_22", "PRRT_33"]))
@@ -1676,8 +1683,10 @@ class DecisionTest(unittest.TestCase):
             for i, item in enumerate(items[:2]):
                 self.threads[i]["comments"].append(reply(601 + i, item["body"] + FOOTER, 10))
                 checked = sweep.with_group_history(REPO, 14, self.threads, events, self.writer)
-                self.assertEqual(sweep.review_thread_counts(checked, self.writer, sweep.lock_times(events)),
-                                 (2 - i, ["PRRT_22", "PRRT_33"] if not i else ["PRRT_33"]))
+                # The selected finding this round hasn't answered yet waits on triage, not on a person (US1).
+                self.assertEqual(sweep.review_thread_counts(checked, self.writer), (2 - i, ["PRRT_33"]))
+                self.assertEqual([sweep.thread_state(t, self.writer).state for t in checked],
+                                 ["handled", "handled" if i else "follow", "human"])
                 current = sweep.decision_view(REPO, PR, checked, self.writer, events)
                 self.assertIsNone(current.choose(events, self.writer))
                 self.assertNotIn("E11", current.entries)
@@ -1728,7 +1737,7 @@ class DecisionTest(unittest.TestCase):
                 self.assertIn("`feature`", view.render())
                 self.assertIn("`aaaaaaa`", view.render())
                 self.assertIn("Next: maintainer", view.render())
-                self.assertEqual(sweep.review_thread_counts(threads, self.writer, sweep.lock_times(events)), (1, ["PRRT_11"]))
+                self.assertEqual(sweep.review_thread_counts(threads, self.writer), (1, ["PRRT_11"]))
         with patch.object(sweep, "original_response", return_value=False):
             threads = sweep.with_group_history(REPO, 14, [a], events, self.writer)
             self.assertNotIn("[handoff]", sweep.decision_view(REPO, PR, threads, self.writer, events).render())
@@ -1752,7 +1761,7 @@ class DecisionTest(unittest.TestCase):
             a["comments"][-1] = old
         a["comments"].append(reply(78, "triage: apply", 10, owner))
         self.assertIn("Next: triage", self.view().render())
-        self.assertEqual(sweep.awaited_decision(a, self.writer, [])["databaseId"], 78)
+        self.assertEqual(sweep.awaited_decision(a, self.writer)["databaseId"], 78)
 
     def test_first_inline_apply_needs_proof_and_ordered_writes(self):
         guard = {"thread": "PRRT_11", "root": 11, "source": "https://github.com/octo/repo/pull/14#discussion_r77",
@@ -1812,7 +1821,7 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("1 outstanding", pending.render())
         self.assertIn(f"[apply recorded]({url}303), resolution pending · Next: maintainer", pending.render())
         self.assertFalse(pending.selectable)
-        self.assertIsNone(sweep.awaited_decision(a, self.writer, []))
+        self.assertIsNone(sweep.awaited_decision(a, self.writer))
         a["isResolved"] = True
         self.assertIn("0 outstanding", self.view().render())
 
@@ -2289,7 +2298,45 @@ class FindingStateTest(unittest.TestCase):
         for item in threads:
             state = sweep.finding_state(item, self.decides, grouped)
             found.add((state.entry, state.state, state.reason, state.decision.url if state.decision else None))
+        for resolved in (False, True):
+            self.check_readers([dict(t, isResolved=resolved) for t in threads], grouped or {})
         return found
+
+    def check_readers(self, threads, grouped):
+        """Every Python reader reports exactly the findings and decisions the shared rule does."""
+        threads = [dict(t, grouped_decisions=grouped.get(f"E{t['comments'][0]['databaseId']}", [])) for t in threads]
+        rule = {t["id"]: sweep.finding_state(t, self.decides, grouped) for t in threads}
+        escalated = {t["id"] for t in threads if any(sweep.ESCALATION.match(c["body"]) for c in t["comments"][1:])}
+        waiting = {key for key, s in rule.items() if s.state == "human"
+                   or (s.decision and s.decision.action == "explain" and key in escalated)}
+        open_threads = {t["id"] for t in threads if not t["isResolved"]}
+
+        def each(read):
+            return {t["id"]: found for t in threads if (found := read(t))}
+
+        follow = {key: s.decision for key, s in rule.items() if s.decision}
+        self.assertEqual(each(lambda t: (sweep.awaited_decision(t, self.decides) or {}).get("url")),
+                         {key: d.url for key, d in follow.items() if d.kind == "inline"})
+        self.assertEqual(each(lambda t: sweep.pending_decision([t], self.decides)[0]),
+                         {key: d.created for key, d in follow.items()})
+        self.assertEqual(sweep.pending_decision(threads, self.decides)[0],
+                         max((d.created for d in follow.values()), default=""))
+        self.assertEqual(sweep.review_thread_counts(threads, self.decides),
+                         (len(open_threads | {key for key, s in rule.items() if s.state != "handled"}), sorted(waiting)))
+        self.assertEqual({t["id"] for t in sweep.undecided_resolutions(threads, self.decides)}, waiting - open_threads)
+        self.assertEqual(set(each(lambda t: sweep.gates_stale_since({"labels": []}, [t], self.decides))), waiting)
+
+        def waits_for(key):
+            state = rule[key]
+            if state.state == "human":
+                return "handoff" if state.reason == "handoff" else ""
+            if state.decision:
+                return state.decision.action if state.decision.kind == "inline" else ""
+            return "resolution pending" if key in open_threads else None
+
+        view = sweep.decision_view(REPO, PR, threads, self.decides, [])
+        self.assertEqual({t["id"]: kind for t, _, kind in view.entries.values()},
+                         {key: kind for key in escalated if (kind := waits_for(key)) is not None})
 
     def r(self, number):
         return f"{PR_URL}#discussion_r{number}"
@@ -2323,6 +2370,24 @@ class FindingStateTest(unittest.TestCase):
                          outcome(14, f"{FIX}\n{linked(11, 13)}", 5))
         self.assertEqual(self.observed([after, before]), {("E1", "human", "edited", None),
                                                           ("E11", "handled", "", None)})
+
+    def test_an_edited_or_unauthorized_answer_never_clears_an_escalation(self):
+        edited = finding(1, escalate(2, 2), outcome(4, FIX, 4, edited=5))
+        minimized = outcome(14, FIX, 4)
+        minimized["isMinimized"] = True
+        hidden = finding(11, escalate(12, 2), minimized)
+        stranger = finding(21, escalate(22, 2), decide(23, "triage: apply", 3, login="stranger"),
+                           outcome(24, f"{FIX}\n{linked(21, 23)}", 4))
+        self.assertEqual(self.observed([edited, hidden, stranger]),
+                         {(key, "human", "escalated", None) for key in ("E1", "E11", "E21")})
+
+    def test_a_superseded_decisions_access_is_never_looked_up(self):
+        def decides(login):
+            self.assertEqual(login, "owner")
+            return True
+
+        item = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, login="former"), decide(4, "triage: apply", 4))
+        self.assertEqual(sweep.finding_state(item, decides).decision.url, self.r(4))
 
     def test_only_authorized_people_decide(self):
         stranger = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, login="stranger"))
@@ -2396,6 +2461,30 @@ class FindingStateTest(unittest.TestCase):
                          {("E1", "handled", "", None), ("E11", "human", "handoff", None),
                           ("E21", "human", "escalated", None)})
 
+    def test_a_finding_its_grouped_round_did_not_reach_still_needs_follow_through(self):
+        source = comment("triage: apply E1 E11 @1a2b3c4d5e6f", 4400, 3, "owner", "User")
+        audit = choices.audit_line(PR_URL, "E1", choices.parse(source))
+        threads = [finding(1, escalate(2, 2), outcome(4, f"{FIX}\n{audit}", 4), resolved=True),
+                   finding(11, escalate(12, 2)), finding(21, escalate(22, 2))]
+        with patch.object(sweep, "original_response", return_value=True):
+            checked = sweep.with_group_history(REPO, 14, threads, [source], self.decides)
+        self.assertEqual(self.observed(checked, {f"E{t['comments'][0]['databaseId']}": t["grouped_decisions"]
+                                                 for t in checked if "grouped_decisions" in t}),
+                         {("E1", "handled", "", None), ("E11", "follow", "", f"{PR_URL}#issuecomment-4400"),
+                          ("E21", "human", "escalated", None)})
+        # An unverified source decides nothing: the reply that cites it can't clear the finding either.
+        with patch.object(sweep, "original_response", return_value=False):
+            checked = sweep.with_group_history(REPO, 14, threads, [source], self.decides)
+        self.assertEqual(sweep.review_thread_counts(checked, self.decides), (3, ["PRRT_1", "PRRT_11", "PRRT_21"]))
+
+    def test_an_answered_question_leaves_the_handoff_in_place(self):
+        item = finding(11, escalate(12, 2), decide(77, "triage: apply", 3), outcome(14, blocked(11), 4),
+                       decide(15, "triage: explain why", 5),
+                       outcome(16, f"💬 **Explained** ([question]({self.r(15)})): because", 6))
+        self.assertEqual(sweep.finding_state(item, self.decides).reason, "escalated")
+        view = sweep.decision_view(REPO, PR, [item], self.decides, [])
+        self.assertEqual([kind for _, _, kind in view.entries.values()], ["handoff"])
+
     def test_repeat_delivery_changes_nothing(self):
         receipt = f"{FIX}\n{linked(1, 3)}"
         once = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4))
@@ -2434,6 +2523,10 @@ class FindingStateTest(unittest.TestCase):
                          {("E1", "human", "conflict", None)})
         self.assertEqual(self.observed(threads, {"E1": [grouped_decision(4400, "reject", 4)]}),
                          {("E1", "follow", "", f"{PR_URL}#issuecomment-4400")})
+        # A tie waits on a person even before triage ever replied in the thread.
+        self.assertEqual(self.observed([finding(11, decide(13, "triage: apply", 3))],
+                                       {"E11": [grouped_decision(4400, "reject", 3)]}),
+                         {("E11", "human", "conflict", None)})
 
     def test_an_incomplete_read_stops(self):
         no_author = decide(3, "triage: apply", 3)
