@@ -2782,7 +2782,7 @@ esac
 
     def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None,
                  *, labels=None, events=None, comment_pages=None, permission="admin", change_head=False,
-                 revision="b" * 40, source=None, history=None):
+                 revision="b" * 40, source=None):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         labels, events = self.workflow_history(locks, labels, events)
@@ -2792,7 +2792,9 @@ esac
         def gh(args, **kwargs):
             query = next((a[6:] for a in args if a.startswith("query=")), "")
             fields = dict(a.split("=", 1) for a in args if "=" in a)
-            if args[:3] == ["gh", "api", "repos/octo/repo/collaborators/owner/permission"]:
+            if args[:3] == ["gh", "api", "repos/octo/repo/pulls/14"]:
+                return subprocess.CompletedProcess(args, 0, stdout=head, stderr="")
+            elif args[:3] == ["gh", "api", "repos/octo/repo/collaborators/owner/permission"]:
                 data = {"permission": permission}
             elif args[:2] == ["gh", "api"] and "/collaborators/" in args[2]:
                 data = {"permission": "read"}
@@ -2826,26 +2828,18 @@ esac
 
         script = self.block("      - name: Write the review threads for the agent\n",
                             "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
-        if history is not None:
-            script = self.trace_history_script(script, {
-                "result.append(when)": 'result.append(when); replay_trace.append([field, event["id"], '
-                '(event.get("actor") or {}).get("id"), when])',
-                "boundaries.add(replied)": 'boundaries.add(replied); replay_trace.append(["reply", t["id"], '
-                'decision["databaseId"], comments[last]["databaseId"], replied])',
-                "if not start or not corroborated:":
-                'replay_trace.append(["cutoffs", when, corroborated, start])\n        if not start or not corroborated:',
-            })
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp, "threads.json")
             outputs = Path(tmp, "outputs")
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
                    "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
                    "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": "",
-                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id, "GITHUB_WORKFLOW_SHA": revision}
+                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id, "HARNESS_SHA": revision,
+                   "HARNESS_DIR": str(TRIAGE_SWEEP_PATH.parent)}
             self.snapshot_log = StringIO()
             with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(self.snapshot_log):
                 try:
-                    exec(compile(script, "snapshot", "exec"), {"__name__": "__main__", "replay_trace": history})
+                    exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
                 except SystemExit:
                     self.assertFalse(outputs.exists() or out.exists())
                     raise
@@ -2948,13 +2942,13 @@ esac
         self.assertEqual((guard["previous"], guard["source"], guard["resolved"]), (line, url + "5", True))
         self.assertEqual(data["resolved_threads"][0]["handoff_line"],
                          line.replace(url + "3", url + "5").replace(head, "b" * 40))
-        self.assertEqual(data["resolved_threads"][0]["recheck_line"], f"Decision E1: [decision]({url}5)")
+        self.assertEqual(data["resolved_threads"][0]["decision_line"], f"Decision E1: [decision]({url}5)")
         self.assertEqual(self.precheck("pull_request_review", review, [t], ["2026-12-08T01:00:00Z"])["needs_triage"],
                          "true")
 
     def test_isolated_decision_scripts_have_all_local_imports(self):
         bundles = re.findall(r"for file in (triage_sweep\.py [^;]+); do", self.WORKFLOW)
-        self.assertEqual(len(bundles), 3, "the pre-check, preparation and publication use isolated helpers")
+        self.assertEqual(len(bundles), 4, "the pre-check, preparation, snapshot and publication use isolated helpers")
         for files in bundles:
             with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
                 for filename in files.split():
@@ -3001,7 +2995,7 @@ esac
                 self.assertEqual(self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t], locks)
                                  ["needs_triage"], str(state[0] == "follow").lower())
                 self.snapshot([t], locks=locks, evidence={"head": "b" * 40, "branch": "x"})
-                self.assertEqual(self.outputs["run_agent"], str(pending).lower())
+                self.assertEqual(self.outputs["run_agent"], str(state[0] == "follow").lower())
 
     def test_untrusted_or_edited_handoff_never_suppresses_a_decision(self):
         url = "https://github.com/octo/repo/pull/14#discussion_r3"
@@ -3021,7 +3015,8 @@ esac
                                 ["2026-12-08T01:00:00Z"])
             self.assertEqual(pre["needs_triage"], str(state[0] == "follow").lower())
             row = self.snapshot([t], evidence={"head": "a" * 40, "branch": "branch"})["unresolved_threads"][0]
-            self.assertEqual(row["decision"], "apply")
+            # The snapshot agrees with the shared rule: only follow-through carries the decision out.
+            self.assertEqual(row["decision"], "apply" if state[0] == "follow" else None)
             self.assertIsNone(row["handoff"])
 
     def test_snapshot_marks_explain_requests_and_explain_only_runs(self):
@@ -3067,7 +3062,8 @@ esac
                 flags = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
                 self.assertEqual(flags, {"A": (True, "reject"), "B": (True, None)})
                 self.assertEqual([c["pending_decision"] for c in data["unresolved_threads"][0]["comments"]], [False, True])
-        # #109: a resolved thread is listed only while a decision other than a reject waits for triage.
+        # #109: a resolved thread is listed while a decision waits for triage. A reject gets its reply but is
+        # never resolved again (P283b Q7).
         apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
         applied = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "Applied in fix: x." + self.FOOTER)
 
@@ -3078,7 +3074,7 @@ esac
                               resolved("D", apply, applied)], locks=("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"))
         self.assertEqual(data["unresolved_threads"], [])
         self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"]) for t in data["resolved_threads"]],
-                         [("A", True, "apply")])
+                         [("A", True, "apply"), ("B", True, "reject")])
         self.assertFalse(data["explain_only"])
 
     def copilot(self, tid, path="docs/guide.md", body="`recieve` is misspelled; use `receive`.", *replies):
@@ -3134,8 +3130,7 @@ esac
                 self.assertTrue(self.outputs["route"].startswith(f"Model tier: **strong** (`{self.outputs['model']}`): "))
 
     def test_snapshot_starts_the_agent_exactly_when_a_decision_or_an_untriaged_thread_waits(self):
-        # The round-start check that skips the agent. Until the snapshot uses finding_state (#283), it still
-        # attributes decisions by round start, so it is compared with that logic.
+        # The check that skips the agent is the shared rule (finding_state): the same answer for any lock history.
         copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
         apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk")
@@ -3151,14 +3146,76 @@ esac
             "resolved, reject": dict(self.escalated("A", dict(apply, body="triage: reject No.")), isResolved=True),
             "a stranger's decision": self.escalated("A", self.comment(3, self.STRANGER, "2026-12-08T01:10:00Z", "triage: apply")),
         }
-        locks = ["2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"]
+        waits = {"untriaged", "escalated, decided", "decided before triage's first reply", "resolved, apply",
+                 "resolved, reject"}
         for name, thread in fixtures.items():
-            with self.subTest(name):
-                comments = thread["comments"]["nodes"]
-                expected = (triage_sweep._round_decision(dict(thread, comments=comments), lambda login: login == "owner", locks)
-                            is not None or (not thread["isResolved"] and not any(map(triage_sweep.is_triage_reply, comments[1:]))))
-                self.snapshot([thread], locks=locks)
-                self.assertEqual(self.outputs["run_agent"], str(expected).lower())
+            comments = thread["comments"]["nodes"]
+            state = triage_sweep.thread_state(dict(thread, comments=comments), lambda login: login == "owner")
+            self.assertEqual(state.state == "follow", name in waits, name)
+            for locks in ([], ["2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"]):
+                with self.subTest(name, locks=len(locks)):
+                    self.snapshot([thread], locks=locks)
+                    self.assertEqual(self.outputs["run_agent"], str(name in waits).lower())
+
+    def test_snapshot_writes_the_shared_rule_and_its_decision_line_for_every_finding(self):
+        # SC-001: per finding, the snapshot's state, decision and link line are the shared rule's, at any lock history.
+        url = "https://github.com/octo/repo/pull/14#discussion_r"
+
+        def finding(tid, base, *replies, resolved=False):
+            nodes = [self.comment(base, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")]
+            for offset, (author, minute, body) in enumerate(replies, 1):
+                nodes.append(self.comment(base + offset, author, f"2026-12-08T01:{minute:02d}:00Z",
+                                          body + (self.FOOTER if author is self.TRIAGE else "")))
+            return dict(self.thread(tid, *nodes), isResolved=resolved)
+
+        escalation = (self.TRIAGE, 5, "🙋 **Escalated:** pick one.")
+        threads = [
+            finding("T10", 10),
+            finding("T20", 20, escalation),
+            finding("T30", 30, escalation, (self.OWNER, 10, "triage: apply")),
+            finding("T40", 40, escalation, (self.OWNER, 10, "triage: apply"),
+                    (self.TRIAGE, 20, f"Applied in fix.\nDecision E40: [decision]({url}42)\n"
+                                      "Evidence: passed at `bbbbbbbbbbbb`: regression.")),
+            finding("T50", 50, escalation, (self.OWNER, 10, "triage: apply"), (self.TRIAGE, 20, "Applied in fix.")),
+            finding("T60", 60, escalation, (self.STRANGER, 10, "triage: apply")),
+            finding("T70", 70, escalation, (self.OWNER, 10, "triage: explain the risk")),
+            finding("T80", 80, escalation, (self.OWNER, 10, "triage: reject Not reachable."), resolved=True),
+        ]
+        expected = {}
+        for t in threads:
+            state = triage_sweep.thread_state(dict(t, comments=t["comments"]["nodes"]), lambda login: login == "owner")
+            decision = state.decision if state.state == "follow" else None
+            root = t["comments"]["nodes"][0]["databaseId"]
+            line = (decisions.choices.recheck_line(root, decision.url) if decision
+                    else decisions.choices.none_line(root))
+            expected[t["id"]] = (state.state == "follow", decision.action if decision else None, line)
+        self.assertEqual({key: flags[:2] for key, flags in expected.items()},
+                         {"T10": (True, None), "T20": (False, None), "T30": (True, "apply"), "T40": (False, None),
+                          "T50": (False, None), "T60": (False, None), "T70": (True, "explain"), "T80": (True, "reject")})
+        for locks in ([], ["2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"]):
+            with self.subTest(locks=len(locks)):
+                data = self.snapshot(threads, locks=locks)
+                rows = {t["thread_id"]: (t["needs_action"], t["decision"], t["decision_line"])
+                        for t in data["unresolved_threads"] + data["resolved_threads"]}
+                self.assertEqual(rows, expected)
+                self.assertEqual(self.outputs["run_agent"], "true")
+
+    def test_an_incomplete_snapshot_writes_nothing_and_releases_the_lock(self):
+        # SC-003: an incomplete read never reports a clean result. The helper checks that no threads.json and no
+        # outputs exist, so the agent can't start; the release job still runs when the lock job fails.
+        apply = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply")
+        anonymous = dict(self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "Applied." + self.FOOTER), author=None)
+        for name, threads, options in [
+                ("permission unavailable", [self.escalated("A", apply)], {"permission": None}),
+                ("PR head changed", [self.escalated("A", apply)], {"change_head": True}),
+                ("missing triage reply author", [self.escalated("A", apply, anonymous)], {}),
+                ("invalid review comment", [self.escalated("A", dict(apply, url=""))], {}),
+                ("repeated thread", [self.escalated("A"), self.escalated("A")], {})]:
+            with self.subTest(name), self.assertRaisesRegex(SystemExit, "Review history incomplete"):
+                self.snapshot(threads, **options)
+        self.assertIn("if: needs.lock.outputs.run_agent == 'true'", self.WORKFLOW)
+        job = self.WORKFLOW.split("      - name: Release the lock and rerun checks\n", 1)[0].rsplit("\n    needs:", 1)[1]
+        self.assertIn("\n    if: always() && needs.lock.result != 'skipped'\n", job)
 
     def name_tier(self, comments, result="success", route="Model tier: **cheap** (`m`): why.", attempt="1",
                   evidence=None, pushed="", current="a" * 40):
@@ -3546,8 +3603,9 @@ esac
 
     def test_an_answered_explain_request_gets_no_second_answer(self):
         locks = ("2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z")
+        url = "https://github.com/octo/repo/pull/14#discussion_r"
         explain = self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: explain the risk of option A")
-        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r3)): ..." + self.FOOTER)
+        answer = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", f"💬 **Explained** ([question]({url}3)): ..." + self.FOOTER)
         # The explain run took the lock at 01:15, after the question.
         data = self.snapshot([self.escalated("A", explain, answer)], locks=locks)
         thread = data["unresolved_threads"][0]
@@ -3562,16 +3620,17 @@ esac
         thread = data["unresolved_threads"][0]
         self.assertTrue(thread["explain_only"] and data["explain_only"])
         self.assertEqual([c["explain_request"] for c in thread["comments"]], [False, False, False, True, False])
-        answer30 = dict(answer, body="💬 **Explained** ([question](u#discussion_r30)): ..." + self.FOOTER)
+        answer30 = dict(answer, body=f"💬 **Explained** ([question]({url}30)): ..." + self.FOOTER)
         data = self.snapshot([self.escalated("A", late, answer30)], locks=locks)
         self.assertTrue(data["unresolved_threads"][0]["needs_action"], "r30 doesn't answer r3")
         unlinked = self.comment(4, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained:** ..." + self.FOOTER)
         data = self.snapshot([self.escalated("A", late, unlinked)], locks=locks)
-        self.assertTrue(data["unresolved_threads"][0]["explain_only"], "without the link the question may be unseen")
+        # An unlinked answer can't be tied to the question: a person asks again (legacy, P283a Q2).
+        self.assertFalse(data["unresolved_threads"][0]["needs_action"])
         # The newest reply wins: an answered question doesn't revive the older decision it superseded.
         apply = self.comment(6, self.OWNER, "2026-12-08T01:16:00Z", "triage: apply")
         asked = self.comment(7, self.OWNER, "2026-12-08T01:18:00Z", "triage: explain first, what does it break?")
-        answered = self.comment(8, self.TRIAGE, "2026-12-08T01:20:00Z", "💬 **Explained** ([question](u#discussion_r7)): ..." + self.FOOTER)
+        answered = self.comment(8, self.TRIAGE, "2026-12-08T01:20:00Z", f"💬 **Explained** ([question]({url}7)): ..." + self.FOOTER)
         data = self.snapshot([self.escalated("A", apply, asked, answered)], locks=locks)
         thread = data["unresolved_threads"][0]
         self.assertFalse(thread["needs_action"])
@@ -3772,8 +3831,8 @@ esac
         self.assertIn(self.counts(1), output)
 
     def check_review_readers(self, events, threads, more, lock_count, expected, *, follow=()):
-        """`expected`: the decisions the snapshot attributes by round start until it uses finding_state (#283).
-        `follow`: the shared rule's, which the pre-check uses and which don't depend on `events`."""
+        """`expected`: the decisions the old round-start inference attributed (`_round_decision`, removed in T007).
+        `follow`: the shared rule's, which the pre-check and the snapshot use and which don't depend on `events`."""
         labels = self.label_events(events)
         with self.history_api(events, threads, more, labels):
             timeline = triage_sweep.fetch_timeline("octo/repo", 14)
@@ -3798,9 +3857,9 @@ esac
         self.assertEqual(pre["needs_triage"], str(bool(follow)).lower())
         self.assertEqual(pre["reads"].count("rest"), 1)
         data = self.snapshot(threads, labels=labels, comment_pages=more, events=events)
-        self.assertEqual(self.outputs["run_agent"], str(bool(expected)).lower())
+        self.assertEqual(self.outputs["run_agent"], str(bool(follow)).lower())
         self.assertCountEqual([[t["thread_id"], c["comment_id"]] for t in data["resolved_threads"]
-                               for c in t["comments"] if c["pending_decision"]], expected)
+                               for c in t["comments"] if c["pending_decision"]], [list(f) for f in follow])
         self.assertEqual(self.snapshot_reads.count("rest"), 1)
 
     def test_workflow_history_keeps_in_round_decision_at_100_and_101_labels(self):
@@ -3814,7 +3873,7 @@ esac
                 if count in (100, 101):
                     with self.subTest(labels=count):
                         self.check_review_readers(events, threads, more, 28, [["T1", 11]])
-                        self.assertEqual(self.snapshot_reads, [0, "rest"] if count == 100 else [0, 100, "rest"])
+                        self.assertEqual(self.snapshot_reads, ["rest", 0] if count == 100 else ["rest", 0, 100])
                 if count == 101:
                     break
 
@@ -3859,7 +3918,7 @@ esac
             self.snapshot(threads[:count])
             self.assertEqual((pre["needs_triage"], self.outputs["run_agent"]), (expected, expected))
             self.assertEqual(pre["reads"], ["rest"], "the pre-check reads no label history")
-            self.assertNotIn("rest", self.snapshot_reads)
+            self.assertEqual(self.snapshot_reads, pre["reads"], "the snapshot makes the pre-check's read")
 
     def test_workflow_history_decision_tied_with_start_is_not_newer(self):
         events, threads, more = self.long_review_history()
@@ -3936,8 +3995,8 @@ esac
                 for report in reports:
                     self.assertEqual(report["revision"], "unknown")
                     self.assertEqual(report["reason"], "" if denied else "permission unavailable")
-                    other = "labels" if report["reader"] in ("gates", "precheck") else "timeline"
-                    self.assertEqual(report[other], "not required" if denied else "unknown")
+                    # Every reader, the snapshot included, makes the same shared read (SC-001).
+                    self.assertEqual(report["labels"], "not required" if denied else "unknown")
 
     def test_history_diagnostics_reject_changed_head_and_broken_pages(self):
         events, threads, more = self.long_review_history()
@@ -4018,7 +4077,7 @@ esac
             comments[-1]["body"] = body + self.FOOTER
             with self.subTest(permission=permission, body=body):
                 gates, pre, snap = self.history_reports(*args, permission=permission)
-                self.assertEqual((gates["labels"], pre["labels"], snap["timeline"]), ("not required",) * 3)
+                self.assertEqual((gates["labels"], pre["labels"], snap["labels"]), ("not required",) * 3)
                 self.assertEqual(self.outputs["run_agent"], "false")
                 self.assertIn(self.counts(1, escalated), self.count_history(*args, permission=permission)[1])
         for report in self.history_reports(*args, permission=None, failure=True):
@@ -4041,7 +4100,7 @@ esac
         for when in (decisions.at(4), "2026-12-14T20:00:04-05:00"):
             with patch.dict(event, created_at=when, updated_at=when), patch.dict(source, createdAt=when):
                 gates, pre, snap = self.history_reports(*args, source=source)
-                self.assertEqual((gates["labels"], pre["labels"], snap["timeline"]), ("not required",) * 3)
+                self.assertEqual((gates["labels"], pre["labels"], snap["labels"]), ("not required",) * 3)
                 self.assertEqual(self.outputs["run_agent"], "false")
         for record, change in ((source, {"lastEditedAt": decisions.at(4)}), (source, {"isMinimized": True}),
                                (event, {"performed_via_github_app": {"id": 1}}),
@@ -4067,7 +4126,7 @@ esac
         guards = self.outputs["inline_guards"]
         self.assertEqual([(g["thread"], g["source"]) for g in json.loads(guards)],
                          [("T1", threads[0]["comments"]["nodes"][1]["url"])])
-        self.assertEqual(self.snapshot_reads, [0, "rest"])
+        self.assertEqual(self.snapshot_reads, ["rest", 0])
         pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads,
                             events=events, labels=labels)
         self.assertEqual((pre["pending"], sorted(pre["reads"], key=str)), ([["T1", 11]], sorted(self.snapshot_reads, key=str)))
@@ -4581,8 +4640,9 @@ esac
         starts, _, complete, labels, threads, aliases, _, control = self.replay_185_histories()
         expected = [(k, e["actor"]["id"], e["created_at"]) for k, e in starts.items()]
         self.assertEqual((len(expected), len(control)), (19, 7))
-        # The pre-check uses the shared rule and reads no round starts (#283), so it is checked below instead.
-        stages = ("gates", "sweep", "snapshot", "publish")
+        # The pre-check and the snapshot use the shared rule and read no round starts of their own (#283), so they
+        # are checked below instead.
+        stages = ("gates", "sweep", "publish")
         # Already-acknowledged incident instructions are not pending. Add one synthetic live
         # instruction so a reader that drops all decisions does not pass the complete control.
         instruction = dict(self.comment(82, self.OWNER, "2000-01-02T00:00:00Z", "triage: apply"),
@@ -4593,16 +4653,7 @@ esac
 
         def observe(stage, timeline, additions, replies):
             replies = [*replies, probe]
-            history = []
-            if stage == "snapshot":
-                snap = self.snapshot(replies, events=timeline, labels=additions, history=history)
-                self.assertEqual(self.outputs["run_agent"], "true")
-                pending = {t["thread_id"]: c["comment_id"]
-                           for t in snap["resolved_threads"] + snap["unresolved_threads"]
-                           for c in t["comments"] if c["pending_decision"]}
-                log = self.snapshot_log.getvalue()
-            else:
-                log, history, pending = self.trace_185_cli(stage, timeline, additions, replies, probe)
+            log, history, pending = self.trace_185_cli(stage, timeline, additions, replies, probe)
             report = json.loads(log.split("Review history: ")[1].splitlines()[0])
             self.assertEqual((report["reader"], report["coverage"]), (stage, "complete"))
             self.assertNotRegex(log, r"A0[12]|L02|discussion_r|triage: apply")
@@ -4627,6 +4678,10 @@ esac
                             events=complete, labels=labels)
         self.assertNotIn("error", pre)
         self.assertEqual((pre["needs_triage"], dict(pre["pending"])), ("true", expected_pending))
+        snap = self.snapshot([*threads, probe], events=complete, labels=labels)
+        self.assertEqual(self.outputs["run_agent"], "true")
+        self.assertEqual({t["thread_id"]: c["comment_id"] for t in snap["resolved_threads"] + snap["unresolved_threads"]
+                          for c in t["comments"] if c["pending_decision"]}, expected_pending)
         last_boundary = ("T07", "D07", "R07")
         partial_control = {key: pair for key, pair in control.items() if key != last_boundary}
         equal_time_control = {**control, last_boundary: ("L18", "L18")}

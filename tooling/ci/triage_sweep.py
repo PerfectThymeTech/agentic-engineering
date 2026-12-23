@@ -1772,14 +1772,23 @@ def _reader_revision(reader: str) -> str:
 
 
 def verified_review_history(repo: str, number: int, decides: Callable[[str], bool], *,
-                            head: str | None = None) -> tuple[list[dict], list[dict]]:
-    """Bind the read to the selected PR head. Gates has no prior selection."""
-    reader = ("gates" if "--count-review-threads" in sys.argv else "prepare" if "--prepare-group" in sys.argv
+                            head: str | None = None, reader: str = "",
+                            report: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Bind the read to the selected PR head. Gates has no prior selection.
+
+    A caller that passes `report` fills in and prints that one "Review history" line itself, after its own reads."""
+    reader = reader or ("gates" if "--count-review-threads" in sys.argv else "prepare" if "--prepare-group" in sys.argv
               else "publish" if "--verify-decisions" in sys.argv else "precheck" if "--precheck" in sys.argv
               else "sweep")
-    report = {"reader": reader, "revision": _reader_revision(reader), "head": "unknown",
-              "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "timeline": "unknown", "labels": "unknown", "coverage": "incomplete", "reason": ""}
+    own = report is None
+    fresh = {"reader": reader, "revision": _reader_revision(reader), "head": "unknown",
+             "started": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+             "timeline": "unknown", "labels": "unknown", "coverage": "incomplete", "reason": ""}
+    if own:
+        report = fresh
+    else:
+        for key, value in fresh.items():
+            report.setdefault(key, value)
     try:
         report["head"] = _revision(_review_head(repo, number) if head is None else head)
         result = _read_review_history(repo, number, decides, report)
@@ -1793,8 +1802,9 @@ def verified_review_history(repo: str, number: int, decides: Callable[[str], boo
         report["reason"] = "permission unavailable" if isinstance(err, PermissionUnavailable) else "review data unavailable or invalid"
         raise HistoryIncomplete(report["reason"]) from err
     finally:
-        report["finished"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        print("Review history: " + json.dumps(report))
+        if own:
+            report["finished"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            print("Review history: " + json.dumps(report))
 
 
 def _read_review_history(repo: str, number: int, decides: Callable[[str], bool],

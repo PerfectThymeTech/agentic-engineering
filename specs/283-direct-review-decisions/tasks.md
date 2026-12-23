@@ -156,7 +156,7 @@ accepts only a reply whose link line matches the guarded decision.
   passes, including the matrix and SC-003 cases, and
   `gh aw compile --validate --no-check-update` (Harness checks) reports
   current lock files.
-- [ ] T006 [US1] Make the locked snapshot in
+- [X] T006 [US1] Make the locked snapshot in
   `.github/workflows/sdd-review-triage.md` import the trusted harness and
   call `verified_review_history` and `finding_state` per thread, writing
   the exact `decision_line` for each thread. Remove the inline rule copy,
