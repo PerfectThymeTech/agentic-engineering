@@ -516,17 +516,20 @@ def introducing_result(host, pr, workflow, name, commit, base):
 def verify_transitions(feature, github, evidence, rules, host):
     """Credit introducing-commit results only as the host itself observes them; the child binds the commits.
 
-    After a base integration the host refuses, only transitions before it are read: a later result that is
-    unavailable or changed can't erase that prefix, and nothing from the integration onward is credited.
+    After a base integration the host refuses, transitions known to follow it are not read (beyond): a later
+    result that is unavailable, changed or malformed can't erase that prefix, and nothing from the integration
+    onward is credited. host_progress applies the same cutoff.
     """
     pr = github["pr"]
     try:
-        commits, refused = walk(feature, evidence)
+        _, _, later = walk(feature, evidence)
     except (Stop, ordinary.Stop, *INCOMPLETE):
-        commits, refused = None, None
+        later = set()
     for transition in evidence["checkpoint"]["transitions"]:
+        if beyond(transition, later):
+            continue
         records = transition.get("validation")
-        if not records or (refused and transition.get("commit") not in commits):
+        if not records:
             continue
         require(isinstance(records, list) and all(isinstance(record, dict) for record in records)
                 and len({record.get("base") for record in records}) == 1, INTRODUCING)
@@ -553,23 +556,32 @@ def rejection(feature, sha, parents, base):
 
 
 def walk(feature, evidence):
-    """First-parent commits since approval before the host's first refused base integration, and its reason.
+    """First-parent commits since approval before the host's first refused base integration, its reason, and the
+    commits known to follow from that integration onward.
 
     Every merge must be the host's own accepted base integration; the walk stops before the first one it refuses.
     """
     action = evidence["action"]
     head, transition = action["head"]["sha"], evidence["approval"]["transition"]
-    rows = git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
-               f"{transition}..{head}").splitlines()
+    rows = [row.split() for row in git("rev-list", "--first-parent", "--parents", "--reverse", "--max-count=257",
+                                       f"{transition}..{head}").splitlines()]
     require(len(rows) <= 256, "Reconcile complete approval and launch history")
-    commits = []
-    for sha, *parents in ([transition], *(row.split() for row in rows)):
+    commits = [transition]
+    for index, (sha, *parents) in enumerate(rows):
         if len(parents) > 1:
             refused = rejection(feature, sha, parents, action["base"]["sha"])
             if refused:
-                return commits, refused
+                return commits, refused, {row[0] for row in rows[index:]}
         commits.append(sha)
-    return commits, None
+    return commits, None, set()
+
+
+def beyond(transition, later):
+    """Whether a transition record is known to follow the host's refused integration: never read nor credited.
+
+    A record whose commit is missing or unknown is not known to follow it, so it must still be well formed.
+    """
+    return isinstance(transition, dict) and isinstance(transition.get("commit"), str) and transition["commit"] in later
 
 
 def host_progress(feature, evidence, prefix=False):
@@ -582,7 +594,9 @@ def host_progress(feature, evidence, prefix=False):
     action = evidence["action"]
     try:
         transition = evidence["approval"]["transition"]
-        commits, refused = walk(feature, evidence)
+        commits, refused, later = walk(feature, evidence)
+        # The same cutoff as verify_transitions: a known later record can't erase the prefix, any other must match.
+        transitions = [item for item in evidence["checkpoint"]["transitions"] if not beyond(item, later)]
         ticked, introduced = set(), {}
         for sha in commits:
             states = ordinary.tasks(task_text(sha, feature))
@@ -594,7 +608,7 @@ def host_progress(feature, evidence, prefix=False):
         for task in states:
             if task in ticked:
                 # Like the child's credit, only the one successful transition of the introducing commit counts.
-                records = [item for item in evidence["checkpoint"]["transitions"]
+                records = [item for item in transitions
                            if (item["task"], item["commit"]) == (task, introduced.get(task))]
                 proven = (len(records) == 1 and records[0].get("result") == "success"
                           and ordinary.tested(records[0].get("validation"), introduced[task], action["base"]["sha"]))
@@ -709,10 +723,20 @@ def frozen(value):
 
 def collect(feature, host, report, request=None):
     """Verify the host's own reads; request (event, task) marks the first read, before any agreement exists."""
-    assignment = frozen(host.assignment()) if host is not None else None
-    require(assignment, "Native host binding unavailable; inspect only")
-    github = frozen(host.github())
-    evidence = frozen(host.observations())
+    try:
+        assignment = frozen(host.assignment()) if host is not None else None
+        require(assignment, "Native host binding unavailable; inspect only")
+        github = frozen(host.github())
+        evidence = frozen(host.observations())
+    except (Stop, *INCOMPLETE):
+        if request is None:
+            # Without its final binding nothing re-proves claimed pending work, but local Git is still current.
+            withdraw(report, *(["pending"] if report["pending"] else []))
+            try:
+                observe_local(report)
+            except INCOMPLETE:
+                withdraw(report, "local", "unfinished", "pending")
+        raise
     observe_local(report)
     pending = report["pending"]
 

@@ -1045,6 +1045,42 @@ class OrdinaryResumeTest(unittest.TestCase):
                     self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
                     self.assert_facts(result, **tips(), pending=[])
 
+    def test_malformed_later_transitions_keep_the_prefix_before_a_rejected_integration(self):
+        tips = self.tips
+
+        def progress():
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                return ordinary_host.host_progress(FEATURE, self.evidence, prefix=True)
+
+        def drop(index, field):
+            def change(transitions):
+                del transitions[index][field]
+            return change
+
+        prefix = dict(confirmed=["T001"], unproven=[])
+        for case, (change, reason) in self.rejected_integrations().items():
+            if case in ("spec", "task_intent"):
+                reason = "Resolve approval transition, scope or design drift"
+            self.integrate_then_tick(change)
+            good = deepcopy(self.evidence)
+            # A record known to follow the refused integration is never read: malformed, it can't erase T001.
+            # A malformed prefix record, or one whose position is unclear, can't earn credit.
+            for name, edit, verdict in (("unchanged", lambda transitions: None, prefix),
+                                        ("later task", drop(1, "task"), prefix),
+                                        ("later validation", drop(1, "validation"), prefix),
+                                        ("unclear later commit", drop(1, "commit"), None),
+                                        ("prefix task", drop(0, "task"), None)):
+                with self.subTest(case=case, record=name):
+                    self.evidence = deepcopy(good)
+                    edit(self.evidence["checkpoint"]["transitions"])
+                    self.assertEqual(verdict, progress())
+                    result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                    self.assert_inspection(result)
+                    self.assertEqual(("maintainer", []), (result["actor"], result["scope"]))
+                    if verdict is not None:
+                        self.assertEqual(reason, result["reason"])
+                    self.assert_facts(result, **tips(), **(verdict or {}), pending=[])
+
     def test_host_progress_requires_a_successful_transition(self):
         self.prepare("- [ ] T003 Third\n")
         self.evidence["session"]["scope"] = ["T002", "T003"]
@@ -2239,6 +2275,12 @@ class OrdinaryResumeTest(unittest.TestCase):
         def unchanged(last, latest):
             pass
 
+        def unbound(last, latest):
+            last[0] = None
+
+        def unreachable(last, latest):
+            last[1] = OSError("GitHub unavailable")
+
         kept = dict(self.tips(), **progress, pending=[sha])
         withdrawn = dict(self.tips(), **progress)
         for change, child, known in (
@@ -2248,9 +2290,12 @@ class OrdinaryResumeTest(unittest.TestCase):
                 (absent, installed, self.tips()),
                 (takeover_and_failed, installed, withdrawn), (takeover_and_contradictory, installed, withdrawn),
                 (rerun_and_failed, installed, withdrawn), (unapproved, installed, self.tips()),
-                (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept)):
+                (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept),
+                # Without the final binding nothing re-proves the pending commit, but local Git is still current.
+                (unbound, dirty, dict(withdrawn, unfinished=True)), (unbound, installed, withdrawn),
+                (unreachable, dirty, dict(withdrawn, unfinished=True)), (unreachable, installed, withdrawn)):
             with self.subTest(change=change.__name__, child=child.__name__):
-                last, latest = deepcopy(first), deepcopy(checks)
+                last, latest = list(deepcopy(first)), deepcopy(checks)
                 change(last, latest)
                 with patch.object(ordinary_host, "installed_resume", child):
                     result, _ = self.host_resume(deepcopy(first), last, rules=rules, save="T002",
