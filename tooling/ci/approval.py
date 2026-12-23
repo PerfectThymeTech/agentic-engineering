@@ -552,7 +552,14 @@ class TaskPlan:
                     number += 1
                     _require(i not in literal and task and task[2] == f"{number:03d}", "Expected the next task ID")
                     request = _FOLLOWUP.fullmatch(task[3])
-                    _require(request, "Expected a fixed source-bound follow-up")
+                    if not request:
+                        # A recognized next task without the fixed wording is a proven unsupported addition.
+                        changes.append(Difference("tasks.md", None, (i + 1, i + 1),
+                                                  f"T{task[2]} added without a fixed follow-up", "material"))
+                        appended[number] = (i + 1, task[1] != " ")
+                        instructions.append(lines[i].replace(f"[{task[1]}]", "[ ]", 1))
+                        i += 1
+                        continue
                     expected = self.followup(number, request[1], request[2])
                     actual = lines[i].replace(f"[{task[1]}]", "[ ]", 1)
                     rule = "convergence"
@@ -689,18 +696,26 @@ def _decision(design, differences):
     return Result("retained", design, "No new approval needed. Continue normal checks.", None, differences)
 
 
+def _same_evidence(current, historical):
+    """Coalesce only the same recorded change; a word-level prose change keeps its identity when reflowed."""
+    if current == historical:
+        return True
+    return (current._replace(new_location=None) == historical._replace(new_location=None)
+            and historical.rule == "material" and historical.path in ("spec.md", "plan.md", "data-model.md")
+            and " → " in historical.change)
+
+
 def _apply_history(result, history):
     if not history.first_material and not history.uncertain:
         return result
     differences = list(result.differences)
     for revision, historical in history.first_material.values():
+        # Keep each historical change with its own SHA and lines; never attach that SHA to a different change.
         matching = next((index for index, diff in enumerate(differences)
-                         if diff.path == historical.path and (diff.rule == historical.rule or diff.rule == "missing")), None)
-        if matching is not None and differences[matching].rule == "missing":
+                         if diff.path == historical.path
+                         and (diff.rule == "missing" or _same_evidence(diff, historical))), None)
+        if matching is not None:
             differences[matching] = historical._replace(revision=revision)
-        elif matching is not None and differences[matching].rule in {
-                "scope", "material", "structure", "protected"}:
-            differences[matching] = differences[matching]._replace(revision=revision)
         else:
             differences.append(historical._replace(revision=revision))
     for revision, uncertain in history.uncertain:

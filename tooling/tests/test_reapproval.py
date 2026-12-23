@@ -668,6 +668,10 @@ class ApprovalIntegrationTest(ApprovalHistory):
             ("tasks.md", self.tasks + section.replace("expect 30", "expect 90"), "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + section.replace("for 30", "for 90"), "reopened", "clarify", "scope"),
             ("tasks.md", self.tasks + section.replace("FR-001", "FR-999"), "review required", None, "unsupported"),
+            ("tasks.md", self.tasks + section.replace(TaskApprovalTest.followup, "- [ ] T002 Export all records"),
+             "reopened", "analyze", "material"),
+            ("tasks.md", self.tasks + section.replace("Test FR-001", "Implement FR-001"),
+             "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + "  Observed results.\n", "reopened", "analyze", "material"),
             ("tasks.md", self.tasks.split("  Check:")[0], "reopened", "analyze", "material"),
             ("tasks.md", self.tasks + "- [ ] T001 Duplicate\n", "review required", None, "unsupported"),
@@ -1273,6 +1277,29 @@ class ApprovalDecisionTest(ApprovalHistory):
                          [("plan.md", first_material)])
         self.assertIn(first_material, approval.render_report(result, repository=self.repository))
 
+    def test_distinct_same_rule_changes_keep_their_own_revision_and_lines(self):
+        self.write("plan.md", self.plan.replace("30", "90"))
+        first = self.revision("change retention", 5)
+        self.write("plan.md", self.plan.replace("30", "60"))
+        self.candidate = self.pr["head"]["sha"] = self.revision("change retention again", 6)
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("reopened", self.design, "tasks"))
+        self.assertEqual([(d.path, d.rule, d.change, d.revision) for d in result.differences],
+                         [("plan.md", "material", "30 → 60", None), ("plan.md", "material", "30 → 90", first)])
+        report = approval.render_report(result, repository=self.repository)
+        self.assertIn(f"material — 30 → 90 · first material at {first}", report)
+        self.assertNotIn("30 → 60 · first material", report)
+        # The same change again (here restored after a different one) is one piece of evidence at its first SHA.
+        self.write("plan.md", self.plan.replace("30", "90"))
+        self.candidate = self.pr["head"]["sha"] = self.revision("change retention back", 7)
+        result = self.evaluate()
+        self.assertEqual([(d.change, d.revision) for d in result.differences], [("30 → 90", first)])
+        self.write("plan.md", self.plan)
+        self.candidate = self.pr["head"]["sha"] = self.revision("restore retention", 8)
+        result = self.evaluate()
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "tasks"))
+        self.assertEqual([(d.change, d.revision) for d in result.differences], [("30 → 90", first)])
+
     def test_required_design_removal_is_material_with_its_offending_revision(self):
         Path(FEATURE, "data-model.md").unlink()
         removed = self.revision("remove required model", 5)
@@ -1667,6 +1694,32 @@ class TaskApprovalTest(ApprovalHistory):
             with self.subTest(line=line):
                 result = self.compare(before + self.section, tasks=before)
                 self.assertEqual(result.decision, "review required")
+
+    def test_unsupported_task_addition_reopens_analysis_but_uncertain_linkage_needs_review(self):
+        freeform = self.section.replace(self.followup, "- [ ] T002 Export all records")
+        for section in (freeform, self.section.replace("Test FR-001", "Implement FR-001")):
+            with self.subTest(section=section):
+                result = self.compare(self.ticked + section)
+                self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+                self.assertEqual((result.differences[-1].rule, result.differences[-1].new_location),
+                                 ("material", (8, 8)))
+        # A missing or ambiguous approved link is uncertain evidence, not a proven addition.
+        unknown = self.followup.replace("FR-001", "FR-999")
+        result = self.compare(self.ticked + self.section.replace(self.followup, unknown))
+        self.assertEqual((result.decision, result.earliest_gate), ("review required", None))
+        # The earliest proven reset still applies alongside uncertainty.
+        result = self.compare(self.ticked + freeform + unknown.replace("T002", "T003") + "\n")
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.assertEqual([d.rule for d in result.differences][-2:], ["material", "unsupported"])
+        # Replacing the unsupported addition with a valid follow-up later keeps the first reset and its SHA.
+        self.push_tasks(self.ticked + freeform, 5)
+        first = self.candidate
+        self.push_tasks(self.ticked + self.section, 6)
+        result = approval.evaluate(FEATURE, **self.evidence())
+        self.assertEqual((result.decision, result.D, result.earliest_gate), ("reopened", self.design, "analyze"))
+        self.assertIn(("material", first), [(d.rule, d.revision) for d in result.differences])
+        self.push_tasks(self.ticked + self.section.replace("[ ]", "[x]"), 7)
+        self.assertEqual(approval.evaluate(FEATURE, **self.evidence()).earliest_gate, "analyze")
 
     def test_excess_text_is_not_hidden_by_a_tick_or_a_changed_continuation(self):
         expanded = self.section.replace("Keep records", "Export records and keep records")
