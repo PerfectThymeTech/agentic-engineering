@@ -457,10 +457,7 @@ def _graphql_selections(tokens: list[str], i: int) -> tuple[list, int]:
     return fields, i + 1
 
 
-# The reader queries' target binding (E5033014454): the nested fields the readers pass arguments to, the event types
-# they select from a label timeline, and the node types they look up by an ID this stage already read.
-GRAPHQL_FIELDS = frozenset({"reviewThreads", "comments", "timelineItems"})
-GRAPHQL_EVENTS = frozenset({"LabeledEvent", "UnlabeledEvent"})
+# The node types the readers look up by an ID this stage already read (E5033014454).
 GRAPHQL_NODES = {"PullRequestReviewThread": "threads", "IssueComment": "comments"}
 
 
@@ -476,15 +473,35 @@ def graphql_root(document: str) -> list:
     return root
 
 
-def _within(selections: list, events: frozenset) -> bool:
-    """No selection reaches past its parent: arguments only on the readers' own connections, and fragments only
-    on `events`."""
-    for kind, name, arguments, children in selections:
-        if (kind not in events if name == "..." else arguments and name not in GRAPHQL_FIELDS):
-            return False
-        if children and not _within(children, events):
-            return False
-    return True
+# Every query the unchanged readers send (E5033704716): triage_sweep.py's THREADS_QUERY, COMMENTS_QUERY, LABELS_QUERY,
+# LOCK_EVENTS_QUERY and `original_response` lookup (gates and sweep), then the pre-check's threadsQuery and
+# commentsQuery (its labelsQuery and IssueComment lookup have the sweep's shapes). A reader request must have one of
+# these shapes exactly: the same fields, aliases, arguments and fragments. The offline parity test checks them against
+# the readers.
+_SWEEP_COMMENT = ("pageInfo { hasNextPage endCursor } nodes { databaseId: fullDatabaseId url createdAt lastEditedAt "
+                  "isMinimized body author { login __typename } }")
+_PRECHECK_COMMENT = ("pageInfo { hasNextPage endCursor } nodes { databaseId: fullDatabaseId url body createdAt "
+                     "lastEditedAt isMinimized author { __typename login } }")
+_PULL = "{ repository(owner: $owner, name: $name) { pullRequest(number: $pr) { headRefOid %s } } }"
+_THREAD = "{ node(id: $id) { ... on PullRequestReviewThread { comments(first: 100, after: $after) { %s } } } }"
+_LABEL = "... on %s { id createdAt label { name } }"
+READER_QUERIES = (
+    _PULL % ("reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { id path isResolved "
+             "isOutdated resolvedBy { login } comments(first: 100) { %s } } }" % _SWEEP_COMMENT),
+    _THREAD % _SWEEP_COMMENT,
+    _PULL % ("timelineItems(itemTypes: [LABELED_EVENT], first: 100, after: $after) { pageInfo { hasNextPage "
+             "endCursor } nodes { %s } }" % (_LABEL % "LabeledEvent")),
+    _PULL % ("timelineItems(itemTypes: [LABELED_EVENT, UNLABELED_EVENT], first: 100, after: $after) { pageInfo { "
+             "hasNextPage endCursor } nodes { __typename %s %s } }"
+             % (_LABEL % "LabeledEvent", _LABEL % "UnlabeledEvent")),
+    "{ node(id: $id) { ... on IssueComment { databaseId: fullDatabaseId createdAt lastEditedAt isMinimized body "
+    "author { __typename login } } } }",
+    _PULL.replace("headRefOid", "state isDraft isCrossRepository headRefOid")
+    % ("reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor } nodes { id isResolved "
+       "comments(first: 100) { %s } } }" % _PRECHECK_COMMENT),
+    _THREAD % _PRECHECK_COMMENT,
+)
+READER_SHAPES = tuple(graphql_root(document) for document in READER_QUERIES)
 
 
 def _next_link(headers: dict) -> str | None:
@@ -628,8 +645,9 @@ class Transport:
     def _bind_graphql(self, request: dict) -> None:
         """A GraphQL request reads only this repository's PR, or a node this stage already read from it (E5033014454).
 
-        The readers' `repository(owner: $owner, name: $name) { pullRequest(number: $pr) { ... } }` must name this
-        repository and PR through its variables; a `node(id: $id)` lookup, a review thread's later comment page or a
+        Its document must have one of the readers' reviewed shapes (`READER_SHAPES`, E5033704716). The readers'
+        `repository(owner: $owner, name: $name) { pullRequest(number: $pr) { ... } }` must name this repository and PR
+        through its variables; a `node(id: $id)` lookup, a review thread's later comment page or a
         grouped decision's IssueComment, takes only an ID this stage's own reads returned; the actor query is the one
         reviewed document for label events this stage's GraphQL view returned. Anything else refuses before sending.
         """
@@ -646,7 +664,7 @@ class Transport:
                 raise Refused()
             return
         root = graphql_root(query)
-        if len(root) != 1:
+        if len(root) != 1 or root not in READER_SHAPES:
             raise Refused()
         alias, name, arguments, children = root[0]
         owner, repository = self.repo.split("/")
@@ -654,14 +672,14 @@ class Transport:
                 and children and len(children) == 1):
             alias, name, arguments, children = children[0]
             if (alias is None and name == "pullRequest" and arguments == {"number": ("$", "pr")} and children
-                    and _within(children, GRAPHQL_EVENTS) and set(variables) <= {"owner", "name", "pr", "after"}
+                    and set(variables) <= {"owner", "name", "pr", "after"}
                     and isinstance(variables.get("owner"), str) and variables["owner"] == owner
                     and isinstance(variables.get("name"), str) and variables["name"] == repository
                     and type(variables.get("pr")) is int and variables["pr"] == self.pr):
                 return
         elif (alias is None and name == "node" and arguments == {"id": ("$", "id")} and children
               and len(children) == 1 and children[0][1] == "..." and children[0][0] in GRAPHQL_NODES
-              and children[0][3] and _within(children[0][3], frozenset()) and set(variables) <= {"id", "after"}
+              and children[0][3] and set(variables) <= {"id", "after"}
               and "id" in variables and _id_key(variables["id"]) in seen[GRAPHQL_NODES[children[0][0]]]):
             return
         raise Refused()

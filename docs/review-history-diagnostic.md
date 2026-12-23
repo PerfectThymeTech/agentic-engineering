@@ -105,8 +105,10 @@ of these cases:
   request that would take REST or GraphQL rate-limit headroom below half
   of the hourly limit, which keeps that reserve for normal automation.
 - **A stage stops on a refused request.** Each request is checked
-  before it's sent. A GraphQL read must name this repository and pull
-  request through the readers' `$owner`, `$name` and `$pr` variables,
+  before it's sent. A GraphQL read must be one of the readers' own
+  queries, with exactly the same fields, arguments and fragments. It
+  must name this repository and pull request through the readers'
+  `$owner`, `$name` and `$pr` variables,
   and a node lookup or actor query may use only IDs that the same stage
   has already read. Anything else stops the stage with
   `refused request`, and nothing is sent.

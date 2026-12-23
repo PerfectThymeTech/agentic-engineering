@@ -213,6 +213,15 @@ def run_reader(transport, data, stage="sweep"):
 
 # The variables the unchanged readers send for the test repository and PR (E5033014454).
 BOUND = {"owner": "octo", "name": "repo", "pr": 14}
+# The IssueComment lookup `original_response` sends for a grouped decision (E5033704716).
+ISSUE_COMMENT_QUERY = re.search(r'query = """(.*?)"""', inspect.getsource(triage_sweep.original_response), re.S)[1]
+
+
+def precheck_queries():
+    """Every GraphQL document in the pre-check script, with its `COMMENT_FIELDS` filled in (E5033704716)."""
+    script = diagnostic.step_script((ROOT / diagnostic.PRECHECK_LOCK).read_text(encoding="utf-8"))
+    fields = re.search(r'const COMMENT_FIELDS = "([^"]*)";', script)[1]
+    return [document.replace("${COMMENT_FIELDS}", fields) for document in re.findall(r"`(query\(.*?)`", script, re.S)]
 
 
 class TransportTest(unittest.TestCase):
@@ -418,7 +427,8 @@ class TransportTest(unittest.TestCase):
     def test_graphql_requests_name_this_repository_and_pr_or_refuse_before_sending(self):
         # E5033014454: the operation kind isn't enough; a reader query must read this repository's PR.
         pull = "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) { %s } }"
-        head = pull % "pullRequest(number: $pr) { headRefOid }"
+        # A reviewed reader shape (E5033704716), so only the target decides these cases.
+        head = " ".join(triage_sweep.LABELS_QUERY.split())
         node = "query($id: ID!) { node(id: $id) { %s } }"
         cases = {
             "another owner": (triage_sweep.LABELS_QUERY, dict(BOUND, owner="other")),
@@ -450,7 +460,7 @@ class TransportTest(unittest.TestCase):
             "a directive": (pull % "pullRequest(number: $pr) @include(if: true) { id }", BOUND),
             "a fragment spread": (pull % "pullRequest(number: $pr) { ...F }", BOUND),
             "an unread thread": (triage_sweep.COMMENTS_QUERY, {"id": "PRRT_other"}),
-            "an unread comment": (node % "... on IssueComment { body }", {"id": "IC_other"}),
+            "an unread comment": (ISSUE_COMMENT_QUERY, {"id": "IC_other"}),
             "a node of another type": (node % "... on PullRequest { body }", {"id": "PR_other"}),
             "a node without a fragment": (node % "id", {"id": "PRRT_other"}),
             "a literal node": ('query { node(id: "PRRT_other") { ... on PullRequestReviewThread { id } } }', None),
@@ -473,11 +483,10 @@ class TransportTest(unittest.TestCase):
         _, threads, report = run_reader(transport, data)
         self.assertEqual(report["coverage"], "complete")
         url = f"{API}/graphql"
-        comment = "query($id: ID!) { node(id: $id) { ... on IssueComment { body } } }"
         labels = sorted(label_actors(data))
         read = [
             (triage_sweep.COMMENTS_QUERY, {"id": threads[0]["id"], "after": "c1"}),
-            (comment, {"id": "IC_9401"}),
+            (ISSUE_COMMENT_QUERY, {"id": "IC_9401"}),
             (diagnostic.ACTOR_QUERY, {"ids": labels}),
             (triage_sweep.LOCK_EVENTS_QUERY, BOUND),
         ]
@@ -497,6 +506,70 @@ class TransportTest(unittest.TestCase):
             body = json.dumps({"query": document, "variables": variables}).encode()
             with self.subTest(document=document[:40], stage="gates"), self.assertRaises(diagnostic.Refused):
                 transport.route("POST", url, body)
+
+    def test_reviewed_shapes_are_exactly_the_readers_queries(self):
+        # E5033704716: the reviewed shapes stay in step with what the unchanged readers send, and nothing more.
+        sweep = [triage_sweep.THREADS_QUERY, triage_sweep.COMMENTS_QUERY, triage_sweep.LABELS_QUERY,
+                 triage_sweep.LOCK_EVENTS_QUERY, ISSUE_COMMENT_QUERY]
+        precheck = precheck_queries()
+        self.assertEqual(len(precheck), 4)
+        shapes = [diagnostic.graphql_root(document) for document in sweep + precheck]
+        for shape in shapes:
+            self.assertIn(shape, diagnostic.READER_SHAPES)
+        for shape in diagnostic.READER_SHAPES:
+            self.assertIn(shape, shapes)
+
+    def test_graphql_requests_outside_the_reviewed_shapes_refuse_before_sending(self):
+        # E5033704716: a bound target isn't enough; fields, arguments and fragments must be a reader's own.
+        data, calls = control(), []
+        transport = self.transport(control_opener(data, calls))
+        _, threads, report = run_reader(transport, data)
+        self.assertEqual(report["coverage"], "complete")
+        thread = {"id": threads[0]["id"]}
+        comment = {"id": "IC_9401"}
+
+        def variables(document):
+            if "$owner" in document:
+                return BOUND
+            return thread if "PullRequestReviewThread" in document else comment
+        # Positive controls: every reader's own document, with this stage's IDs, still passes.
+        readers = [triage_sweep.THREADS_QUERY, triage_sweep.COMMENTS_QUERY, triage_sweep.LABELS_QUERY,
+                   triage_sweep.LOCK_EVENTS_QUERY, ISSUE_COMMENT_QUERY, *precheck_queries()]
+        for document in readers:
+            with self.subTest(control=" ".join(document.split())[:60]):
+                body = json.dumps({"query": document, "variables": variables(document)}).encode()
+                self.assertEqual(transport.route("POST", f"{API}/graphql", body), "/graphql")
+        labels, locks = triage_sweep.LABELS_QUERY, triage_sweep.LOCK_EVENTS_QUERY
+        threads_query, comments = triage_sweep.THREADS_QUERY, triage_sweep.COMMENTS_QUERY
+        cases = {
+            "an unrelated PR field": (labels, "headRefOid", "headRefOid body"),
+            "a related object": (labels, "headRefOid", "headRefOid headRepository { nameWithOwner }"),
+            "the PR's own comments": (labels, "headRefOid", "headRefOid comments(first: 100) { nodes { body } }"),
+            "another event type": (labels, "[LABELED_EVENT]", "[CROSS_REFERENCED_EVENT]"),
+            "an added event type": (labels, "[LABELED_EVENT]", "[LABELED_EVENT, CLOSED_EVENT]"),
+            "no event filter": (labels, "itemTypes: [LABELED_EVENT], ", ""),
+            "another page size": (labels, "first: 100", "first: 1"),
+            "from the end": (labels, "first: 100", "last: 100"),
+            "an extra connection argument": (labels, "after: $after)", 'after: $after, since: "2000-01-01T00:00:00Z")'),
+            "a literal cursor": (labels, "after: $after)", 'after: "c1")'),
+            "another fragment": (locks, "... on UnlabeledEvent", "... on ClosedEvent"),
+            "a fragment field": (locks, "__typename", "__typename ... on CrossReferencedEvent { id }"),
+            "another thread page size": (threads_query, "reviewThreads(first: 50", "reviewThreads(first: 100"),
+            "a thread's PR": (threads_query, "path isResolved", "path pullRequest { body } isResolved"),
+            "a comment field": (threads_query, "isMinimized body", "isMinimized body minimizedReason"),
+            "a changed alias": (threads_query, "databaseId: fullDatabaseId", "databaseId: id"),
+            "a later comment page from the end": (comments, "first: 100, after: $after", "last: 100, after: $after"),
+            "a comment's issue": (ISSUE_COMMENT_QUERY, "body author", "body issue { title } author"),
+            "comment reactions": (ISSUE_COMMENT_QUERY, "body author", "body reactions(first: 1) { totalCount } author"),
+        }
+        for name, (document, old, new) in cases.items():
+            with self.subTest(name):
+                changed = document.replace(old, new)
+                self.assertNotEqual(changed, document)
+                sent, records = len(calls), len(transport.records)
+                with self.assertRaises(diagnostic.Refused):
+                    transport.graphql(changed, variables(document), purpose="reader", view="graphql")
+                self.assertEqual((len(calls), len(transport.records)), (sent, records))
 
     def rest_transport(self, pages):
         served = iter(pages)
