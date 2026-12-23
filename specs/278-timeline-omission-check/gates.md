@@ -1,7 +1,7 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: agent
+awaiting: human
 clarify: in-progress
 clarify_rounds: 0
 plan: pending
@@ -44,3 +44,4 @@ on the human's behalf.
 ## History
 
 - 2026-12-23 — clarify started: run status and single-use defaults recorded as assumptions before the first scan
+- 2026-12-23 — clarify round 1: 5 question(s) posted
