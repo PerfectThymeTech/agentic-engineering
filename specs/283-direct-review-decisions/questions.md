@@ -1,199 +1,183 @@
 ---
 feature: 283-direct-review-decisions
-gate: clarify
+gate: analyze
 round: 1
-status: answered
-presentation_id: P283a
+status: open
+presentation_id: P283b
 ---
 
-# Clarify round 1 (answered)
+# Analyze pass 1
 
-**P283a**: [@marvinbuss answered Q1: C, Q2: A, Q3: C, Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788)
-on 2026-12-23. All five are integrated in the
-[specification](spec.md#session-2026-12-23). None of them approves
-implementation, authorizes a live run or lifts the #185 hold.
+**P283b**: five questions from analyze pass 1 on the
+[spec, plan and tasks at `07a27f6`](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/tasks.md).
+Seven findings (three HIGH, four MEDIUM) are grouped into five choices.
+The clarify round P283a is answered and kept below as history.
 
-**P283a**: five questions on
-[specification `83a8503`](https://github.com/PerfectThymeTech/agentic-engineering/blob/83a8503f186044e0bfb9b3c9c9d7ca8977dc8781/specs/283-direct-review-decisions/spec.md).
-
-The agent paused because these decisions need a human. Answer them from any
+The agent paused because these findings need a human. Answer them from any
 device (GitHub web, GitHub Mobile, VS Code, Copilot CLI or the Copilot app)
 with **one pull request comment** that starts with `@copilot` and names the
 presentation ID, for example:
 
 ```text
-@copilot P283a Q1: C, Q2: A, Q3: C, Q4: A, Q5: A
+@copilot P283b Q6: A, Q7: A, Q8: A, Q9: A, Q10: A
 ```
 
-Answer any or all of them. Items you leave out stay open. `Q2: yes` or
-`Q2: recommended` accepts the recommendation. A short answer can be up to
-five words. `defer Qn: <reason>` defers a question, but only low-impact
-questions can be deferred, and none of these five is low impact.
+Answer any or all of them. Items you leave out stay open. `Q7: yes` or
+`Q7: recommended` accepts the recommendation. A short answer can be up to
+ten words. HIGH findings can't be accepted as a risk. To accept a MEDIUM
+finding as a known risk, write `accept Q9: <reason>`.
 
 None of these answers approves implementation, authorizes a live
 diagnostic, a lock or a triage run on #185, or lifts the
 [#185 hold](https://github.com/PerfectThymeTech/agentic-engineering/pull/185#issuecomment-7838024897).
-Implementation approval is asked separately after analysis.
+Implementation approval is asked separately after a clean pass.
+
+### Scan
+
+```json
+{"revision": "07a27f6c5d55aea72ba742349304cfac29aca941", "pass": 1, "finding_ids": ["C1", "I1", "G2", "G1", "G3", "U1", "A1"]}
+```
+
+| ID | Severity | Location | Summary | Choice |
+| --- | --- | --- | --- | --- |
+| [C1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/tasks.md#L47-L75) | HIGH | tasks.md:47-75; data-model.md:6-90 | Constrained fields lack exact Entity.field citations; Finding state has no named fields | Q6 |
+| [I1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L132-L141) | HIGH | research.md:132-141; spec.md:270-276 | R5 changes the reject-in-resolved-thread dispatch rule that FR-011 preserves | Q7 |
+| [G2](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L306-L307) | HIGH | spec.md:258-264,306-307; tasks.md:91-150 | SC-003 and FR-009 have no task asserting a visible stop, zero writes and no stranded lock per reader | Q8 |
+| [G1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L296-L305) | MEDIUM | spec.md:296-305; tasks.md:119-185 | SC-001 and SC-002 aren't run through the pre-check and snapshot entry points | Q8 |
+| [G3](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L308-L310) | MEDIUM | spec.md:308-310; tasks.md:192-208 | SC-004 answer-once-clears-only-that-finding isn't tested | Q8 |
+| [U1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L143-L160) | MEDIUM | research.md:143-160; spec.md:218-229 | Outcome evidence for triage instructions is planned but not in FR-004 | Q9 |
+| [A1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/plan.md) | MEDIUM | plan.md (Source Code); .github/workflows/sdd-review-triage.md:366-367 | Imported review-triager agent instructions aren't planned for the FR-003 link line | Q10 |
 
 ## Ready
 
-## Q1: Grouped claim lock checks
+## Q6: Constrained-field citations
 
-**Question:** Should a grouped decision's selection use only the live lock label, while the locked round keeps its #253 lock-sequence checks? (FR-010)
+**Question:** How should tasks cite the constrained data-model fields? (C1, HIGH)
 
-Why it matters: the #253 checks compare the same two label histories that
-disagree on #185 and #251. If selection keeps the comparison, a grouped
-answer can still be blocked by `lock_disagrees`, and 1,000 lock events can
-change the result (SC-002).
+Why it matters: several constrained fields in
+[`data-model.md`](data-model.md) have no exact `Entity.field` citation in
+the task that implements them: `Finding occurrence.pr` (T001's wrong-PR
+check), `Finding occurrence.thread` and `.root`, `Decision.url` (T002), and
+`Read result.head`, `.threads` and `.timeline` (T003, T007). T002 cites
+`Finding state.state`, `.reason` and `.payload`, but the Finding state
+table has State, Payload and Meaning columns, not named fields, so those
+citations don't resolve. An implementer could miss a constraint such as
+the PR binding.
 
-**Recommended:** Option C. Selection decides a finding's state, so it must
-not read lock history. The locked round's own preparation and publication
-checks are mutual exclusion, and recovery belongs to #267.
-
-| Option | Description |
-| --- | --- |
-| A | Keep every #253 [lock-sequence check](../253-recover-grouped-claims/contracts/lock-sequence.md) unchanged, including selection. |
-| B | Remove every #253 lock-sequence check. Claims rely on the live lock only. |
-| C | Selection reads only the live `sdd:review-triage` label. Preparation, publication and recovery keep their #253 checks. |
-| Short | Provide a different short answer (<=5 words). |
-
-You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
-
-Depends on: none. Covers: [FR-010](spec.md#functional-requirements),
-[SC-002](spec.md#measurable-outcomes).
-
-- **Scope:** grouped claims only.
-- **Premise:** the lock-sequence checks compare two label histories.
-- **Consequences:**
-  - A keeps a history-based stop in a finding's state.
-  - B redesigns recovery, which is #267's scope.
-  - C keeps grouped status codes and manual reset.
-
-**Answer:** [C](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
-
-## Q2: Legacy direct-link evidence
-
-**Question:** Besides grouped audit lines, inline recheck lines and handoff receipts, may any other legacy evidence tie a decision to its outcome? (FR-008)
-
-Why it matters: this decides how many old findings ask a maintainer to
-answer again. Any rule beyond an explicit link is a guess.
-
-**Recommended:** Option A. B is inference, which the issue rules out, and A
-asks only once per ambiguous finding, with a direct link to it.
+**Recommended:** Option A: Every constrained field then has one resolving citation.
 
 | Option | Description |
 | --- | --- |
-| A | No. Only the three existing link lines count. Every other legacy decision that a later trusted reply doesn't link stays blocking until it gets a fresh answer. |
-| B | Also infer a link when the next trusted reply in the thread matches the decision's action (for example, a fix reply after `triage: apply`). |
-| Short | Provide a different short answer (<=5 words). |
+| A | Name Finding state fields (state, reason, decision, receipt) in data-model.md and cite every constrained field exactly in its implementing task |
+| B | Cite only Finding occurrence, Decision and Read result fields; drop Finding state citations |
+| Short | Your own resolution (10 words or fewer) |
 
-You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+Depends on: none. Covers: [C1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/tasks.md#L47-L75),
+[functional requirements](spec.md#functional-requirements).
 
-Depends on: none. Covers: [FR-008](spec.md#functional-requirements),
-[SC-004](spec.md#measurable-outcomes).
+- **Consequence:** A edits data-model.md and tasks.md wording only; no behavior change.
 
-- **Scope:** findings on PRs reviewed before this change.
-- **Premise:** legacy replies predate the direct link.
-- **Consequences:**
-  - A may ask maintainers to answer some legacy findings again.
-  - B can attribute an outcome to the wrong decision.
+## Q7: Reject in a resolved thread
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+**Question:** Should a `triage: reject` in a resolved thread still need a linked triage reply? (I1, HIGH)
 
-## Q3: Decision edited after its outcome
+Why it matters: today a reject in a resolved thread counts as carried out
+by the resolution ([`triage_sweep.py` lines 495 and 513](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/tooling/ci/triage_sweep.py#L495-L513), from #109).
+FR-004 handles a decision only through a linked trusted reply, so that
+finding would become *needs follow-through* and dispatch triage once.
+FR-011 keeps the sweep's dispatch rules except those that depended on
+round starts, so the two requirements conflict ([R5](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L132-L141)).
+Note that P283a Q4 already rules that a marker or thread resolution alone is never consent.
 
-**Question:** How should a decision that is edited after a trusted reply already linked it be treated? (FR-007)
-
-Why it matters: an edit changes the instruction without a new reply. One
-choice could replay work, another could silently drop the new wording.
-
-**Recommended:** Option C. An edit can't be safely attributed or replayed,
-and asking for a fresh decision is explicit and visible.
+**Recommended:** Option A: One rule with no resolution-as-evidence exception; the cost is one short reply.
 
 | Option | Description |
 | --- | --- |
-| A | Treat it as a new pending instruction for triage to carry out. |
-| B | Ignore it: the linked outcome stands. |
-| C | The finding needs a human and blocks until a fresh, explicit decision. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Yes. Follow FR-004; triage posts a linked Not applied reply. Amend FR-011 to name this exception |
+| B | No. Keep today's exception; amend FR-004 so a resolved thread handles a reject |
+| Short | Your own resolution (10 words or fewer) |
 
-You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+Depends on: none. Covers: [I1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L132-L141),
+[FR-004 and FR-011](spec.md#functional-requirements).
 
-Depends on: none. Covers: [FR-007](spec.md#functional-requirements).
+- **Consequence:** A adds one triage round per such thread; B keeps resolution as outcome evidence for reject only.
 
-- **Scope:** edits made after a linked outcome. An edit before any linked
-  reply keeps today's rule.
-- **Premise:** GitHub records an edit, not a new reply.
-- **Consequence:** C blocks the merge until the maintainer answers again.
+## Q8: Test coverage gaps
 
-**Answer:** [C](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+**Question:** How should the tasks cover SC-001, SC-002 entry points, SC-003 and SC-004? (G2 HIGH, G1 MEDIUM, G3 MEDIUM)
 
-## Q4: Replacement trust rule
+Why it matters:
 
-**Question:** Do you accept replacing the #215/#241 round-start rule with the direct-link rule of FR-003 and FR-004? (FR-003, FR-004)
+- **G2 (HIGH):** no task asserts [SC-003](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L306-L307) and FR-009:
+  for each reader, an incomplete or unverifiable read stops visibly with
+  zero writes or dispatches and leaves no lock behind.
+- **G1 (MEDIUM):** T003's agreement test runs only the Python readers.
+  The [SC-001 and SC-002](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L296-L305) matrix doesn't go through
+  the pre-check (T005), the locked snapshot (T006) or grouped selection
+  (T007).
+- **G3 (MEDIUM):** [SC-004](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/spec.md#L308-L310)'s "answering once clears
+  only that finding" isn't tested in T008.
 
-Why it matters: the issue requires an explicit human decision on this
-trust change before implementation. It decides when a decision counts as
-handled, and what happens to a reply that triage posted without linking a
-newer decision (for example, one posted during a round).
-
-**Recommended:** Option A. It never drops a decision posted during a round,
-and asks a person only when the evidence is ambiguous. #181's retry budgets
-already bound repeated dispatch.
+**Recommended:** Option A: Tests stay with the change they prove, as tasks require.
 
 | Option | Description |
 | --- | --- |
-| A | Yes. A decision is handled only when a later trusted reply links it and carries outcome evidence. A new-format reply that doesn't link it leaves it pending for triage. |
-| B | Yes, but a new-format trusted reply after an unlinked decision makes the finding need a human instead. |
-| C | No. Keep the round-start rule and narrow this feature. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Extend T003, T005, T006 and T007 with the matrix, incomplete-read and lock-event cases per entry point, and T008 with the answer-once case |
+| B | Add T011 after T008 that runs every case through all five entry points |
+| Short | Your own resolution (10 words or fewer) |
 
-You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+Depends on: none. Covers: [G2, G1, G3](spec.md#measurable-outcomes).
 
-Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements),
-[User Story 2](spec.md#user-story-2---unrelated-activity-cannot-invalidate-a-decision-priority-p1).
+- **Consequence:** A rewords five tasks and reopens nothing else; B adds a separate task after T008.
 
-- **Scope:** the decision-attribution rule for gates, sweep, triage
-  pre-check, the locked snapshot and publication.
-- **Consequences:**
-  - A may dispatch triage again for an unlinked decision.
-  - B asks people more often.
-  - C leaves #185, #224, #237, #250, #251 and #257 blocked by the
-    disagreeing histories.
+## Q9: Instructions outcome evidence
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+**Question:** What outcome evidence handles a `triage: <instructions>` decision? (U1, MEDIUM)
 
-## Q5: One implementation of the rule
+Why it matters: FR-004 lists outcome evidence for a fix, a rejection, an
+existing fix and an answer, but not for free-form instructions. The plan
+proposes one in [R6](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L143-L160), but the spec doesn't state
+it, so readers could disagree on whether an acknowledgment is enough.
 
-**Question:** Should the triage pre-check run the shared Python rule from the trusted harness instead of its own JavaScript copy? (FR-004)
-
-Why it matters: the issue asks for one shared rule. Today the pre-check
-re-implements it in JavaScript inside
-[`sdd-review-triage.md`](../../.github/workflows/sdd-review-triage.md), and
-two copies can drift.
-
-**Recommended:** Option A. One implementation can't drift, and the locked
-snapshot and publication already load the trusted harness.
+**Recommended:** Option A: An acknowledgment isn't proof of a change.
 
 | Option | Description |
 | --- | --- |
-| A | Yes. All five readers call one Python rule. The pre-check gains a step that loads the trusted default-branch harness, and its JavaScript copy is removed. |
-| B | No. Keep the JavaScript copy and prove parity with the same synthetic fixtures. |
-| Short | Provide a different short answer (<=5 words). |
+| A | Apply's evidence (Applied in with Evidence line) or a reasoned Not applied; add to FR-004 |
+| B | Any linked acknowledgment counts, as today; add to FR-004 |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
 
-You can reply with the option letter (e.g., "A"), accept the recommendation by saying "yes" or "recommended", or provide your own short answer.
+Depends on: none. Covers: [U1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/research.md#L143-L160),
+[FR-004](spec.md#functional-requirements).
 
-Depends on: none. Covers: [FR-004](spec.md#functional-requirements),
-[SC-001](spec.md#measurable-outcomes).
+- **Consequence:** A can need a code change's evidence; B keeps acknowledgments but adds no proof.
 
-- **Scope:** how the pre-check is implemented.
-- **Premise:** the pre-check runs in `github-script` before activation.
-- **Consequences:**
-  - A adds a harness step to the pre-check and changes the compiled
-    `.lock.yml`.
-  - B keeps two copies to maintain.
+## Q10: Imported triager instructions
 
-**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+**Question:** How should the imported review-triager instructions learn the FR-003 link line? (A1, MEDIUM)
+
+Why it matters: the triage workflow imports
+`.github/agents/review-triager.agent.md`
+([`sdd-review-triage.md` lines 366–367](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/.github/workflows/sdd-review-triage.md#L366-L367)).
+Its reply-format rules may not mention the FR-003 link line, and the
+[plan](plan.md) doesn't list it. The implementing agent can't read or edit
+`.github/agents/`. A reply without the link line is rejected at
+publication, so the risk is a wasted round, not a wrong outcome.
+
+**Recommended:** Option A: Fails closed without editing a file the agent can't access.
+
+| Option | Description |
+| --- | --- |
+| A | The workflow prompt supplies decision_line verbatim (T006); publication rejects others (T004) |
+| B | A maintainer also updates review-triager.agent.md in this PR (new task) |
+| C | Accept as a known risk |
+| Short | Your own resolution (10 words or fewer) |
+
+Depends on: none. Covers: [A1](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/plan.md),
+[FR-003](spec.md#functional-requirements).
+
+- **Consequence:** A leaves the agent file unchanged and fails closed; B needs a maintainer edit in this PR.
 
 ## Blocked
 
@@ -201,7 +185,85 @@ None.
 
 ## Settled
 
-- Q1–Q5: settled by the reply above; see each **Answer** line.
+- Q1–Q5 (P283a, clarify round 1): [@marvinbuss answered Q1: C, Q2: A, Q3: C, Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788)
+  on 2026-12-23. All five are integrated in the
+  [specification](spec.md#session-2026-12-23). The full record, with
+  options and answer links, is in the
+  [answered clarify round](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/questions.md).
+
+### Frozen presentation: P283b
+
+```json
+{
+ "presentation": {
+  "gate": "analyze",
+  "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+  "presentation_id": "P283b",
+  "ready_ids": [
+   "Q6",
+   "Q7",
+   "Q8",
+   "Q9",
+   "Q10"
+  ],
+  "prior_ids": [
+   "P283a"
+  ]
+ },
+ "choices": [
+  {
+   "id": "Q6",
+   "decision": "Constrained-field citations",
+   "presented": {
+    "gate": "analyze",
+    "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+    "presentation_id": "P283b",
+    "status": "ready"
+   }
+  },
+  {
+   "id": "Q7",
+   "decision": "Reject in a resolved thread",
+   "presented": {
+    "gate": "analyze",
+    "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+    "presentation_id": "P283b",
+    "status": "ready"
+   }
+  },
+  {
+   "id": "Q8",
+   "decision": "Test coverage gaps",
+   "presented": {
+    "gate": "analyze",
+    "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+    "presentation_id": "P283b",
+    "status": "ready"
+   }
+  },
+  {
+   "id": "Q9",
+   "decision": "Instructions outcome evidence",
+   "presented": {
+    "gate": "analyze",
+    "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+    "presentation_id": "P283b",
+    "status": "ready"
+   }
+  },
+  {
+   "id": "Q10",
+   "decision": "Imported triager instructions",
+   "presented": {
+    "gate": "analyze",
+    "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
+    "presentation_id": "P283b",
+    "status": "ready"
+   }
+  }
+ ]
+}
+```
 
 ### Frozen presentation: P283a
 
