@@ -606,8 +606,21 @@ def read_head(reader: Reader, history: bool = True) -> str:
     return sha
 
 
-def read_timeline(reader: Reader) -> tuple[ReviewStart, ...]:
-    """One complete read of the REST timeline, as review starts in list order."""
+def _read_starts(items: list, normalize: Callable[[object], ReviewStart | None],
+                 id_key: str) -> tuple[tuple[ReviewStart, ...], set[str]]:
+    starts = []
+    skipped = set()
+    for item in items:
+        start = normalize(item)
+        if start is not None:
+            starts.append(start)
+        elif isinstance(event_id := item.get(id_key), str):
+            skipped.add(event_id)
+    return tuple(starts), skipped
+
+
+def read_timeline(reader: Reader) -> tuple[tuple[ReviewStart, ...], set[str]]:
+    """One complete REST timeline: ordered review starts and other event IDs."""
     reader.budget.begin_read()
     url: str | None = f"{API}{_TIMELINE_PATH}?per_page={PAGE_SIZE}"
     last = None
@@ -618,12 +631,11 @@ def read_timeline(reader: Reader) -> tuple[ReviewStart, ...]:
         if last is None:
             last = rest_last_page(link)
         url = _rest_next_page(link, len(pages), last)
-    starts = (rest_start(event) for event in check_rest_pages(pages))
-    return tuple(start for start in starts if start is not None)
+    return _read_starts(check_rest_pages(pages), rest_start, "node_id")
 
 
-def read_history(reader: Reader, head: str) -> tuple[ReviewStart, ...]:
-    """One complete read of the GraphQL label history at `head`, as review starts."""
+def read_history(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], set[str]]:
+    """One complete GraphQL label history at `head`: ordered starts and other event IDs."""
     reader.budget.begin_read()
     owner, name = REPOSITORY.split("/")
     cursor: str | None = None
@@ -648,8 +660,7 @@ def read_history(reader: Reader, head: str) -> tuple[ReviewStart, ...]:
         if cursor in cursors:
             raise Stop("repeated_page")
         cursors.add(cursor)
-    starts = (graphql_start(node) for node in check_graphql_pages(pages))
-    return tuple(start for start in starts if start is not None)
+    return _read_starts(check_graphql_pages(pages), graphql_start, "id")
 
 
 WRITE_ROLES = frozenset({"admin", "maintain", "write"})
@@ -806,8 +817,15 @@ def _default_branch(env: Mapping[str, str]) -> bool:
     return type(branch) is str and branch != "" and env.get("GITHUB_REF") == f"refs/heads/{branch}"
 
 
-def _pass(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], tuple[ReviewStart, ...]]:
-    return validate(read_timeline(reader)), validate(read_history(reader, head))
+def _pass(reader: Reader, head: str) -> tuple[tuple[ReviewStart, ...], tuple[ReviewStart, ...], set[str]]:
+    timeline, timeline_skipped = read_timeline(reader)
+    validate(timeline)
+    history, history_skipped = read_history(reader, head)
+    validate(history)
+    # A skipped event is evidence only if the other source calls that same ID a start.
+    conflicts = ({start.event_id for start in timeline} & history_skipped
+                 | {start.event_id for start in history} & timeline_skipped)
+    return timeline, history, conflicts
 
 
 def run(env: Mapping[str, str] | None = None, transport: Transport | None = None,
@@ -833,9 +851,10 @@ def run(env: Mapping[str, str] | None = None, transport: Transport | None = None
     second = _pass(reader, head)
     if read_head(reader) != head:
         raise Stop("head_changed")
-    for one, two in zip(first, second):
-        same_passes(one, two)
-    outcome = compare(*first)
+    same_passes(first, second)
+    timeline, history, conflicts = first
+    outcome = (Classified(NOT_ORDERED_OMISSION, len(timeline), len(history))
+               if conflicts else classify(timeline, history))
     budget.time_left()
     return outcome
 

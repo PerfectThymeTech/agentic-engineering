@@ -671,8 +671,8 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, reason)
 
     def test_reads_the_earlier_sizes(self):
-        timeline = tom.read_timeline(self.reader)
-        history = tom.read_history(self.reader, HEAD)
+        timeline, _ = tom.read_timeline(self.reader)
+        history, _ = tom.read_history(self.reader, HEAD)
         self.assertEqual((len(timeline), len(history)), (12, 19))
         self.assertEqual(timeline[0], start(node="LE_1"))
         self.assertEqual(history[0], start(node="LE_1"))
@@ -680,7 +680,8 @@ class ReaderTest(unittest.TestCase):
 
     def test_history_paging(self):
         self.github.history = history_nodes(119)
-        self.assertEqual(len(tom.read_history(self.reader, HEAD)), 119)
+        history, _ = tom.read_history(self.reader, HEAD)
+        self.assertEqual(len(history), 119)
         self.assertEqual(self.budget.history, 2)
 
     def test_head(self):
@@ -791,7 +792,8 @@ class ReaderTest(unittest.TestCase):
             return tom.Response(200, dict(response.headers, link=header), response.body)
 
         self.github.patch["timeline_page"] = named
-        self.assertEqual(len(tom.read_timeline(self.reader)), 12)
+        timeline, _ = tom.read_timeline(self.reader)
+        self.assertEqual(len(timeline), 12)
         self.assertEqual(len(self.github.calls), 7)
 
     def test_noncontiguous_or_repaginated_next_link_stops_before_request(self):
@@ -1039,6 +1041,36 @@ class RunTest(unittest.TestCase):
         self.github = FakeGitHub([e for e in timeline_events(19) if e["node_id"] != "LE_4"],
                                  history_nodes(19))
         self.assertEqual(self.outcome(), tom.Classified("ordered-omission", 18, 19, "internal"))
+
+    def test_same_id_with_a_different_action_or_label_is_not_an_omission(self):
+        for field, value in (("event", "unlabeled"), ("label", {"name": "bug"})):
+            with self.subTest(field=field):
+                self.github = FakeGitHub(timeline_events(3), history_nodes(3))
+                self.github.timeline[1][field] = value
+                self.assertEqual(self.outcome(), tom.Classified("not-ordered-omission", 2, 3))
+
+    def test_a_conflict_that_appears_only_in_the_second_pass_stops(self):
+        cases = (
+            ("timeline_page", "timeline", timeline_events(2), history_nodes(3), rest_event,
+             tom.Classified("ordered-omission", 2, 3, "end")),
+            ("labels", "history", timeline_events(3), history_nodes(2), graphql_node,
+             tom.Classified("not-ordered-omission", 3, 2)),
+        )
+        for route, source, timeline, history, event, unchanged in cases:
+            for node_id, expected in (("LE_unrelated", unchanged), ("LE_3", tom.Stopped("passes_differ"))):
+                with self.subTest(source=source, node_id=node_id):
+                    self.github = FakeGitHub(timeline, history)
+                    reads = 0
+
+                    def read(github, url, payload, default):
+                        nonlocal reads
+                        reads += 1
+                        if reads == 2:
+                            getattr(github, source).append(event(node=node_id, label="bug"))
+                        return default(url, payload)
+
+                    self.github.patch[route] = read
+                    self.assertEqual(self.outcome(), expected)
 
     def test_scenario_2_invalid_authorizations_stop_before_history(self):
         self.assertStopsBeforeHistory("authorization_missing",
