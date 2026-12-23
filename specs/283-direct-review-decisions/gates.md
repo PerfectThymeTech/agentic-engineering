@@ -15,7 +15,7 @@ implement: done
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
-review_rounds: 7
+review_rounds: 8
 updated: 2026-12-23
 ---
 
@@ -108,3 +108,4 @@ on the human's behalf.
 - 2026-12-23 — resumed: converge pass 2 (consolidated guard and replay repair, comment 8004208539; sole writer at bb0479c, main 872994a merged)
 - 2026-12-23 — converge pass 2: appended and implemented T011-T012. Snapshot rows now come from the shared observation; every acting thread is guarded with root revision and decision edit; publication refuses a root edited after the snapshot. E5036231394 disproven (newest=-1 short-circuits; no-decision control test added). Lock regenerated with gh-aw v1.4.8 (release checksum verified); unittest 1473 run, only the 2 known env-only supply-chain failures. Open for a person: E5035250832 (grouped reason/author for partial follow-through outside a claim), E5035434909, E5035500451/E5036920255, E5036993994. Converge stays pending for pass 3 after those decisions
 - 2026-12-23 — merged review round 7 ledger record (39c043f) without rebase; E5037124421 (decision guards drop the edit stamp) is covered by T011 guards; E5037124503, E5037124574, E5037124644 and escalation E5036920255 await triage or a maintainer
+- 2026-12-23 — review round 8: 0 applied, 0 rejected, 5 escalated
