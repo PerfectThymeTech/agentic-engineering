@@ -2872,7 +2872,9 @@ esac
         for guard in guards:
             output = f"reply-{guard['root']}"
             items.append({"type": "reply_to_pull_request_review_comment", "comment_id": guard["root"],
-                          "body": "Applied in fix.\nEvidence: passed at `aaaaaaaaaaaa`: regression.", "output_id": output})
+                          "body": "Applied in fix.\nEvidence: passed at `aaaaaaaaaaaa`: regression.\n"
+                                  + triage_sweep.triage_decisions.recheck_line(guard["root"], guard["source"]),
+                          "output_id": output})
             if not guard["resolved"]:
                 items.append({"type": "resolve_pull_request_review_thread", "thread_id": guard["thread"],
                               "depends-on": output})
@@ -4542,7 +4544,7 @@ const context = { eventName: fixtures.event, payload: fixtures.payload, repo: { 
                 run.assert_not_called()
             if stage == "publish":
                 read.assert_called_once_with(encoding="utf-8")
-                check.assert_called_once_with([guard], items)
+                check.assert_called_once_with([guard], items, url="https://github.com/octo/repo/pull/14")
             else:
                 check.assert_not_called()
             if stage == "gates":

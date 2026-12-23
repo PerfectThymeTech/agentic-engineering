@@ -117,7 +117,7 @@ accepts only a reply whose link line matches the guarded decision.
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness
   checks) passes; the agreement test fails if any reader differs, and
   each SC-003 case records zero writes.
-- [ ] T004 [US1] Require the link line at publication in
+- [X] T004 [US1] Require the link line at publication in
   `tooling/ci/triage_decisions.py` and `tooling/ci/triage_sweep.py`:
   `check_inline_outputs` and `check_outputs` accept a reply only with
   exactly one link line, matching the guard's decision or `none` (FR-003),

@@ -169,8 +169,21 @@ def check_resolution(key: str, answer: dict, closures: list[dict], resolved: boo
         raise ValueError(f"{key} must resolve only after its verified reply.")
 
 
-def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tuple = ()) -> None:
+def check_link(key: str, body: str, url: str, source: str) -> None:
+    """A reply carries one link: the guard's decision, or `none` when it acted on no decision (FR-003)."""
+    found = linked_decisions(body, url)
+    if (found is None or found.conflict or found.entry not in ("", key)
+            or found.decisions != frozenset([source] if source else [])):
+        raise ValueError(f"{key} must carry the supplied link line for {'its decision' if source else 'no decision'}.")
+
+
+def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tuple = (), url: str = "") -> None:
     """Check decided handoffs and explicit rechecks against the lock job's original targets."""
+    if not url:
+        prefixes = {g["source"].split("#", 1)[0] for g in guards if g.get("source")}
+        if len(prefixes) > 1:
+            raise ValueError("The locked review batch names more than one pull request.")
+        url = next(iter(prefixes), "")
     roots = {str(g["root"]) for g in guards} | {root for root, _ in grouped}
     threads = {g["thread"] for g in guards} | {thread for _, thread in grouped}
     for item in items:
@@ -193,6 +206,9 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
         previous = HANDOFF.fullmatch(guard.get("previous", ""))
         if not body.strip():
             raise ValueError(f"{key} needs a nonempty acknowledgment.")
+        if action != "review" and not guard.get("source"):
+            raise ValueError(f"{key} has no decision to carry out.")
+        check_link(key, body, url, guard.get("source", "") if action != "review" else "")
         if action == "explain":
             if closures or not body.startswith(f"💬 **Explained** ([question]({guard['source']})):"):
                 raise ValueError(f"{key} needs an answer linked to the question, not a resolution.")
@@ -205,12 +221,14 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, grouped: tupl
                 continue
             expected = Handoff(key, guard["source"], guard["branch"], guard["head"])
             check_handoff(body, expected, Handoff(*previous.groups()) if previous else None)
-        elif previous or action == "apply" or body.startswith("Applied in "):
+        elif previous or action in ("apply", "instructions") or body.startswith("Applied in "):
             if previous and recheck_line(guard["root"], guard["source"]) not in body.splitlines():
                 raise ValueError(f"{key} must link the exact inline recheck decision.")
-            check_completion(key, "apply", guard["head"], answer, pushes, closures, guard["resolved"])
+            # Instructions need a verified change or a reasoned refusal; an acknowledgment alone is no outcome.
+            outcome = "reject" if action == "instructions" and body.startswith("Not applied: ") else "apply"
+            check_completion(key, outcome, guard["head"], answer, pushes, closures, guard["resolved"])
         else:
-            # Instructions may ask for an acknowledgment without a code change.
+            # A finding no person decided on may be acknowledged without a code change.
             check_resolution(key, answer, closures, guard["resolved"])
 
 
@@ -224,7 +242,7 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
     if selected.action == "resolve" and (pushes or guards):
         raise ValueError("Grouped resolve verifies the existing head; it cannot share edits or push.")
     targets = tuple((key[1:], view.entries[key][0]["id"]) for key in selected.ids)
-    check_inline_outputs(guards or [], items, grouped=targets)
+    check_inline_outputs(guards or [], items, grouped=targets, url=view.url)
     for key, (thread, _, pending) in view.entries.items():
         answers = [i for i in replies if str(i.get("comment_id")) == key[1:]]
         closures = [i for i in resolves if i.get("thread_id") == thread["id"]]
@@ -238,6 +256,7 @@ def check_outputs(view: View, selected: Response, items: list[dict], guards: lis
         body = answer.get("body") or ""
         if audit_line(view.url, key, selected) not in body.splitlines():
             raise ValueError(f"{key} is missing its original decision link.")
+        check_link(key, body, view.url, f"{view.url}#issuecomment-{selected.id}")
         if selected.action != "reject" and body.startswith("🙋 **Escalated:**") and not closures:
             check_handoff(body, Handoff(key, f"{view.url}#issuecomment-{selected.id}", view.branch, view.head))
             continue

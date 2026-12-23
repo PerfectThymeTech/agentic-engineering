@@ -1306,20 +1306,25 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
 
     items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
     by_id = {t["id"]: t for t in threads}
-    locks = lock_times(timeline)
     for guard in guards:
         thread = by_id.get(guard["thread"])
-        current = awaited_decision(thread, decides) if thread else None
-        # An edit after this round's lock may postdate the snapshot: the latest wording must govern.
-        edited = (current or {}).get("lastEditedAt") or ""
         if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
                 or (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"])):
             raise ValueError("The original branch or review thread changed before publication.")
+        # Re-read the live decision with the shared rule: no lock time decides which wording governs (FR-006).
+        state = thread_state(thread, decides)
         if guard.get("action") == "review":
-            if current or any(is_triage_reply(c) for c in thread["comments"][1:]):
+            if state.decision or any(is_triage_reply(c) for c in thread["comments"][1:]):
                 raise ValueError("A new decision or triage reply superseded this review.")
-        elif (not current or current["url"] != guard["source"] or _kind(current) != guard.get("action", "apply")
-              or (edited and edited >= max(locks, default=""))):
+            continue
+        source = guard.get("source") or ""
+        if source and any(is_triage_reply(c) and (found := triage_decisions.linked_decisions(
+                c["body"], source.split("#", 1)[0])) and source in found.decisions for c in thread["comments"][1:]):
+            # A repeat delivery: the decision already has its reply, so nothing more is published.
+            raise ValueError(f"E{guard['root']} already carried out its decision; nothing to publish.")
+        decision = state.decision
+        if (state.state != "follow" or not decision or decision.url != source
+                or decision.action != guard.get("action", "apply") or decision.edited != guard.get("edited", "")):
             raise ValueError("The inline decision changed before publication.")
     if locator:
         try:
@@ -1329,7 +1334,8 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
         except ValueError as err:
             raise GroupRefusal("publication", "outputs_invalid") from err
     else:
-        triage_decisions.check_inline_outputs(guards, items)
+        server = os.environ.get("GITHUB_SERVER_URL") or "https://github.com"
+        triage_decisions.check_inline_outputs(guards, items, url=f"{server}/{repo}/pull/{number}")
 
 
 def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:

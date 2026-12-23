@@ -1711,13 +1711,27 @@ class DecisionTest(unittest.TestCase):
         thread, escalation, _ = view.entries["E33"]
         view.entries["E33"] = (thread, escalation, "apply")
         items = self.reviewed_outputs()
-        reply33 = dict(items[0], comment_id=33, output_id="other", body=f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.")
+        source = f"{view.url}#discussion_r333"
+        reply33 = dict(items[0], comment_id=33, output_id="other", body=f"Applied in fix.\nEvidence: passed at "
+                                                                           f"`{HEAD[:12]}`: test.\n{choices.recheck_line(33, source)}")
         close33 = dict(items[-1], thread_id="PRRT_33", **{"depends-on": "other"})
         with self.assertRaises(ValueError):
             choices.check_outputs(view, selected, [*items, reply33, close33])
         guard = {"root": 33, "thread": "PRRT_33", "action": "apply", "head": HEAD,
-                 "resolved": False, "previous": ""}
+                 "resolved": False, "previous": "", "source": source}
         choices.check_outputs(view, selected, [*items, reply33, close33], [guard])
+        for body in (reply33["body"].rsplit("\n", 1)[0], reply33["body"] + f"\n{choices.none_line(33)}"):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                choices.check_outputs(view, selected, [*items, dict(reply33, body=body), close33], [guard])
+        audited = [dict(i, body=i["body"].replace(choices.audit_line(view.url, f"E{i['comment_id']}", selected),
+                                                  choices.recheck_line(i["comment_id"], source)))
+                   if i["type"] == "reply_to_pull_request_review_comment" else i for i in items]
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, audited)
+        extra = [dict(i, body=i["body"] + f"\n{choices.recheck_line(i['comment_id'], source)}")
+                 if i["type"] == "reply_to_pull_request_review_comment" else i for i in items]
+        with self.assertRaises(ValueError):
+            choices.check_outputs(view, selected, extra)
         with self.assertRaises(ValueError):
             choices.check_outputs(view, selected, [*items, dict(reply33, body="OK"), close33], [guard])
 
@@ -1769,18 +1783,31 @@ class DecisionTest(unittest.TestCase):
         bare = {"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": "Applied in fix.",
                 "output_id": "reply"}
         close = {"type": "resolve_pull_request_review_thread", "thread_id": "PRRT_11", "depends-on": "reply"}
-        proof = dict(bare, body=f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: focused regression.")
+        link = "\n" + choices.recheck_line(11, guard["source"])
+        bare["body"] += link
+        proof = dict(bare, body=f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: focused regression.{link}")
         push = {"type": "push_to_pull_request_branch", "output_id": "push"}
-        patch = dict(bare, body="Applied in fix.\nEvidence: passed on matching patch: focused regression.")
+        patch = dict(bare, body=f"Applied in fix.\nEvidence: passed on matching patch: focused regression.{link}")
+        # The reply carries exactly the guard's link: not none, another decision or another PR (FR-003).
+        for body in (proof["body"].removesuffix(link), proof["body"] + "\n" + choices.none_line(11),
+                     proof["body"].replace("discussion_r77", "discussion_r78"),
+                     proof["body"] + "\n" + choices.recheck_line(11, guard["source"].replace("77", "78")),
+                     proof["body"].replace("Decision E11", "Decision E22"),
+                     proof["body"].replace("pull/14", "pull/15")):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                choices.check_inline_outputs([guard], [dict(proof, body=body), close])
         for items in ([bare, close], [proof, dict(close, **{"depends-on": "other"})], [push, patch, close],
                       [push, dict(proof, **{"depends-on": "push"}), close]):
             with self.subTest(items=items), self.assertRaises(ValueError):
                 choices.check_inline_outputs([guard], items)
         choices.check_inline_outputs([guard], [proof, close])
         choices.check_inline_outputs([guard], [push, dict(patch, **{"depends-on": "push"}), close])
-        choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested."), close])
-        for body, closure in (("", close), ("Instructions carried out.", dict(close, **{"depends-on": "other"})),
-                              ("Applied in unverified fix.", close)):
+        choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested." + link), close])
+        choices.check_inline_outputs([dict(guard, action="instructions")], [proof, close])
+        # An acknowledgment alone is no outcome for instructions (P283b Q9).
+        for body, closure in (("", close), ("Instructions carried out." + link, close),
+                              ("Instructions carried out." + link, dict(close, **{"depends-on": "other"})),
+                              ("Applied in unverified fix." + link, close), ("Not applied: as requested.", close)):
             with self.subTest(body=body), self.assertRaises(ValueError):
                 choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body=body), closure])
 
@@ -1883,17 +1910,41 @@ class DecisionTest(unittest.TestCase):
             self.assertNotIsInstance(inline.exception, sweep.GroupRefusal, "inline-only errors are unchanged")
             with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
                 sweep.main()
-            lock = [{"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}]
-            with patch.object(sweep, "fetch_timeline", return_value=lock):
-                source["lastEditedAt"] = at(4)
-                self.assertEqual(sweep.main(), 0)
-                source["lastEditedAt"] = at(6)
-                with self.assertRaises(ValueError):
-                    sweep.main()
-            source.pop("lastEditedAt")
-            self.threads[0]["comments"].append(dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7)))
+            # The guard records the decision's wording; lock times never decide which one governs (FR-006).
+            lock = {"event": "labeled", "label": {"name": sweep.LOCK_LABEL}, "created_at": at(5)}
+            for events in ([], [lock] * 1000):
+                with patch.object(sweep, "fetch_timeline", return_value=events), \
+                        patch.object(sweep, "fetch_lock_events", side_effect=AssertionError("no lock history")):
+                    source["lastEditedAt"] = at(4)
+                    with self.assertRaises(ValueError) as unrecorded:
+                        sweep.main()
+                    self.assertIn("decision changed", str(unrecorded.exception))
+                    with patch.dict(os.environ, {"INLINE_GUARDS": json.dumps([dict(guard, edited=at(4))])}):
+                        self.assertEqual(sweep.main(), 0)
+                        source["lastEditedAt"] = at(6)
+                        with self.assertRaises(ValueError) as edited:
+                            sweep.main()
+                        self.assertIn("decision changed", str(edited.exception))
+                    source["lastEditedAt"] = None
+            # A newer decision during the round refuses the old guard and stays pending.
+            newer = dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(7))
+            self.threads[0]["comments"].append(newer)
             with self.assertRaises(ValueError):
                 sweep.main()
+            self.assertEqual(sweep.thread_state(self.threads[0], self.writer).decision.url, newer["url"])
+            self.threads[0]["comments"].remove(newer)
+            # A repeat delivery finds the decision already linked and publishes nothing.
+            done = reply(400, f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.\n"
+                              f"{choices.recheck_line(11, url)}" + FOOTER, 8)
+            self.threads[0]["comments"].append(done)
+            with self.assertRaises(ValueError) as repeat:
+                sweep.main()
+            self.assertIn("nothing to publish", str(repeat.exception))
+            self.threads[0]["comments"].remove(done)
+            # An incomplete re-read stops visibly before any write (SC-003).
+            with patch.object(sweep, "fetch_threads", side_effect=sweep.HistoryIncomplete("partial page")):
+                self.assertEqual(sweep.main(), 1)
+            self.assertEqual(sweep.main(), 0)
 
 
 class GroupStatusTest(unittest.TestCase):
