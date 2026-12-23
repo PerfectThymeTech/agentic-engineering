@@ -39,6 +39,33 @@ round start to decide a resolved thread stops with “round starts disagree”
 or “missing round start”, so a maintainer's answer cannot clear the
 finding however often it is given.
 
+## Clarifications
+
+### Session 2026-12-23
+
+Answers from [@marvinbuss on P283a](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788) (clarify round 1, specification
+`83a8503`). None of them approves implementation or lifts the #185 hold.
+
+- Q1: Should a grouped decision's selection use only the live lock label,
+  while the locked round keeps its #253 lock-sequence checks? → A: C.
+  Selection reads only the live `sdd:review-triage` label; preparation,
+  publication and recovery keep their #253 checks (FR-010).
+- Q2: Besides grouped audit lines, inline recheck lines and handoff
+  receipts, may any other legacy evidence tie a decision to its outcome?
+  → A: A. No; only those three existing link lines count (FR-008).
+- Q3: How should a decision that is edited after a trusted reply already
+  linked it be treated? → A: C. The finding needs a human and blocks
+  until a fresh, explicit decision (FR-007).
+- Q4: Do you accept replacing the #215/#241 round-start rule with the
+  direct-link rule of FR-003 and FR-004? → A: A. Yes; a decision is
+  handled only when a later trusted reply links it with outcome evidence,
+  and a new-format reply that doesn't link it leaves it pending for
+  triage (FR-003, FR-004).
+- Q5: Should the triage pre-check run the shared Python rule from the
+  trusted harness instead of its own JavaScript copy? → A: A. All five
+  readers call one Python rule; the pre-check loads the trusted harness
+  and its JavaScript copy is removed (FR-004).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Answer a finding once (Priority: P1)
@@ -63,7 +90,7 @@ Compare each finding's state and pending decision across every reader.
    `triage: apply` and no later trusted reply, **when** gates, sweep,
    triage pre-check, the locked snapshot and publication evaluate the PR,
    **then** each reports that finding as *needs follow-through* with that
-   decision, and none reads lock history.
+   decision, and none reads lock history to decide it.
 2. **Given** a trusted triage reply that links that exact decision and
    carries verified evidence of the fix, **when** the checks run again,
    **then** each reports the finding as *handled*, regardless of the lock
@@ -150,7 +177,8 @@ asks the maintainer to do.
 - A decision posted after a round took the lock but before its reply: the
   round's reply states which decision it acted on, so the newer one stays
   pending. Reply time alone never proves a decision was read.
-- A decision edited after it was posted: see FR-007.
+- A decision edited after a trusted reply linked it: the finding needs a
+  fresh decision (FR-007).
 - A trusted reply edited or minimized after publication never proves an
   outcome.
 - Two decisions in one thread with the same timestamp: the later one in the
@@ -193,14 +221,18 @@ asks the maintainer to do.
   trusted reply in the same thread links it and carries the outcome
   evidence its action requires (a verified fix, a reasoned rejection, a
   verified existing fix or an answered question). An apply request is not
-  proof of a fix. Gates, sweep, triage pre-check, the locked snapshot and
-  publication MUST apply this rule and agree on every finding for the same
-  observation.
+  proof of a fix. A trusted reply in the new format that doesn't link a
+  decision leaves that decision *needs follow-through*, for a later round
+  to carry out. Gates, sweep, triage pre-check, the locked snapshot and
+  publication MUST call one shared Python implementation of this rule
+  from the trusted harness and agree on every finding for the same
+  observation. The pre-check's JavaScript copy is removed.
 - **FR-005 (No round inference)**: Remove the round-boundary inference and
   both label-history reads used to attribute decisions, from every reader
   that has them. With the rule of FR-004, no reader requests lock history
   to decide a finding's state. Keep the live `sdd:review-triage` lock for
-  mutual exclusion and cleanup. Add no fallback, third history, vote,
+  mutual exclusion and cleanup, and the locked-round claim checks of
+  FR-010. Add no fallback, third history, vote,
   switch, dual-run period or background migration.
 - **FR-006 (Revalidate before writing)**: Before the locked snapshot and
   before publication, re-read the relevant decision and PR revision. If a
@@ -209,27 +241,32 @@ asks the maintainer to do.
   newer decision stays pending. A repeated delivery of the same dispatch
   or publication repeats no work.
 - **FR-007 (Edited decisions)**: A decision edited after a trusted reply
-  linked it is handled as [NEEDS CLARIFICATION: Q3 — a new pending
-  instruction, ignored, or a finding that needs a fresh decision?].
-  An edit before any linked reply keeps today's rule: the latest wording
-  governs and publication stops if it changed during the round.
+  linked it makes the finding *needs a human*: it blocks, links the
+  finding and asks for a fresh, explicit decision through the same inline
+  or grouped path. The edited text is never carried out and the earlier
+  outcome no longer counts as handled. An edit before any linked reply
+  keeps today's rule: the latest wording governs and publication stops if
+  it changed during the round.
 - **FR-008 (Legacy findings)**: Resolve a legacy finding directly when
   existing evidence links its decision: a grouped audit line, an inline
   recheck line or a handoff receipt. Otherwise, a legacy decision that a
   later trusted reply does not link is *needs a human*: block, link the
   finding and ask for a fresh explicit decision through the same inline or
-  grouped path. No blanket grandfathering.
-  [NEEDS CLARIFICATION: Q2 — does any other legacy evidence count as a
-  direct link?]
+  grouped path. No other legacy evidence counts as a link: no inference
+  from a reply's outcome kind, timing or round. No blanket
+  grandfathering.
 - **FR-009 (Stop safely)**: If the set of findings, a decision's
   authority, a reply's trust or the needed evidence cannot be established,
   the affected check stops visibly with a recovery step before any count,
   dispatch, write or “no work” result. Never retry triage to repair a read.
   Preserve lock cleanup.
 - **FR-010 (Grouped claims)**: Grouped claims keep their selection,
-  single-use code, status codes, recovery rules and manual reset.
-  [NEEDS CLARIFICATION: Q1 — do grouped claims keep their own
-  lock-sequence comparison, or does it go too?]
+  single-use code, status codes, recovery rules and manual reset. Grouped
+  selection reads only whether the live `sdd:review-triage` label is on
+  the PR, never lock history. Preparation, publication and recovery keep
+  their #253 [lock-sequence checks](../253-recover-grouped-claims/contracts/lock-sequence.md)
+  as mutual exclusion for the locked round; they never decide a finding's
+  state.
 - **FR-011 (Preserve boundaries)**: Preserve every human gate, higher
   priority hold (including #185), CI, branch protection, merge queue and
   permission boundary. Keep gates' outputs (`unresolved`, `escalated`,

@@ -2,11 +2,16 @@
 feature: 283-direct-review-decisions
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P283a
 ---
 
-# Open questions: clarify round 1
+# Clarify round 1 (answered)
+
+**P283a**: [@marvinbuss answered Q1: C, Q2: A, Q3: C, Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788)
+on 2026-12-23. All five are integrated in the
+[specification](spec.md#session-2026-12-23). None of them approves
+implementation, authorizes a live run or lifts the #185 hold.
 
 **P283a**: five questions on
 [specification `83a8503`](https://github.com/PerfectThymeTech/agentic-engineering/blob/83a8503f186044e0bfb9b3c9c9d7ca8977dc8781/specs/283-direct-review-decisions/spec.md).
@@ -64,6 +69,8 @@ Depends on: none. Covers: [FR-010](spec.md#functional-requirements),
   - B redesigns recovery, which is #267's scope.
   - C keeps grouped status codes and manual reset.
 
+**Answer:** [C](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+
 ## Q2: Legacy direct-link evidence
 
 **Question:** Besides grouped audit lines, inline recheck lines and handoff receipts, may any other legacy evidence tie a decision to its outcome? (FR-008)
@@ -91,6 +98,8 @@ Depends on: none. Covers: [FR-008](spec.md#functional-requirements),
   - A may ask maintainers to answer some legacy findings again.
   - B can attribute an outcome to the wrong decision.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+
 ## Q3: Decision edited after its outcome
 
 **Question:** How should a decision that is edited after a trusted reply already linked it be treated? (FR-007)
@@ -116,6 +125,8 @@ Depends on: none. Covers: [FR-007](spec.md#functional-requirements).
   reply keeps today's rule.
 - **Premise:** GitHub records an edit, not a new reply.
 - **Consequence:** C blocks the merge until the maintainer answers again.
+
+**Answer:** [C](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
 
 ## Q4: Replacement trust rule
 
@@ -150,6 +161,8 @@ Depends on: none. Covers: [FR-003, FR-004](spec.md#functional-requirements),
   - C leaves #185, #224, #237, #250, #251 and #257 blocked by the
     disagreeing histories.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+
 ## Q5: One implementation of the rule
 
 **Question:** Should the triage pre-check run the shared Python rule from the trusted harness instead of its own JavaScript copy? (FR-004)
@@ -180,13 +193,15 @@ Depends on: none. Covers: [FR-004](spec.md#functional-requirements),
     `.lock.yml`.
   - B keeps two copies to maintain.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788).
+
 ## Blocked
 
 None.
 
 ## Settled
 
-None.
+- Q1–Q5: settled by the reply above; see each **Answer** line.
 
 ### Frozen presentation: P283a
 
@@ -213,7 +228,7 @@ None.
     "gate": "clarify",
     "revision": "83a8503f186044e0bfb9b3c9c9d7ca8977dc8781",
     "presentation_id": "P283a",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -223,7 +238,7 @@ None.
     "gate": "clarify",
     "revision": "83a8503f186044e0bfb9b3c9c9d7ca8977dc8781",
     "presentation_id": "P283a",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -233,7 +248,7 @@ None.
     "gate": "clarify",
     "revision": "83a8503f186044e0bfb9b3c9c9d7ca8977dc8781",
     "presentation_id": "P283a",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -243,7 +258,7 @@ None.
     "gate": "clarify",
     "revision": "83a8503f186044e0bfb9b3c9c9d7ca8977dc8781",
     "presentation_id": "P283a",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -253,7 +268,7 @@ None.
     "gate": "clarify",
     "revision": "83a8503f186044e0bfb9b3c9c9d7ca8977dc8781",
     "presentation_id": "P283a",
-    "status": "ready"
+    "status": "settled"
    }
   }
  ]

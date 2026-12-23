@@ -1,9 +1,9 @@
 ---
 feature: 283-direct-review-decisions
 issue: 283
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
 plan: pending
 tasks: pending
 analyze: pending
@@ -45,3 +45,5 @@ on the human's behalf.
 
 - 2026-12-23 — specify: spec written from issue #283 with three clarification markers
 - 2026-12-23 — clarify round 1: 5 question(s) posted (P283a on spec 83a8503)
+- 2026-12-23 — clarify round 1: 5 answered, 0 deferred (P283a, @marvinbuss, PR #284 comment 7990072788)
+- 2026-12-23 — clarify passed after 1 round(s); fresh scan found no remaining questions
