@@ -130,13 +130,26 @@ reply links it.
 
 ### Grouped
 
+The index lists E901 and E902 at code `@1a2b3c4d5e6f`. In PR comment
+4400, the maintainer posts `triage: apply E901 E902 @1a2b3c4d5e6f`.
+
+E901's reply (handled):
+
 ```text
-Index lists E901, E902 at code @1a2b3c4d5e6f
-@maintainer (PR comment 4400): triage: apply E901 E902 @1a2b3c4d5e6f
-  E901 reply: Decision E901: apply by `maintainer` ([source](…/pull/7#issuecomment-4400))
-              Applied in …  Evidence: passed on matching patch: …   → handled
-  E902 reply: 🙋 Escalated: … Decision E902: apply by `maintainer` ([source](…#issuecomment-4400))
-              Handoff E902: [decision](…#issuecomment-4400) on `feat` at `<sha>` → human(handoff)
+Applied in fix(parser): guard the null input.
+Evidence: passed on matching patch: the parser regression passed.
+Decision E901: apply by `maintainer` ([source](https://github.com/o/r/pull/7#issuecomment-4400))
+```
+
+E902's reply (needs a human: handoff):
+
+```text
+🙋 **Escalated:** The workflow change cannot be pushed by triage.
+Handoff E902: [decision](https://github.com/o/r/pull/7#issuecomment-4400) on `feat` at `0123456789abcdef0123456789abcdef01234567`
+Decision E902: apply by `maintainer` ([source](https://github.com/o/r/pull/7#issuecomment-4400))
+**Recommended:** Land the workflow change on this branch.
+**Evidence:** The regression still needs to pass on the resulting revision.
+Maintainer: after the fix lands on this branch, reply `triage: apply` here to recheck.
 ```
 
 Each finding is decided by its own reply. E902's handoff doesn't affect
