@@ -13,7 +13,7 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: converged
-converge_passes: 8
+converge_passes: 9
 converge_gap_passes: 0
 review_rounds: 18
 updated: 2026-12-23
@@ -255,3 +255,7 @@ on the human's behalf.
 - 2026-12-23 — residuals, each a non-agree outcome: one comment read twice, rejected then accepted, gives reader decision differs (Q66); a timelineItems page with a non-object pullRequest gives reader decision differs in the pre-check; a malformed rejected source followed by a later record that throws an unnamed error can name the REST view instead of the GraphQL view
 - 2026-12-23 — converge pass 8 (full, initial; approval f1f7fb2) at 6676efc tree 481071c base b909f9e: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: full harness 1599 OK including the diagnostic module (2 CI-only skips; Linux, git 2.51.0, Node 24), check_action_pins, node --check, actionlint without ShellCheck; gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
 - 2026-12-23 — converged after 8 pass(es); tests green
+- 2026-12-23 — review E5025844634 confirmed and fixed in 58fdfa19 (design unchanged, research.md R1): a present but unreadable previous_filename (including explicit null) in the PR file list now stops gates with gates ran PR code; an omitted one is still fine unless the status is renamed. Same check now covers adjacent cases: an entry that is not an object, a missing, non-string or empty filename, and a rename without a prior name, on any page. Tests first: 31 failures before the fix, 0 after
+- 2026-12-23 — merged main 872994a cleanly (45e5403b); it changes no reader the diagnostic replays, and notify.py only gains a message
+- 2026-12-23 — converge pass 9 (full, initial; approval f1f7fb2) at 45e5403b tree ce1033a base 872994a: 80/80 keys checked (FR-001..015, US1-4 ACs, SC-001..008, plan R1-R10, T001..T026, constitution I-VII, 2 test groups), 0 omitted, 0 gaps, 0 open tasks; local checks success: full harness 1619 OK (2 CI-only skips; Linux, git 2.56.1, Node 24), check_action_pins, node --check, actionlint without ShellCheck; gh aw compile not rerun (no workflow changed since f6fbbf6); next=eligible; CI not yet run on this head
+- 2026-12-23 — converged after 9 pass(es); tests green
