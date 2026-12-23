@@ -549,9 +549,11 @@ def host_progress(feature, evidence, prefix=False):
         result = {key: [] for key in PROGRESS}
         for task in states:
             if task in ticked:
-                records = [item.get("validation") for item in evidence["checkpoint"]["transitions"]
+                # Like the child's credit, only the one successful transition of the introducing commit counts.
+                records = [item for item in evidence["checkpoint"]["transitions"]
                            if (item["task"], item["commit"]) == (task, introduced.get(task))]
-                proven = len(records) == 1 and ordinary.tested(records[0], introduced[task], action["base"]["sha"])
+                proven = (len(records) == 1 and records[0].get("result") == "success"
+                          and ordinary.tested(records[0].get("validation"), introduced[task], action["base"]["sha"]))
                 result["confirmed" if proven else "unproven"].append(task)
         return result
     except (Stop, ordinary.Stop, *INCOMPLETE):

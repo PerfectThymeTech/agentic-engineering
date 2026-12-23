@@ -944,6 +944,49 @@ class OrdinaryResumeTest(unittest.TestCase):
                 # The drift refusal keeps an empty action scope and never credits the later tick.
                 self.assertEqual([], result["scope"])
 
+    def test_host_progress_requires_a_successful_transition(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"] = ["T002", "T003"]
+        self.finish_task(2)
+        good = deepcopy(self.evidence)
+
+        def progress(prefix):
+            with chdir(self.work), patch.dict(os.environ, self.env, clear=True):
+                return ordinary_host.host_progress(FEATURE, self.evidence, prefix=prefix)
+
+        # Success control: both tested transitions are confirmed, and the host credits what the child agrees on.
+        for prefix in (False, True):
+            self.assertEqual(dict(confirmed=["T001", "T002"], unproven=[]), progress(prefix))
+        result, _ = self.host_resume(self.published_reads(), self.published_reads())
+        self.assertEqual(("consistent", "T003"), (result["result"], result["task"]), result)
+        self.assert_facts(result, **self.tips(), confirmed=["T001", "T002"], unproven=[], pending=[])
+        child = json.loads(self.resume(self.evidence).stdout)
+        # A passing check never stands in for a transition that wasn't itself a success; T002 keeps its proof.
+        mismatch = "Verify the tested commit for every task transition"
+        missing = "Refresh missing or unexpected transition fields"
+        for case, state, reason in (("failure", "failure", mismatch), ("missing", None, missing),
+                                    ("reopened", "reopened", mismatch)):
+            with self.subTest(case=case):
+                self.evidence = deepcopy(good)
+                first = self.evidence["checkpoint"]["transitions"][0]
+                if state is None:
+                    del first["result"]
+                else:
+                    first["result"] = state
+                for prefix in (False, True):
+                    self.assertEqual(dict(confirmed=["T002"], unproven=["T001"]), progress(prefix))
+                result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                self.assert_inspection(result)
+                self.assertEqual(("maintainer", reason, []), (result["actor"], result["reason"], result["scope"]))
+                self.assert_facts(result, **self.tips(), pending=[])
+                # Even a child that claims the earlier proof can't make the host credit the failed transition.
+                with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                        [], 0, json.dumps(child), "")):
+                    result, _ = self.host_resume(self.published_reads(), self.published_reads())
+                self.assert_inspection(result)
+                self.assertEqual([], result["scope"])
+                self.assert_facts(result, **self.tips(), pending=[])
+
     def test_git_never_runs_from_the_inspected_checkout(self):
         forged = self.work.parent / "forged-git-ran"
         hostile = self.work / ".git" / "bin"
