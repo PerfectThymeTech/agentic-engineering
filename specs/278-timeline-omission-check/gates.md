@@ -111,3 +111,4 @@ on the human's behalf.
 - 2026-12-23 — implement session: T015–T017 (Phase 6: User Story 2)
 - 2026-12-23 — T016: reserve baselines from one GET /rate_limit, charge-aware refusal before sending, GraphQL cost check; 132 timeline tests OK
 - 2026-12-23 — T017: REST head samples head0-head4 bracket every read; earlier sizes use 21 history requests (28 total); 134 timeline tests OK
+- 2026-12-23 — paused after T017: Phase 6 (User Story 2) done; next Phase 7 (T018-T019)
