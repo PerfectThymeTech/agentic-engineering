@@ -357,13 +357,13 @@ read.
   200 without `errors`, each reporting cost 2 and no usable allowance in
   its headers or body; each stops with `rate_reserve` after 1 request and
   the fake transport records no later request. Positive controls: a
-  failed GraphQL response with neither a usable allowance nor a usable
-  cost above the charge (cost missing or 1) stops with
+  GraphQL response, failed or successful, with neither a usable allowance
+  nor a usable cost above the charge (cost missing or 1) stops with
   `source_unavailable`; a failed GraphQL response whose cost
   is missing, a string, a boolean, a fraction, negative, 0 or 1, or whose
   body is too large or isn't JSON, with an adequate allowance, stops with
-  `source_unavailable`; a successful response with cost 2 or without a
-  cost still stops with `rate_reserve`, and with cost 0 or 1 continues;
+  `source_unavailable`; a successful response with an adequate allowance
+  and cost 2 or without a cost still stops with `rate_reserve`, and with cost 0 or 1 continues;
   a failed response with cost 2 and an allowance below the reserve stops
   with `rate_reserve`; no hostile value is printed. Update the *Reserve
   checks* paragraph and the `rate_reserve` and `source_unavailable` rows

@@ -6,7 +6,7 @@ clarify: passed
 clarify_rounds: 4
 plan: done
 tasks: done
-analyze: pending
+analyze: in-progress
 analyze_passes: 8
 accepted_risks: 0
 approval: pending
@@ -184,3 +184,5 @@ on the human's behalf.
 - 2026-12-23 — clarify passed after 4 round(s); fresh scan of design revision 6 (FR-009, US2 acceptance 7, edge cases, SC-003, Design revision 6 clarification) found no remaining questions; P278l Q22: A settles every changed behavior: a usable whole-number GraphQL cost above the declared charge stops with rate_reserve whatever the status, errors or allowance; a failure with neither a usable allowance nor such a cost stays source_unavailable; a missing or unusable cost keeps its specified behavior
 - 2026-12-23 — plan created or updated: design revision 6 (P278l Q22: A): plan Budget 'Every reported cost' reads the cost before a failed response is mapped or a missing required allowance stops the run, so a usable cost above the declared charge stops with rate_reserve even without a usable allowance; research R5 (option B of P278l rejected), data-model, contracts/output.md rate_reserve row, contracts/review-checklist.md and quickstart revised; no code, test, docs or workflow change
 - 2026-12-23 — tasks created or updated: design revision 6 (P278l Q22: A): Phase 12 covers design revisions 5 and 6; T026 reworded to read the cost before a missing required allowance too and to add the one-request cost-2 control without a usable allowance (GraphQL 200 with errors, non-200 readable body, 200 without errors) and the positive control with neither a usable allowance nor a usable excess cost; T001-T025 and T024 unchanged
+- 2026-12-23 — analyze reset for design revision 6; no approval in force
+- 2026-12-23 — plan and tasks refined before analyze pass 9: plan Every reported cost names a successful response with neither its required allowance nor a usable excess cost as source_unavailable (as contracts/output.md and the code already do); T026's positive controls name failed or successful responses with neither report and an adequate allowance for the successful cost controls; plan=done and tasks=done stay

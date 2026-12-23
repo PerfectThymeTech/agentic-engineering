@@ -267,7 +267,9 @@ the live readers can't be affected (FR-015).
     changes nothing here, so a failed response still stops with
     `source_unavailable` (unless an allowance already stopped it), and a
     successful one keeps the rule above: a cost that isn't an integer from 0
-    to the declared charge stops with `rate_reserve`. REST and baseline
+    to the declared charge stops with `rate_reserve`. A successful response
+    without its required allowance and without a usable cost above the
+    charge still stops with `source_unavailable`. REST and baseline
     responses report no cost.
 - **Trusted entry point** (FR-010, **Q13: B**): the job token is issued to
   every job GitHub starts, and a manual dispatch runs the workflow definition
