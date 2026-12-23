@@ -2281,6 +2281,9 @@ class OrdinaryResumeTest(unittest.TestCase):
         def unreachable(last, latest):
             last[1] = OSError("GitHub unavailable")
 
+        def unobserved(last, latest):
+            last[2] = OSError("Observations unavailable")
+
         kept = dict(self.tips(), **progress, pending=[sha])
         withdrawn = dict(self.tips(), **progress)
         for change, child, known in (
@@ -2291,9 +2294,10 @@ class OrdinaryResumeTest(unittest.TestCase):
                 (takeover_and_failed, installed, withdrawn), (takeover_and_contradictory, installed, withdrawn),
                 (rerun_and_failed, installed, withdrawn), (unapproved, installed, self.tips()),
                 (takeover, installed, kept), (rerun, installed, kept), (relays, installed, kept),
-                # Without the final binding nothing re-proves the pending commit, but local Git is still current.
-                (unbound, dirty, dict(withdrawn, unfinished=True)), (unbound, installed, withdrawn),
-                (unreachable, dirty, dict(withdrawn, unfinished=True)), (unreachable, installed, withdrawn)):
+                # Without its final reads nothing re-proves pending work or progress, but local Git is still current.
+                (unbound, dirty, dict(self.tips(), unfinished=True)), (unbound, installed, self.tips()),
+                (unreachable, dirty, dict(self.tips(), unfinished=True)), (unreachable, installed, self.tips()),
+                (unobserved, dirty, dict(self.tips(), unfinished=True)), (unobserved, installed, self.tips())):
             with self.subTest(change=change.__name__, child=child.__name__):
                 last, latest = list(deepcopy(first)), deepcopy(checks)
                 change(last, latest)
@@ -2303,6 +2307,53 @@ class OrdinaryResumeTest(unittest.TestCase):
                 self.git("checkout", "--", "second.txt")
                 self.assert_inspection(result)
                 self.assertNotIn("commit", result)
+                self.assert_facts(result, **known)
+
+    def test_host_withdraws_progress_when_a_final_read_is_unavailable(self):
+        tips, progress = self.tips(), dict(confirmed=["T001"], unproven=[])
+        installed = ordinary_host.installed_resume
+
+        def unchanged(last):
+            pass
+
+        def takeover(last):
+            last[1]["takeovers"] = ["new owner"]
+
+        def unbound(last):
+            last[0] = None
+
+        def unreachable(last):
+            last[1] = OSError("GitHub unavailable")
+
+        def unobserved(last):
+            last[2] = OSError("Observations unavailable")
+
+        def dirty(*args):
+            child = installed(*args)
+            (self.work / "input.txt").write_text("edited during the check\n")
+            return child
+
+        # Progress stays only where the final reads re-prove it; a missing final read leaves it unknown, not empty.
+        for change, child, result_, known in (
+                (unchanged, installed, "consistent", dict(tips, **progress, pending=[])),
+                (takeover, installed, "stop", dict(tips, **progress, pending=[])),
+                (unbound, installed, "stop", dict(tips, pending=[])),
+                (unreachable, installed, "stop", dict(tips, pending=[])),
+                (unobserved, installed, "stop", dict(tips, pending=[])),
+                (unbound, dirty, "stop", dict(tips, pending=[], unfinished=True)),
+                (unreachable, dirty, "stop", dict(tips, pending=[], unfinished=True)),
+                (unobserved, dirty, "stop", dict(tips, pending=[], unfinished=True))):
+            with self.subTest(change=change.__name__, child=child.__name__):
+                last = list(self.host_reads())
+                change(last)
+                with patch.object(ordinary_host, "installed_resume", child):
+                    result, host = self.host_resume(self.host_reads(), last)
+                self.git("checkout", "--", "input.txt")
+                self.assertEqual(result_, result["result"], result)
+                if result_ == "stop":
+                    self.assert_inspection(result)
+                    self.assertEqual([], result["scope"])
+                self.assertEqual(2, host.assignment.call_count)
                 self.assert_facts(result, **known)
 
     def test_host_refreshes_local_facts_when_the_final_writer_check_stops(self):

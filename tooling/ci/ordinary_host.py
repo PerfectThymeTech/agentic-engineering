@@ -27,9 +27,11 @@ UNTRUSTED = "Load every host verifier dependency from the trusted distribution; 
 
 
 def reusable(module, origin):
-    """Whether a module loaded earlier came from origin; the distribution's packages are namespaces (origin None).
+    """Whether a module loaded earlier names origin as its file; distribution packages are namespaces (origin None).
 
-    Reads only the module's own attributes, never its hooks. This cannot undo or rule out code that already ran.
+    Reads only the module's own attributes, never its hooks. That path is the module's own claim, not proof of origin:
+    code that ran in this process before the host can forge it, the host or the import machinery, and nothing here can
+    undo or rule that out. Only a launch that runs no checkout code before loading the host establishes provenance.
     """
     if type(module) is not types.ModuleType:
         return False
@@ -42,8 +44,8 @@ def reusable(module, origin):
 def distributed(name):
     """Execute a host dependency only from this module's distribution, never via sys.path or checkout packages.
 
-    A module loaded earlier is reused only if it came from the same distribution file; any other one stops
-    loading before the host reads or calls it. trusted_dependencies() checks origins again before each use.
+    A module loaded earlier is reused only if it names the same distribution file (see reusable); any other one stops
+    loading before the host reads or calls it. trusted_dependencies() checks those paths again before each use.
     """
     parts = name.split(".")
     for depth in range(1, len(parts) + 1):
@@ -730,8 +732,8 @@ def collect(feature, host, report, request=None):
         evidence = frozen(host.observations())
     except (Stop, *INCOMPLETE):
         if request is None:
-            # Without its final binding nothing re-proves claimed pending work, but local Git is still current.
-            withdraw(report, *(["pending"] if report["pending"] else []))
+            # Without its final reads nothing re-proves progress or pending work, but local Git is still current.
+            withdraw(report, *PROGRESS, *(["pending"] if report["pending"] else []))
             try:
                 observe_local(report)
             except INCOMPLETE:
