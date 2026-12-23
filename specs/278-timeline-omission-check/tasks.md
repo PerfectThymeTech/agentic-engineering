@@ -1,0 +1,164 @@
+---
+description: "Tasks for the ordered omission check"
+---
+
+# Tasks: Ordered omission check for the hosted timeline
+
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md),
+[data-model.md](data-model.md), [contracts/](contracts/), [quickstart.md](quickstart.md)
+
+**Tests**: Required (constitution III, FR-005, SC-001–SC-007). Each task writes
+its tests first, in the same commit as the code.
+
+**Check** (all tasks unless stated otherwise): the CI step *Unit tests* in
+`.github/workflows/ci.yml` (Harness checks), limited to the new file:
+`python3 -m unittest discover -s tooling/tests -p 'test_timeline_omission.py' -v`
+passes, including the tests the task adds. No task makes a network request or
+a hosted read of #185.
+
+## Format: `[ID] [P?] [Story] Description`
+
+## Phase 1: Foundational (blocks every story)
+
+- [ ] T001 Create `tooling/ci/timeline_omission.py` with the target constants
+  (repository, PR 185, lock label `sdd:review-triage`, workflow path), the
+  fixed vocabulary and the stop reasons from `contracts/output.md`, an
+  `Outcome` type (data-model.md Outcome), a `render(outcome)` that returns
+  exactly one line, and a `main()` that turns any exception into
+  `stopped=internal_error` without a traceback. Add
+  `tooling/tests/test_timeline_omission.py` with tests for every line format,
+  every stop reason and the exception path, and check that a hostile value
+  placed in an exception message never appears in the output (SC-004).
+
+## Phase 2: User Story 1 - Prove the comparison offline (Priority: P1) 🎯 MVP
+
+**Goal**: A pure comparison that separates ordered omission, agreement and
+everything else, and stops on incomplete or ambiguous evidence.
+**Independent test**: the US1 tests in `tooling/tests/test_timeline_omission.py`
+run without network access or credentials.
+
+- [ ] T002 [US1] In `tooling/ci/timeline_omission.py`, add the normalizers
+  from REST timeline events and GraphQL `LabeledEvent` nodes to
+  `ReviewStart`. They follow data-model.md ReviewStart.event identity,
+  ReviewStart.actor account ID, ReviewStart.actor node ID, ReviewStart.action,
+  ReviewStart.label and ReviewStart.UTC time. Other events are skipped, and a
+  start with a missing or malformed field stops with `invalid_event`. Add the
+  trusted-actor constants (research R4) and tests that pin them. Write tests
+  first in `tooling/tests/test_timeline_omission.py`, covering each field
+  missing, of the wrong type or holding hostile text.
+- [ ] T003 [US1] In `tooling/ci/timeline_omission.py`, add observation
+  validation (data-model.md Observation) for `no_starts`, `repeated_event`
+  (reported as `repeated_page`), `untrusted_actor` (another account ID, a
+  matching login with another ID, or a missing actor) and `ambiguous_order`
+  (a same-second tie or times going backwards, research R3). Write tests
+  first in `tooling/tests/test_timeline_omission.py`.
+- [ ] T004 [US1] In `tooling/ci/timeline_omission.py`, add
+  `classify(timeline, history)` (FR-002, FR-003, plan *Design*) and
+  `same_passes(first, second)` (`passes_differ`). Write tests first in
+  `tooling/tests/test_timeline_omission.py` for every row of User Story 1 and
+  of the quickstart table: `A C`, `A B` and `A C` against `A B C D`; agreement;
+  `C A` and `A D`; an extra timeline start; a property that differs for the
+  same event ID; the same event with another actor (stops); an omission at the
+  beginning counted as internal; and passes that differ by one field or by
+  order.
+- [ ] T005 [US1] In `tooling/ci/timeline_omission.py`, add pure
+  completion checks over page sequences (research R2): REST `Link`
+  `rel="last"` against pages read, a final page with `rel="next"`, an empty
+  page before the end and more than 10 pages (`page_limit`); GraphQL
+  `hasNextPage`, `totalCount` mismatch or change, a repeated cursor and a
+  repeated node. Each maps to `incomplete_read`, `repeated_page` or
+  `page_limit`. Write tests first in `tooling/tests/test_timeline_omission.py`.
+
+## Phase 3: User Story 2 - Get one authorized hosted answer (Priority: P2)
+
+**Goal**: A bounded, read-only reader that verifies the authorization, reads
+both sources twice at one head and reports through the vocabulary.
+**Independent test**: simulated runs through a fake transport in
+`tooling/tests/test_timeline_omission.py`. No hosted run.
+
+- [ ] T006 [US2] In `tooling/ci/timeline_omission.py`, add `Budget`
+  (data-model.md Budget, research R5). Before every request it enforces pages
+  per read (10), history requests (40), total requests (60), the 3-minute
+  history deadline, the 5-minute job deadline and a 50% reserve for each API.
+  It refuses with `page_limit`, `request_limit`, `time_limit` or `rate_reserve`
+  and never raises a limit. Write tests first, with an injected clock and
+  recorded rate headers, that reach each limit exactly once with no request
+  beyond it (SC-003).
+- [ ] T007 [US2] In `tooling/ci/timeline_omission.py`, add a `Transport`
+  interface, a `urllib` implementation (research R1), and the REST timeline,
+  GraphQL label-history and head-check readers. The GraphQL query includes
+  `totalCount`, `pageInfo`, `headRefOid`, `rateLimit` and
+  `actor { __typename ... on Bot { databaseId id } }`. Every request goes
+  through `Budget`, and HTTP or JSON failures map to `source_unavailable`.
+  Write tests first with a fake transport. They cover recorded-style pages,
+  failures, a head that changes on a GraphQL page (`head_changed`), and a
+  check that only GET and the GraphQL query endpoint are used, with no
+  mutation (SC-005).
+- [ ] T008 [US2] In `tooling/ci/timeline_omission.py`, add authorization
+  parsing and verification following `contracts/authorization.md` (data-model.md
+  Authorization) and research R6–R7. It reuses `notify.maintainers()` and binds
+  the author by account ID. Write tests first for a valid authorization, for
+  each broken rule (SC-007) and for hostile comment text. Every failure stops
+  before any history request.
+- [ ] T009 [US2] In `tooling/ci/timeline_omission.py`, add `run(env, transport,
+  clock)` and the CLI. The run checks the default branch and attempt 1, then
+  the target repository, then the authorization, then head₀, pass 1, head₁,
+  pass 2 and head₂. Then come `same_passes` and `classify`. Exit 0 when
+  classified, 1 when stopped. Write tests first for each User Story 2 scenario
+  (1–5), including the earlier sizes (7 REST pages and 1 GraphQL page) within
+  the limits.
+- [ ] T010 [US2] Add `.github/workflows/timeline-omission-check.yml` per
+  `contracts/workflow.md`. Pin checkout to the SHA and `# v7.0.1` comment
+  already used in `.github/workflows/sdd-conflicts.yml`. In
+  `tooling/tests/test_timeline_omission.py`, add text tests that require
+  exactly the `workflow_dispatch` trigger, exactly the four read permissions,
+  the default-branch and first-attempt condition, `timeout-minutes: 5`,
+  `persist-credentials: false`, and an input passed only through `env`.
+  Check: the test command above. Also `python3 tooling/ci/check_action_pins.py`
+  (Harness checks, *Check that actions are pinned to commit SHAs*) passes, and
+  CI's *Lint workflows* (actionlint) passes on the pull request.
+
+## Phase 4: User Story 3 - Know what the answer does not decide (Priority: P3)
+
+**Goal**: Documentation that says how to authorize and start the single run,
+what each outcome means, and what remains for human review.
+**Independent test**: a reviewer reads `docs/timeline-omission-check.md` and
+can say what each outcome leaves undecided (SC-006).
+
+- [ ] T011 [US3] Write `docs/timeline-omission-check.md` (FR-016, FR-017):
+  - the hold amendment and the authorization block from
+    `contracts/authorization.md`, including how to predict the run number;
+  - how to dispatch the run;
+  - every output line and stop reason from `contracts/output.md`;
+  - that no outcome changes a gate, lock, pull request, hold or policy
+    (FR-014);
+  - that reproducibility and ruling out the corrections allowed by #241 remain
+    for human review;
+  - that the hosted run is outstanding.
+
+  Add a test in `tooling/tests/test_timeline_omission.py` that every stop
+  reason in the module appears in the page.
+- [ ] T012 [US3] Record the outstanding hosted run in the ledger with
+  `gates.py log --feature-dir specs/278-timeline-omission-check "hosted run outstanding: needs a #185 hold amendment and a single-use authorization (FR-017)"`.
+  Check: `gates.py status --feature-dir specs/278-timeline-omission-check`
+  shows the entry in History.
+
+## Phase 5: Polish
+
+- [ ] T013 Confirm that no existing reader changed (FR-015) and run the
+  whole suite. Check: `git diff --stat origin/main -- tooling/ci/triage_sweep.py .github/workflows/sdd-gates.yml .github/workflows/sdd-review-triage.md`
+  is empty, and `python3 -m unittest discover -s tooling/tests -v` (Harness
+  checks, *Unit tests*) passes. Record the result in the pull request.
+
+## Dependencies
+
+T001 → T002 → T003 → T004. T005 needs only T001. T006 needs T001. T007 needs
+T005 and T006. T008 needs T007. T009 needs T004 and T008. T010 needs T009.
+T011 needs T009. T012 and T013 come last. All tasks share
+`tooling/ci/timeline_omission.py` and its test file, so none are `[P]`.
+
+## Implementation Strategy
+
+MVP is Phase 1 and Phase 2 (offline comparison, FR-005). Phase 3 adds the
+hosted path, which only runs later under a separate authorization. Phase 4
+documents it. One implement session takes one phase.
