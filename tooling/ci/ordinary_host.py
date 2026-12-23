@@ -16,23 +16,42 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
 DISTRIBUTION = Path(__file__).resolve().parents[2]
+UNTRUSTED = "Load every host verifier dependency from the trusted distribution; inspect only"
+
+
+def reusable(module, origin):
+    """Whether a module loaded earlier came from origin; the distribution's packages are namespaces (origin None).
+
+    Reads only the module's own attributes, never its hooks. This cannot undo or rule out code that already ran.
+    """
+    if type(module) is not types.ModuleType:
+        return False
+    path = vars(module).get("__file__")
+    if origin is None:
+        return path is None
+    return isinstance(path, str) and Path(path).resolve() == origin.resolve()
 
 
 def distributed(name):
     """Execute a host dependency only from this module's distribution, never via sys.path or checkout packages.
 
-    Modules loaded earlier are reused as they are; trusted_dependencies() refuses any from elsewhere.
+    A module loaded earlier is reused only if it came from the same distribution file; any other one stops
+    loading before the host reads or calls it. trusted_dependencies() checks origins again before each use.
     """
     parts = name.split(".")
     for depth in range(1, len(parts) + 1):
         qualified = ".".join(parts[:depth])
-        if qualified not in sys.modules:
-            location = DISTRIBUTION.joinpath(*parts[:depth])
+        location = DISTRIBUTION.joinpath(*parts[:depth])
+        if qualified in sys.modules:
+            if not reusable(sys.modules[qualified], location.with_suffix(".py") if depth == len(parts) else None):
+                raise ImportError(UNTRUSTED, name=qualified)
+        else:
             if depth < len(parts):
                 spec = importlib.machinery.ModuleSpec(qualified, None, is_package=True)
                 spec.submodule_search_locations = [str(location)]
@@ -387,8 +406,7 @@ def verify_validation(feature, github, evidence, rules, host):
                         for row in (run, job, check)), "Verify successful checks from the latest attempt")
         tested = check["head_sha"]
         require(tested == head or (re.fullmatch("[0-9a-f]{40}", tested)
-                and git("show", "-s", "--format=%P", tested).split() == [base, head]
-                and git("rev-parse", tested + "^{tree}") == git("rev-parse", head + "^{tree}")),
+                                   and ordinary.exact_merge(tested, base, head)),
                 "Verify the tested revision and ordered merge parents")
         record = dict(origin=check["app"], workflow=workflow, run=run["id"], attempt=job["run_attempt"],
                       job=job["id"], check=check["id"], sha=tested)
@@ -679,7 +697,7 @@ def trusted_dependencies():
             and not contains(checkout, distribution) and not contains(distribution, checkout)
             and all(contains(distribution, Path(path).resolve()) and not contains(checkout, Path(path).resolve())
                     for path in paths),
-            "Load every host verifier dependency from the trusted distribution; inspect only")
+            UNTRUSTED)
 
 
 def trusted_verifier(host, private):

@@ -231,7 +231,7 @@ class OrdinaryHostImportTest(unittest.TestCase):
               "spec.loader.exec_module(host)"),
         unguarded="from tooling.ci import auto_continue")
 
-    def load(self, loader, *, packaged):
+    def load(self, loader, *, packaged, prelude="", after=""):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         checkout, marker = Path(temp.name) / "checkout", Path(temp.name) / "executed"
@@ -239,13 +239,15 @@ class OrdinaryHostImportTest(unittest.TestCase):
             if packaged or name != "tooling/__init__.py":
                 (checkout / name).parent.mkdir(parents=True, exist_ok=True)
                 (checkout / name).write_text(f"open({str(marker)!r}, 'a').write(__file__ + '\\n')\n")
-        script = (f"import json, sys\nroot = {str(ROOT)!r}\nsys.path[:0] = [{str(checkout)!r}, root]\n"
-                  + self.LOADERS[loader] + "\n")
+        script = (f"import importlib.util, json, sys\nroot, checkout, marker = {str(ROOT)!r}, {str(checkout)!r}, "
+                  f"{str(marker)!r}\nsys.path[:0] = [checkout, root]\n" + prelude + "try:\n"
+                  + "".join("    " + line + "\n" for line in self.LOADERS[loader].splitlines())
+                  + "except ImportError as exc:\n    print(json.dumps([exc.name, str(exc)]))\n    raise SystemExit(3)\n")
         if loader != "unguarded":
             script += ("print(json.dumps([host.auto_continue.__file__, host.sdd_gates.__file__, host.gates.__file__,"
                        " host.ordinary.__file__, host.ordinary.gates is host.gates]))\n")
-        child = subprocess.run([sys.executable, "-I", "-B", "-c", script], cwd=checkout, capture_output=True,
-                               text=True, timeout=30, env=dict(PATH=os.environ["PATH"]))
+        child = subprocess.run([sys.executable, "-I", "-B", "-c", script + after], cwd=checkout,
+                               capture_output=True, text=True, timeout=30, env=dict(PATH=os.environ["PATH"]))
         executed = marker.read_text().splitlines() if marker.exists() else []
         return child, executed, checkout
 
@@ -262,6 +264,42 @@ class OrdinaryHostImportTest(unittest.TestCase):
                 *files, shared = json.loads(child.stdout)
                 self.assertEqual([str(ROOT / name) for name in self.HOSTILE[1:3] + self.HOSTILE[4:]], files)
                 self.assertTrue(shared)
+
+    def test_host_reuses_only_preloaded_dependencies_from_its_trusted_distribution(self):
+        names = ["tooling.ci.auto_continue", "tooling.ci.sdd_gates",
+                 "tooling.speckit.extensions.agentic.scripts.python.gates",
+                 "tooling.speckit.extensions.agentic.scripts.python.ordinary"]
+        # Positive control: the distribution's own modules, imported earlier without the checkout, are reused.
+        prelude = (f"names = {names!r}\nsys.path.remove(checkout)\n"
+                   + "".join(f"import {name}\n" for name in names)
+                   + "preloaded = [sys.modules[name] for name in names]\nsys.path.insert(0, checkout)\n")
+        after = ("print(json.dumps([module is sys.modules[name] for module, name in zip(preloaded, names)]"
+                 " + [host.auto_continue is preloaded[0], host.ordinary is preloaded[3]]))\n")
+        child, executed, _ = self.load("package", packaged=False, prelude=prelude, after=after)
+        self.assertEqual(0, child.returncode, child.stderr)
+        self.assertEqual([], executed)
+        loaded, reused = map(json.loads, child.stdout.splitlines())
+        self.assertEqual([str(ROOT / name) for name in self.HOSTILE[1:3] + self.HOSTILE[4:]] + [True], loaded)
+        self.assertEqual([True] * 6, reused)
+
+        preload = ("def preload(name):\n"
+                   "    spec = importlib.util.spec_from_file_location(name, checkout + '/' + name.replace('.', '/')"
+                   " + '.py')\n"
+                   "    sys.modules[name] = module = importlib.util.module_from_spec(spec)\n"
+                   "    spec.loader.exec_module(module)\n")
+        probe = ("class Probe:\n    def __getattribute__(self, name):\n"
+                 "        open(marker, 'a').write('touched ' + name + '\\n')\n        raise AttributeError(name)\n")
+        cases = {name: (preload + f"preload({name!r})\n", "package", False, name, [name.replace(".", "/") + ".py"])
+                 for name in names}
+        cases["object"] = (probe + f"sys.modules[{names[1]!r}] = Probe()\n", "package", False, names[1], [])
+        cases["parent"] = ("import tooling\n", "file", True, "tooling", ["tooling/__init__.py"])
+        for case, (prelude, loader, packaged, refused, ran) in cases.items():
+            with self.subTest(preloaded=case):
+                child, executed, checkout = self.load(loader, packaged=packaged, prelude=prelude)
+                self.assertEqual(3, child.returncode, child.stderr)
+                self.assertEqual([refused, ordinary_host.UNTRUSTED], json.loads(child.stdout))
+                # Only the caller's own earlier execution ran; the host neither undid it nor ran or read anything more.
+                self.assertEqual([str(checkout / path) for path in ran], executed)
 
 
 class OrdinaryResumeTest(unittest.TestCase):
@@ -2312,14 +2350,31 @@ class OrdinaryResumeTest(unittest.TestCase):
     def test_host_checks_exact_test_merge_parents(self):
         action = self.evidence["action"]
         base, head = action["base"]["sha"], action["head"]["sha"]
-        for parents in ((head, base), (base, head)):
-            tested = self.git("commit-tree", "HEAD^{tree}", "-p", parents[0], "-p", parents[1], "-m", "test merge")
+
+        def plumbing(*args, data):
+            return subprocess.run(["git", *args], cwd=self.work, env=self.env, input=data, check=True,
+                                  text=True, capture_output=True).stdout.strip()
+
+        blob = plumbing("hash-object", "-w", "--stdin", data="unreviewed\n")
+        extended = plumbing("mktree", data=self.git("ls-tree", "HEAD") + f"\n100644 blob {blob}\tunreviewed.txt\n")
+        cases = dict(clean=("HEAD^{tree}", base, head), reversed=("HEAD^{tree}", head, base),
+                     content=(extended, base, head))
+        for case, (tree, *parents) in cases.items():
+            tested = self.git("commit-tree", tree, "-p", parents[0], "-p", parents[1], "-m", "test merge")
             first = self.host_reads()
             first[1]["validation"]["checks"][0]["head_sha"] = tested
             projection = first[2]["action"]
             projection["required"][0]["sha"] = projection["validation"][0]["sha"] = tested
-            result, _ = self.host_resume(first, deepcopy(first))
-            self.assertEqual("consistent" if parents == (base, head) else "stop", result["result"])
+            with self.subTest(merge=case), \
+                    patch.object(ordinary_host, "installed_resume", wraps=ordinary_host.installed_resume) as child:
+                result, _ = self.host_resume(first, deepcopy(first))
+                if case == "clean":
+                    self.assertEqual("consistent", result["result"], result)
+                    continue
+                # The host refuses the ordered parents with other content itself, before the installed check.
+                child.assert_not_called()
+                self.assert_inspection(result)
+                self.assertEqual("Verify the tested revision and ordered merge parents", result["reason"])
 
     def test_host_revalidates_both_sides_of_integrated_base_rename(self):
         stale = self.host_reads()[1]["validation"]
