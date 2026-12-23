@@ -326,12 +326,14 @@ dispatch or live read.
   `source_unavailable` rows in `docs/timeline-omission-check.md`. Check:
   `python3 -m unittest tooling.tests.test_timeline_omission` passes.
 
-## Phase 12: User Story 2 - Design revision 5 for every reported cost (Priority: P2)
+## Phase 12: User Story 2 - Design revisions 5 and 6 for every reported cost (Priority: P2)
 
-**Goal**: One offline repair of the reader for P278k Q21: A (FR-009,
-plan *Budget*, contracts/output.md `rate_reserve` row): a usable integer
-GraphQL cost above the declared charge stops with `rate_reserve` before
-GraphQL `errors` or a non-200 status is mapped to `source_unavailable`.
+**Goal**: One offline repair of the reader for P278k Q21: A and P278l
+Q22: A (FR-009, US2 acceptance 7, SC-003, plan *Budget*,
+contracts/output.md `rate_reserve` row): a usable integer GraphQL cost
+above the declared charge stops with `rate_reserve` before GraphQL
+`errors`, a non-200 status or a missing required allowance is mapped to
+`source_unavailable`, even when the response reports no usable allowance.
 The workflow isn't changed or dispatched (FR-010).
 **Independent test**: simulated runs through the fake transport in
 `tooling/tests/test_timeline_omission.py`. No hosted run, dispatch or live
@@ -340,17 +342,24 @@ read.
 - [ ] T026 [US2] In `tooling/ci/timeline_omission.py`, make `Reader` read a
   GraphQL `data.rateLimit.cost` from any body within `MAX_BODY` that parses
   as JSON, whatever the status and with or without `errors`, after it
-  checks the reported allowances and before it maps a non-200 status or
-  GraphQL `errors` to `source_unavailable`, and stop with `rate_reserve`
+  checks the reported allowances and before it maps a non-200 status,
+  GraphQL `errors` or a missing required allowance to
+  `source_unavailable`, and stop with `rate_reserve`
   when the cost is an integer (not a boolean) above the declared charge
   (plan *Budget*, *Every reported cost*). Keep the allowance checks of
   T025 and the cost check of a successful response. Write tests first in
   `tooling/tests/test_timeline_omission.py`; before the repair they fail
   with `source_unavailable` where `rate_reserve` is expected: a GraphQL
   200 with `errors` and a non-200 GraphQL response with a readable body,
-  each reporting cost 2 and an allowance above the reserve; each stops
-  with `rate_reserve` after 1 request and the fake transport records no
-  later request. Positive controls: a failed GraphQL response whose cost
+  each reporting cost 2 and an allowance above the reserve; and the
+  one-request cost-2 control without an allowance: a GraphQL 200 with
+  `errors`, a non-200 GraphQL response with a readable body and a GraphQL
+  200 without `errors`, each reporting cost 2 and no usable allowance in
+  its headers or body; each stops with `rate_reserve` after 1 request and
+  the fake transport records no later request. Positive controls: a
+  failed GraphQL response with neither a usable allowance nor a usable
+  cost above the charge (cost missing or 1) stops with
+  `source_unavailable`; a failed GraphQL response whose cost
   is missing, a string, a boolean, a fraction, negative, 0 or 1, or whose
   body is too large or isn't JSON, with an adequate allowance, stops with
   `source_unavailable`; a successful response with cost 2 or without a

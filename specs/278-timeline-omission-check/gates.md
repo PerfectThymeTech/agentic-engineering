@@ -5,7 +5,7 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
-tasks: pending
+tasks: done
 analyze: pending
 analyze_passes: 8
 accepted_risks: 0
@@ -183,3 +183,4 @@ on the human's behalf.
 - 2026-12-23 — gates reopened for design revision 6 (P278l Q22: A): spec FR-009, US2 acceptance 7, edge cases and SC-003 change; clarify and every later gate pending; no approval in force (P278j Q20: A of 7f75f56 already superseded); T024 and T026 stay open; FR-010 block, Q13: B decision and #185 hold unchanged
 - 2026-12-23 — clarify passed after 4 round(s); fresh scan of design revision 6 (FR-009, US2 acceptance 7, edge cases, SC-003, Design revision 6 clarification) found no remaining questions; P278l Q22: A settles every changed behavior: a usable whole-number GraphQL cost above the declared charge stops with rate_reserve whatever the status, errors or allowance; a failure with neither a usable allowance nor such a cost stays source_unavailable; a missing or unusable cost keeps its specified behavior
 - 2026-12-23 — plan created or updated: design revision 6 (P278l Q22: A): plan Budget 'Every reported cost' reads the cost before a failed response is mapped or a missing required allowance stops the run, so a usable cost above the declared charge stops with rate_reserve even without a usable allowance; research R5 (option B of P278l rejected), data-model, contracts/output.md rate_reserve row, contracts/review-checklist.md and quickstart revised; no code, test, docs or workflow change
+- 2026-12-23 — tasks created or updated: design revision 6 (P278l Q22: A): Phase 12 covers design revisions 5 and 6; T026 reworded to read the cost before a missing required allowance too and to add the one-request cost-2 control without a usable allowance (GraphQL 200 with errors, non-200 readable body, 200 without errors) and the positive control with neither a usable allowance nor a usable excess cost; T001-T025 and T024 unchanged
