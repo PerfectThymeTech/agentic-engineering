@@ -226,7 +226,7 @@ blocking with a direct link and one action.
 line, inline recheck line or handoff receipt, every reader reports
 `human(legacy)` with the finding's URL and exactly one action.
 
-- [ ] T008 [US3] Resolve legacy findings in `tooling/ci/triage_sweep.py`
+- [X] T008 [US3] Resolve legacy findings in `tooling/ci/triage_sweep.py`
   only from the three existing link lines (Q2): the grouped audit line,
   the inline recheck line and the handoff receipt. Any other unlinked
   decision followed by a legacy reply is `human(legacy)` (`data-model.md`

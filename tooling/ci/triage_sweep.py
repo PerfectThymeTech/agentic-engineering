@@ -941,7 +941,8 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
             if state.reason in ("handoff", "escalated") and thread_state(asked, decides).reason == "handoff":
                 entries.append((dict(thread, handoff=triage_decisions.handoff(escalation)), escalation, "handoff"))
             else:
-                entries.append((thread, escalation, ""))
+                # A legacy decision that no reply links asks for a fresh one (FR-008).
+                entries.append((dict(thread, legacy=True) if state.reason == "legacy" else thread, escalation, ""))
         elif state.decision:
             # A grouped decision that its round didn't carry out stays selectable (manual reset).
             entries.append((thread, escalation, state.decision.action if state.decision.kind == "inline" else ""))
@@ -1232,6 +1233,20 @@ def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) ->
     finding nor proves that its decision was carried out (#109)."""
     blocking = [t for t in threads if thread_state(t, decides).state != "handled" or not t["isResolved"]]
     return len(blocking), sorted(t["id"] for t in blocking if waiting_since(t, decides))
+
+
+def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list[str]:
+    """One line per finding that waits on a person: a link to the finding and the one action that clears it. A
+    legacy decision no reply links asks for a fresh decision through the same path, never a replay (FR-008)."""
+    lines = []
+    for thread in threads:
+        if not waiting_since(thread, decides):
+            continue
+        state = thread_state(thread, decides)
+        why = f" ({state.reason})" if state.reason else ""
+        lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human{why}: "
+                      f"reply `triage: <decision>` in the thread, or name `{state.entry}` in **Review decisions**."))
+    return [line for _, line in sorted(lines)]
 
 
 def triage_precheck(repo: str, number: int, decides: Callable[[str], bool]) -> tuple[bool, str]:
@@ -1970,6 +1985,9 @@ def _main() -> int:
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
+        if (summary := os.environ.get("GITHUB_STEP_SUMMARY")) and (actions := finding_actions(checked, has_write)):
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write("### Review findings that need a person\n\n" + "\n".join(actions) + "\n")
         return 0
     prs = select_prs(repo, only, head_sha)
 

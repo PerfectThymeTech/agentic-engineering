@@ -81,3 +81,5 @@ on the human's behalf.
 - 2026-12-23 — resumed: T007
 - 2026-12-23 — T007 done: round inference, LABELS_QUERY and the label-history read removed from the shared reader; grouped selection reads only the live lock label; the shared reader evaluates thread_state inside the read so an unreadable authority stops it; round_started_since stays for dispatch dedupe only (attributes no decision); SC-002 test and no-symbols check added; #185 replay now proves identical states with 12 or 19 visible starts
 - 2026-12-23 — paused after T007: phase complete (Phase 4); next T008
+- 2026-12-23 — resumed: T008
+- 2026-12-23 — T008 done: legacy findings resolve only via the three link lines; gates step summary and the Review decisions index link each blocking finding with one action; LegacyFindingTest (link lines, no grandfathering, one action, SC-004) passes

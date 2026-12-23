@@ -428,6 +428,9 @@ class View:
                 state = (f"[handoff]({link}) · [decision]({blocked.source}) blocked on "
                          f"`{blocked.branch}` at `{blocked.revision[:7]}` · Next: maintainer")
                 extra = "- After the fix lands, reply `triage: apply` in the original thread."
+            elif thread.get("legacy") and not decision:
+                state = f"legacy decision not linked to its outcome · {hidden}Next: maintainer"
+                extra = f"- Reply `triage: <decision>` in the thread, or name `{key}` here."
             elif decision == "resolution pending":
                 receipt = f"{self.url}#discussion_r{thread['completed_reply']}"
                 state = f"[{thread['completed_action']} recorded]({receipt}), resolution pending · Next: maintainer"

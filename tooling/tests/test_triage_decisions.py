@@ -2592,3 +2592,103 @@ class FindingStateTest(unittest.TestCase):
                            "resolution": dict(finding(1), isResolved=None)}.items():
             with self.subTest(name), self.assertRaises(sweep.HistoryIncomplete):
                 sweep.finding_state(item, self.decides)
+
+
+class LegacyFindingTest(unittest.TestCase):
+    """US3/FR-008: legacy findings resolve only through the three existing link lines (Q2); any other unlinked
+    decision blocks with a link to the finding and exactly one action, never through blanket grandfathering."""
+
+    setUp, observed, check_readers, r = (FindingStateTest.setUp, FindingStateTest.observed,
+                                         FindingStateTest.check_readers, FindingStateTest.r)
+
+    def actions(self, threads):
+        return sweep.finding_actions(threads, self.decides)
+
+    def action(self, root, reason="legacy"):
+        return (f"- [E{root}]({self.r(root)}) · needs a human ({reason}): reply `triage: <decision>` in the thread, "
+                f"or name `E{root}` in **Review decisions**.")
+
+    def test_each_existing_link_line_resolves_the_finding_directly(self):
+        source = choices.Response(4400, "owner", at(3), "apply", ("E11",), "1a2b3c4d5e6f", "")
+        recheck = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, f"{FIX}\n{linked(1, 3)}", 4))
+        audit = finding(11, escalate(12, 2), outcome(14, f"{FIX}\n{choices.audit_line(PR_URL, 'E11', source)}", 4))
+        receipt = finding(21, escalate(22, 2), decide(23, "triage: apply", 3),
+                          outcome(24, blocked(21, "discussion_r23"), 4))
+        threads = [recheck, audit, receipt]
+        self.assertEqual(self.observed(threads, {"E11": [grouped_decision(4400)]}),
+                         {("E1", "handled", "", None), ("E11", "handled", "", None),
+                          ("E21", "human", "handoff", None)})
+        self.assertNotIn("legacy", repr(self.observed(threads, {"E11": [grouped_decision(4400)]})))
+
+    def test_no_blanket_grandfathering(self):
+        """An outcome's kind, timing or a resolved thread never ties a legacy reply to its decision."""
+        cases = {"applied with evidence": ("triage: apply", FIX),
+                 "reasoned rejection": ("triage: reject -- not needed", "Not applied: out of scope"),
+                 "instructions": ("triage: use a guard clause", FIX),
+                 "plain note": ("triage: apply", "Done.")}
+        for name, (text, body) in cases.items():
+            for resolved in (False, True):
+                with self.subTest(name, resolved=resolved):
+                    item = finding(1, escalate(2, 2), decide(3, text, 3), outcome(4, body, 4), resolved=resolved)
+                    self.assertEqual(self.observed([item]), {("E1", "human", "legacy", None)})
+                    self.assertEqual(self.actions([item]), [self.action(1)])
+
+    def test_an_unlinked_legacy_decision_asks_for_exactly_one_action(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, FIX, 4)),
+                   finding(11, escalate(12, 2), decide(13, "triage: apply", 3), outcome(14, FIX, 4)),
+                   finding(21, escalate(22, 2), decide(23, "triage: apply", 3),
+                           outcome(24, f"{FIX}\n{linked(21, 23)}", 4), resolved=True)]
+        self.assertEqual(self.actions(threads), [self.action(1), self.action(11)])
+        view = sweep.decision_view(REPO, PR, threads, self.decides, [])
+        text = view.render()
+        self.assertEqual(sorted(view.selectable), ["E1", "E11"])
+        for key in ("E1", "E11"):
+            self.assertEqual(text.count(f"or name `{key}` here."), 1, text)
+            self.assertIn(f"**[{key}]({PR_URL}#discussion_r{key[1:]})** · legacy decision not linked to its outcome "
+                          "· Next: maintainer", text)
+        self.assertNotIn("E21", text)
+        # A non-legacy finding that waits on a person keeps its own entry and the same one action.
+        waiting = finding(31, escalate(32, 2))
+        self.assertEqual(self.actions([waiting]), [self.action(31, "escalated")])
+        self.assertNotIn("legacy", sweep.decision_view(REPO, PR, [waiting], self.decides, []).render())
+
+    def test_answering_one_legacy_finding_clears_only_that_finding(self):
+        """SC-004: a fresh decision, then a reply that links it, clears that finding and nothing else."""
+        def first(fresh=(), reply=()):
+            return finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, FIX, 4), *fresh, *reply)
+
+        other = finding(11, escalate(12, 2), decide(13, "triage: apply", 3), outcome(14, FIX, 4))
+        before = self.observed([first(), other])
+        self.assertEqual(before, {("E1", "human", "legacy", None), ("E11", "human", "legacy", None)})
+        fresh = [decide(5, "triage: apply", 5)]
+        self.assertEqual(self.observed([first(fresh), other]),
+                         {("E1", "follow", "", self.r(5)), ("E11", "human", "legacy", None)})
+        self.assertEqual(self.actions([first(fresh), other]), [self.action(11)])
+        done = [outcome(6, f"{FIX}\n{linked(1, 5)}", 6)]
+        self.assertEqual(self.observed([first(fresh, done), other]),
+                         {("E1", "handled", "", None), ("E11", "human", "legacy", None)})
+        self.assertEqual(self.actions([first(fresh, done), other]), [self.action(11)])
+        # A grouped answer works the same way.
+        source = choices.Response(4400, "owner", at(5), "apply", ("E11",), "1a2b3c4d5e6f", "")
+        answered = finding(11, *other["comments"][1:],
+                           outcome(16, f"{FIX}\n{choices.audit_line(PR_URL, 'E11', source)}", 6))
+        self.assertEqual(self.observed([first(), answered], {"E11": [grouped_decision(4400, second=5)]}),
+                         {("E1", "human", "legacy", None), ("E11", "handled", "", None)})
+
+    def test_the_gates_summary_lists_each_blocking_finding_once(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, FIX, 4)),
+                   finding(11, escalate(12, 2)), finding(21)]
+        with tempfile.TemporaryDirectory() as tmp:
+            summary, output = Path(tmp, "summary.md"), Path(tmp, "output")
+            env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_STEP_SUMMARY": str(summary),
+                   "GITHUB_OUTPUT": str(output)}
+            with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--count-review-threads"]), \
+                    patch.object(sweep, "decision_checker", return_value=self.decides), \
+                    patch.object(sweep, "verified_review_history", return_value=([], threads)), \
+                    redirect_stdout(StringIO()) as out:
+                self.assertEqual(sweep.main(), 0)
+            self.assertEqual(summary.read_text(encoding="utf-8"),
+                             "### Review findings that need a person\n\n"
+                             f"{self.action(1)}\n{self.action(11, 'escalated')}\n")
+            self.assertIn("escalated_ids=PRRT_1,PRRT_11\n", output.read_text(encoding="utf-8"))
+            self.assertNotIn("discussion_r", out.getvalue())
