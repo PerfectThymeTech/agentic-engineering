@@ -305,3 +305,4 @@ on the human's behalf.
 - 2026-12-23 — implementation approval Q78 posted for design 8f8a11e (Phase 10: T027, T028); Q75 approval at f1f7fb2 doesn't cover it; awaiting human
 - 2026-12-23 — resumed (maintainer comment 7999679940, head 6b96734, sole writer: 6b96734 is this agent's Q78 commit, branch head and origin; spec/plan/tasks unchanged since 8f8a11e; main 872994a is an ancestor): ingest Q78
 - 2026-12-23 — approved for implementation by @marvinbuss (Q78 A, design 8f8a11e, Phase 10 T027 and T028, offline only): https://github.com/PerfectThymeTech/agentic-engineering/pull/257#issuecomment-7999679940
+- 2026-12-23 — T027 done: fault source unknown when an untyped pre-check throw leaves possible sites in both views and no transport fault (E5034153418); 4 new tests and the moved envelope=None later=True subtest failed on 193355f and pass, plus a gates/sweep test; module 216 OK; harness 1645 with only the 2 known local supply-chain failures
