@@ -406,10 +406,11 @@ def pending_commit(feature, action, states, task):
     return local
 
 
-def credit(report, checkpoint, expected, closed, current, base, partial=False):
+def credit(report, checkpoint, expected, closed, current, base, baseline=(), partial=False):
     """Split closed tasks by introducing-commit validation; a partial history credits only its own prefix.
 
     A partial credit never replaces the stop that ended the history, so it reports nothing it can't prove.
+    A baseline task, ticked before this approval, has no transition under it and stays unproven.
     """
     try:
         transitions = checkpoint["transitions"]
@@ -429,10 +430,10 @@ def credit(report, checkpoint, expected, closed, current, base, partial=False):
             return
         raise
     # Remote inclusion alone is not a tested completion; it stays reportable as unproven.
-    included = [task for task in current if task in closed]
+    included = [task for task in current if task in closed or (task in baseline and current[task][1])]
+    proven = [task for task in included if task in closed and proofs[task, closed[task]]]
     observe(report, "first-parent history to the observed head with introducing-commit validation",
-            confirmed=[task for task in included if proofs[task, closed[task]]],
-            unproven=[task for task in included if not proofs[task, closed[task]]])
+            confirmed=proven, unproven=[task for task in included if task not in proven])
 
 
 def history(feature, approval, writer, action, checkpoint, report):
@@ -448,6 +449,7 @@ def history(feature, approval, writer, action, checkpoint, report):
     reviewed = approval["reviewed"]
     earlier = git("show", f"{reviewed}:{feature}/tasks.md")
     previous = tasks(earlier)
+    baseline = [task for task, (_, done) in previous.items() if done]
     expected = []
     closed = {}
     launch_scope = None
@@ -480,7 +482,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         except (Stop, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
             # Any refusal of a base integration keeps only the tested prefix before it, never what follows.
             if len(parents) == 2:
-                credit(report, checkpoint, expected, closed, previous, action["base"]["sha"], partial=True)
+                credit(report, checkpoint, expected, closed, previous, action["base"]["sha"], baseline, partial=True)
             raise
         if reopened:
             old = last_ledger.partition("## History")[2]
@@ -506,7 +508,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         previous = current
         earlier = text
         last_ledger = record
-    credit(report, checkpoint, expected, closed, current, action["base"]["sha"])
+    credit(report, checkpoint, expected, closed, current, action["base"]["sha"], baseline)
     required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
                     awaiting="agent", implement="in-progress")
     require(all(data.get(k) == v for k, v in required.items())

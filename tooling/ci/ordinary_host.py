@@ -256,6 +256,33 @@ def task_text(revision, feature):
     return text
 
 
+class Drift(Stop):
+    """An approved artifact changed after a verified approval; carries the reads that found it."""
+
+    def __init__(self, reason, github, evidence):
+        super().__init__(reason)
+        self.github, self.evidence = github, evidence
+
+
+MENTION = r"@copilot(?:\+[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+)?)?"
+
+
+def approval_reply(body, prompt):
+    """`@copilot approve`, or this presentation's named approval option; never another question or presentation.
+
+    A mention may name a model and effort. The prompt must publish only its implementation approval question.
+    """
+    replies = ["approve"]
+    data = auto_continue.parse_ledger(prompt)["data"]
+    presentation = data.get("presentation_id", "")
+    questions = re.findall(r"^## (Q[1-9][0-9]*): (.+?)[ \t]*$", prompt, re.M)
+    if (re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", presentation)
+            and len(questions) == 1 and questions[0][1] == "Implementation approval"
+            and re.search(r"^\| A \| Approve: start implementation \|$", prompt, re.M)):
+        replies.append(f"{re.escape(presentation)} {questions[0][0]}: A")
+    return re.fullmatch(MENTION + r" (?:" + "|".join(replies) + r")", body.strip()) is not None
+
+
 def verify_approval(feature, github, evidence):
     approval, pr = evidence["approval"], github["pr"]
     comment, access = github["approval"], github["access"]
@@ -267,16 +294,16 @@ def verify_approval(feature, github, evidence):
             and user["type"] == "User" and user["login"] == approval["author"]
             and access["user"]["id"] == user["id"] and access["user"]["login"] == user["login"]
             and access["permission"] == approval["role"] in auto_continue.WRITE_ROLES
-            and comment["body"].strip() == "@copilot approve"
+            and isinstance(comment["body"], str)
             and comment["created_at"] and comment["created_at"] == comment["updated_at"],
             "Verify the original unedited human approval and current write access")
     head = pr["head"]["sha"]
     transition = sdd_gates.approved_commit(str(feature), head)
+    drift = "Resolve approval transition, scope or design drift"
     require(transition and transition == approval["transition"] and str(feature) == approval["feature"]
-            and sdd_gates.closing_issues(pr["body"]) == {int(feature.name.split("-")[0])}
-            and not sdd_gates.approval_drift(str(feature), head),
-            "Resolve approval transition, scope or design drift")
-    prompt = auto_continue.parse_ledger(git("show", f"{transition}^:{feature}/questions.md"))["data"]
+            and sdd_gates.closing_issues(pr["body"]) == {int(feature.name.split("-")[0])}, drift)
+    text = git("show", f"{transition}^:{feature}/questions.md")
+    prompt = auto_continue.parse_ledger(text)["data"]
     ledger = auto_continue.parse_ledger(git("show", f"{transition}:{feature}/gates.md"))
     require(prompt["gate"] == "analyze" and prompt["status"] == "open"
             and prompt["revision"] == approval["reviewed"]
@@ -284,6 +311,11 @@ def verify_approval(feature, github, evidence):
             and ledger["data"]["approved_by"].lstrip("@") == user["login"]
             and ordinary.has_approval_source(ledger["history"][-1], approval["source"]),
             "Verify the reviewed revision, approval round and decision source")
+    require(approval_reply(comment["body"], text),
+            "Verify the original unedited human approval and current write access")
+    # Checked last: only a verified approval's drift may still keep the prefix before a refused integration.
+    if sdd_gates.approval_drift(str(feature), head):
+        raise Drift(drift, github, evidence)
 
 
 def applicable_checks(feature, pr, evidence, rules, gate="published"):
@@ -763,6 +795,19 @@ def refusal(child, event):
     return Stop("Installed check refused; inspect current status"), None
 
 
+def installed(feature, host, task, evidence):
+    with tempfile.TemporaryDirectory() as private:
+        return installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
+
+
+def keep_prefix(feature, evidence, child, event, report):
+    """Keep only the prefix both the refusing installed check and the host's own history verify."""
+    stop, claims = refusal(child, event)
+    if claims is not None:
+        credit(report, claims, host_progress(feature, evidence, prefix=True))
+    return stop
+
+
 def resume(feature: Path, host: Publisher | None = None) -> dict:
     return verify(feature, host, "resume", None)
 
@@ -802,17 +847,25 @@ def check(feature, host, event, task, report):
     require(selected is not None and Path(selected).resolve() == Path(trusted).resolve(),
             "Run Git from outside the inspected checkout; inspect only")
     trusted_dependencies()
-    evidence, first = collect(feature, host, report)
+    try:
+        evidence, first = collect(feature, host, report)
+    except Drift as drift:
+        # The refusal and its empty scope stand; both checks may only agree on the prefix before a refused integration.
+        with contextlib.suppress(Stop, ordinary.Stop, *INCOMPLETE):
+            action = drift.evidence["action"]
+            require(action["event"] == event and (event == "resume" or task == action["task"]),
+                    "Match the requested event and task")
+            verify_transitions(drift.github, drift.evidence, frozen(host.validation_policy()), host)
+            child = installed(feature, host, task, drift.evidence)
+            if child.returncode != 0:
+                keep_prefix(feature, drift.evidence, child, event, report)
+        raise
     action = evidence["action"]
     require(action["event"] == event and (event == "resume" or task == action["task"]),
             "Match the requested event and task")
-    with tempfile.TemporaryDirectory() as private:
-        child = installed_resume(feature, evidence, task, trusted_verifier(host, Path(private)))
+    child = installed(feature, host, task, evidence)
     if child.returncode != 0:
-        stop, claims = refusal(child, event)
-        if claims is not None:
-            credit(report, claims, host_progress(feature, evidence, prefix=True))
-        raise stop
+        raise keep_prefix(feature, evidence, child, event, report)
     progress = host_progress(feature, evidence)
     claims = json.loads(child.stdout)
     current = task_text(action["head"]["sha"], feature)

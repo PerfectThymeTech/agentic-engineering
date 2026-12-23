@@ -27,6 +27,8 @@ CLI = EXTENSION / "scripts/python/ordinary.py"
 FEATURE = Path("specs/042-example")
 REPO = "example/project"
 DECISION = f"https://github.com/{REPO}/pull/43#issuecomment-101"
+PRESENTED = ("## Q5: Implementation approval\n\n| Option | Description |\n| --- | --- |\n"
+             "| A | Approve: start implementation |\n| B | Request changes (describe them) |\n")
 BRANCH = "copilot/example"
 APPENDED = "## Phase 9: Convergence\n- [ ] T003 Third\n  Check: third result\n"
 
@@ -349,7 +351,8 @@ class OrdinaryResumeTest(unittest.TestCase):
         ledger.write_text(pending)
         reviewed = self.commit("docs(example): request approval Refs #42")
         prompt = self.feature / "questions.md"
-        prompt.write_text(f"---\ngate: analyze\nstatus: open\nrevision: {reviewed}\n---\n## Q5: Approval\n")
+        prompt.write_text(f"---\ngate: analyze\nstatus: open\npresentation_id: P42a\nrevision: {reviewed}\n---\n"
+                          + PRESENTED)
         if unreviewed == "presentation":
             tasks.write_text(tasks.read_text() + APPENDED)
         self.commit("docs(example): present approval Refs #42")
@@ -806,6 +809,104 @@ class OrdinaryResumeTest(unittest.TestCase):
                     data["checkpoint"]["transitions"][0]["validation"] = records
                     check(1, reason, confirmed, unproven, data)
 
+    def reapprove(self):
+        """A second approval of a design whose T001 was ticked and tested under the first, then a tested T002."""
+        source = DECISION.replace("101", "102")
+        ledger, prompt = self.feature / "gates.md", self.feature / "questions.md"
+        approved = ledger.read_text()
+        ledger.write_text(approved.replace("approval: approved\napproved_by: reviewer\n", "approval: pending\n")
+                          .replace("awaiting: agent", "awaiting: human"))
+        reviewed = self.commit("docs(example): request reapproval Refs #42")
+        prompt.write_text(f"---\ngate: analyze\nstatus: open\npresentation_id: P42b\nrevision: {reviewed}\n---\n"
+                          + PRESENTED)
+        self.commit("docs(example): present reapproval Refs #42")
+        prompt.write_text(prompt.read_text().replace("status: open", "status: answered"))
+        ledger.write_text(approved + f"- 2026-12-22 — approved for implementation by @reviewer: {source}\n")
+        transition = self.commit("docs(example): record reapproval Refs #42")
+        self.git("push", "origin", "HEAD")
+        self.observe_head(transition)
+        session = self.evidence["session"]
+        for writer in (session["caller"], *session["active"]):
+            writer["launch"] = transition
+        self.evidence["approval"].update(source=source, reviewed=reviewed, transition=transition, round=2)
+        first = self.evidence["checkpoint"]["transitions"][0]
+        self.evidence["checkpoint"]["transitions"] = []
+        self.finish_task(2)
+        return first
+
+    def reapproved_reads(self):
+        reads = self.published_reads()
+        reads[0]["round"] = 2
+        reads[1]["approval"].update(id=102, html_url=self.evidence["approval"]["source"])
+        return reads
+
+    def test_reapproval_never_credits_a_tick_from_before_it(self):
+        self.prepare("- [ ] T003 Third\n")
+        self.evidence["session"]["scope"] = ["T002", "T003"]
+        first = self.reapprove()
+        paths = [self.work / CLI] + ([ROOT / CLI] if (ROOT / CLI).exists() else [])
+        unproven = "Verify tests on the introducing commit of each completed task"
+        # T001 has no transition under this approval to test, so it stays unproven; T002 was tested under it.
+        for path in paths:
+            with self.subTest(path=str(path)):
+                result = self.resume(self.evidence, path)
+                self.assertEqual(1, result.returncode, result.stderr or result.stdout)
+                report = json.loads(result.stdout)
+                self.assertEqual((unproven, [], ["T002"], ["T001"]),
+                                 (report["reason"], report["scope"], report["confirmed"], report["unproven"]))
+        result, _ = self.host_resume(self.reapproved_reads(), self.reapproved_reads())
+        self.assert_inspection(result)
+        self.assertEqual(unproven, result["reason"])
+        self.assert_facts(result, **self.tips(), confirmed=["T002"], unproven=["T001"], pending=[])
+        # Host and child must agree; neither copies the other's claims.
+        good = json.loads(self.resume(self.evidence).stdout)
+        for claims in (dict(confirmed=["T001", "T002"], unproven=[]), dict(confirmed=["T002"], unproven=[])):
+            with patch.object(ordinary_host, "installed_resume", return_value=subprocess.CompletedProcess(
+                    [], 1, json.dumps(dict(good, **claims)), "")):
+                result, _ = self.host_resume(self.reapproved_reads(), self.reapproved_reads())
+            self.assertEqual(unproven, result["reason"])
+            self.assert_facts(result, **self.tips(), pending=[])
+        # The first approval's T001 record can't stand in for a transition under this one.
+        self.evidence["checkpoint"]["transitions"].insert(0, first)
+        for path in paths:
+            with self.subTest(path=str(path), stale=True):
+                report = json.loads(self.resume(self.evidence, path).stdout)
+                self.assertEqual(("stop", None), (report["result"], report["confirmed"]))
+        result, _ = self.host_resume(self.reapproved_reads(), self.reapproved_reads())
+        self.assert_inspection(result)
+        self.assertIsNone(result["confirmed"])
+
+    def test_reapproval_with_a_named_reply_keeps_only_the_proven_prefix(self):
+        self.prepare("- [ ] T003 Third\n- [ ] T004 Fourth\n")
+        self.evidence["session"]["scope"] = ["T002", "T003", "T004"]
+        self.reapprove()
+        clean = self.integrate("later.txt", "later\n")
+        self.forge_integration(clean, self.rejected_integrations()["extra"][0])
+        self.evidence["session"]["scope"] = ["T003", "T004"]
+        self.finish_task(3)
+        reason = self.rejected_integrations()["extra"][1]
+
+        def reads(body):
+            first = self.reapproved_reads()
+            first[1]["approval"]["body"] = body
+            return first, deepcopy(first)
+
+        # The reapproval's named reply: the refused integration keeps T002 and the earlier, untested T001.
+        result, _ = self.host_resume(*reads("@copilot+claude-opus-5.5:high P42b Q5: A"))
+        self.assert_inspection(result)
+        self.assertEqual(reason, result["reason"])
+        self.assert_facts(result, **self.tips(), confirmed=["T002"], unproven=["T001"], pending=[])
+        # A reply naming the first approval's presentation is stale for this one.
+        result, _ = self.host_resume(*reads("@copilot P42a Q5: A"))
+        self.assertEqual("Verify the original unedited human approval and current write access", result["reason"])
+        self.assert_facts(result, **self.tips(), pending=[])
+        # Unavailable host reads of the integration credit nothing.
+        with patch.object(ordinary_host.ordinary, "merged_tree", side_effect=subprocess.CalledProcessError(
+                128, "git")):
+            result, _ = self.host_resume(*reads("@copilot P42b Q5: A"))
+        self.assertEqual(reason, result["reason"])
+        self.assert_facts(result, **self.tips(), pending=[])
+
     def test_host_keeps_the_prefix_before_a_rejected_base_integration(self):
         tips = self.tips
 
@@ -814,9 +915,10 @@ class OrdinaryResumeTest(unittest.TestCase):
         result, _ = self.host_resume(self.published_reads(), self.published_reads())
         self.assertEqual(("consistent", "T003"), (result["result"], result["task"]), result)
         self.assert_facts(result, **tips(), confirmed=["T001", "T002"], unproven=[], pending=[])
-        cases = self.rejected_integrations()
-        for case in ("extra", "conflict"):
-            change, reason = cases[case]
+        for case, (change, reason) in self.rejected_integrations().items():
+            if case in ("spec", "task_intent"):
+                # Approval drift stops the host before it acts; the child still runs to prove the prefix.
+                reason = "Resolve approval transition, scope or design drift"
             with self.subTest(case=case):
                 self.integrate_then_tick(change)
                 result, _ = self.host_resume(self.published_reads(), self.published_reads())
@@ -831,12 +933,16 @@ class OrdinaryResumeTest(unittest.TestCase):
                         result, _ = self.host_resume(self.published_reads(), self.published_reads())
                     self.assertEqual(reason, result["reason"])
                     self.assert_facts(result, **tips(), pending=[])
-                # Without its own verdict on the integration the host credits nothing.
+                # Without its own verdict on the integration the host credits nothing; a changed feature
+                # directory is its own verdict and needs no merge evidence.
                 with patch.object(ordinary_host.ordinary, "merged_tree", side_effect=subprocess.CalledProcessError(
                         128, "git")):
                     result, _ = self.host_resume(self.published_reads(), self.published_reads())
                 self.assertEqual(reason, result["reason"])
-                self.assert_facts(result, **tips(), pending=[])
+                verdict = {} if case in ("extra", "conflict") else dict(confirmed=["T001"], unproven=[])
+                self.assert_facts(result, **tips(), **verdict, pending=[])
+                # The drift refusal keeps an empty action scope and never credits the later tick.
+                self.assertEqual([], result["scope"])
 
     def test_git_never_runs_from_the_inspected_checkout(self):
         forged = self.work.parent / "forged-git-ran"
@@ -2761,6 +2867,42 @@ class OrdinaryResumeTest(unittest.TestCase):
                     github["jobs"]["jobs"][0]["runner_id"] = 31
                 result, _ = self.host_resume(first, deepcopy(first))
                 self.assert_inspection(result)
+
+    def test_host_accepts_only_the_presented_named_approval(self):
+        # Positive controls: the plain approval and the presented P42a Q5 option, with or without a model.
+        for body in ("@copilot approve", "@copilot P42a Q5: A", "@copilot+claude-opus-5.5:high P42a Q5: A",
+                     " @copilot+gpt-5 approve\n"):
+            with self.subTest(body=body):
+                first = self.host_reads()
+                first[1]["approval"]["body"] = body
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assertEqual("consistent", result["result"], result)
+        # A stale or other presentation, another question or option, extra text, or an edited named reply.
+        for body in ("@copilot P42 Q5: A", "@copilot P41a Q5: A", "@copilot P42a Q4: A", "@copilot P42a Q5: B",
+                     "@copilot P42a Q5: A please", "@copilot P42a Q5: A, Q6: yes", "@copilot+ P42a Q5: A",
+                     "@someone P42a Q5: A", "@copilotapprove", "P42a Q5: A", "edited"):
+            with self.subTest(body=body):
+                first = self.host_reads()
+                if body == "edited":
+                    first[1]["approval"].update(body="@copilot P42a Q5: A", updated_at="2026-12-21T00:00:01Z")
+                else:
+                    first[1]["approval"]["body"] = body
+                result, _ = self.host_resume(first, deepcopy(first))
+                self.assert_inspection(result)
+                self.assertEqual("Verify the original unedited human approval and current write access",
+                                 result["reason"])
+        # The named reply binds only one published approval question and its approve option.
+        front = "---\ngate: analyze\nstatus: open\npresentation_id: P42a\nrevision: abc\n---\n"
+        reply = "@copilot+claude-opus-5.5:high P42a Q5: A"
+        self.assertTrue(ordinary_host.approval_reply(reply, front + PRESENTED))
+        for prompt in (front.replace("presentation_id: P42a\n", "") + PRESENTED,
+                       front.replace("P42a", "P42b") + PRESENTED,
+                       front + PRESENTED + "## Q6: Implementation approval\n",
+                       front + PRESENTED.replace("Implementation approval", "Scope"),
+                       front + PRESENTED.replace("| A | Approve", "| A | Reject")):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(ordinary_host.approval_reply(reply, prompt))
+                self.assertTrue(ordinary_host.approval_reply("@copilot approve", prompt))
 
     def test_host_checks_child_response_and_local_drift(self):
         good = self.resume(self.evidence)
