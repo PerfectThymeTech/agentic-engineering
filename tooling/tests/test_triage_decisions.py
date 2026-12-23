@@ -2357,7 +2357,8 @@ class FindingStateTest(unittest.TestCase):
         """Every Python reader reports exactly the findings and decisions the shared rule does."""
         threads = [dict(t, grouped_decisions=grouped.get(f"E{t['comments'][0]['databaseId']}", [])) for t in threads]
         rule = {t["id"]: sweep.finding_state(t, self.decides, grouped) for t in threads}
-        escalated = {t["id"] for t in threads if any(sweep.ESCALATION.match(c["body"]) for c in t["comments"][1:])}
+        escalated = {t["id"] for t in threads if any(sweep.ESCALATION.match(c["body"]) and not c.get("lastEditedAt")
+                                                  and not c.get("isMinimized") for c in t["comments"][1:])}
         waiting = {key for key, s in rule.items() if s.state == "human"
                    or (s.decision and s.decision.action == "explain" and key in escalated)}
         open_threads = {t["id"] for t in threads if not t["isResolved"]}
@@ -2457,6 +2458,30 @@ class FindingStateTest(unittest.TestCase):
         self.assertEqual(self.observed([root_edited, escalation_edited, before]),
                          {("E1", "human", "stale", None), ("E11", "human", "stale", None),
                           ("E21", "follow", "", self.r(23))})
+
+    def test_only_trusted_escalations_open_a_new_occurrence(self):
+        for changes, expected in (({"lastEditedAt": at(6)}, "handled"), ({"isMinimized": True}, "handled"),
+                                  ({}, "human")):
+            with self.subTest(changes=changes):
+                item = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                               dict(escalate(4, 4, "\n" + choices.none_line(1)), **changes),
+                               outcome(5, f"{FIX}\n{linked(1, 3)}", 5))
+                self.assertEqual(self.observed([item]),
+                                 {("E1", expected, "escalated" if expected == "human" else "", None)})
+        for changes in ({"lastEditedAt": at(3)}, {"isMinimized": True}):
+            with self.subTest(changes=changes):
+                invalid = dict(escalate(2, 2), **changes)
+                self.assertEqual(self.observed([finding(1, invalid)]), {("E1", "follow", "", None)})
+                self.assertEqual(self.observed([finding(1, invalid, decide(4, "triage: explain why", 4))]),
+                                 {("E1", "follow", "", self.r(4))})
+
+    def test_editing_the_escalation_a_decision_answered_still_makes_it_stale(self):
+        edited = dict(escalate(2, 2), lastEditedAt=at(6))
+        answered = finding(1, edited, decide(3, "triage: apply", 3),
+                           escalate(4, 4, "\n" + choices.none_line(1)))
+        superseded = finding(11, edited, escalate(13, 3), decide(14, "triage: apply", 4))
+        self.assertEqual(self.observed([answered, superseded]),
+                         {("E1", "human", "stale", None), ("E11", "follow", "", self.r(14))})
 
     def test_a_decision_edited_after_its_outcome_needs_a_fresh_decision(self):
         after = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, edited=6),

@@ -394,6 +394,15 @@ def is_triage_reply(comment: dict) -> bool:
     return author["__typename"] == "Bot" and author["login"] in TRIAGE_AUTHORS
 
 
+def _unmodified_reply(comment: dict) -> bool:
+    return not comment.get("lastEditedAt") and not comment.get("isMinimized")
+
+
+def _trusted_escalation(comment: dict) -> bool:
+    return (is_triage_reply(comment) and _unmodified_reply(comment)
+            and bool(ESCALATION.match(comment.get("body") or "")))
+
+
 def untriaged_copilot_threads(threads: list[dict]) -> int:
     """Unresolved threads that Copilot started and that have no triage reply."""
     count = 0
@@ -472,7 +481,7 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
 
     # 1. Trust: is_triage_reply raises when a footer's author is unknown.
     replies = [(i, c) for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)]
-    trusted = [(i, c) for i, c in replies if not c.get("lastEditedAt") and not c.get("isMinimized")]
+    trusted = [(i, c) for i, c in replies if _unmodified_reply(c)]
 
     def links(c: dict) -> triage_decisions.Links | None:
         found = triage_decisions.linked_decisions(c["body"], pr_url)
@@ -509,7 +518,7 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     if newest_inline and newest_group and newest_inline[1].created == newest_group.created:
         # Two feeds can't order comments within one second: ask for a fresh decision.
         return FindingState(entry, "human", "conflict")
-    escalations = [i for i, c in replies if ESCALATION.match(c["body"])]
+    escalations = [i for i, c in trusted if ESCALATION.match(c["body"])]
 
     if newest_group and (not newest_inline or newest_group.created > newest_inline[1].created):
         decision, position = newest_group, None
@@ -533,11 +542,11 @@ def finding_state(thread: dict, decides: Callable[[str], bool],
     def after(i: int, c: dict) -> bool:
         return i > position if position is not None else c["createdAt"] >= decision.created
 
-    # 3. A finding or escalation edited after D makes D stale.
-    edits = [root.get("lastEditedAt") or ""]
-    if escalations:
-        edits.append(comments[escalations[-1]].get("lastEditedAt") or "")
-    if any(edit > decision.created for edit in edits):
+    # 3. An edit to the escalation D answered can invalidate D, but cannot open a new occurrence.
+    answered = next((c for i, c in reversed(replies) if not after(i, c) and not c.get("isMinimized")
+                     and ESCALATION.match(c["body"])
+                     and (_unmodified_reply(c) or (c.get("lastEditedAt") or "") > decision.created)), {})
+    if any((c.get("lastEditedAt") or "") > decision.created for c in (root, answered)):
         return FindingState(entry, "human", "stale")
     later = [(i, c, links(c)) for i, c in trusted if after(i, c)]
     if any(found and found.conflict for _, _, found in later):
@@ -887,7 +896,7 @@ def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
     comments = thread["comments"]
     replies = [c for c in comments[1:] if is_triage_reply(c)]
     asked = (state.decision and state.decision.action == "explain"
-             and any(ESCALATION.match(c["body"]) for c in replies))
+             and any(_unmodified_reply(c) and ESCALATION.match(c["body"]) for c in replies))
     if state.state != "human" and not asked:
         return ""
     # An edit of the finding, a triage reply or a decision can invalidate a decision after triage's last reply.
@@ -913,7 +922,7 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
 
     def linked(entry: str, reply: dict) -> triage_decisions.Response | None:
         """The verified grouped source linked by a trusted audit or original-branch handoff."""
-        if reply.get("lastEditedAt") or reply.get("isMinimized"):
+        if not _unmodified_reply(reply):
             return None
         body = reply["body"]
         links = triage_decisions.linked_decisions(body, url)
@@ -947,7 +956,8 @@ def with_group_history(repo: str, number: int, threads: list[dict], timeline: li
             if source:
                 selected[source.id] = source
             if ESCALATION.match(body):
-                escalation = c
+                if _unmodified_reply(c):
+                    escalation = c
                 receipt = triage_decisions.handoff(c)
                 if (source and receipt and receipt.entry == key and source.action in ("apply", "resolve")
                         and receipt.source == f"{url}#issuecomment-{source.id}"):
@@ -974,8 +984,7 @@ def decision_view(repo: str, pr: dict, threads: list[dict], decides: Callable[[s
     "handoff" for a fix on the original branch, a decision's kind for triage, or "resolution pending"."""
     entries = []
     for thread in threads:
-        escalation = next((c for c in reversed(thread["comments"][1:])
-                           if is_triage_reply(c) and ESCALATION.match(c.get("body") or "")), None)
+        escalation = next((c for c in reversed(thread["comments"][1:]) if _trusted_escalation(c)), None)
         if not escalation:
             continue
         state = thread_state(thread, decides)
@@ -2100,9 +2109,7 @@ def _main() -> int:
             indexes = triage_decisions.index_comments(timeline)
             if len(indexes) > 1:
                 print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
-            elif indexes or any(
-                    is_triage_reply(c) and ESCALATION.match(c.get("body") or "")
-                    for t in threads for c in t["comments"][1:]):
+            elif indexes or any(_trusted_escalation(c) for t in threads for c in t["comments"][1:]):
                 view = decision_view(repo, pr, threads, has_write, timeline)
                 # Maintaining an existing index can itself write to the PR.
                 if blocker := target_blocker(repo, pr):
