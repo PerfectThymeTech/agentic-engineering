@@ -389,6 +389,37 @@ class ApprovalHistoryTest(ApprovalHistory):
                     with self.assertRaises(approval.ReviewRequired):
                         self.verify(comments=[self.reply, changed], events=[*self.events, event])
 
+    def test_verified_work_answer_survives_later_answered_bookkeeping(self):
+        self.record_approval()
+        previous = self.candidate
+        work = "---\nfeature: 007-login\ngate: converge\nround: 2\nstatus: open\n---\n## Q1: Continue convergence?\n"
+        self.write("questions.md", work)
+        asked = self.revision("ask about convergence", 5)
+        self.write("questions.md", work.replace("status: open", "status: answered"))
+        self.pr["head"]["sha"] = self.candidate = self.revision("record the answer", 7)
+
+        def push(event_id, before, head, time):
+            return dict(self.events[-1], id=event_id, created_at=time,
+                        payload=dict(self.events[-1]["payload"], push_id=int(event_id) + 10, before=before, head=head))
+
+        question = push("3", previous, asked, "2026-01-01T12:05:00Z")
+        answered = push("4", asked, self.candidate, "2026-01-01T12:07:00Z")
+        answer = self.later(6, f"@copilot Q1: A {asked}")
+        self.assertEqual(self.verify(comments=[self.reply, answer], events=[*self.events, question, answered]),
+                         self.design)
+        stale = dict(answered, created_at="2026-01-01T12:05:30Z")
+        for events, comment, reason in (
+                ([*self.events, question, stale], answer, "Stale"),
+                ([*self.events, question], answer, "timing"),
+                ([*self.events, question, answered, dict(answered, id="5", payload=dict(
+                    answered["payload"], push_id=15, before=previous))], answer, "timing"),
+                ([*self.events, question, answered], dict(answer, updated_at="2026-01-01T12:06:30Z"), "Edited"),
+                ([*self.events, answered], answer, "question push"),
+                ([*self.events, question, answered], dict(answer, body=f"@copilot Q1: A {self.candidate}"),
+                 "Unverified later work question")):
+            with self.subTest(reason=reason), self.assertRaisesRegex(approval.ReviewRequired, reason):
+                self.verify(comments=[self.reply, comment], events=events)
+
     def test_only_authenticated_writers_compete_with_the_recorded_answer(self):
         self.record_approval()
         reader = dict(self.later(2, "@copilot withdraw", login="reader"),
@@ -754,6 +785,62 @@ class ApprovalIntegrationTest(ApprovalHistory):
         self.assertEqual(result["approval"].decision, "not approved")
         self.assertFalse(result["ok"])
         self.assertIn("approval", " ".join(result["messages"]))
+
+    def test_failed_evidence_reads_keep_proven_drift_at_both_entry_points(self):
+        self.record_approval()
+        approved = self.candidate
+        failed = approval.ReviewRequired("Authenticated GitHub read failed or timed out")
+        pr = dict(self.pr, comments=1)
+        for material in (False, True):
+            self.git("checkout", "-q", "--detach", "-f", approved)
+            if material:
+                self.write("plan.md", self.plan.replace("30", "90"))
+                self.commit("change retention")
+            head = self.pr["head"]["sha"] = self.candidate = self.git("rev-parse", "HEAD")
+            pr = dict(self.pr, comments=1)
+            expected = ("reopened", "tasks") if material else ("review required", None)
+            for read in ([pr, failed], [pr, [[self.reply]], failed]):
+                with self.subTest(material=material, read=len(read)):
+                    self.git("checkout", "-q", "--detach", "-f", head)
+                    before = self.ledger.read_bytes()
+                    with patch.object(approval, "_api", side_effect=read), redirect_stdout(StringIO()) as out:
+                        self.assertEqual(approval.main(self.args), 1)
+                    self.assertIn(f"Approval: {expected[0]}", out.getvalue())
+                    self.assertIn("read failed", out.getvalue())
+                    self.assertEqual(before, self.ledger.read_bytes())
+                    if material:
+                        self.assertIn(f"plan.md (old L3 → new L3): material — 30 → 90 · first material at {head}",
+                                      out.getvalue())
+                    with patch.object(approval, "_api", side_effect=read), redirect_stdout(StringIO()):
+                        self.assertEqual(approval.main(self.args + ["--apply"]), 1)
+                    fields, _ = approval._parse_record(self.ledger.read_bytes())
+                    if material:
+                        self.assertEqual((fields["tasks"], fields["analyze"], fields["approval"],
+                                          fields["approved_by"]), ("pending", "pending", "pending", ""))
+                    else:
+                        self.assertEqual((fields["approval"], fields["approved_by"], fields["awaiting"]),
+                                         ("approved", "reviewer", "human"))
+            snapshot = dict(pr=pr, live=pr, pages=[[self.reply]], event_pages=[self.events],
+                            permissions={"reviewer": self.permission})
+            for data in (dict(snapshot, pages=[[]]), dict(snapshot, event_pages=[])):
+                with self.subTest(material=material, staged=data), patch.dict(os.environ, PR=str(self.number)), \
+                        patch.object(staged_approval, "_api", side_effect=AssertionError):
+                    self.git("checkout", "-q", "--detach", "-f", head)
+                    before = self.ledger.read_bytes()
+                    evidence = sdd_gates.collect_approval([f"{FEATURE}/plan.md"], head, data)
+                    for draft in (True, False):
+                        result = sdd_gates.evaluate([f"{FEATURE}/plan.md"], draft=draft, exempt=False,
+                                                    candidate=head, evidence=evidence,
+                                                    uncovered=lambda: "")
+                        decision = result["approval"]
+                        self.assertFalse(result["ok"])
+                        self.assertEqual((decision.decision, decision.earliest_gate), expected)
+                        self.assertIn("Incomplete", decision.unavailable_reason)
+                        blocking = [d for d in decision.differences if not d.allowed]
+                        self.assertEqual([d.path for d in blocking], ["plan.md"] if material else [])
+                        if material:
+                            self.assertEqual(blocking[0].revision, head)
+                    self.assertEqual(before, self.ledger.read_bytes())
 
     def test_exempt_pull_requests_skip_staged_approval_but_ordinary_ones_do_not(self):
         self.record_approval()

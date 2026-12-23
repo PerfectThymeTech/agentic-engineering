@@ -1151,20 +1151,41 @@ def _notice_request(match, active, head):
 
 
 def _later_question(request, recorded, comment, revision, head, events, pr):
-    """A named work question needs its own verified publication after C."""
+    """A named work question needs its own verified publication after C, still open when the answer was made."""
     _require(comment["created_at"] == comment["updated_at"], "Edited later answer")
     path = f"{request.feature}/questions.md"
-    current = _git("log", "--first-parent", "-1", "--format=%H", head, "--", path).decode().strip()
-    _require(current == revision and revision != recorded.head, "Unverified later question")
-    _history_revisions(recorded.head, revision)
+    revisions = _history_revisions(recorded.head, _commit(head))
+    _require(revision in revisions[1:], "Unverified later question")
+    index = revisions.index(revision)
+    parent = revisions[index - 1]
+    _require(_git("diff", "--name-only", parent, revision, "--", path), "Unverified later question")
     fields, body = _record(revision, path)
     _require(fields.get("feature") == request.feature.split("/")[1] and fields.get("status") == "open"
              and fields.get("gate") in ("implement", "converge") and re.fullmatch(r"[1-9]\d*", fields.get("round", ""))
              and len(re.findall(r"^## Q1: .+", body, re.M)) == 1, "Unverified later work question")
-    parent = _git("show", "-s", "--format=%P", revision).decode().strip()
-    boundary = _push_boundary(events, "question", _revision(parent), revision, pr["head"]["repo"]["id"],
-                              f"refs/heads/{pr['head']['ref']}", pr["created_at"], pr["updated_at"])
+    repository_id, ref = pr["head"]["repo"]["id"], f"refs/heads/{pr['head']['ref']}"
+    boundary = _push_boundary(events, "question", parent, revision, repository_id, ref,
+                              pr["created_at"], pr["updated_at"])
     _require(recorded.time < boundary.time < comment["created_at"], "Unverified later question timing")
+    # Later bookkeeping, such as recording the answer, keeps the linkage if it reached the PR after the answer.
+    position = next((later for later in range(index + 1, len(revisions))
+                     if _git("diff", "--name-only", revisions[later - 1], revisions[later], "--", path)), None)
+    if position is None:
+        return
+    pushes = []
+    for event in events:
+        payload, repo = event.get("payload"), event.get("repo")
+        if (event.get("type") != "PushEvent" or not isinstance(payload, dict) or not isinstance(repo, dict)
+                or repo.get("id") != repository_id or payload.get("ref") != ref
+                or payload.get("before") not in revisions or payload.get("head") not in revisions):
+            continue
+        if revisions.index(payload["before"]) < position <= revisions.index(payload["head"]):
+            time = event.get("created_at")
+            _comment_time({"created_at": time})
+            _require(pr["created_at"] <= time <= pr["updated_at"], "Push event does not match the PR transition")
+            pushes.append(time)
+    _require(len(pushes) == 1, "Unverified later question timing")
+    _require(comment["created_at"] < pushes[0], "Stale later work answer")
 
 
 def _verify_comments(request, ledger, published, recorded, comments, permission, permissions=None, head=None,
@@ -1332,6 +1353,18 @@ def verified_design(feature, **evidence):
     return _verified_history(feature, **evidence)[0]
 
 
+def _unverified_history(feature, *, repository, number, head, unavailable):
+    """A failed evidence read leaves approval unproven, but local PR history can still prove drift."""
+    _require(isinstance(unavailable, str) and unavailable, "Incomplete or malformed approval inputs")
+    design = history = None
+    try:
+        request, _, _, history = _history(feature, repository, number, _commit(head))
+        design = request.design
+    except (ReviewRequired, KeyError, TypeError, ValueError, AttributeError, OverflowError):
+        pass
+    raise ReviewRequired(unavailable, design, history)
+
+
 class LedgerSnapshot(NamedTuple):
     device: int
     inode: int
@@ -1409,6 +1442,8 @@ def evaluate(feature, *, candidate=None, approval_history=None, **evidence):
         _require(current.get("approval") == "approved", "Unknown approval state")
         missing_proof = None
         try:
+            if "unavailable" in evidence:
+                _unverified_history(feature, **evidence)
             design, history = _verified_history(feature, **evidence)
         except ReviewRequired as exc:
             # Failure to prove retention must not erase independently established drift.
@@ -1604,7 +1639,10 @@ def main(argv=None):
             return 0
         evidence = {}
         if _working_ledger(feature).get("approval") == "approved":
-            evidence = collect(feature, repository, args.pr, head)
+            try:
+                evidence = collect(feature, repository, args.pr, head)
+            except ReviewRequired as exc:
+                evidence = dict(repository=repository, number=args.pr, head=head, unavailable=str(exc))
         result = evaluate(feature, **evidence)
     except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError) as exc:
         reason = str(exc) if isinstance(exc, ReviewRequired) else "Unable to verify approval evidence"

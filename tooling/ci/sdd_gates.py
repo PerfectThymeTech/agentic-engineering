@@ -327,12 +327,18 @@ def collect_approval(paths, history, snapshot):
         ledger, _ = approval._record(approval._commit(history), f"{dirs[0]}/gates.md")
         if ledger.get("approval") != "approved":
             return {}
-        return approval.collect(dirs[0], os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"]), history,
-                                snapshot=snapshot)
+        repository, number = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"])
     except (KeyError, ValueError) as exc:
         print(f"Approval evidence unavailable: {exc if isinstance(exc, approval.ReviewRequired) else 'invalid input'}",
               file=sys.stderr)
         return {}
+    try:
+        return approval.collect(dirs[0], repository, number, history, snapshot=snapshot)
+    except (KeyError, ValueError) as exc:
+        # A failed read leaves approval unproven; the evaluator still reports drift proven by local PR history.
+        reason = str(exc) if isinstance(exc, approval.ReviewRequired) else "Invalid approval evidence"
+        print(f"Approval evidence unavailable: {reason}", file=sys.stderr)
+        return dict(repository=repository, number=number, head=history, unavailable=reason)
 
 
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
