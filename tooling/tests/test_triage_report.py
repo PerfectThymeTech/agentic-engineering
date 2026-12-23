@@ -2389,9 +2389,10 @@ class EffectTest(unittest.TestCase):
 
     def test_mismatched_source_is_its_own_uncertain_effect(self):
         found = self.changed(lambda d: d["history"]["publications"][0].update(source=999))
+        # E5037755373: no response identifies source 999, so its readings miss the source, not a receipt.
         self.assertEqual(found, [("E10", "reply", "uncertain", ("receipt",)), ("E10", "resolution", "absent", ()),
-                                 ("E10", "reply", "uncertain", ("receipt",)),
-                                 ("E10", "resolution", "uncertain", ("receipt",))])
+                                 ("E10", "reply", "uncertain", ("source",)),
+                                 ("E10", "resolution", "uncertain", ("source",))])
 
     def test_untrusted_replies_are_not_observations(self):
         changes = {
@@ -3130,6 +3131,94 @@ class EffectReportTest(unittest.TestCase):
         self.assertEqual([(e["revision"], e["state"], e["missing"]) for e in earlier(document)
                           if e["kind"] == "resolution"], [(HEAD, "uncertain", ["transition"])])
 
+    def test_case_varied_or_indented_disposition_is_a_possible_reply_never_absence(self):
+        """E5037702214: an attributed disposition after whitespace or in another case is noticed, never absent
+        and never confirmed, whether the selection still reads it or only the reply finds its source."""
+        rows = lambda result: [(e["kind"], e["state"], e["blocking"], e["missing"], e["current"], "reply" in e["links"])
+                               for e in result["effects"]]
+
+        def current(prefix, moved):  # The grouped selection reads the reply; no receipt was recorded.
+            document = interrupted()
+            reply = document["history"]["threads"][0]["comments"][-1]
+            reply["body"] = prefix + reply["body"][len("Applied in "):]
+            document["history"]["publications"] = []
+            return rows(self.moved(document) if moved else report.render(report.load(document)))
+
+        def answered(prefix, moved):  # Only the reply finds the inline decision it answered.
+            source = person(13, "triage: reject -- already covered", "2026-12-03T00:00:00Z")
+            posted = triage(15, f"{prefix} already covered\n"
+                            "Decision E10: [decision](https://github.com/octo/repo/pull/14#discussion_r13)",
+                            "2026-12-03T00:05:00Z", footer=footer())
+            document = history([thread(10, source, posted)], runs=[
+                {"id": RUN, "attempt": 1, "head_sha": HEAD, "ref": "refs/heads/feature", "path": TRIAGE_PATH}])
+            return rows(self.moved(document) if moved else report.render(report.load(document)))
+
+        for moved in (False, True):
+            absent = ("resolution", "absent", False, [], not moved, False)
+            for prefix in ("  Applied in ", "\nApplied in ", "\tApplied in ", "applied in ", "APPLIED IN "):
+                with self.subTest("current", prefix=prefix, moved=moved):
+                    self.assertEqual(current(prefix, moved),
+                                     [("reply", "uncertain", True, ["observation"], not moved, False), absent])
+            for prefix in ("  Not applied:", "\r\nNot applied:", "not applied:", "NOT APPLIED:"):
+                with self.subTest("answered", prefix=prefix, moved=moved):
+                    self.assertEqual(answered(prefix, moved),
+                                     [("reply", "uncertain", True, ["observation"], not moved, False), absent])
+            # Canonical controls: a strict reply without a receipt misses the receipt, and the whole receipt
+            # trail confirms it; with no reply at all, the reply is absent.
+            with self.subTest("canonical", moved=moved):
+                self.assertEqual(current("Applied in ", moved)[0],
+                                 ("reply", "uncertain", True, ["receipt"], not moved, False))
+                self.assertEqual(answered("Not applied:", moved)[0],
+                                 ("reply", "uncertain", True, ["receipt"], not moved, False))
+                document = interrupted()
+                self.assertEqual(rows(self.moved(document) if moved else report.render(report.load(document)))[0],
+                                 ("reply", "confirmed", False, [], not moved, True))
+                document = interrupted()
+                document["history"]["threads"][0]["comments"].pop()
+                document["history"]["publications"] = []
+                self.assertEqual(rows(self.moved(document) if moved else report.render(report.load(document))),
+                                 [("reply", "absent", False, [], not moved, False), absent])
+
+    def test_effect_without_an_identifiable_response_misses_its_source(self):
+        """E5037755373: a receipt or transition whose response can't be identified names the missing source,
+        never unavailable history or a bad receipt; an identifiable response still misses history."""
+        def build(evidence, timeline, moved):
+            document = interrupted()
+            recorded = document["history"]
+            recorded["threads"][0]["comments"].pop()  # No visible reply.
+            # No grouped or inline response has ID 905; only its receipts or transition name it.
+            recorded["publications"] = [] if evidence == "transition" else [
+                receipt(kind, source=905, outcome="failure", readback="absent") for kind in report.KINDS]
+            if evidence != "receipts":
+                recorded["timeline"].append({"event": "review_thread_resolution", "source": 905, "root": 10,
+                                             "thread": "PRRT_10", "revision": HEAD, "run": RUN, "attempt": 1,
+                                             "before": False, "after": True})
+            document["coverage"]["timeline"] = timeline
+            result = self.moved(document) if moved else report.render(report.load(document))
+            # The acknowledged response's own readings (with complete history) keep their instruction link.
+            return [(e["kind"], e["state"], e["blocking"], e["missing"], e["current"], e["revision"], e["links"])
+                    for e in result["effects"] if "instruction" not in e["links"]]
+
+        thread_link = {"thread": "https://github.com/octo/repo/pull/14#discussion_r10"}
+        for timeline in ("untrusted", "complete"):
+            for moved in (False, True):
+                for evidence in ("receipts", "transition", "both"):
+                    with self.subTest(timeline=timeline, moved=moved, evidence=evidence):
+                        self.assertEqual(build(evidence, timeline, moved),
+                                         [(kind, "uncertain", True, ["source"], not moved, HEAD, thread_link)
+                                          for kind in report.KINDS])
+        # Control: the identifiable response with an untrusted timeline still misses history, with its link.
+        for moved in (False, True):
+            with self.subTest("identifiable", moved=moved):
+                document = interrupted()
+                document["history"]["threads"][0]["comments"].pop()
+                document["coverage"]["timeline"] = "untrusted"
+                result = self.moved(document) if moved else report.render(report.load(document))
+                self.assertEqual([(e["kind"], e["state"], e["blocking"], e["missing"], e["links"].get("instruction"))
+                                  for e in result["effects"]],
+                                 [(kind, "uncertain", True, ["history"],
+                                   "https://github.com/octo/repo/pull/14#issuecomment-901") for kind in report.KINDS])
+
     def test_superseded_group_keeps_receipt_only_instruction_link(self):
         """E5032509274: a receipt alone still finds its original response, never its issued context."""
         for response in ("public", "minimized", "duplicated", "missing"):
@@ -3149,11 +3238,12 @@ class EffectReportTest(unittest.TestCase):
                         del recorded["timeline"][1]
                     result = self.moved(document)
                     self.assertEqual(len(result["effects"]), 2)
-                    known = response == "public"  # A minimized response identifies no instruction.
+                    # A minimized response identifies no instruction; E5037755373: its source is what's missing.
+                    known = response == "public"
                     for effect in result["effects"]:
                         self.assertEqual((effect["state"], effect["blocking"], effect["current"], effect["revision"],
                                           effect["missing"]),
-                                         ("uncertain", True, False, HEAD, ["history" if known else "receipt"]))
+                                         ("uncertain", True, False, HEAD, ["history" if known else "source"]))
                         self.assertNotIn("item", effect)
                         self.assertEqual(effect["links"].get("instruction"),
                                          "https://github.com/octo/repo/pull/14#issuecomment-901"
@@ -3247,6 +3337,23 @@ class TimelineMetadataTest(unittest.TestCase):
                 self.assertEqual(classified(document),
                                  [(f"E{root}", "reconfirmation_required", "stale") for root in ROOTS])
                 self.assertEqual(report.effects(report.load(document)), [])
+                # E5037755382: complete head history shows the response's revision on its named targets, for
+                # display only: no proof, no effect, and the link still needs a recorded `minimized: false`.
+                items = [row for row in report.render(report.load(document))["items"] if row["kind"] == "thread"]
+                self.assertEqual([(row["entry"], row["revision"], row["via"]) for row in items],
+                                 [(f"E{root}", HEAD, "unknown") for root in ROOTS])
+                for row in items:
+                    self.assertEqual("instruction" in row["links"], "minimized" not in change)
+                    self.assertNotIn("verdict", row["links"])
+                for ambiguous in ("coverage", "tie"):
+                    unknown = copy.deepcopy(document)
+                    if ambiguous == "coverage":
+                        unknown["coverage"]["commits"] = "missing_page"
+                    else:
+                        unknown["history"]["commits"].append({"sha": OLD, "pushed_at": "2026-12-01T12:00:00Z"})
+                    rows = [row for row in report.render(report.load(unknown))["items"] if row["kind"] == "thread"]
+                    self.assertEqual([(row["state"], row["reason"], row["revision"]) for row in rows],
+                                     [("reconfirmation_required", "stale", None)] * len(ROOTS))
                 document = interrupted()
                 document["history"]["timeline"][1].update(change)
                 found = report.effects(report.load(document))

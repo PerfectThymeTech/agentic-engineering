@@ -639,9 +639,12 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return [Selection(None, state=INCOMPLETE, reason=GAP)] if unread else []
     named = tuple(dict.fromkeys(e for body in grouped_bodies for e in _named(body)))
 
-    def everyone(state: str, reason: str, response: dict | None = None) -> list[Selection]:
+    def everyone(state: str, reason: str, response: dict | None = None, shown: bool = False) -> list[Selection]:
         if response is None and len(attempts) == 1 and not unread:
             response = attempts[0]
+        # Display only: a changed response's recorded revision, on the targets it names, binds nothing.
+        revision = revision_at(snapshot, response["created_at"]) if shown and response else None
+        displayed = _named(response["body"]) if revision else ()
         source = None
         source_entries: tuple[str, ...] = ()
         if (state == RECONFIRM and response and response.get("minimized") is False
@@ -653,7 +656,8 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
                 source = candidate
                 source_entries = _named(response["body"])
         return [Selection(entry, state=state, reason=reason,
-                          grouped_source=source if entry in source_entries or entry is None else None)
+                          grouped_source=source if entry in source_entries or entry is None else None,
+                          display_revision=revision if entry in displayed else None)
                 for entry in named or (None,)]
 
     indexes = triage_decisions.index_comments(list(snapshot.history["timeline"]))
@@ -704,7 +708,7 @@ def grouped(snapshot: Snapshot) -> list[Selection]:
         return everyone(RECONFIRM, UNCLEAR)
     if (latest.get("updated_at") != latest.get("created_at") or latest.get("minimized")
             or latest.get("last_edited_at")):
-        return everyone(RECONFIRM, STALE, latest)
+        return everyone(RECONFIRM, STALE, latest, shown=True)
     winner = triage_decisions.parse(latest)
     if not winner or winner.code != record["code"]:
         return everyone(RECONFIRM, INVALID, latest)
@@ -993,6 +997,12 @@ class Effect:
         return self.state == UNCERTAIN
 
 
+def _disposition_like(body: str) -> bool:
+    """Whether a body reads as a disposition after leading whitespace and case, so a malformed one is
+    noticed as a possible reply; completion itself stays strict."""
+    return body.lstrip().lower().startswith(tuple(d.lower().rstrip() for d in _DISPOSITIONS))
+
+
 def _attribution(snapshot: Snapshot, entry: str) -> re.Pattern[str]:
     pr = re.escape(f"https://github.com/{snapshot.pr.repository}/pull/{snapshot.pr.number}")
     return re.compile(rf"^Decision {entry}: [^\n]*\({pr}#(issuecomment-|discussion_r)([1-9][0-9]*)\)", re.M)
@@ -1031,13 +1041,13 @@ def _replies(snapshot: Snapshot, thread: dict, entry: str, instruction: Instruct
         if created < instruction.created or source not in references:
             continue
         if created == instruction.created:
-            doubtful |= body.startswith(_DISPOSITIONS)
+            doubtful |= _disposition_like(body)
             continue
         if not trusted_reply(comment) or comment.get("lastEditedAt") or comment.get("isMinimized"):
             doubtful = True
             continue
         if not triage_decisions.completed(body, instruction.action, revision):
-            doubtful |= body.startswith(_DISPOSITIONS)
+            doubtful |= _disposition_like(body)
             continue
         if references != [source] or attribution not in body.splitlines():
             doubtful = True
@@ -1109,9 +1119,10 @@ def _resolution_transitions(snapshot: Snapshot, source: int, entry: str, revisio
 
 
 def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict],
-         instruction: Instruction | None, *, context_missing: bool = False) -> Effect:
+         instruction: Instruction | None, *, context_missing: bool = False, source_missing: bool = False) -> Effect:
     """Confirmed only with a matching receipt and an independent observation; absent only with complete,
-    trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013)."""
+    trustworthy evidence of absence; otherwise uncertain, naming the missing observation (FR-013).
+    An effect whose response can't be identified misses its source, never only history or a receipt."""
     source, entry, revision, kind = key
     thread = _thread(snapshot, entry, instruction.thread if instruction else None)
     links = _links(snapshot, entry, instruction, None)
@@ -1123,6 +1134,8 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
         identity = _identity(snapshot, entry, instruction.thread if instruction else None)
         return Effect(source, identity, revision, kind, counts, state, missing, links)
 
+    if source_missing:
+        return effect(UNCERTAIN, "source")
     if context_missing or not known:
         return effect(UNCERTAIN, "history")
     if not instruction or not thread or not all(_receipt(snapshot, r, instruction, thread) for r in receipts):
@@ -1247,7 +1260,7 @@ def _observed_replies(snapshot: Snapshot, selections: Mapping[tuple[int, str, bo
         entry = f"E{root}"
         attribution = _attribution(snapshot, entry)
         for comment in comments[1:]:
-            if not isinstance(comment, dict) or not (body := _text(comment.get("body"))).startswith(_DISPOSITIONS):
+            if not isinstance(comment, dict) or not _disposition_like(body := _text(comment.get("body"))):
                 continue
             references = attribution.findall(body)
             for anchor, reference in references:
@@ -1363,6 +1376,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
             if not instruction:  # A receipt or transition alone still finds its original response.
                 instruction = _historical_grouped(snapshot, source, entry)
                 context_missing = bool(instruction)
+        # No response of either comment type identifies this source for this target.
+        source_missing = instruction is None and not typed(source, entry)
         if instruction and instruction.revision != revision:
             instruction = None
         for kind in KINDS:
@@ -1373,7 +1388,8 @@ def effects(snapshot: Snapshot) -> list[Effect]:
                                       UNCERTAIN, missing, _links(snapshot, entry, None, None)))
             elif revision is not None and target in targets:
                 key = (source, entry, revision, kind)
-                results.append(read(snapshot, key, receipts.get(key, []), instruction, context_missing=context_missing))
+                results.append(read(snapshot, key, receipts.get(key, []), instruction,
+                                    context_missing=context_missing, source_missing=source_missing))
     for (source, entry, known), nodes in unattributed.items():
         if any(target[:2] == (source, entry) and (known is None or target[2] == known) for target in targets):
             continue  # Each of its readings already treats the unattributed observation as uncertainty.
