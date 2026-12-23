@@ -50,7 +50,7 @@ reader uses. Neither is wired into a reader yet.
   the recheck, audit, handoff and explained lines of
   [contracts/decision-rule.md](contracts/decision-rule.md#link-lines),
   `∅` for `none`, or a conflict when lines disagree or name another PR
-  (`data-model.md` Outcome receipt.link set). Add parser cases to
+  (`data-model.md` Outcome receipt.links, Finding occurrence.pr). Add parser cases to
   `tooling/tests/test_triage_decisions.py`: each line format, `none`,
   conflicting lines, a wrong-PR URL, and a body with no link line (legacy).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
@@ -59,19 +59,25 @@ reader uses. Neither is wired into a reader yet.
   to `tooling/ci/triage_sweep.py`, following the nine steps of
   [contracts/decision-rule.md](contracts/decision-rule.md) and the
   transitions in `data-model.md` (Finding state.state, Finding
-  state.reason, Finding state.payload; Decision.kind, Decision.action,
-  Decision.login, Decision.created, Decision.edited; Finding
-  occurrence.escalation, Finding occurrence.root_edited, Finding
-  occurrence.escalation_edited). It reads no labels and takes no lock
-  times. Add the synthetic matrix to `tooling/tests/test_triage_decisions.py`
+  state.reason, Finding state.decision, Finding state.receipt;
+  Decision.kind, Decision.url, Decision.action, Decision.login,
+  Decision.created, Decision.edited; Finding occurrence.thread, Finding
+  occurrence.root, Finding occurrence.escalation, Finding
+  occurrence.root_edited, Finding occurrence.escalation_edited; Outcome
+  receipt.trusted, Outcome receipt.outcome). It reads no labels and takes
+  no lock times. Thread resolution is never evidence (FR-004, P283b Q7),
+  and `instructions` needs a fix or a reasoned `Not applied` (P283b Q9). Add the synthetic matrix to `tooling/tests/test_triage_decisions.py`
   and compare exact `(E<root>, state, reason, decision URL)` sets, not
   totals: two decisions on different threads, a response during triage, a
   stale decision (root or escalation edited later), an edited decision
   (Q3), an unauthorized actor, a wrong PR, a superseded and a reopened
   finding (newer escalation), automatic thread resolution without a
-  decision, grouped partial completion, repeat delivery of the same
-  receipt, an apply request without fix evidence (`unproven`), and a
-  new-format reply that links another decision (Q4).
+  decision, a `triage: reject` in a resolved thread without a linked
+  reply (`follow`), `instructions` with only an acknowledgment
+  (`unproven`), grouped partial completion, repeat delivery of the same
+  receipt, an apply request without fix evidence (`unproven`), a
+  new-format reply that links another decision (Q4), and an incomplete
+  read or unverifiable author (`HistoryIncomplete`).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
   (quickstart §1) passes with every matrix case.
 
@@ -91,8 +97,12 @@ accepts only a reply whose link line matches the guarded decision.
 - [ ] T003 [US1] Re-express the sweep and gates readers in
   `tooling/ci/triage_sweep.py` on `finding_state`: `pending_decision`,
   `decision_view`, `review_thread_counts`, `undecided_resolutions` and
-  `gates_stale_since`. Drop their `locks` parameters and the round logic of
-  `awaited_decision` and `pending_escalation`. Update the call in
+  `gates_stale_since`. Drop their `locks` parameters, the round logic of
+  `awaited_decision` and `pending_escalation`, including the
+  resolved-thread `reject` exception in `awaited_decision` (FR-011,
+  P283b Q7). Both readers
+  take `data-model.md` Read result.head and Read result.threads, and stop on
+  `HistoryIncomplete`. Update the call in
   `tooling/ci/ci_recovery_github.py` (the `review_thread_counts` call loses
   `lock_times(timeline)`). Keep the `--count-review-threads` output that
   `.github/workflows/sdd-gates.yml` reads unchanged. Update the existing
@@ -100,12 +110,21 @@ accepts only a reply whose link line matches the guarded decision.
   `tooling/tests/test_triage_decisions.py`, `tooling/tests/test_gates.py`
   and `tooling/tests/test_sweep_replay.py`, and add one agreement test that
   runs every Python reader over the T002 matrix and compares the sets.
+  Add SC-003 cases for both readers: a missing thread page, an
+  unverifiable decision author and an unverifiable reply trust each stop
+  visibly with a recovery step and record zero counts, dispatches and
+  writes, and never report "no work".
   Check: `python3 -m unittest discover -s tooling/tests -v` (Harness
-  checks) passes; the agreement test fails if any reader differs.
+  checks) passes; the agreement test fails if any reader differs, and
+  each SC-003 case records zero writes.
 - [ ] T004 [US1] Require the link line at publication in
   `tooling/ci/triage_decisions.py` and `tooling/ci/triage_sweep.py`:
   `check_inline_outputs` and `check_outputs` accept a reply only with
-  exactly one link line, matching the guard's decision or `none` (FR-003).
+  exactly one link line, matching the guard's decision or `none` (FR-003),
+  so a reply whose agent omitted the supplied line fails closed (P283b
+  Q10). An `instructions` reply needs a fix or a reasoned `Not applied`;
+  an acknowledgment alone is refused (`data-model.md` Outcome
+  receipt.outcome, P283b Q9).
   The guard records the decision's `lastEditedAt` and is re-read against
   the live decision and head before writing, replacing the
   `edited >= max(locks)` test in `validate_live_decisions` (FR-006). A
@@ -113,7 +132,9 @@ accepts only a reply whose link line matches the guarded decision.
   newer decision is never dropped. Add the cases to
   `tooling/tests/test_triage_decisions.py`: missing, extra or mismatched
   link lines, a decision edited during the round, a newer decision during
-  the round, and repeat delivery.
+  the round, repeat delivery, an `instructions` acknowledgment, and an
+  incomplete re-read (SC-003: stops with zero writes and the lock
+  released).
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
   (quickstart §1) passes, and each rejected case records zero writes.
 - [ ] T005 [US1] Replace the JavaScript pre-check in
@@ -126,21 +147,32 @@ accepts only a reply whose link line matches the guarded decision.
   Add `contents: read` where the step needs it. Regenerate
   `.github/workflows/sdd-review-triage.lock.yml` with `gh aw compile`.
   Update the pre-check extraction tests in `tooling/tests/test_gates.py`
-  to run the new step against a stubbed trusted fetch.
+  to run the new step against a stubbed trusted fetch. Run the T002
+  matrix through `--precheck` and compare its `needs_triage` with the
+  matrix's expected states (SC-001), and add SC-003 cases: an incomplete
+  read or a failed trusted fetch stops the step visibly, sets no
+  `needs_triage=false` and dispatches nothing.
   Check: `python3 -m unittest tooling.tests.test_gates -v` (quickstart §3)
-  passes, and `gh aw compile --validate --no-check-update` (Harness checks)
-  reports current lock files.
+  passes, including the matrix and SC-003 cases, and
+  `gh aw compile --validate --no-check-update` (Harness checks) reports
+  current lock files.
 - [ ] T006 [US1] Make the locked snapshot in
   `.github/workflows/sdd-review-triage.md` import the trusted harness and
   call `verified_review_history` and `finding_state` per thread, writing
   the exact `decision_line` for each thread. Remove the inline rule copy,
   `locks_q`, `round_start` and the corroboration block. Tell the agent
   prompt in the same file to copy the supplied `decision_line` verbatim
-  into each reply. Regenerate
+  into each reply, and, for a `triage: reject` in a resolved thread, to
+  reply `Not applied: <reason>` without resolving again (P283b Q7, Q10).
+  `.github/agents/review-triager.agent.md` isn't changed. Regenerate
   `.github/workflows/sdd-review-triage.lock.yml`. Update the snapshot
-  extraction tests in `tooling/tests/test_gates.py`.
+  extraction tests in `tooling/tests/test_gates.py`: run the T002 matrix
+  through the snapshot and compare each thread's state and
+  `decision_line` (SC-001), and add SC-003 cases where an incomplete read
+  writes no `threads.json`, starts no agent and releases the lock.
   Check: `python3 -m unittest tooling.tests.test_gates -v` (quickstart §3)
-  passes, the snapshot writes `decision_line` for every thread, and
+  passes, the snapshot writes `decision_line` for every thread, each
+  SC-003 case records zero writes with the lock released, and
   `gh aw compile --validate --no-check-update` reports current lock files.
 
 **Checkpoint**: All five readers use one rule. US1 is testable on its own.
@@ -159,7 +191,8 @@ attribution stays at zero.
 - [ ] T007 [US2] Remove round inference from `tooling/ci/triage_sweep.py`:
   delete `lock_times`, `decisive_boundaries`, `LABELS_QUERY` and its read
   in `_read_review_history`, and the attribution use of `_label_locks`.
-  `verified_review_history` reports `"labels": "removed"` in its coverage
+  `verified_review_history` reads `data-model.md` Read result.timeline as
+  issue comments only and reports `"labels": "removed"` in its coverage
   line (`data-model.md` Read result.report). Grouped selection in
   `grouped_decision` checks only the live `sdd:review-triage` label
   (FR-010, Q1); `claim_lock_check` stays for preparation, publication and
@@ -168,12 +201,16 @@ attribution stays at zero.
   `tooling/tests/test_triage_decisions.py`, remove the
   `decisive_boundaries` and `lock_times` tests, and add the SC-002 test
   with 0 and 1,000 unrelated, missing and reordered lock events and a
-  request counter. In `tooling/tests/test_gates.py`, assert that no
+  request counter. Run it through every entry point: gates, sweep,
+  pre-check (`--precheck`), the snapshot's rule call, grouped selection
+  and publication, comparing exact `(E<root>, state, decision URL)`
+  sets (SC-001, SC-002). In `tooling/tests/test_gates.py`, assert that no
   `labelsQuery`, `locks_q`, `round_start` or `LABELS_QUERY` remains in the
   harness or the workflow.
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -k lock_events -v`
-  (quickstart §2) shows identical states and zero lock-history requests,
-  and `python3 -m unittest discover -s tooling/tests -v` passes.
+  (quickstart §2) shows identical states and zero lock-history requests
+  for every entry point, and
+  `python3 -m unittest discover -s tooling/tests -v` passes.
 
 **Checkpoint**: US1 and US2 both work; lock history is used only for
 mutual exclusion and cleanup.
@@ -199,9 +236,12 @@ line, inline recheck line or handoff receipt, every reader reports
   a fresh `triage:` reply in the thread, or `E<root>` in the grouped
   index. Add legacy cases to `tooling/tests/test_triage_decisions.py`:
   each of the three link lines resolves, an unlinked decision blocks with
-  exactly one action per finding, and no blanket grandfathering.
+  exactly one action per finding, no blanket grandfathering, and (SC-004)
+  a fresh decision on one of two blocked legacy findings clears only that
+  finding while the other stays `human(legacy)`.
   Check: `python3 -m unittest tooling.tests.test_triage_decisions -v`
-  (quickstart §1) reports exactly one action per unlinked legacy finding.
+  (quickstart §1) reports exactly one action per unlinked legacy finding,
+  and the answer-once case changes only the answered finding.
 
 **Checkpoint**: All three stories work independently.
 

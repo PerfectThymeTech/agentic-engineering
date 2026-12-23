@@ -2,11 +2,18 @@
 feature: 283-direct-review-decisions
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P283b
 ---
 
-# Analyze pass 1
+# Analyze pass 1 (answered)
+
+**P283b**: [@marvinbuss answered Q6: A, Q7: A, Q8: A, Q9: A, Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)
+on 2026-12-23. Q7 and Q9 are recorded in the
+[specification](spec.md#session-2026-12-23) (FR-004, FR-011), Q6 in the
+[data model](data-model.md), Q10 in [research R8](research.md), and
+Q6, Q8 and Q10 in [tasks](tasks.md). None of them approves
+implementation, authorizes a live run or lifts the #185 hold.
 
 **P283b**: five questions from analyze pass 1 on the
 [spec, plan and tasks at `07a27f6`](https://github.com/PerfectThymeTech/agentic-engineering/blob/07a27f6c5d55aea72ba742349304cfac29aca941/specs/283-direct-review-decisions/tasks.md).
@@ -77,6 +84,8 @@ Depends on: none. Covers: [C1](https://github.com/PerfectThymeTech/agentic-engin
 
 - **Consequence:** A edits data-model.md and tasks.md wording only; no behavior change.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
+
 ## Q7: Reject in a resolved thread
 
 **Question:** Should a `triage: reject` in a resolved thread still need a linked triage reply? (I1, HIGH)
@@ -101,6 +110,8 @@ Depends on: none. Covers: [I1](https://github.com/PerfectThymeTech/agentic-engin
 [FR-004 and FR-011](spec.md#functional-requirements).
 
 - **Consequence:** A adds one triage round per such thread; B keeps resolution as outcome evidence for reject only.
+
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
 ## Q8: Test coverage gaps
 
@@ -130,6 +141,8 @@ Depends on: none. Covers: [G2, G1, G3](spec.md#measurable-outcomes).
 
 - **Consequence:** A rewords five tasks and reopens nothing else; B adds a separate task after T008.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
+
 ## Q9: Instructions outcome evidence
 
 **Question:** What outcome evidence handles a `triage: <instructions>` decision? (U1, MEDIUM)
@@ -152,6 +165,8 @@ Depends on: none. Covers: [U1](https://github.com/PerfectThymeTech/agentic-engin
 [FR-004](spec.md#functional-requirements).
 
 - **Consequence:** A can need a code change's evidence; B keeps acknowledgments but adds no proof.
+
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
 
 ## Q10: Imported triager instructions
 
@@ -179,12 +194,16 @@ Depends on: none. Covers: [A1](https://github.com/PerfectThymeTech/agentic-engin
 
 - **Consequence:** A leaves the agent file unchanged and fails closed; B needs a maintainer edit in this PR.
 
+**Answer:** [A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421).
+
 ## Blocked
 
 None.
 
 ## Settled
 
+- Q6–Q10 (P283b, analyze pass 1): settled by the reply above; see each
+  **Answer** line.
 - Q1–Q5 (P283a, clarify round 1): [@marvinbuss answered Q1: C, Q2: A, Q3: C, Q4: A, Q5: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990072788)
   on 2026-12-23. All five are integrated in the
   [specification](spec.md#session-2026-12-23). The full record, with
@@ -218,7 +237,7 @@ None.
     "gate": "analyze",
     "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
     "presentation_id": "P283b",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -228,7 +247,7 @@ None.
     "gate": "analyze",
     "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
     "presentation_id": "P283b",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -238,7 +257,7 @@ None.
     "gate": "analyze",
     "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
     "presentation_id": "P283b",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -248,7 +267,7 @@ None.
     "gate": "analyze",
     "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
     "presentation_id": "P283b",
-    "status": "ready"
+    "status": "settled"
    }
   },
   {
@@ -258,7 +277,7 @@ None.
     "gate": "analyze",
     "revision": "07a27f6c5d55aea72ba742349304cfac29aca941",
     "presentation_id": "P283b",
-    "status": "ready"
+    "status": "settled"
    }
   }
  ]

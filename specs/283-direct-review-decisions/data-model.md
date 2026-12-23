@@ -28,17 +28,19 @@ decision (FR-002).
 
 ## Outcome receipt
 
-A trusted triage reply: `is_triage_reply` is true, it's unedited and
-not minimized. Its **link set** is the set of decisions named by its
-link lines (see the [contract](contracts/decision-rule.md#link-lines)):
+| Field | Source | Validation |
+| --- | --- | --- |
+| `trusted` | `is_triage_reply`, `lastEditedAt`, `isMinimized` | True only when `is_triage_reply` is true, the reply is unedited and it isn't minimized. Any other reply is never a receipt. |
+| `links` | Its link lines (see the [contract](contracts/decision-rule.md#link-lines)) | The set of decisions named, per the format table below. Every link must name this PR (`Finding occurrence.pr`). |
+| `outcome` | Reply body | One of the outcomes below, valid only for the listed actions. |
 
-| Format | Link set |
+| Format | `links` |
 | --- | --- |
 | New: one or more link lines that all name the same decision | `{decision}`, or `∅` for `Decision E<root>: none` |
 | Conflicting link lines | Invalid. The finding is *needs a human* (`conflict`). |
 | Legacy: no link line | No links. Any earlier unlinked decision is ambiguous (FR-008). |
 
-| Outcome | Body evidence | Valid for action |
+| `outcome` | Body evidence | Valid for action |
 | --- | --- | --- |
 | Fix | `Applied in …` and `Evidence: passed at `<sha12>`: …`, or `on matching patch: …` | `apply`, `instructions` |
 | Rejection | `Not applied: <reason>` | `reject`, `instructions` |
@@ -48,7 +50,12 @@ link lines (see the [contract](contracts/decision-rule.md#link-lines)):
 
 ## Finding state
 
-| State | Payload | Meaning |
+Fields: `state` (`human`, `follow` or `handled`), `reason` (only for
+`human`), `decision` (only for `follow`) and `receipt` (only for
+`handled`). Only the field for the state is set; `decision` and
+`receipt` may be none, as below.
+
+| `state` | Field | Meaning |
 | --- | --- | --- |
 | `human` | `reason` ∈ {`escalated`, `handoff`, `legacy`, `edited`, `stale`, `conflict`, `unproven`} | A person must decide. The finding is linked, with one action: post a fresh `triage:` reply in the thread, or name `E<root>` in the grouped index. |
 | `follow` | `decision` (or none, for an untriaged open thread) | Triage must carry out the decision, or triage the new finding. |

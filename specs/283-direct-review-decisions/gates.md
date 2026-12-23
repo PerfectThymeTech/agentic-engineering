@@ -1,12 +1,12 @@
 ---
 feature: 283-direct-review-decisions
 issue: 283
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
 approval: pending
@@ -51,3 +51,6 @@ on the human's behalf.
 - 2026-12-23 — tasks created or updated
 - 2026-12-23 — analyze started
 - 2026-12-23 — analyze pass 1: 7 finding(s) posted as questions (P283b Q6-Q10)
+- 2026-12-23 — P283b Q6-Q10 answered by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421); data-model.md and tasks.md change, so tasks and analyze reopen
+- 2026-12-23 — spec.md FR-004 and FR-011 record P283b Q7 and Q9; they codify research R5/R6 already in plan, contract and data model, so clarify, plan stay passed
+- 2026-12-23 — tasks created or updated (P283b Q6, Q8: field citations, SC-001..SC-004 tests per entry point)

@@ -5,7 +5,7 @@ All clarifications were settled in round P283a by @marvinbuss
 Q1 C, Q2 A, Q3 C, Q4 A, Q5 A. This file records the design decisions
 that follow from the spec and those answers. Nothing here is marked
 NEEDS CLARIFICATION. Choices the spec doesn't settle explicitly are
-marked **open for analyze**, so a person confirms them before approval.
+confirmed in analyze ([P283b](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)): R5 (Q7), R6 (Q9) and R8 (Q10).
 
 ## Evidence read
 
@@ -129,20 +129,20 @@ marked **open for analyze**, so a person confirms them before approval.
 - **Rationale**: Comparing the decision's own edit stamp with the stamp
   captured by the snapshot is direct evidence. A lock time isn't.
 
-## R5 — `triage: reject` in a resolved thread (**open for analyze**)
+## R5 — `triage: reject` in a resolved thread (P283b Q7: A)
 
-- **Decision (proposed)**: Follow FR-004 literally. An unlinked reject
+- **Decision** ([answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)): Follow FR-004 literally. An unlinked reject
   in a resolved thread is `follow`. Triage replies `Not applied: <reason>`
   with the link and doesn't resolve again. Today's rule (#109) treats the
   resolution as having carried out the reject without a reply.
 - **Rationale**: FR-004 makes a linked reply the only proof of handling.
   Thread resolution is never evidence.
 - **Alternative**: Keep #109's exception. It's fewer rounds, but it
-  treats resolution as evidence. Analyze surfaces this choice.
+  treats resolution as evidence. Not chosen; FR-011 names the change.
 
-## R6 — Outcome evidence for `triage: <instructions>` (**open for analyze**)
+## R6 — Outcome evidence for `triage: <instructions>` (P283b Q9: A)
 
-- **Decision (proposed)**: Instructions are handled by a linked reply
+- **Decision** ([answer](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)): Instructions are handled by a linked reply
   that either:
   - meets apply's evidence (`Applied in …` with an `Evidence: passed …`
     line), or
@@ -153,8 +153,7 @@ marked **open for analyze**, so a person confirms them before approval.
 - **Rationale**: FR-004 requires "the outcome evidence its action
   requires". Instructions can ask for a code change, and an
   acknowledgment isn't proof of a fix.
-- **Alternative**: Keep the free acknowledgment. Analyze surfaces this
-  choice.
+- **Alternative**: Keep the free acknowledgment. Not chosen.
 
 ## R7 — Pre-check runs the trusted Python rule (Q5)
 
@@ -188,6 +187,14 @@ marked **open for analyze**, so a person confirms them before approval.
 - **Rationale**: This gives the same observation and the same rule as
   publication. The agent copies a supplied line instead of composing
   one.
+- **How the agent learns the line** ([P283b Q10: A](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)): the
+  workflow prompt in `.github/workflows/sdd-review-triage.md` tells the
+  agent to copy `decision_line` verbatim (T006), and publication rejects
+  any reply without the matching line, with zero writes (T004).
+  `.github/agents/review-triager.agent.md` isn't changed in this PR: the
+  implementing agent can't edit it, and a stale instruction there costs a
+  round, never a wrong outcome. Alternative not chosen: a maintainer
+  edits the agent file in this PR.
 
 ## R9 — Removal inventory (FR-005, FR-012)
 

@@ -66,6 +66,18 @@ Answers from [@marvinbuss on P283a](https://github.com/PerfectThymeTech/agentic-
   readers call one Python rule; the pre-check loads the trusted harness
   and its JavaScript copy is removed (FR-004).
 
+Analyze pass 1 answers from [@marvinbuss on P283b](https://github.com/PerfectThymeTech/agentic-engineering/pull/284#issuecomment-7990748421)
+(design `07a27f6`). Q6, Q8 and Q10 changed the data model and tasks only.
+None of them approves implementation or lifts the #185 hold.
+
+- Q7: Should a `triage: reject` in a resolved thread still need a linked
+  triage reply? → A: A. Yes. Thread resolution is never outcome evidence,
+  so triage posts a linked `Not applied: <reason>` reply. FR-011 names
+  this change to the sweep's dispatch rules (FR-004, FR-011).
+- Q9: What outcome evidence handles a `triage: <instructions>` decision?
+  → A: A. Apply's fix evidence, or a reasoned `Not applied: <reason>`
+  (FR-004).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Answer a finding once (Priority: P1)
@@ -220,8 +232,11 @@ asks the maintainer to do.
   pending decision) or *handled*. A decision is handled only when a later
   trusted reply in the same thread links it and carries the outcome
   evidence its action requires (a verified fix, a reasoned rejection, a
-  verified existing fix or an answered question). An apply request is not
-  proof of a fix. A trusted reply in the new format that doesn't link a
+  verified existing fix or an answered question). `triage: <instructions>`
+  requires a verified fix or a reasoned `Not applied: <reason>`; an
+  acknowledgment alone is not evidence. An apply request is not proof of
+  a fix, and thread resolution is never outcome evidence, including for
+  `triage: reject`. A trusted reply in the new format that doesn't link a
   decision leaves that decision *needs follow-through*, for a later round
   to carry out. Gates, sweep, triage pre-check, the locked snapshot and
   publication MUST call one shared Python implementation of this rule
@@ -271,7 +286,11 @@ asks the maintainer to do.
   priority hold (including #185), CI, branch protection, merge queue and
   permission boundary. Keep gates' outputs (`unresolved`, `escalated`,
   `escalated_ids`), the pre-check's `needs_triage` and the sweep's
-  dispatch rules, except where they depended on round starts.
+  dispatch rules, except where they depended on round starts or on
+  thread resolution as evidence. One such change is deliberate: a
+  `triage: reject` in a resolved thread no longer counts as carried out
+  by the resolution (#109). It stays *needs follow-through* until a
+  linked `Not applied: <reason>` reply.
 - **FR-012 (Documentation)**: Update the review process docs and the
   decision contract with one inline, one grouped and one legacy example,
   and list the code paths and GitHub API calls removed. Keep generated
