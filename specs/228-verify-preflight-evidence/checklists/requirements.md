@@ -39,3 +39,6 @@ The [revised scope](../spec.md#session-2026-12-21) leaves advanced
 admission disabled; native capacity proof remains unavailable. After Q6,
 SC-006 requires inspection-only host checks; live host integration waits
 for native publisher identity, and advanced continuation for capacity evidence.
+After [D1](../spec.md#session-2026-12-23) the base-integration rule in
+FR-005 and User Story 2 needs fresh approval and its own task before
+the outcomes can be met.

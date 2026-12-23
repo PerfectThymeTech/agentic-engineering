@@ -2,17 +2,17 @@
 feature: 228-verify-preflight-evidence
 issue: 228
 awaiting: agent
-clarify: passed
+clarify: in-progress
 clarify_rounds: 1
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 7
 converge_gap_passes: 3
 review_rounds: 25
@@ -174,3 +174,4 @@ on the human's behalf.
 - 2026-12-23 — review fixes E5031487597, review 6477663127: a final writer stop keeps confirmed progress only when the same final reads re-prove approval and introducing-commit validation, else it is unknown; the host checks, compares and passes to the installed child detached copies of its reads, never publisher records; E5030412953/E5030412958 regressions pass; full suite 1494 (2 CI-only supply-chain prerequisites), merge preview with main 872994a 1512 (same 2), approval drift none (5afe136), source/installed ordinary.py identical; no spec, plan or task change, gates unchanged
 - 2026-12-23 — review fixes E5031819303, E5031819383: the host loads auto_continue, sdd_gates, gates and ordinary by file from its own distribution and never resolves them through sys.path or checkout packages (a hostile checkout ahead on sys.path executed 5 files before, none now); provider verifier digests must equal the host's own trusted gates.py and ordinary.py bytes, so a self-attested verifier stays inspection only; frozen-input and progress regressions pass; full suite 1497 (2 CI-only supply-chain prerequisites), approval drift none (5afe136), source/installed ordinary.py identical; no spec, plan or task change, gates unchanged
 - 2026-12-23 — review fixes E5032628167, E5032628101: the host accepts a current test merge only via ordinary.exact_merge (equivalent to the old head-tree check while applicable_checks requires base in head, now independent of it); a preloaded tooling dependency or parent package is reused only from its distribution file or namespace, else loading stops with ImportError before the host reads it (earlier execution is not undone); closed, merged and stateless PRs already stop via pr_skip_reason; full suite 1496 (2 CI-only supply-chain prerequisites), approval drift none (5afe136); no spec, plan or task change, gates unchanged
+- 2026-12-23 — design reopened by maintainer decision D1: B (https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926) on e24ecc3: a historical base integration must equal its exact clean merge when one exists, an extra-change merge is not credited, a conflicted merge stops for maintainer reconciliation; spec, contract, data model, plan and tasks change, so clarify, plan, tasks, analyze, approval, implement and converge reset to pending and the prior approval (5afe136) no longer authorizes implementation

@@ -43,6 +43,10 @@ on `022844a` · [Answers from @marvinbuss](https://github.com/PerfectThymeTech/a
 - Q1 retained; Q2 revised (FR-001–009, SC-001–005): [@marvinbuss on `f816f79`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7897262109) removed the native capacity prerequisite **only for ordinary checkpoint reliability**. Cloud first; advisory readings grant no authority. Advanced continuation still requires native proof. This changes the premise, not the available evidence, and is not implementation approval.
 - Q6 (FR-001, FR-002, FR-008, FR-010, SC-006): Which existing GitHub-native source lets the publisher verify its own Copilot task and session against the current run, attempt and job? → [@marvinbuss on `f4b9ab5`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7909383776) cited no source and reopened the design. Separate the completed ordinary recovery and inspection-only host behavior from live host integration. Track verified native publisher identity as a separate activation prerequisite. Preserve all mandatory checks and keep activation disabled. This records a scope decision, not evidence of a binding or implementation approval.
 
+### Session 2026-12-23
+
+- D1 (FR-003, FR-005, US2, SC-003): How is a historical base integration verified, given that ordinary rules let agents resolve conflicts? → B: [@marvinbuss on `e24ecc3`](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994366926), answering the [options](https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994272057) raised by a Copilot review of `ordinary.py`. When a clean merge of the two parents exists, require exactly its result. A merge with any other content is an unexplained advance. When the parents conflict, stop for maintainer reconciliation with a clear reason; neither accept the resolution nor declare it invalid. Preserve proven prior progress without crediting the unverified advance. The ordinary conflict rule is unchanged, and this is not implementation approval.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Keep ordinary work bounded (Priority: P1)
@@ -89,6 +93,10 @@ the checkout and resume from the remote. Repeat after a takeover.
    the open task if lost. Never credit a local checkbox alone.
 3. **Given** conflicting tips, two writers or a takeover, **when** resuming,
    **then** stop without writing and report the confirmed facts and uncertainty.
+4. **Given** a base integration in history after confirmed work, **when**
+   resuming, **then** accept the exact clean merge. For extra content or a
+   conflict, stop without writing and name the maintainer. Keep the prior
+   confirmed tasks and credit nothing introduced from that merge on.
 
 ### User Story 3 - Measure recovery (Priority: P2)
 
@@ -112,6 +120,9 @@ interruption using recorded or synthetic timestamps marked as such.
 
 - A green older attempt cannot replace a pending rerun. A tested merge
   with different parents does not validate this head and base.
+- A base integration in history counts only as its exact clean merge. Extra
+  content under a clean merge is an unexplained advance. A conflicted
+  integration needs maintainer reconciliation ([D1](#session-2026-12-23)).
 - A renamed dependency, incomplete history or ref change during collection
   cannot be treated as unrelated drift.
 - An exhausted live reading cannot be replaced by a more generous bound.
@@ -148,7 +159,12 @@ interruption using recorded or synthetic timestamps marked as such.
   branch and reconcile the approved task history. Never batch tasks,
   force a push, repeat confirmed work or count a duplicate wake-up.
   On uncertainty stop with a reason and next actor. Explicitly reopened
-  work uses the same ID and requires fresh verification.
+  work uses the same ID and requires fresh verification. A base
+  integration in history must parent the previous branch commit and a
+  base commit, change no task, and have exactly the clean merge result
+  when one exists. Stop on other content, and stop for maintainer
+  reconciliation on a conflicted integration ([D1](#session-2026-12-23)).
+  Keep progress confirmed before it; credit nothing from it onward.
 - **FR-006**: For a readable ledger, status must exit 0 in text and JSON,
   distinguish confirmed, pending, unfinished and unknown work and grant
   no authority. A shutdown pause may preserve already tested work only
