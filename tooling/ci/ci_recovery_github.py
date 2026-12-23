@@ -187,10 +187,17 @@ class GitHub:
                     return thread["comments"]
                 return self.graphql(self.sweep.COMMENTS_QUERY, id=thread["id"], **cursor)["node"]["comments"]
 
-            # GitHub serializes fullDatabaseId (BigInt) as a decimal string.
-            threads.append(dict(thread, comments=[
-                dict(c, databaseId=int(c["databaseId"])) if isinstance(c.get("databaseId"), str) else c
-                for c in self.connection(replies)]))
+            comments = []
+            for comment in self.connection(replies):
+                # GitHub serializes fullDatabaseId (BigInt) as a decimal string.
+                cid = comment.get("databaseId")
+                if isinstance(cid, str) and re.fullmatch(r"[1-9][0-9]*", cid):
+                    try:
+                        cid = int(cid)
+                    except ValueError:
+                        raise Unavailable("Invalid GitHub identifier") from None
+                comments.append(dict(comment, databaseId=_id(cid)))
+            threads.append(dict(thread, comments=comments))
         return threads
 
     def feature(self, pr: dict) -> tuple[str, int, str, bool]:
