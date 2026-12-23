@@ -2329,6 +2329,78 @@ class EffectTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(self.changed(change)[0], self.CONFIRMED)
 
+    def test_reply_identifiers_never_authorize_absence_or_confirmation(self):
+        """E5037110592: a reply receipt's reply ID must fit its readback and name the observed reply."""
+        new = "e" * 40
+
+        def rows(document, moved):
+            if moved:  # The same readings, kept as history after the branch moves.
+                document["head"] = new
+                document["history"]["commits"].append({"sha": new, "pushed_at": "2026-12-04T00:00:00Z"})
+            return [(e["kind"], e["state"], e["blocking"], tuple(e["missing"]), e["current"], "reply" in e["links"])
+                    for e in report.render(report.load(document))["effects"]]
+
+        def before(**reply):  # The reply was never posted; the failed write recorded an absent readback.
+            document = interrupted()
+            self.comments(document).pop()
+            failed = {"outcome": "failure", "readback": "absent", **reply}
+            document["history"]["publications"] = [receipt("reply", **failed),
+                                                   receipt("resolution", outcome="failure", readback="absent")]
+            return document
+
+        def claimed(reply):  # The confirmed reply's own receipt names another comment.
+            document = interrupted()
+            document["history"]["publications"][0]["reply"] = reply
+            return document
+
+        def second(**fields):  # Another recorded attempt beside the confirmed reply's own receipt.
+            document = interrupted()
+            document["history"]["runs"].append(dict(document["history"]["runs"][-1], id=41))
+            document["history"]["publications"].append(dict(document["history"]["publications"][0], run=41,
+                                                            **fields))
+            return document
+
+        uncertain = ("uncertain", True)
+        cases = {
+            # Contradictory: an absent readback naming a reply, recorded or not.
+            "absent names an unknown reply": (lambda: before(reply=999), "readback"),
+            "absent names the verdict": (lambda: before(reply=12), "readback"),
+            "absent names the root": (lambda: before(reply=10), "readback"),
+            "absent names the reply": (lambda: second(outcome="failure", readback="absent"), "readback"),
+            "lost names a reply": (lambda: before(reply=999, outcome="lost", readback="lost"), "readback"),
+            # Mismatched or the wrong kind of comment: a claimed receipt naming anything but the observed reply.
+            **{f"claimed names {name}": (lambda reply=reply: claimed(reply), "readback")
+               for name, reply in (("an unknown reply", 999), ("the verdict", 12), ("the root", 10))},
+            "second attempt names another reply": (lambda: second(reply=16), "receipt"),
+        }
+        for name, (build, missing) in cases.items():
+            for moved in (False, True):
+                with self.subTest(name, moved=moved):
+                    # Blocking, never confirmed or absent, with no reply link, current only while the head holds.
+                    self.assertEqual(rows(build(), moved)[0], ("reply", *uncertain, (missing,), not moved, False))
+        # Valid controls: a matching reply confirms, and a failed write without a reply ID reads absent.
+        controls = {
+            "confirmed": (interrupted, [("reply", "confirmed", False, (), True),
+                                        ("resolution", "absent", False, (), False)]),
+            "omitted reply": (lambda: (d := interrupted(), d["history"]["publications"][0].pop("reply"))[0],
+                              [("reply", "confirmed", False, (), True), ("resolution", "absent", False, (), False)]),
+            "genuine absence": (before, [("reply", "absent", False, (), False),
+                                         ("resolution", "absent", False, (), False)]),
+            "confirmed resolution": (lambda: (d := interrupted(), self.resolve(d))[0],
+                                     [("reply", "confirmed", False, (), True),
+                                      ("resolution", "confirmed", False, (), False)]),
+            # Settled independence: a resolution receipt may record the reply it followed.
+            "resolution names its reply": (lambda: (d := interrupted(), d["history"]["publications"][1]
+                                                    .update(reply=15))[0],
+                                           [("reply", "confirmed", False, (), True),
+                                            ("resolution", "absent", False, (), False)]),
+        }
+        for name, (build, expected) in controls.items():
+            for moved in (False, True):
+                with self.subTest(name, moved=moved):
+                    self.assertEqual([(kind, state, blocking, missing, link)
+                                      for kind, state, blocking, missing, _, link in rows(build(), moved)], expected)
+
     def test_attributed_reply_tied_with_instruction_is_uncertain(self):
         document = interrupted()
         self.comments(document)[-1]["createdAt"] = document["history"]["timeline"][1]["created_at"]

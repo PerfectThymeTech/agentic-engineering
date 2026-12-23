@@ -1129,7 +1129,10 @@ def read(snapshot: Snapshot, key: tuple[int, str, str, str], receipts: list[dict
     receipt_states: dict[tuple[int, int], set[str]] = {}
     for r in receipts:
         receipt_states.setdefault((r["run"], r["attempt"]), set()).add(json.dumps(r, sort_keys=True))
-    if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT) for r in receipts)
+    # A reply receipt naming a reply its readback did not confirm contradicts itself, whatever it names; a
+    # resolution receipt's reply is the one it followed, never this reading's evidence.
+    if (any(r["readback"] == "lost" or (r["outcome"] == "success" and r["readback"] == ABSENT)
+            or (kind == "reply" and "reply" in r and r["readback"] != CONFIRMED) for r in receipts)
             or any(len(states) > 1 for states in receipt_states.values())):
         return effect(UNCERTAIN, "readback", seen=count)
     if kind == "resolution" and any(r["outcome"] != "success" and (r["run"], r["attempt"]) in transitions
