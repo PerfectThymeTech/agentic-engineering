@@ -2,7 +2,7 @@
 feature: 278-timeline-omission-check
 gate: analyze
 round: 6
-status: open
+status: answered
 presentation_id: P278f
 ---
 
@@ -46,61 +46,22 @@ Implementation approval is asked separately after a clean pass.
 
 ## Ready
 
-## Q16: Delivery size
-
-**Question:** How should this feature be delivered now that `tasks.md` has
-more story phases than the review-size limit? (SIZE, MEDIUM)
-
-Why it matters: the size advisory asks for a delivery choice whenever a
-limit is exceeded; the choice sets whether T015–T020 stay in this pull
-request.
-
-| Measurement | Value | Limit | Exceeded |
-| --- | --- | --- | --- |
-| Tasks | 20 (14 done, 6 open) | 40 | no |
-| Story phases | 5 | 4 | **yes** |
-| Largest phase | 5 tasks | 15 | no |
-
-Story phases: [Phase 2](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L33) (US1),
-[Phase 3](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L74) (US2), [Phase 4](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L126) (US3),
-[Phase 6](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L162) (US2), [Phase 7](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L199) (US3).
-Largest phase: [Phase 3](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L74), 5 tasks.
-
-**Recommended:** Option B: no slice can merge on its own. Each slice edits
-`tooling/ci/timeline_omission.py` and its tests, the proposal below is
-strictly sequential (S1 → S2 → S3, no parallel group), and 14 of 20 tasks are
-already implemented in this pull request. Keeping one pull request with the
-existing checkpoints (one phase per implement session, one commit per task)
-holds each review step to at most three tasks.
-
-| Option | Description |
-| --- | --- |
-| A | Split |
-| B | Keep one PR with #176 checkpoints |
-| C | Trim scope |
-
-**Split proposal** (validated with `size.py check-proposal`: every criterion
-has one owner and an integration check; groups `[S1]`, `[S2]`, `[S3]` run in
-sequence). Parent: #278,
-[spec at `c150dc5`](https://github.com/PerfectThymeTech/agentic-engineering/blob/c150dc55c8f8afc11aa1f4d290d9cb1fb04e3429/specs/278-timeline-omission-check/spec.md), requirements FR-001–FR-018, shared decisions
-Q1–Q15.
-
-| Group | Issue | Scope | Requirements | Owned criteria → expected result | Depends on | Integration check |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | S1: Offline comparison and bounded read-only reader | T001–T014 as implemented (design revision 1) | FR-001–FR-006, FR-011–FR-015, FR-018 | US1/AC1–AC7 → offline examples give the expected classification or stop; US2/AC1 → identical simulated passes classify; US2/AC2 → each broken authorization rule stops before history reads; US2/AC5 → a second attempt stops | none | US1/AC1–AC7, US2/AC1, US2/AC2, US2/AC5: the feature unit tests pass offline |
-| 2 | S2: Reader design revision 2 | T015–T017: repeated page digests, reserve before and after each request, head₀–head₄ | FR-007, FR-008, FR-009 | US2/AC3 → a differing head sample stops with `head_changed`; US2/AC4 → a reached limit stops before classification; US2/AC6 → a repeated nonempty page stops with `repeated_page`; US2/AC7 → a response below the reserve stops | S1 | US2/AC1, AC3, AC4, AC6, AC7: reader tests pass with the fake transport |
-| 3 | S3: Hosted-run blocker and revised documentation | T018–T020 | FR-010, FR-016, FR-017 | US2/AC8 → the docs state the run is blocked and not dispatched; US3/AC1 → no outcome changes a gate, label, lock or hold; US3/AC2 → the docs say what an ordered omission doesn't decide | S2 | US2/AC8, US3/AC1, US3/AC2: the suite passes and the workflow diff from `e6a4d41` is empty |
-
-Depends on: none. Covers: [tasks.md](https://github.com/PerfectThymeTech/agentic-engineering/blob/799b3ae1e1bff56869de367cfe01a08b3e693654/specs/278-timeline-omission-check/tasks.md#L162); finding SIZE
-(MEDIUM, pass 4). Scope, premises and consequences: delivery of #278 in
-#282; exceeded `story_phases`; the split slices are sequential and share one
-module. Choosing a delivery option doesn't approve implementation.
+None.
 
 ## Blocked
 
 None.
 
 ## Settled
+
+- Q16 (delivery size): **B**, keep one PR with #176 checkpoints: bounded
+  sessions, one `tasks.md` phase per implement session and one commit and push
+  per task. Answered by @marvinbuss
+  ([reply](https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544))
+  to P278f at `799b3ae`. Covers: finding SIZE (MEDIUM, pass 4). The
+  presented question and split proposal are frozen at
+  [`64d1e67`](https://github.com/PerfectThymeTech/agentic-engineering/blob/64d1e674a5e8ddf1cb4789f9bab4fec4db2f2f89/specs/278-timeline-omission-check/questions.md).
+  Not a size reduction, a risk acceptance or implementation approval.
 
 - P278e (analyze round 5) is frozen at
   [`b255e40`](https://github.com/PerfectThymeTech/agentic-engineering/blob/b255e40b4ddbb74b2b8f95b02a39be9d3972be55/specs/278-timeline-omission-check/questions.md),

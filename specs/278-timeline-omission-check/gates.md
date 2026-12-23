@@ -1,7 +1,7 @@
 ---
 feature: 278-timeline-omission-check
 issue: 278
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 4
 plan: done
@@ -102,3 +102,5 @@ on the human's behalf.
 - 2026-12-23 — analyze round 5 reply: P278e Q14: A, Q15: A by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7995586218), presented at c150dc5; decisions.py: both settled, no reply issues; scan pass 3 (T1, I1) fully dispositioned
 - 2026-12-23 — analyze pass 3 remediation: Q14 A split Phase 6 into Phase 6: User Story 2 (T015-T017), Phase 7: User Story 3 (T018-T019) and Phase 8: Polish (T020), task IDs, wording and dependencies unchanged; Q15 A Phase 6/7 goals record the FR-010 blocker instead of the trusted entry point, Implementation Strategy says the hosted run is blocked and names Phases 6-8, contracts/authorization.md opens with the block
 - 2026-12-23 — analyze pass 4: 1 finding(s) posted as questions (P278f, round 6: Q16 SIZE, story_phases 5 > 4 after the Q14 split; split proposal S1-S3 validated, sequential) at design 799b3ae
+- 2026-12-23 — analyze round 6 reply: P278f Q16: B by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/282#issuecomment-7996228544), presented at 799b3ae (https://github.com/PerfectThymeTech/agentic-engineering/blob/64d1e674a5e8ddf1cb4789f9bab4fec4db2f2f89/specs/278-timeline-omission-check/questions.md); decisions.py: settled, no reply issues; scan pass 4 (SIZE) fully dispositioned
+- 2026-12-23 — SIZE keep: one PR with #176 checkpoints (bounded sessions, one tasks.md phase per implement session, one commit and push per task); not a size reduction, a risk acceptance or implementation approval
