@@ -2,7 +2,7 @@
 feature: 278-timeline-omission-check
 issue: 278
 awaiting: agent
-clarify: pending
+clarify: in-progress
 clarify_rounds: 0
 plan: pending
 tasks: pending
@@ -42,3 +42,5 @@ on the human's behalf.
 <!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
 
 ## History
+
+- 2026-12-23 — clarify started: run status and single-use defaults recorded as assumptions before the first scan

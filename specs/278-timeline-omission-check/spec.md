@@ -281,4 +281,9 @@ outcome. They can say what each outcome leaves undecided.
 - Two matching passes show that the evidence was stable during one run. They
   don't show that the omission is reproducible.
 - The result appears only in the run's own output. No file is published.
+- A run that reports a classification ends as successful, whichever
+  classification it is. A run that stops ends as failed. Neither status feeds a
+  gate.
+- Single use covers every outcome: a run that stops has used its authorization,
+  and another run needs a new one.
 - Decisions made for #257 are context here, not answers for this feature.
