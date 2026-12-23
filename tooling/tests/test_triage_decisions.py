@@ -2240,3 +2240,211 @@ class LinkLineTest(unittest.TestCase):
                      f"See {PR_URL}#discussion_r905 and Decision E901 later", ""):
             with self.subTest(body):
                 self.assertIsNone(self.links(body))
+
+
+OWNER = {"__typename": "User", "login": "owner"}
+FIX = "Applied in abc1234.\nEvidence: passed at `abc1234def56`: unit tests"
+
+
+def note(number, body, second, author=BOT, edited=None):
+    return {"databaseId": number, "url": f"{PR_URL}#discussion_r{number}", "body": body, "author": author,
+            "createdAt": at(second), "lastEditedAt": edited and at(edited), "isMinimized": False}
+
+
+def outcome(number, body, second, edited=None):
+    return note(number, body + FOOTER, second, edited=edited)
+
+
+def escalate(number, second, extra=""):
+    return outcome(number, "🙋 **Escalated:** Choose.\n**Recommended:** apply\n**Evidence:** line 4" + extra, second)
+
+
+def decide(number, text, second, login="owner", edited=None):
+    return note(number, text, second, {"__typename": "User", "login": login}, edited)
+
+
+def finding(root, *replies, resolved=False, edited=None):
+    copilot = {"__typename": "Bot", "login": "copilot-pull-request-reviewer"}
+    return {"id": f"PRRT_{root}", "isResolved": resolved, "isOutdated": False, "path": "example.py",
+            "comments": [note(root, "Null check missing", 1, copilot, edited), *replies]}
+
+
+def linked(root, number):
+    return choices.recheck_line(root, f"{PR_URL}#discussion_r{number}")
+
+
+def grouped_decision(number, action="apply", second=3, login="owner"):
+    return sweep.Decision("grouped", f"{PR_URL}#issuecomment-{number}", action, login, at(second))
+
+
+class FindingStateTest(unittest.TestCase):
+    """The direct decision rule's synthetic matrix (specs/283-direct-review-decisions/contracts/decision-rule.md).
+    Each case compares the exact (E<root>, state, reason, decision URL) set, never totals."""
+
+    def setUp(self):
+        self.decides = lambda login: login in ("owner", "writer")
+
+    def observed(self, threads, grouped=None):
+        found = set()
+        for item in threads:
+            state = sweep.finding_state(item, self.decides, grouped)
+            found.add((state.entry, state.state, state.reason, state.decision.url if state.decision else None))
+        return found
+
+    def r(self, number):
+        return f"{PR_URL}#discussion_r{number}"
+
+    def test_two_decisions_on_different_threads(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                           outcome(4, f"{FIX}\n{linked(1, 3)}", 5)),
+                   finding(11, escalate(12, 2), decide(13, "triage: reject -- not needed", 4))]
+        self.assertEqual(self.observed(threads), {("E1", "handled", "", None),
+                                                  ("E11", "follow", "", self.r(13))})
+
+    def test_a_response_during_triage_stays_pending(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                           decide(4, "triage: reject -- not needed", 4), outcome(5, f"{FIX}\n{linked(1, 3)}", 5))]
+        self.assertEqual(self.observed(threads), {("E1", "follow", "", self.r(4))})
+
+    def test_a_stale_decision_needs_a_human(self):
+        root_edited = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), edited=4)
+        escalation = escalate(12, 2)
+        escalation["lastEditedAt"] = at(4)
+        escalation_edited = finding(11, escalation, decide(13, "triage: apply", 3))
+        before = finding(21, escalate(22, 3), decide(23, "triage: apply", 4), edited=2)
+        self.assertEqual(self.observed([root_edited, escalation_edited, before]),
+                         {("E1", "human", "stale", None), ("E11", "human", "stale", None),
+                          ("E21", "follow", "", self.r(23))})
+
+    def test_a_decision_edited_after_its_outcome_needs_a_fresh_decision(self):
+        after = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, edited=6),
+                        outcome(4, f"{FIX}\n{linked(1, 3)}", 5))
+        before = finding(11, escalate(12, 2), decide(13, "triage: apply", 3, edited=4),
+                         outcome(14, f"{FIX}\n{linked(11, 13)}", 5))
+        self.assertEqual(self.observed([after, before]), {("E1", "human", "edited", None),
+                                                          ("E11", "handled", "", None)})
+
+    def test_only_authorized_people_decide(self):
+        stranger = finding(1, escalate(2, 2), decide(3, "triage: apply", 3, login="stranger"))
+        bot = finding(11, escalate(12, 2), note(13, "triage: apply", 3, {"__typename": "Bot", "login": "owner"}))
+        minimized = decide(23, "triage: apply", 3)
+        minimized["isMinimized"] = True
+        hidden = finding(21, escalate(22, 2), minimized)
+        self.assertEqual(self.observed([stranger, bot, hidden]),
+                         {("E1", "human", "escalated", None), ("E11", "human", "escalated", None),
+                          ("E21", "human", "escalated", None)})
+
+    def test_a_link_to_another_pr_is_never_evidence(self):
+        other = "https://github.com/octo/repo/pull/15#discussion_r3"
+        wrong_link = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                             outcome(4, f"{FIX}\nDecision E1: [decision]({other})", 5))
+        wrong_group = finding(11, escalate(12, 2))
+        grouped = {"E11": [sweep.Decision("grouped", "https://github.com/octo/repo/pull/15#issuecomment-4400",
+                                          "apply", "owner", at(3))]}
+        self.assertEqual(self.observed([wrong_link, wrong_group], grouped),
+                         {("E1", "human", "conflict", None), ("E11", "human", "escalated", None)})
+
+    def test_superseded_and_reopened_findings(self):
+        superseded = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                             outcome(4, f"{FIX}\n{linked(1, 3)}", 4), decide(5, "triage: reject -- revert", 5))
+        reopened = finding(11, escalate(12, 2), decide(13, "triage: apply", 3),
+                           outcome(14, f"{FIX}\n{linked(11, 13)}", 4),
+                           escalate(15, 5, "\n" + choices.none_line(11)))
+        self.assertEqual(self.observed([superseded, reopened]),
+                         {("E1", "follow", "", self.r(5)), ("E11", "human", "escalated", None)})
+
+    def test_thread_resolution_is_never_a_decision_or_a_receipt(self):
+        escalated = finding(1, escalate(2, 2), resolved=True)
+        reject = finding(11, escalate(12, 2), decide(13, "triage: reject -- not needed", 3), resolved=True)
+        untouched = finding(21, resolved=True)
+        self.assertEqual(self.observed([escalated, reject, untouched]),
+                         {("E1", "human", "escalated", None), ("E11", "follow", "", self.r(13)),
+                          ("E21", "handled", "", None)})
+
+    def test_untriaged_open_finding_needs_triage(self):
+        self.assertEqual(self.observed([finding(1)]), {("E1", "follow", "", None)})
+
+    def test_instructions_need_a_fix_or_a_reasoned_rejection(self):
+        acknowledged = finding(1, escalate(2, 2), decide(3, "triage: rename the helper", 3),
+                               outcome(4, f"Done.\n{linked(1, 3)}", 4))
+        fixed = finding(11, escalate(12, 2), decide(13, "triage: rename the helper", 3),
+                        outcome(14, f"{FIX}\n{linked(11, 13)}", 4))
+        declined = finding(21, escalate(22, 2), decide(23, "triage: rename the helper", 3),
+                           outcome(24, f"Not applied: the name is public API.\n{linked(21, 23)}", 4))
+        self.assertEqual(self.observed([acknowledged, fixed, declined]),
+                         {("E1", "human", "unproven", None), ("E11", "handled", "", None),
+                          ("E21", "handled", "", None)})
+
+    def test_an_apply_request_is_not_proof_of_a_fix(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                           outcome(4, f"Applied in abc1234.\n{linked(1, 3)}", 4)),
+                   finding(11, escalate(12, 2), decide(13, "triage: reject -- no", 3),
+                           outcome(14, f"{FIX}\n{linked(11, 13)}", 4))]
+        self.assertEqual(self.observed(threads), {("E1", "human", "unproven", None),
+                                                  ("E11", "human", "unproven", None)})
+
+    def test_grouped_partial_completion(self):
+        source = choices.Response(4400, "owner", at(3), "apply", ("E1", "E11"), "1a2b3c4d5e6f", "")
+        audit = {key: choices.audit_line(PR_URL, key, source) for key in ("E1", "E11")}
+        done = finding(1, escalate(2, 2), outcome(4, f"{FIX}\n{audit['E1']}", 4))
+        handoff = finding(11, escalate(12, 2),
+                          outcome(14, blocked(11, "issuecomment-4400") + "\n" + audit["E11"], 4))
+        waiting = finding(21, escalate(22, 2))
+        decision = grouped_decision(4400)
+        grouped = {"E1": [decision], "E11": [decision]}
+        self.assertEqual(self.observed([done, handoff, waiting], grouped),
+                         {("E1", "handled", "", None), ("E11", "human", "handoff", None),
+                          ("E21", "human", "escalated", None)})
+
+    def test_repeat_delivery_changes_nothing(self):
+        receipt = f"{FIX}\n{linked(1, 3)}"
+        once = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4))
+        twice = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, receipt, 4),
+                        outcome(5, receipt, 5))
+        self.assertEqual(self.observed([once]), self.observed([twice]))
+        self.assertEqual(sweep.finding_state(twice, self.decides).receipt["databaseId"], 5)
+
+    def test_unlinked_replies_after_a_decision(self):
+        new_format = finding(1, escalate(2, 2), decide(3, "triage: apply", 3),
+                             outcome(4, f"{FIX}\n{choices.none_line(1)}", 4))
+        legacy = finding(11, escalate(12, 2), decide(13, "triage: apply", 3), outcome(14, FIX, 4))
+        legacy_linked = finding(21, escalate(22, 2), decide(23, "triage: apply", 3),
+                                outcome(24, f"{FIX}\n{linked(21, 23)}", 4))
+        self.assertEqual(self.observed([new_format, legacy, legacy_linked]),
+                         {("E1", "follow", "", self.r(3)), ("E11", "human", "legacy", None),
+                          ("E21", "handled", "", None)})
+
+    def test_questions_return_to_whoever_waited(self):
+        answer = f"💬 **Explained** ([question]({self.r(3)})): because"
+        escalated = finding(1, escalate(2, 2), decide(3, "triage: explain why", 3), outcome(4, answer, 4))
+        answer = f"💬 **Explained** ([question]({self.r(13)})): because"
+        plain = finding(11, decide(13, "triage: explain why", 3), outcome(14, answer, 4))
+        waiting = finding(21, escalate(22, 2), decide(23, "triage: explain why", 3))
+        self.assertEqual(self.observed([escalated, plain, waiting]),
+                         {("E1", "human", "escalated", None), ("E11", "handled", "", None),
+                          ("E21", "follow", "", self.r(23))})
+
+    def test_inline_handoff_waits_on_a_person(self):
+        threads = [finding(11, escalate(12, 2), decide(77, "triage: apply", 3), outcome(14, blocked(11), 4))]
+        self.assertEqual(self.observed(threads), {("E11", "human", "handoff", None)})
+
+    def test_a_same_second_tie_across_feeds_asks_again(self):
+        threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3))]
+        self.assertEqual(self.observed(threads, {"E1": [grouped_decision(4400, "reject", 3)]}),
+                         {("E1", "human", "conflict", None)})
+        self.assertEqual(self.observed(threads, {"E1": [grouped_decision(4400, "reject", 4)]}),
+                         {("E1", "follow", "", f"{PR_URL}#issuecomment-4400")})
+
+    def test_an_incomplete_read_stops(self):
+        no_author = decide(3, "triage: apply", 3)
+        no_author["author"] = None
+        anonymous = outcome(4, FIX, 4)
+        anonymous["author"] = {}
+        no_url = finding(1)
+        del no_url["comments"][0]["url"]
+        for name, item in {"decision author": finding(1, escalate(2, 2), no_author),
+                           "triage author": finding(1, anonymous), "root URL": no_url,
+                           "no comments": dict(finding(1), comments=[]),
+                           "resolution": dict(finding(1), isResolved=None)}.items():
+            with self.subTest(name), self.assertRaises(sweep.HistoryIncomplete):
+                sweep.finding_state(item, self.decides)

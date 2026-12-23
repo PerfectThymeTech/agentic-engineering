@@ -92,7 +92,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from contextlib import contextmanager
 from functools import cache
-from typing import Callable, Iterator
+from typing import Callable, Iterator, NamedTuple
 from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -525,6 +525,150 @@ def pending_decision(threads: list[dict], timeline: list[dict], decides: Callabl
         if newest and (newest.get("createdAt") or "") > found[0]:
             found = (newest.get("createdAt") or "", _login(newest.get("author")))
     return found
+
+
+# --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md) ---
+
+PR_URL = re.compile(r"https://[^#\s]+/pull/[1-9][0-9]*")
+
+
+class Decision(NamedTuple):
+    """A person's decision on one finding: an inline `triage:` reply or a verified grouped command."""
+    kind: str  # inline | grouped
+    url: str
+    action: str  # inline: apply, reject, explain, instructions; grouped: apply, resolve, reject
+    login: str
+    created: str
+    edited: str = ""
+
+
+class FindingState(NamedTuple):
+    """One finding's state. Only the field for the state is set (data model, Finding state)."""
+    entry: str
+    state: str  # human | follow | handled
+    reason: str = ""
+    decision: Decision | None = None
+    receipt: dict | None = None
+
+
+def _evidence(body: str, action: str) -> bool:
+    """Whether a linked reply carries the outcome evidence its decision's action requires."""
+    if action in ("apply", "resolve"):
+        return triage_decisions.completed(body, action)
+    if action == "reject":
+        return triage_decisions.completed(body, "reject")
+    if action == "instructions":
+        return triage_decisions.completed(body, "apply") or triage_decisions.completed(body, "reject")
+    return False
+
+
+def finding_state(thread: dict, decides: Callable[[str], bool],
+                  grouped: dict[str, list[Decision]] | None = None) -> FindingState:
+    """The one rule every reader uses. It reads no labels and no lock times. `grouped` maps `E<root>` to the
+    grouped commands the caller verified (authority, original response, this PR). A thread resolution, a
+    label, a marker or an index entry is never a decision or a receipt."""
+    comments = thread.get("comments")
+    if not isinstance(comments, list) or not comments or not isinstance(thread.get("isResolved"), bool):
+        raise HistoryIncomplete("missing review comments")
+    root = comments[0]
+    url = root.get("url") if isinstance(root.get("url"), str) else ""
+    pr_url = url.split("#", 1)[0]
+    if type(root.get("databaseId")) is not int or not PR_URL.fullmatch(pr_url):
+        raise HistoryIncomplete("invalid review comment")
+    if any(not isinstance(c.get("body"), str) or not isinstance(c.get("createdAt"), str) or not c["createdAt"]
+           for c in comments):
+        raise HistoryIncomplete("invalid review comment")
+    entry = f"E{root['databaseId']}"
+
+    # 1. Trust: is_triage_reply raises when a footer's author is unknown.
+    replies = [(i, c) for i, c in enumerate(comments) if i > 0 and is_triage_reply(c)]
+    trusted = [(i, c) for i, c in replies if not c.get("lastEditedAt") and not c.get("isMinimized")]
+
+    # 2. D: the newest valid decision, inline or grouped. Pages are chronological: ties go to the later one.
+    inline = []
+    for i, c in enumerate(comments):
+        if i == 0 or c.get("isMinimized") or not DECISION.search(c["body"]):
+            continue
+        author = c.get("author") or {}
+        if not author.get("__typename") or not _login(author):
+            raise HistoryIncomplete("missing decision author")
+        if author["__typename"] != "User" or not decides(_login(author)):
+            continue
+        if not isinstance(c.get("url"), str) or not c["url"].startswith(pr_url + "#discussion_r"):
+            raise HistoryIncomplete("invalid review comment")
+        inline.append((i, Decision("inline", c["url"], _kind(c), _login(author), c["createdAt"],
+                                   c.get("lastEditedAt") or "")))
+    groups = sorted((d for d in (grouped or {}).get(entry, ()) if d.kind == "grouped"
+                     and re.fullmatch(re.escape(pr_url) + r"#issuecomment-[0-9]+", d.url) and decides(d.login)),
+                    key=lambda d: (d.created, int(d.url.rsplit("-", 1)[1])))
+    newest_inline = inline[-1] if inline else None
+    newest_group = groups[-1] if groups else None
+    if newest_inline and newest_group and newest_inline[1].created == newest_group.created:
+        # Two feeds can't order comments within one second: ask for a fresh decision.
+        return FindingState(entry, "human", "conflict")
+    escalations = [i for i, c in replies if ESCALATION.match(c["body"])]
+
+    def links(c: dict) -> triage_decisions.Links | None:
+        found = triage_decisions.linked_decisions(c["body"], pr_url)
+        if found and found.entry not in ("", entry):
+            return found._replace(conflict=True)
+        return found
+
+    if newest_group and (not newest_inline or newest_group.created > newest_inline[1].created):
+        decision, position = newest_group, None
+    elif newest_inline:
+        position, decision = newest_inline
+    else:
+        if any((found := links(c)) and found.conflict for _, c in trusted):
+            return FindingState(entry, "human", "conflict")
+        if replies and escalations and escalations[-1] == replies[-1][0]:
+            return FindingState(entry, "human", "escalated")
+        if not replies and not thread["isResolved"]:
+            return FindingState(entry, "follow")
+        return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
+
+    def after(i: int, c: dict) -> bool:
+        return i > position if position is not None else c["createdAt"] >= decision.created
+
+    # 3. A finding or escalation edited after D makes D stale.
+    edits = [root.get("lastEditedAt") or ""]
+    if escalations:
+        edits.append(comments[escalations[-1]].get("lastEditedAt") or "")
+    if any(edit > decision.created for edit in edits):
+        return FindingState(entry, "human", "stale")
+    later = [(i, c, links(c)) for i, c in trusted if after(i, c)]
+    if any(found and found.conflict for _, _, found in later):
+        return FindingState(entry, "human", "conflict")
+
+    # 4. L: the latest trusted reply after D that links exactly D.
+    linking = [(i, c) for i, c, found in later if found and found.decisions == {decision.url}]
+    if linking and decision.edited and decision.edited > linking[0][1]["createdAt"]:
+        return FindingState(entry, "human", "edited")
+    # 5. Without L, a legacy reply can't be tied to D; a new-format reply names something else (Q4).
+    if not linking:
+        if any(found is None for _, _, found in later):
+            return FindingState(entry, "human", "legacy")
+        return FindingState(entry, "follow", decision=decision)
+    at, receipt = linking[-1]
+    # 6. A newer escalation is a new occurrence of the finding.
+    if any(i > at for i in escalations):
+        return FindingState(entry, "human", "escalated")
+    # 7. A handoff or escalation waits on a person.
+    if ESCALATION.match(receipt["body"]):
+        blocked = triage_decisions.handoff(receipt)
+        if blocked and blocked.entry == entry and blocked.source == decision.url:
+            return FindingState(entry, "human", "handoff")
+        return FindingState(entry, "human", "escalated")
+    # 8. An answered question returns to whoever waited on it.
+    if decision.action == "explain" and triage_decisions.EXPLAINED.match(receipt["body"]):
+        if any(i < position if position is not None else comments[i]["createdAt"] < decision.created
+               for i in escalations):
+            return FindingState(entry, "human", "escalated")
+        return FindingState(entry, "handled", receipt=receipt)
+    # 9. A request is never proof: the reply carries the evidence D's action requires.
+    if _evidence(receipt["body"], decision.action):
+        return FindingState(entry, "handled", receipt=receipt)
+    return FindingState(entry, "human", "unproven")
 
 
 def _runs_for(runs: list[dict], number: int) -> list[dict]:
