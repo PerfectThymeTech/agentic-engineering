@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 7
 converge_gap_passes: 3
@@ -183,3 +183,5 @@ on the human's behalf.
 - 2026-12-23 — awaiting human: implementation approval P228e Q8 for design 48ff83d
 - 2026-12-23 — approved for implementation by @marvinbuss (https://github.com/PerfectThymeTech/agentic-engineering/pull/251#issuecomment-7994903135) for design revision 48ff83d (Q8, P228e); covers T014 only, no provider, live probe, activation or merge
 - 2026-12-23 — implement session: T014–T014 (Phase 8: Base integrations)
+- 2026-12-23 — T014 done: check_advance verifies each historical base integration against merged_tree of its parents; extra content stops (Reconcile a base integration that differs from its clean merge), conflicted parents stop for maintainer reconciliation; history() keeps earlier confirmed tasks and credits nothing from the merge onward. Regression test_base_integration_requires_its_exact_clean_merge: 6 failures before the fix, test_ordinary 86 OK after, full suite 1515 with only the 2 CI-only supply-chain prerequisites failing locally; source and installed ordinary.py byte-identical (specify 1.4.7 extension add --dev)
+- 2026-12-23 — implementation complete

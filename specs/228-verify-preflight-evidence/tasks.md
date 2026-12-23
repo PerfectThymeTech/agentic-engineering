@@ -163,7 +163,7 @@ in isolated fixtures. None changes the single-writer rule.
 
 ## Phase 8: Base integrations
 
-- [ ] T014 In `tooling/tests/test_ordinary.py` and `ordinary.py` verify each historical base integration against its exact clean merge per FR-005 and [D1](spec.md#session-2026-12-23).
+- [X] T014 In `tooling/tests/test_ordinary.py` and `ordinary.py` verify each historical base integration against its exact clean merge per FR-005 and [D1](spec.md#session-2026-12-23).
   Write the failing regressions first, with a merge after a confirmed
   task: a clean merge, the same parents with an extra change, and a
   hand-resolved conflict. Expect `consistent` with the task confirmed for

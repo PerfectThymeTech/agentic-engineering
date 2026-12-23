@@ -662,6 +662,68 @@ class OrdinaryResumeTest(unittest.TestCase):
             sha=self.git("commit-tree", "HEAD^{tree}", "-p", later, "-p", introducing, "-m", "test merge"))]
         self.assertEqual(["T001"], json.loads(self.resume(data).stdout)["confirmed"])
 
+    def integrate(self, path, content, resolve=None):
+        """Advance main with one file, then record a base integration on the branch after confirmed T001."""
+        checkout = str(self.work.parent / f"base-{path}")
+        self.git("worktree", "add", "--detach", checkout, "origin/main")
+        (Path(checkout) / path).write_text(content)
+        self.git("-C", checkout, "add", path)
+        self.git("-C", checkout, "commit", "-qm", "later base")
+        self.git("-C", checkout, "push", "origin", "HEAD:refs/heads/main")
+        later = self.git("rev-parse", "origin/main")
+        self.evidence["advertised"]["refs/heads/main"] = self.evidence["action"]["base"]["sha"] = later
+        merged = subprocess.run(["git", "merge", "--no-edit", "origin/main"], cwd=self.work, env=self.env,
+                                capture_output=True, text=True)
+        self.assertEqual(resolve is not None, merged.returncode != 0, merged.stdout)
+        if resolve is not None:
+            (self.work / path).write_text(resolve)
+            self.git("add", path)
+            self.git("commit", "-q", "--no-edit")
+        self.git("push", "origin", "HEAD")
+        head = self.git("rev-parse", "HEAD")
+        self.observe_head(head)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = head
+        return head
+
+    def test_base_integration_requires_its_exact_clean_merge(self):
+        paths = [self.work / CLI] + ([ROOT / CLI] if (ROOT / CLI).exists() else [])
+
+        def check(code, reason=None):
+            for path in paths:
+                with self.subTest(cli=path):
+                    result = self.resume(self.evidence, path)
+                    self.assertEqual(code, result.returncode, result.stderr or result.stdout)
+                    report = json.loads(result.stdout)
+                    # Work confirmed before the integration stays confirmed; nothing from it onward is credited.
+                    self.assertEqual((["T001"], []), (report["confirmed"], report["unproven"]))
+                    if code:
+                        self.assertEqual(("stop", "maintainer", None, reason),
+                                         (report["result"], report["actor"], report["task"], report["reason"]))
+                    else:
+                        self.assertEqual(("consistent", "T002"), (report["result"], report["task"]))
+
+        clean = self.integrate("later.txt", "later\n")
+        check(0)
+        extra = "Reconcile a base integration that differs from its clean merge"
+        (self.work / "unrelated.txt").write_text("never part of either side\n")
+        self.git("add", "unrelated.txt")
+        forged = self.git("commit-tree", self.git("write-tree"), "-p", f"{clean}^1", "-p", f"{clean}^2",
+                          "-m", "integrate main")
+        self.git("reset", "-q", "--hard", forged)
+        self.git("push", "-q", "-f", "origin", "HEAD")
+        self.observe_head(forged)
+        for writer in (self.evidence["session"]["caller"], *self.evidence["session"]["active"]):
+            writer["launch"] = forged
+        check(1, extra)
+        # A later task tick does not make the unverified integration creditable.
+        self.finish_task(2)
+        check(1, extra)
+
+        self.prepare()
+        self.integrate("first.txt", "base result\n", resolve="both results\n")
+        check(1, "Await maintainer reconciliation of the conflicted base integration")
+
     def test_expected_merge_ignores_checkout_configuration_and_writes_nothing(self):
         base = self.evidence["action"]["base"]["sha"]
         ran = self.work.parent / "driver-ran"

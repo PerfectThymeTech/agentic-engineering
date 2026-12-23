@@ -330,6 +330,11 @@ def check_advance(feature, sha, parents, base, changed, reopened=False, added=Fa
     if len(parents) == 2:
         require(not changed and not added and git("merge-base", parents[1], base) == parents[1],
                 "Reconcile a merge outside the observed base history")
+        # Ordinary rules may resolve conflicts, so a conflicted integration is neither accepted nor invalid.
+        expected = merged_tree(parents[0], parents[1])
+        require(expected is not None, "Await maintainer reconciliation of the conflicted base integration")
+        require(git("rev-parse", sha + "^{tree}") == expected,
+                "Reconcile a base integration that differs from its clean merge")
         return
     require(len(parents) == 1, "Reconcile unexpected checkpoint parents")
     paths = git("diff", "--name-only", "--no-renames", "-z", parents[0], sha, "--").split("\0")[:-1]
@@ -384,6 +389,35 @@ def pending_commit(feature, action, states, task):
     return local
 
 
+def credit(report, checkpoint, expected, closed, current, base, partial=False):
+    """Split closed tasks by introducing-commit validation; a partial history credits only its own prefix.
+
+    A partial credit never replaces the stop that ended the history, so it reports nothing it can't prove.
+    """
+    try:
+        transitions = checkpoint["transitions"]
+        require(isinstance(transitions, list)
+                and (len(transitions) >= len(expected) if partial else len(transitions) == len(expected)),
+                "Verify every task transition")
+        proofs = {}
+        for record, wanted in zip(transitions, expected):
+            fields(record, "task commit result" + (" validation" if wanted["result"] == "success" else ""),
+                   "transition")
+            require({key: record[key] for key in wanted} == wanted,
+                    "Verify the tested commit for every task transition")
+            if wanted["result"] == "success":
+                proofs[wanted["task"], wanted["commit"]] = tested(record["validation"], wanted["commit"], base)
+    except (Stop, ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        if partial:
+            return
+        raise
+    # Remote inclusion alone is not a tested completion; it stays reportable as unproven.
+    included = [task for task in current if task in closed]
+    observe(report, "first-parent history to the observed head with introducing-commit validation",
+            confirmed=[task for task in included if proofs[task, closed[task]]],
+            unproven=[task for task in included if not proofs[task, closed[task]]])
+
+
 def history(feature, approval, writer, action, checkpoint, report):
     """Replay only first-parent ticks, never a merge parent's task state."""
     transition = approval["transition"]
@@ -422,7 +456,12 @@ def history(feature, approval, writer, action, checkpoint, report):
         reopened = [key for key in changed if not current[key][1]]
         require(not added or (data.get("converge") == "in-progress" and (reopened or not changed)),
                 "Verify open tasks appended by convergence")
-        check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened), bool(added))
+        try:
+            check_advance(feature, sha, parents, action["base"]["sha"], changed, bool(reopened), bool(added))
+        except Stop:
+            if len(parents) == 2:
+                credit(report, checkpoint, expected, closed, current, action["base"]["sha"], partial=True)
+            raise
         if reopened:
             old = last_ledger.partition("## History")[2]
             new = record.partition("## History")[2]
@@ -447,20 +486,7 @@ def history(feature, approval, writer, action, checkpoint, report):
         previous = current
         earlier = text
         last_ledger = record
-    transitions = checkpoint["transitions"]
-    require(isinstance(transitions, list) and len(transitions) == len(expected), "Verify every task transition")
-    proofs = {}
-    for record, wanted in zip(transitions, expected):
-        fields(record, "task commit result" + (" validation" if wanted["result"] == "success" else ""), "transition")
-        require({key: record[key] for key in wanted} == wanted, "Verify the tested commit for every task transition")
-        if wanted["result"] == "success":
-            proofs[wanted["task"], wanted["commit"]] = tested(record["validation"], wanted["commit"],
-                                                               action["base"]["sha"])
-    # Remote inclusion alone is not a tested completion; it stays reportable as unproven.
-    included = [task for task in current if task in closed]
-    observe(report, "first-parent history to the observed head with introducing-commit validation",
-            confirmed=[task for task in included if proofs[task, closed[task]]],
-            unproven=[task for task in included if not proofs[task, closed[task]]])
+    credit(report, checkpoint, expected, closed, current, action["base"]["sha"])
     required = dict(clarify="passed", plan="done", tasks="done", analyze="passed",
                     awaiting="agent", implement="in-progress")
     require(all(data.get(k) == v for k, v in required.items())
