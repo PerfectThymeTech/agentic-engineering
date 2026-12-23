@@ -409,6 +409,8 @@ def compare_prose(old: Artifact, new: Artifact) -> tuple[Difference, ...]:
 _TASK = re.compile(r"- \[([ xX])\] T([0-9]{3,9}) (\S.*)")
 _TASK_CHECKBOX = re.compile(r"^(\s*[-*] )\[[ xX]\] ")
 _TASK_ID = re.compile(r"^\s*[-*] (T\d+)\b")
+# The gate's task line with its box: only the marker may differ for a tick, never the bullet, ID or text.
+_TASK_TICK = re.compile(r"(\s*[-*] )\[([ xX])\] ((T\d+)\b.*)")
 _PHASE = re.compile(r"## Phase ([1-9][0-9]{0,8}): .+")
 _SOURCE = re.compile(r"(?:FR|SC)-[0-9]{3}")
 _FOLLOWUP = re.compile(rf"(Complete|Correct|Test) ({_SOURCE.pattern}): .+")
@@ -471,7 +473,7 @@ class TaskPlan:
         self.obligations = {}
         self.phase = 0
         _validate_task_ids(self.text, "approved")
-        literal = _literal_lines(self.text)
+        literal = self.literal = _literal_lines(self.text)
         ids = set()
         for i, line in enumerate(self.lines):
             if i in literal:
@@ -520,13 +522,14 @@ class TaskPlan:
         lines = text.split("\n")
         changes = []
         appended = {}
+        literal = self.literal | _literal_lines(text)
         for i, (old, new) in enumerate(zip_longest(self.lines, lines[:len(self.lines)]), 1):
             if old == new:
                 continue
-            task = self.tasks.get(i - 1)
-            updated = _TASK.fullmatch(new) if new else None
-            if task and updated and task.groups()[1:] == updated.groups()[1:]:
-                changes.append(Difference("tasks.md", (i, i), (i, i), f"T{task[2]} completion marker", "task-tick"))
+            task = _TASK_TICK.fullmatch(old) if i - 1 not in literal else None
+            updated = _TASK_TICK.fullmatch(new) if task and new is not None else None
+            if updated and (task[1], task[3]) == (updated[1], updated[3]):
+                changes.append(Difference("tasks.md", (i, i), (i, i), f"{task[4]} completion marker", "task-tick"))
             else:
                 changes.append(Difference("tasks.md", (i, i), (i, i) if new is not None else None,
                                           "Approved task text, order or structure changed", "material"))

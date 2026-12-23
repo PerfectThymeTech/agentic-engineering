@@ -2026,10 +2026,69 @@ class TaskApprovalTest(ApprovalHistory):
         before = "<!-- Task notes -->\n\n" + self.tasks
         self.assertEqual([d.rule for d in self.compare(before + self.section, tasks=before).differences],
                          ["convergence"])
-        for example in ("- [ ] Not a task", "    - [ ] T002 Example", "```\n- [ ] T002 Example\n```",
+        # An indented "    - [ ] T002" line is a real task for gates.py and the gate; see the nested-task test.
+        for example in ("- [ ] Not a task", "```\n- [ ] T002 Example\n```",
                         "<!--\n- [ ] T002 Example\n-->", "## Examples\n\n- [ ] T002 Example"):
             before = self.tasks + "\n" + example
             self.assertNotEqual(self.compare(before.replace("[ ]", "[X]"), tasks=before).decision, "retained")
+
+    def test_gate_recognized_nested_and_star_task_ticks_match_the_gate(self):
+        def gate_ignores(old, new):
+            return sdd_gates._task_blocks(old) == sdd_gates._task_blocks(new)
+
+        for task in ("  - [{}] T002 Nested task", "* [{}] T002 Star task", "  * [{}] T002 Nested star task",
+                     "\t- [{}] T002 Tab-indented task", "    - [{}] T002 Deeper nested task",
+                     "- [{}] T2 Short ID", "- [{}] T002"):
+            for old, new in ((" ", "x"), (" ", "X"), ("x", " "), ("X", " ")):
+                with self.subTest(task=task, old=old, new=new):
+                    before = self.tasks + task.format(old) + "\n"
+                    after = self.tasks + task.format(new) + "\n"
+                    self.assertTrue(gate_ignores(before, after))
+                    result = self.compare(after, tasks=before)
+                    self.assertEqual((result.decision, result.earliest_gate), ("retained", None))
+                    tick, = result.differences
+                    self.assertEqual((tick.rule, tick.old_location, tick.new_location), ("task-tick", (5, 5), (5, 5)))
+                    self.assertEqual(tick.change, task.split("] ")[1].split(" ")[0] + " completion marker")
+                    both = self.compare(after.replace("[ ] T001", "[X] T001"), tasks=before)
+                    self.assertEqual([d.rule for d in both.differences], ["task-tick", "task-tick"])
+                    self.assertEqual(both.decision, "retained")
+
+        before = self.tasks + "  - [ ] T002 Nested task\n* [ ] T003 Star task\n"
+        for changed in (before.replace("  - [ ] T002 Nested", "  - [x] T002 Changed"),
+                        before.replace("  - [ ] T002", "   - [x] T002"), before.replace("  - [ ] T002", "- [x] T002"),
+                        before.replace("  - [ ] T002", "  * [x] T002"), before.replace("* [ ] T003", "- [X] T003"),
+                        before.replace("  - [ ] T002", "  - [x] T004"), before.replace("  - [ ] T002", "  - T002"),
+                        before.replace("* [ ] T003 Star task", "* [X] T003 Star task "),
+                        before.replace("  - [ ] T002 Nested task\n* [ ] T003 Star task",
+                                       "* [X] T003 Star task\n  - [x] T002 Nested task"),
+                        before.replace("  - [ ] T002 Nested task\n", "")):
+            with self.subTest(changed=changed):
+                result = self.compare(changed, tasks=before)
+                self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+                self.assertNotIn("task-tick", [d.rule for d in result.differences if d.old_location == (5, 5)])
+        mixed = before.replace("[ ] T002", "[x] T002").replace("[ ] T003 Star task", "[ ] T003 Star tasks")
+        result = self.compare(mixed, tasks=before)
+        self.assertEqual((result.decision, result.earliest_gate), ("reopened", "analyze"))
+        self.assertEqual([(d.rule, d.old_location) for d in result.differences],
+                         [("task-tick", (5, 5)), ("material", (6, 6))])
+        for duplicate in ("  - [ ] T001 Duplicate nested ID\n", "* [ ] T001 Duplicate star-bullet ID\n"):
+            with self.subTest(duplicate=duplicate):
+                approved = self.tasks + duplicate
+                ticked = self.tasks + duplicate.replace("[ ]", "[x]")
+                self.assertEqual(self.compare(ticked, tasks=approved).decision, "review required")
+        for literal in ("```\n  - [ ] T002 Example\n```", "~~~\n* [ ] T002 Example\n~~~",
+                        "<!--\n  - [ ] T002 Example\n-->", "## Examples\n\n* [ ] T002 Example"):
+            with self.subTest(literal=literal):
+                approved = self.tasks + "\n" + literal + "\n"
+                result = self.compare(approved.replace("[ ] T002", "[X] T002"), tasks=approved)
+                self.assertNotEqual(result.decision, "retained")
+                self.assertNotIn("task-tick", [d.rule for d in result.differences])
+        for nested in ("  - [ ] T002 Nested task\n", "* [ ] T002 Star task\n"):
+            with self.subTest(nested=nested):
+                approved = self.tasks + nested
+                section = self.section.replace("T002", "T003")
+                result = self.compare(approved.replace("[ ] T002", "[x] T002") + section, tasks=approved)
+                self.assertNotEqual(result.decision, "retained")
 
     def test_task_order_structure_continuations_and_identity_are_exact(self):
         second = "- [ ] T002 Show retention\n  Check: Inspect the form; expect a date.\n"
