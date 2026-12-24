@@ -819,8 +819,8 @@ class SddGatesTest(unittest.TestCase):
         reviewed = commit("feature")
         Path("out").mkdir()
         reviews = Path("out/reviews.jsonl")
-        env = {"BASE_SHA": base, "BASE_REF": "main", "IS_DRAFT": "false", "EXEMPT": "false", "PR_BODY": "Closes #7",
-               "UNRESOLVED_THREADS": "0", "TRIAGE_RUNNING": "false", "COPILOT_REVIEWS": str(reviews),
+        env = {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": base, "BASE_REF": "main", "IS_DRAFT": "false", "EXEMPT": "false",
+               "PR_BODY": "Closes #7", "UNRESOLVED_THREADS": "0", "TRIAGE_RUNNING": "false", "COPILOT_REVIEWS": str(reviews),
                "GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": "", "CHANGED_FILES": "", "APPROVAL_HISTORY": ""}
 
         def check(head, *problems, **changes):
