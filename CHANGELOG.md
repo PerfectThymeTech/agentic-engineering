@@ -70,6 +70,9 @@ and how to upgrade a repository created from the template.
 - The spec review no longer repeats a Copilot code review that is already
   requested or done when a pull request becomes ready. If GitHub can't be
   read, it leaves the request to a person (#271).
+- A spec review that requests changes without any inline comment now opens one
+  review thread with its findings, unless they link open threads. Before,
+  `SDD gates` could pass and review triage had nothing to do (#175).
 
 ### Removed
 
