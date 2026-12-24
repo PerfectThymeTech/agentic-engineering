@@ -92,7 +92,6 @@ import subprocess
 import sys
 import time
 from collections import Counter
-from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -250,84 +249,33 @@ def valid_comment_id(value: object) -> bool:
     return type(value) is int and value > 0
 
 
-def visible_index(index: dict) -> bool:
-    """The REST timeline alone doesn't tell us whether the comment is minimized."""
-    import triage_sweep as sweep
-
-    query = """query($id: ID!) { node(id: $id) { ... on IssueComment { isMinimized updatedAt body } } }"""
-    data = json.loads(gh("api", "graphql", "-f", f"query={query}", "-f", f"id={index['node_id']}",
-                         timeout=sweep.remaining_read_time()))
-    node = data["data"]["node"]
-    return bool(node and node["isMinimized"] is False and node["updatedAt"] == index["updated_at"]
-                and node["body"] == index["body"])
-
-
-def grouped_guidance(repo: str, number: int, notified: list[str], threads: list[dict],
-                     timeline: list[dict]) -> tuple[str, set[str], dict[str, str]]:
-    """Return grouped instructions, eligible thread IDs and independently verified thread states."""
+def thread_states(repo: str, number: int, threads: list[dict]) -> dict[str, str]:
+    """Each thread's state for the notice, by the shared rule; "" is undecided. An unread thread has none."""
     import triage_sweep as sweep
 
     states = {}
-    unavailable = "", set(), states
     try:
-        if not notified or len({thread["id"] for thread in threads}) != len(threads):
-            return unavailable
-        pr = sweep.fetch_pr(repo, number)
+        if len({thread["id"] for thread in threads}) != len(threads):
+            return states
+        sweep.verify_review_roots(repo, number, threads)
         decides = sweep.decision_checker(repo)
-        # The code depends on every entry, including threads outside this notification.
-        checked = sweep.with_group_history(repo, number, threads, timeline, decides)
-        # Duplicate indexes prevent constructing a View. Keep lock events for inline status.
-        if len(sweep.triage_decisions.index_comments(timeline)) > 1:
-            timeline = [event for event in timeline if event.get("event") != "commented"]
-        view = sweep.decision_view(repo, pr, checked, decides, timeline)
-        states.update((thread["id"], state) for thread, _, state in view.entries.values())
-        # A decision can finish between the gate count and the notice. Resolution alone isn't a decision.
-        if view.complete:
-            for thread in checked:
-                if thread["id"] not in states and any(
-                        sweep.is_triage_reply(c) and sweep.ESCALATION.match(c.get("body") or "")
-                        for c in thread["comments"][1:]):
-                    states[thread["id"]] = "decision recorded"
-        index = view.index
-        if not index:
-            return unavailable
-        if view.claim or sweep.has_response_attempt(view, timeline, decides):
-            selected = view.choose(timeline, decides)
-            if selected and sweep.original_response(timeline, selected):
-                for key in selected.ids:
-                    states[view.entries[key][0]["id"]] = "submitted"
-            return unavailable
-        if (sweep.precheck(pr) or pr["number"] != number or pr["state"] != "open"
-                or pr["head"]["repo"]["full_name"] != repo
-                or not view.complete or index.get("minimized")
-                or not valid_comment_id(index["id"]) or not index.get("node_id")
-                or any(not valid_comment_id(t["comments"][0]["databaseId"]) for t, _, _ in view.entries.values())
-                or not view.issued or view.render() != index["body"]):
-            return unavailable
-        timestamp = "%Y-%m-%dT%H:%M:%SZ"
-        if datetime.strptime(view.issued, timestamp) < datetime.strptime(index["created_at"], timestamp):
-            return unavailable
-        eligible = set(notified).intersection(view.entries[key][0]["id"] for key in view.selectable)
-        if not eligible or not visible_index(index) or sweep.target_blocker(repo, pr):
-            return unavailable
+        for thread in threads:
+            found = sweep.finding_state(thread, decides)
+            if found.state == "human":
+                state = "handoff" if found.reason == "handoff" else ""
+            elif found.state == "follow":
+                state = "awaiting triage"
+            else:
+                state = "decision recorded" if thread["isResolved"] else "resolution pending"
+            states[thread["id"]] = state
     except (sweep.PermissionUnavailable, *REVIEW_READ_ERRORS):
-        # Malformed data and failed reads cannot establish a current choice.
-        return unavailable
-
-    return (f"Open [Review decisions]({view.url}#issuecomment-{index['id']}). "
-            "Post one new top-level PR comment with `triage:`, one action, 1–30 distinct eligible IDs you choose "
-            "and the current single-use code from the index. `apply` requests a fix; `resolve` verifies a landed fix; "
-            "`reject` requires ` -- reason` after the code, shared by those IDs. "
-            "Use separate inline replies for different rejection reasons.", eligible, states)
+        pass  # Malformed data and failed reads cannot establish a current choice.
+    return states
 
 
-def escalation_reason(repo: str, number: int, notified: list[str], threads: list[dict],
-                      timeline: list[dict] | None) -> str:
+def escalation_reason(repo: str, number: int, notified: list[str], threads: list[dict]) -> str:
     """One waiting reason, in gate order, with links to the original review comments."""
-    if timeline is None:
-        guidance, eligible, states = "", set(), {}
-    else:
-        guidance, eligible, states = grouped_guidance(repo, number, notified, threads, timeline)
+    states = thread_states(repo, number, threads)
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com").rstrip("/")
     by_id = {}
     root_counts = Counter()
@@ -337,14 +285,9 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
         if valid_comment_id(root.get("databaseId")):
             root_counts[root["databaseId"]] += 1
         by_id[key] = (root, thread.get("isResolved")) if key not in by_id else ({}, False)
-    if any(count > 1 for count in root_counts.values()):
-        guidance, eligible = "", set()
 
     count = len(notified)
-    lines = [f"{count} escalated review thread{'s' if count != 1 else ''}."]
-    if guidance:
-        lines[0] += " " + guidance
-    lines.append("")
+    lines = [f"{count} escalated review thread{'s' if count != 1 else ''}.", ""]
     needs_help = False
     for position, key in enumerate(notified, 1):
         root, resolved = by_id.get(key, ({}, False))
@@ -358,21 +301,18 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
 
         state = states.get(key)
         if state == "handoff":
-            action = "blocked fix · **Inline only** — reply `triage: apply` after the fix lands"
+            action = "blocked fix · reply `triage: apply` after the fix lands"
             needs_help = True
         elif state:
-            status = state if state in ("resolution pending", "decision recorded") else "awaiting triage"
-            action = f"{status} · **No reply needed**"
+            action = f"{state} · **No reply needed**"
         else:
-            status = "undecided" if state == "" else "check current status"
+            action = "undecided" if state == "" else "check current status"
             if resolved and state == "":
-                status = "resolved, still undecided"
-            options = "Grouped or inline" if key in eligible else "Inline only"
-            action = f"{status} · **{options}**"
+                action = "resolved, still undecided"
             needs_help = True
         lines.append(f"  - {target} · {login} · {action}")
     if needs_help:
-        lines += ["", "  For undecided threads or a different decision on a blocked fix, reply inline with "
+        lines += ["", "  For undecided threads or a different decision on a blocked fix, reply in each thread with "
                   "`triage: apply`, `triage: reject <reason>` or `triage: <instructions>`. "
                   "Ask `triage: explain <question>` for detail without deciding"]
     return "\n".join(lines)
@@ -576,11 +516,7 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
             number = int(args.number)
             with sweep.read_deadline(ENRICH_SECONDS):
                 reviews = sweep.fetch_threads(repo, number)
-                try:
-                    timeline = sweep.fetch_timeline(repo, number)
-                except REVIEW_READ_ERRORS:
-                    timeline = None  # Keep verified links and authors without guessing decision state.
-                reason = escalation_reason(repo, number, threads, reviews, timeline)
+                reason = escalation_reason(repo, number, threads, reviews)
             enriched = waiting_body(people, [*reasons[:-1], reason], args.label, args.round, threads)
             if len(enriched.encode()) <= COMMENT_LIMIT:
                 body = enriched

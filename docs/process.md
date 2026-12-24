@@ -635,23 +635,13 @@ anywhere else. Two limits remain:
   through their sources in `tooling/speckit/`.
 
 **Answering an escalation.** The 🔔 notice shows the original reviewer
-and status beside each thread link. Only an unblocked person with current
-write access can decide. Neither the notice nor the index counts as a decision.
-
-- **Grouped or inline** — Open **Review decisions** from the notice. Check
-  the current choices and single-use code there, then name only the IDs you
-  want in one new top-level PR comment (examples below). You can also reply
-  in the thread.
-- **Inline only** — Leave this ID out of grouped commands. Follow the
-  thread link instead. For a blocked fix, reply `triage: apply` there
-  after the fix lands.
-- **No reply needed** — Don't repeat a decision that's already recorded
-  or waiting on triage.
-
-If the notice has no index link or the choices have changed, don't wait
-for a refresh or reuse an old code. Check the linked threads (or the PR's
-escalated conversations if you see only a count). To answer an undecided
-thread, reply there with one of these:
+and status beside each thread link. Follow the link and reply in that
+thread; a PR comment decides nothing. Only an unblocked person with current
+write access can decide, and the notice doesn't count as a decision. Leave
+a thread marked **No reply needed** alone: its decision is already recorded
+or waiting on triage. For a blocked fix, reply `triage: apply` after the fix
+lands. If the notice shows only a count, open the PR's escalated
+conversations. Reply with one of these:
 
 ```text
 triage: apply
@@ -675,109 +665,6 @@ count. Triage doesn't read or act on review comments from people outside the
 repository (anyone who isn't an owner, member, or collaborator): it escalates
 a thread such a person started, so a maintainer can reject it or restate the
 change in their own words with `triage: <instructions>`.
-
-**Deciding several escalations on mobile.** Find the **Review decisions**
-comment on the PR. The sweep refreshes it in place whenever it runs,
-separately from the round reports. If it's missing or outdated after a
-round, run **SDD triage sweep** with the PR number.
-code and example when there are choices. Entries waiting on a person come
-before those waiting on triage. Each links to the original thread and shows
-the recommendation, evidence or limitation, decision and next actor.
-The ID stays with that thread even as other entries disappear.
-
-Post **one new top-level PR comment** with one action, 1–30 distinct
-eligible IDs and the current code. If E101, E102 and E103 are eligible,
-the first example requests fixes for just E101 and E102. These are
-alternatives, not three lines to submit together. Replace the example IDs
-and code:
-
-```text
-triage: apply E101 E102 @0123456789ab
-triage: resolve E103 @0123456789ab
-triage: reject E104 E105 @0123456789ab -- the contract excludes this case
-```
-
-`apply` requests a fix. `resolve` asks triage to verify a fix that already
-landed. That round never pushes, not even a ledger edit. Its record is in
-the thread replies and round summary; other work waits for the next batch.
-For `reject`, append ` -- reason` after the code. That reason applies to
-every selected finding. For different reasons, instructions or questions,
-reply in the individual threads instead. Triage records the decision in
-each selected thread with a reply linking back to your original comment.
-
-Don't edit a command, quote it, use a range or write `all`. An invalid ID,
-a new head or changed decision context (even on an unselected entry) invalidates the
-whole selection. If people reply before processing, only the newest
-complete eligible response can win. A tie stops processing; commands are
-never combined. Triage skips a confirmed read-only or blocked author, but
-if it can't check a competing author's permission, it stops and reports
-the lookup error instead of acting on an older command. Retry when access
-data is available. If the code expires, a reply fails to publish or the
-index is incomplete, review what remains and use a fresh code or reply
-inline. Don't replay a consumed command. If a reply landed but the thread
-still says **resolution pending**, inspect the linked evidence before
-resolving it; the sweep won't repeat the fix.
-
-**When a grouped decision stops.** A grouped decision that can't proceed
-reports one line, in the failing step and in the sweep's summary for the
-PR: `Grouped decision <stage>: <code>. Next: <actor>. <action>`. The stage
-is `selection`, `preparation`, `publication` or `recovery`. The code names
-the first check that failed, so later checks didn't run. The line never
-shows logins, comment text or the code. The
-[status contract](../specs/253-recover-grouped-claims/contracts/grouped-status.md)
-lists every code with its next actor and action. In short:
-
-- **Wait** (`waiting`, `lock_held`). A round is running or holds the
-  lock, or the claim is younger than three hours. `waiting` names the
-  recheck time. Don't post the command again.
-- **Decide again** (`selection_*`, `claim_mismatch`, `response_mismatch`,
-  `lock_multiple`, `lock_released`, `original_unverified` at preparation or
-  publication, `checkout_changed`, `threads_changed`). The selection, code,
-  head or threads changed, the response was edited or a newer one arrived,
-  or the claim no longer matches this round. Answer the refreshed index with
-  its new code, or reply inline.
-- **Restore evidence** (`history_incomplete`, `authority_unavailable`,
-  `lock_incomplete`, `lock_disagrees`, `original_unverified` at selection).
-  The review or lock history or the response can't be read. Nothing was
-  claimed or written. Restore access and refresh
-  on a stable head. Selection reads only the live `sdd:review-triage`
-  label, so there `lock_incomplete` means the PR's labels couldn't be read.
-  Preparation, publication and recovery still check the lock sequence
-  (#253); while they can't read it, reply inline or use the reset below.
-- **Check what landed** (`outputs_invalid`). Publication stopped before
-  this check published anything more. Read the round summary and the
-  thread replies, then use the reset below for anything left.
-- **Completed** (`rotation_unproven`). The claimed round published
-  successfully. The claim stays in place and the sweep doesn't touch the
-  index: GitHub can't update a comment only if nobody edited it, so any
-  rewrite could overwrite a person's newer edit. Confirm the round's
-  replies, then delete the **Review decisions** comment; the next sweep
-  posts a fresh one with a new code. A repeated sweep reports the same line
-  and writes nothing. Don't edit the comment instead: an edit restarts the
-  claim's clock, so the line shows `waiting` for three hours and then
-  `run_missing`, though the round's replies are still there. Nothing is
-  written either way; confirm the replies and delete the comment.
-
-The sweep never rewrites a claimed index and never retires a failed claim
-itself. It can't prove which claim a failed round checked, or keep other
-triage rounds and people out while it writes, so automatic recovery is a
-separate proposal
-([#267](https://github.com/PerfectThymeTech/agentic-engineering/issues/267)).
-A run whose kind (grouped or inline) can't be determined reports a
-completed round as `publication_possible` instead once its publisher ran in
-any attempt, even successfully.
-
-**Manual reset.** After the three-hour window, a failed claim stays in
-place and its line names the reset: `reset_required` when nothing else is
-wrong, or the specific reason (`run_missing`, `run_ambiguous`,
-`run_unverifiable`, `lock_missing` or `publication_possible`). The sweep
-can't prove the round published nothing. First check the round's run and
-the threads it lists: a triage reply that links your response, a
-resolution or a pushed commit means part of the work landed. Those
-replies remain the record of what was done; don't repeat them. Then
-delete the **Review decisions** comment. Preparation and publication
-refuse the old claim, and the next sweep posts a fresh index with a new
-code. Decide again from that index or reply inline.
 
 **Reading the evidence.** The round summary separates two views:
 
@@ -807,17 +694,15 @@ counts only if the restored files couldn't affect it. Otherwise, triage
 needs matching remote head evidence or leaves the thread open with what
 to verify on the original branch. A push doesn't inherit a previous pass.
 
-**Finishing a blocked fix.** Open the thread from the notice or follow
-the **handoff** link in the index.
-The original thread names the decision, branch, starting revision, blocker,
-proposed action, verification needed and responsible maintainer. Triage
-posts one handoff per thread, decision and revision; it doesn't start a
-runner, delegate the work or grant itself tools. Land the change on that
-branch, then reply `triage: apply` **in that thread** for a fresh check.
-A push or manual resolution alone doesn't request a recheck. If the
-conversation is already resolved, expand it to reply. Triage cites the
-verified fix there without resolving twice, or explains the remaining
-blocker for the new decision.
+**Finishing a blocked fix.** Open the thread from the notice. The original
+thread names the decision, branch, starting revision, blocker, proposed action,
+verification needed and responsible maintainer. Triage posts one handoff per
+thread, decision and revision; it doesn't start a runner, delegate the work or
+grant itself tools. Land the change on that branch, then reply `triage: apply`
+**in that thread** for a fresh check. A push or manual resolution alone doesn't
+request a recheck. If the conversation is already resolved, expand it to reply.
+Triage cites the verified fix there without resolving twice, or explains the
+remaining blocker for the new decision.
 
 **After each round.** Triage commits its fixes, and the workflow pushes them
 to the PR branch with `GH_AW_AGENT_TOKEN`, after gh-aw has validated the
@@ -861,11 +746,10 @@ Rounds that the triage sweep starts act for the person who requested the
 Copilot review, so they can. The same applies to starting triage after
 a spec-conformance review that nobody started by hand: add `sdd:re-triage`.
 
-**Reply limit.** One round can publish at most 30 thread replies. Triage
-reserves the complete grouped selection first, then takes the oldest human
-requests and fills any remaining slots with other findings. The run summary
-names pending overflow. Add `sdd:re-triage` to process the next batch; the
-limit never splits a grouped decision or starts another round by itself.
+**Reply limit.** One round can publish at most 30 thread replies. Triage takes
+the oldest human requests first and fills any remaining slots with other
+findings. The run summary names pending overflow. Add `sdd:re-triage` to
+process the next batch; the limit never starts another round by itself.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
 workflow holds the `sdd:review-triage` label as a lock and waits for the
@@ -894,26 +778,24 @@ the triage workflow from the pull request's merge commit, so a pull request
 behind `main` runs an older copy, which can miss the reply. If triage doesn't
 start, add `sdd:re-triage`.
 
-For inline replies, an escalated thread counts as decided when the newest `triage:` reply
-from a person with write access after the escalation is a decision, not a
-`triage: explain` question. When replies share a timestamp, the later reply
-in the thread wins. A newer question supersedes an earlier decision
-even if triage already applied or rejected the finding, and answering the
-question doesn't change that. Triage resolves the thread once it carries out
-the decision. Anyone else's **Resolve** doesn't decide the escalation and
-isn't proof that it was carried out: usually, Copilot code review resolved
-its own thread because a re-review found the comment addressed, outdated or
-not (seen on #88). The index marks such an entry as
-`resolved on GitHub, not a decision`. `SDD gates` keeps counting the thread
-as escalated, so the check fails and `sdd:needs-input` stays set, until a
-person decides it inline or through the current index. You don't need to
-unresolve it first: triage carries out a decision in a resolved thread too,
-and answers a `triage: explain`. It replies there without resolving it
-again, and `SDD gates` keeps failing until that linked reply is there
-(#109). That includes `triage: reject <reason>`: the resolution isn't
-evidence, so triage posts a linked `Not applied: <reason>` reply (#283).
-Your decision counts even before triage first replies in a thread: triage
-carries it out instead of deciding itself.
+An escalated thread counts as decided when the newest `triage:` reply from a
+person with write access after the escalation is a decision, not a
+`triage: explain` question. When replies share a timestamp, the later reply in the
+thread wins. A newer question supersedes an earlier decision even if triage
+already applied or rejected the finding, and answering the question doesn't
+change that. Triage resolves the thread once it carries out the decision.
+Anyone else's **Resolve** doesn't decide the escalation and isn't proof that it
+was carried out: usually, Copilot code review resolved its own thread because a
+re-review found the comment addressed, outdated or not (seen on #88).
+`SDD gates` keeps counting the thread as escalated, so the check fails and
+`sdd:needs-input` stays set, until a person decides it in the thread. You don't
+need to unresolve it first: triage carries out a decision in a resolved thread
+too, and answers a `triage: explain`. It replies there without resolving it
+again, and `SDD gates` keeps failing until that linked reply is there (#109).
+That includes `triage: reject <reason>`: the resolution isn't evidence, so
+triage posts a linked `Not applied: <reason>` reply (#283). Your decision
+counts even before triage first replies in a thread: triage carries it out
+instead of deciding itself.
 
 ### How a decision reaches its finding
 
@@ -925,27 +807,22 @@ locked snapshot and publication all call it and agree on each finding
 
 | State | Meaning | Who acts |
 | --- | --- | --- |
-| **Needs a human** | Escalated, handed off, edited after its outcome, legacy, conflicting, or linked without the evidence a decision other than `apply` requires (unproven) | A person decides, inline or in **Review decisions** |
+| **Needs a human** | Escalated, handed off, edited after its outcome, legacy, conflicting, or linked without the evidence a decision other than `apply` requires (unproven) | A person decides, in the thread |
 | **Needs follow-through** | A valid decision that no trusted triage reply has linked with its outcome yet. An `apply` that a reply links without a verified fix stays here with the same decision | Triage (the sweep dispatches it) |
 | **Handled** | A later trusted triage reply links that exact decision and carries the evidence its action requires | Nobody |
 
 A decision is linked, not inferred. Each triage reply that acts on finding
-`E<root>` names the decision it carried out in a link line, such as
-`Decision E<root>: [decision](<pr>#discussion_r<id>)` for an inline reply
-or ``Decision E<root>: <action> by `<login>` ([source](<pr>#issuecomment-<id>))``
-for a grouped command. Publication refuses a reply without a link line, or
-one that links a different decision. The time a round started, thread
-resolution, a marker and an index entry never decide a finding, and a
-request to apply isn't proof of a fix. Publication
-re-reads the decision and head before it writes: a newer, edited or
-superseded decision stays pending, and a repeated delivery finds the
-decision already linked with its outcome and writes nothing. A linked
-`apply` reply without a verified fix isn't an outcome: the same decision
-stays pending, and for an inline decision nobody decides again: a later
-round can still publish the fix. A grouped decision needs a fresh claim
-(see below).
+`E<root>` names the decision it carried out in a link line,
+`Decision E<root>: [decision](<pr>#discussion_r<id>)`. Publication refuses a reply without a link
+line, or one that links a different decision. The time a round started, thread
+resolution and a marker never decide a finding, and a request to apply isn't
+proof of a fix. Publication re-reads the decision and head before it writes: a
+newer, edited or superseded decision stays pending, and a repeated delivery
+finds the decision already linked with its outcome and writes nothing. A linked
+`apply` reply without a verified fix isn't an outcome: the same decision stays
+pending and nobody decides again: a later round can still publish the fix.
 
-**Inline example.** Copilot finds a missing null check in `E901`, and
+**Example.** Copilot finds a missing null check in `E901`, and
 triage escalates it (needs a human). You reply `triage: apply` in the
 thread (needs follow-through). Triage pushes the fix and replies:
 
@@ -957,24 +834,6 @@ Decision E901: [decision](https://github.com/o/r/pull/7#discussion_r905)
 
 E901 is handled. A second reply of yours, posted while the round ran,
 is newer than the one it links, so it stays pending for the next round.
-
-**Grouped example.** The index lists E901 and E902. You post
-`triage: apply E901 E902 @1a2b3c4d5e6f`. Each thread gets its own reply
-with ``Decision E90x: apply by `you` ([source](…#issuecomment-4400))``.
-E901's reply carries fix evidence, so E901 is handled. E902's fix is
-blocked, so its reply escalates with a
-``Handoff E902: [decision](…) on `feat` at `<sha>` `` receipt, and E902
-needs a human again. The two outcomes don't affect each other.
-
-If the round ends before it replies in E902's thread at all, E902 stays
-pending but triage never replays the grouped response, and only its own
-validated claim shows grouped work to the agent. The **Count review
-threads** summary links E902 and asks for a fresh decision, and the gate
-keeps blocking until one is carried out:
-
-```text
-- [E902](https://github.com/o/r/pull/7#discussion_r902) · needs a fresh decision ([grouped response](https://github.com/o/r/pull/7#issuecomment-4400) unfinished): reply `triage: <decision>` in the thread, or name `E902` in **Review decisions**.
-```
 
 **Escalations, invalidated replies and open threads.** An escalated
 finding with no decision clears only when a later trusted triage reply
@@ -992,24 +851,21 @@ thread itself:
 - [E901](https://github.com/o/r/pull/7#discussion_r901) · outcome posted ([reply](https://github.com/o/r/pull/7#discussion_r906)): resolve the thread; triage won't repeat the reply.
 ```
 
-**Legacy example.** `E801` was escalated and answered with
-`triage: apply` before link lines existed, and triage replied without one.
-Only the three existing link lines count as links to an old decision: the
-inline recheck line, the grouped audit line and the handoff receipt. The
-reply's kind, its timing and a resolved thread don't. So E801 stays
-blocking (needs a human, `legacy`). The **Count review threads** step
-summary in `SDD gates` lists it under **Review findings that need a
-person** with a link and one action, and the **Review decisions** index
-shows `legacy decision not linked to its outcome`:
+**Legacy example.** `E801` was escalated and answered with `triage: apply`
+before link lines existed, and triage replied without one. Only two lines count
+as links to an old decision: the link line above and the handoff receipt, both
+naming a reply in the thread. The reply's kind, its timing and a resolved
+thread don't. So E801 stays blocking (needs a human, `legacy`). The **Count
+review threads** step summary in `SDD gates` lists it under **Review findings
+that need a person** with a link and one action:
 
 ```text
-- [E801](https://github.com/o/r/pull/7#discussion_r801) · needs a human (legacy): reply `triage: <decision>` in the thread, or name `E801` in **Review decisions**.
+- [E801](https://github.com/o/r/pull/7#discussion_r801) · needs a human (legacy): reply `triage: <decision>` in the thread.
 ```
 
-Reply `triage: apply` (or another decision) in that thread, or name
-`E801` in a grouped command. The next triage reply links that fresh
-decision, and only E801 changes. Nothing is grandfathered and you don't
-need to replay the PR.
+Reply `triage: apply` (or another decision) in that thread. The next triage
+reply links that fresh decision, and only E801 changes. Nothing is
+grandfathered and you don't need to replay the PR.
 
 **What #283 removed.** Earlier, every reader worked out when each triage
 round started from two histories of the `sdd:review-triage` label and
@@ -1027,15 +883,12 @@ blocked. That inference is gone, with no fallback or switch:
 | The snapshot's rule copy (`locks_q`, `round_start`, boundaries, corroboration) | `.github/workflows/sdd-review-triage.md` | GraphQL label `timelineItems` and the issue timeline |
 
 The live `sdd:review-triage` label stays as the round's lock and is still
-removed during cleanup. Grouped selection checks only that it's absent.
-Preparation, publication and recovery keep the lock-sequence checks of
-[#253](../specs/253-recover-grouped-claims/contracts/lock-sequence.md),
-which never decide a finding. `round_started_since` stays in the sweep to
-avoid dispatching triage twice; it doesn't attribute decisions.
+removed during cleanup. `round_started_since` stays in the sweep to avoid
+dispatching triage twice; it doesn't attribute decisions.
 
 You can still fix findings yourself (comment `@copilot ...` or use **Fix with
 Copilot**). Triage acts on unresolved threads, and on resolved ones only to
-carry out a person's inline or grouped decision or answer a question.
+carry out a person's decision or answer a question.
 
 ### Comparing review history
 
@@ -1331,7 +1184,7 @@ strangers steering an agent ([details](setup.md#public-repositories)):
 | The ledger looks wrong | Ask the agent to fix it with the human answers as evidence, or edit `gates.md` in the PR. The reviewers check it against the recorded answers. |
 | Spec-conformance review didn't run | It runs when a PR leaves draft. Add `sdd:re-review` to run it again, and check the *SDD spec-conformance review* run in the **Actions** tab. |
 | `Review history incomplete`, or gates and triage disagree | [Compare the reads](#comparing-review-history) and open the finding's thread. Restore access and refresh the check on a stable PR head before acting on counts. |
-| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, use **Review decisions** when eligible or expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
+| `SDD gates` counts an escalated thread that I (or Copilot) resolved | Resolving a conversation isn't a decision. If still undecided, expand the thread and reply with `triage: apply`, `triage: reject <reason>`, or `triage: <instructions>`. Triage carries out an apply or instructions there without unresolving it; the thread still blocks until triage acknowledges the decision. |
 | `SDD gates` says *Copilot code review required* | The last completed review doesn't cover the files it names. If no review is running, select 🔄 next to Copilot under **Reviewers**. The triage sweep refreshes the check when a requested review finishes within 10 minutes. After a slower review, a dismissed change request, or with `AGENTIC_WORKFLOWS` off, rerun `SDD gates` yourself. If it says the workflow didn't load the reviews, update the branch from `main`. |
 | `SDD gates` says review threads are unresolved | Answer the escalated threads (`triage: apply` or `triage: reject <reason>`), or ask `triage: explain <question>` first. For threads that triage hasn't handled, add `sdd:re-triage`. |
 | A 🔔 says the pull request runs an older copy of the review automation | Select **Update branch** on the pull request (or merge `main` into it). While a Copilot session works on it, comment `@copilot merge main into this branch` instead, so you don't push under the session. Until then, triage and the spec-conformance review follow the rules from before the change (#63). |

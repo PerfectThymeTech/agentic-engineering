@@ -116,6 +116,12 @@ Upgrading across several releases? Follow every section from your version on.
     and the `sdd-ci-recovery` environment with its secrets.
   - Delete the labels `sdd:hold-ready`, `sdd:ready-tracked` and
     `sdd:ci-tracked`. Nothing reads them anymore.
+- **Decide each escalation in its own thread.** The **Review decisions**
+  comment and its coded bulk replies are gone, and a PR comment no longer
+  starts the sweep. On pull requests that are still open, decide again in
+  the thread each finding that a bulk reply answered, even if the thread is
+  resolved: it blocks the merge until triage carries out the new decision.
+  Delete leftover **Review decisions** comments.
 
 ### 1.5.0 to 1.6.0
 
@@ -145,7 +151,7 @@ the upgrade, run `python3 -I tooling/repo/doctor.py` from your own copy.
   Older status-only PRs get a squash preview, not a rename or new footer.
   Bring in the review triager profile, `sdd-review-triage.md` and its lock.
   Preserve your project commands and allowed hosts, then recompile with
-  gh-aw v1.4.8. The [Review decisions comment](process.md#automated-review-triage)
+  gh-aw v1.4.8. The [Review decisions comment](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/process.md#automated-review-triage)
   lets you handle several escalations at once; inline replies still work.
 - **Refresh Spec Kit and agent rules.** Replace the marked `sdd-agents`
   block as a unit. Bring in the `agentic` extension's PR command and the

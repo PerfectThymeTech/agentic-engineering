@@ -1408,7 +1408,7 @@ class TriageSweepTest(unittest.TestCase):
     @staticmethod
     def waits_for_triage(thread, writers=("requester", "maintainer")):
         """Whether a person's decision in the thread still waits for triage to carry it out."""
-        return triage_sweep.thread_state(thread, lambda login: login in writers).state == "follow"
+        return triage_sweep.finding_state(thread, lambda login: login in writers).state == "follow"
 
     FOOTER = ("<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, "
               "workflow_id: sdd-review-triage, run: https://example.test/run -->")
@@ -1562,7 +1562,7 @@ class TriageSweepTest(unittest.TestCase):
         for first, last in ((reject, apply), (apply, reject)):
             with self.subTest(last=last["body"]):
                 thread = self.resolved_escalation(first, last)
-                self.assertEqual(triage_sweep.thread_state(thread, decides).decision.url, last["url"])
+                self.assertEqual(triage_sweep.finding_state(thread, decides).decision.url, last["url"])
                 self.assertEqual(triage_sweep.review_thread_counts([thread], decides), (1, []))
                 self.assertTrue(self.waits_for_triage(thread))
 
@@ -1592,7 +1592,7 @@ class TriageSweepTest(unittest.TestCase):
         thread = dict(self.thread("copilot-pull-request-reviewer", True, source, handoff), id="T")
         thread["comments"][0]["databaseId"] = 11
         for _ in range(3):
-            self.assertIsNone(triage_sweep.thread_state(thread, lambda _: True).decision)
+            self.assertIsNone(triage_sweep.finding_state(thread, lambda _: True).decision)
             self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True), (1, ["T"]))
             self.assertFalse(self.waits_for_triage(thread))
         again = self.reply("2026-12-05T22:00:00Z", "triage: apply", rid=78)
@@ -1713,12 +1713,10 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
                 patch.object(triage_sweep, "_review_head", return_value=self.HEAD), \
                 patch.object(triage_sweep, "fetch_threads", return_value=threads), \
-                patch.object(triage_sweep, "refresh_index") as refresh_index, \
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
-                patch.object(triage_sweep, "fetch_lock_events", return_value=[]), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
                              else lambda repo, since: listing(dispatched)), \
@@ -1727,24 +1725,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "run_gh", side_effect=run_gh):
             self.assertEqual(triage_sweep.main(), 0)
         self.waited = clock[0]
-        self.index_writes = refresh_index.call_count
         return calls, out.getvalue()
-
-    def test_late_competing_run_leaves_the_grouped_response_available_for_the_next_sweep(self):
-        response = triage_sweep.triage_decisions.Response(
-            401, "maintainer", "2026-12-05T22:00:00Z", "apply", ("E11",), "a" * 12, "")
-        competitor = {"id": 7, "display_title": "SDD review triage: PR #14", "status": "queued",
-                      "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        threads = [self.resolved_escalation()]
-        with patch.object(triage_sweep.triage_decisions.View, "choose", return_value=response), \
-                patch.object(triage_sweep, "original_response", return_value=True):
-            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[competitor]])
-            self.assertEqual((self.index_writes, calls, self.waited), (0, [], 0))
-
-            listed = dict(competitor, id=8, created_at="2099-01-01T00:00:00Z")
-            calls, _ = self.run_reopen([], threads, labels=["sdd:needs-input"], dispatched=[[], [listed]])
-            self.assertEqual((self.index_writes, len(calls)), (1, 1))
-            self.assertIn("decision_id=401", calls[0])
 
     def test_rechecks_live_target_and_active_triage_before_dispatch_or_notice(self):
         timeline = self.timeline()
@@ -1836,10 +1817,7 @@ class TriageSweepTest(unittest.TestCase):
 
     def test_waiting_and_dispatched_runs_never_start_another_wait(self):
         workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
-        starters = json.loads(re.search(r"START_WAITER: \$\{\{ contains\(fromJSON\('(\[[^']*\])'\), github\.event_name\)",
-                                        workflow).group(1))
-        self.assertNotIn("workflow_dispatch", starters)
-        self.assertNotIn("pull_request", starters)
+        self.assertIn("      START_WAITER: ${{ github.event_name == 'workflow_run' }}\n", workflow)
 
     def test_sweep_defers_gates_refresh_if_any_page_has_an_active_run(self):
         failed = {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 1}
@@ -3001,9 +2979,9 @@ esac
                       for i, e in enumerate(labels, 1)]
         return labels, events
 
-    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None, decision_id="", group=None,
-                 *, labels=None, events=None, comment_pages=None, permission="admin", change_head=False,
-                 revision="b" * 40, source=None):
+    def snapshot(self, threads, locks=("2026-12-08T01:00:00Z",), rounds=0, evidence=None,
+                 *, unrelated=None, labels=None, events=None, comment_pages=None, permission="admin", change_head=False,
+                 revision="b" * 40):
         """Runs the thread snapshot step against fake `gh` responses and returns threads.json. The step's
         outputs (GITHUB_OUTPUT) are in self.outputs."""
         labels, events = self.workflow_history(locks, labels, events)
@@ -3025,11 +3003,6 @@ esac
                 self.assertEqual(args[2:4], ["--paginate", "--slurp"])
                 self.snapshot_reads.append("rest")
                 data = [events[i:i + 100] for i in range(0, len(events), 100)] or [[]]
-            elif args[:3] == ["gh", "api", "repos/octo/repo/issues/comments/401"]:
-                data = next(e for e in events if e["id"] == 401)
-            elif "IssueComment" in query:
-                self.assertEqual(fields["id"], "IC_401")
-                data = {"data": {"node": source}}
             elif "id" in fields:
                 data = {"data": {"node": {"comments": comment_pages[fields["id"]][fields["after"]]}}}
             elif "LABELED_EVENT" in query:
@@ -3046,7 +3019,7 @@ esac
                 live = "c" * 40 if change_head else head
                 data = {"data": {"repository": {"pullRequest": {"headRefOid": live, "comments": {
                     "pageInfo": {"hasNextPage": False, "endCursor": None},
-                    "nodes": [summary] * rounds + ([group] if group else [])}}}}}
+                    "nodes": [summary] * rounds + ([unrelated] if unrelated else [])}}}}}
             return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
 
         script = self.block("      - name: Write the review threads for the agent\n",
@@ -3057,7 +3030,7 @@ esac
             env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "THREADS_JSON": str(out), "GITHUB_OUTPUT": str(outputs),
                    "GITHUB_STEP_SUMMARY": str(Path(tmp, "summary")),
                    "TRUSTED_USERS": "Copilot copilot-pull-request-reviewer github-actions", "BLOCKED_USERS": "",
-                   "EVIDENCE": json.dumps(evidence), "DECISION_ID": decision_id, "HARNESS_SHA": revision,
+                   "EVIDENCE": json.dumps(evidence), "HARNESS_SHA": revision,
                    "HARNESS_DIR": str(TRIAGE_SWEEP_PATH.parent)}
             self.snapshot_log = StringIO()
             with patch.dict(os.environ, env), patch("subprocess.run", side_effect=gh), redirect_stdout(self.snapshot_log):
@@ -3069,7 +3042,7 @@ esac
             self.outputs = dict(line.split("=", 1) for line in outputs.read_text(encoding="utf-8").splitlines())
             return json.loads(out.read_text(encoding="utf-8"))
 
-    def test_reply_budget_reserves_groups_then_oldest_human_requests_before_other_findings(self):
+    def test_reply_budget_reserves_the_oldest_human_requests_before_other_findings(self):
         evidence = {"head": "a" * 40, "branch": "feature"}
         finding = self.thread("new", self.comment(99, self.COPILOT, "2026-12-08T00:01:00Z", "Finding"))
         threads = [finding]
@@ -3097,32 +3070,8 @@ esac
                 items.append({"type": "resolve_pull_request_review_thread", "thread_id": guard["thread"],
                               "depends-on": output})
         triage_sweep.triage_decisions.check_inline_outputs(guards, items)
-        group = self.comment(401, self.OWNER, "2026-12-08T01:11:00Z", "triage: apply E41 E42 @0123456789ab")
-        data = self.snapshot(threads, evidence=evidence, decision_id="401", group=group)
-        self.assertEqual({g["root"] for g in json.loads(self.outputs["inline_guards"])}, set(range(1, 29)))
-        self.assertEqual(data["overflow"], [29, 30, 31, 99])
         self.assertIn("sdd:re-triage", self.outputs["route"])
-        self.assertIn("E29", self.outputs["route"])
-        # Selected escalations have no pending inline action until the trusted
-        # validator binds the group. They must survive even a full reservation.
-        selected = []
-        for i in range(41, 71):
-            t = self.escalated(f"T{i}")
-            t["comments"]["nodes"][0]["databaseId"] = i
-            t["comments"]["nodes"][0]["url"] = f"https://github.com/octo/repo/pull/14#discussion_r{i}"
-            t["comments"]["nodes"][1]["databaseId"] = 200 + i
-            t["isResolved"] = i == 41
-            selected.append(t)
-        for verb, count, inline in (("apply", 2, 28), ("apply", 30, 0), ("resolve", 2, 0)):
-            ids = set(range(41, 41 + count))
-            body = f"triage: {verb} " + " ".join(f"E{i}" for i in sorted(ids)) + " @0123456789ab"
-            data = self.snapshot(threads + selected[:count], evidence=evidence, decision_id="401",
-                                 group=dict(group, body=body))
-            rows = data["unresolved_threads"] + data["resolved_threads"]
-            self.assertEqual({r["reply_to_comment_id"] for r in rows if not r["needs_action"]}, ids)
-            self.assertEqual(len(json.loads(self.outputs["inline_guards"] or "[]")), inline)
-            self.assertEqual(len(data["overflow"]), len(threads) - inline)
-            self.assertEqual(len(rows), inline + count)
+        self.assertIn("E31", self.outputs["route"])
         data = self.snapshot(threads[:3], evidence=evidence)
         self.assertFalse(data["overflow"])
         self.assertEqual(len(data["unresolved_threads"]), 3)
@@ -3173,7 +3122,7 @@ esac
 
     def test_isolated_decision_scripts_have_all_local_imports(self):
         bundles = re.findall(r"for file in (triage_sweep\.py [^;]+); do", self.WORKFLOW)
-        self.assertEqual(len(bundles), 4, "the pre-check, preparation, snapshot and publication use isolated helpers")
+        self.assertEqual(len(bundles), 3, "the pre-check, snapshot and publication use isolated helpers")
         for files in bundles:
             with self.subTest(files=files), tempfile.TemporaryDirectory() as tmp:
                 for filename in files.split():
@@ -3214,7 +3163,7 @@ esac
             with self.subTest(result=result):
                 t = dict(self.escalated("A", msg, handoff, again, result), isResolved=True)
                 raw = dict(t, comments=t["comments"]["nodes"])
-                self.assertEqual(triage_sweep.thread_state(raw, lambda _: True)[1:3], state)
+                self.assertEqual(triage_sweep.finding_state(raw, lambda _: True)[1:3], state)
                 self.assertEqual(triage_sweep.review_thread_counts([raw], lambda _: True),
                                  (int(pending), ["A"] if state[0] == "human" else []))
                 # The pre-check starts triage only for follow-through.
@@ -3235,7 +3184,7 @@ esac
                            (dict(receipt, body=body.replace("E1:", "E2:") + self.FOOTER), ("human", "conflict")),
                            (dict(receipt, body=body + "\n" + body + self.FOOTER), ("human", "escalated"))]:
             t = self.escalated("PRRT_A", command, bad)
-            self.assertEqual(triage_sweep.thread_state(dict(t, comments=t["comments"]["nodes"]), lambda _: True)[1:3],
+            self.assertEqual(triage_sweep.finding_state(dict(t, comments=t["comments"]["nodes"]), lambda _: True)[1:3],
                              state)
             pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, [t],
                                 ["2026-12-08T01:00:00Z"])
@@ -3262,7 +3211,7 @@ esac
 
     def test_snapshot_ignores_unrelated_issue_comment_quoting_triage_footer(self):
         quote = {"author": None, "body": "Quoted marker:" + self.FOOTER}
-        data = self.snapshot([self.escalated("A")], rounds=1, group=quote)
+        data = self.snapshot([self.escalated("A")], rounds=1, unrelated=quote)
         self.assertEqual(data["completed_rounds"], 1)
         self.assertEqual(self.outputs["run_agent"], "false")
 
@@ -3373,7 +3322,7 @@ esac
                  "resolved, reject"}
         for name, thread in fixtures.items():
             comments = thread["comments"]["nodes"]
-            state = triage_sweep.thread_state(dict(thread, comments=comments), lambda login: login == "owner")
+            state = triage_sweep.finding_state(dict(thread, comments=comments), lambda login: login == "owner")
             self.assertEqual(state.state == "follow", name in waits, name)
             for locks in ([], ["2026-12-08T01:00:00Z", "2026-12-08T01:15:00Z"]):
                 with self.subTest(name, locks=len(locks)):
@@ -3406,7 +3355,7 @@ esac
         ]
         expected = {}
         for t in threads:
-            state = triage_sweep.thread_state(dict(t, comments=t["comments"]["nodes"]), lambda login: login == "owner")
+            state = triage_sweep.finding_state(dict(t, comments=t["comments"]["nodes"]), lambda login: login == "owner")
             decision = state.decision if state.state == "follow" else None
             root = t["comments"]["nodes"][0]["databaseId"]
             line = (decisions.choices.recheck_line(root, decision.url) if decision
@@ -3458,7 +3407,6 @@ esac
                     patch.object(triage_sweep, "fetch_threads", return_value=live), \
                     patch.object(triage_sweep, "_review_head", return_value="a" * 40), \
                     patch.object(triage_sweep, "permission_checker", return_value=lambda login: login == "owner"), \
-                    patch.object(triage_sweep, "fetch_lock_events", side_effect=AssertionError("no lock history")), \
                     patch.object(Path, "read_text", return_value=json.dumps({"items": []})), \
                     patch.object(triage_sweep.triage_decisions, "check_inline_outputs"), \
                     redirect_stdout(StringIO()):
@@ -3489,11 +3437,8 @@ esac
 
     def test_t007_matrix_is_identical_at_every_entry_point_without_lock_history(self):
         d = decisions
-        group_url = f"{d.PR_URL}#issuecomment-401"
-        group = dict(d.comment("triage: apply E111 E121 @0123456789ab", 401, 3, "owner", "User"), html_url=group_url)
-        original = dict(databaseId="401", createdAt=group["created_at"], lastEditedAt=None, isMinimized=False,
-                        body=group["body"], author=self.OWNER)
-        audit = d.choices.audit_line(d.PR_URL, "E111", d.choices.parse(group))
+        # A PR comment is no decision: a reply that cites one, as grouped rounds did, still waits on a person.
+        cited = f"Decision E111: apply by `owner` ([source]({d.PR_URL}#issuecomment-401))"
         matrix = [
             d.finding(1, d.escalate(2, 2), d.decide(3, "triage: apply", 3),
                       d.outcome(4, f"{d.FIX}\n{d.linked(1, 3)}", 5), resolved=True),
@@ -3513,19 +3458,17 @@ esac
                       d.outcome(94, f"Applied in fix.\n{d.linked(91, 93)}", 5)),
             d.finding(101, d.escalate(102, 2), d.decide(103, "triage: apply", 3),
                       d.outcome(104, f"{d.FIX}\n{d.linked(101, 103).replace('/pull/14', '/pull/15')}", 5)),
-            d.finding(111, d.escalate(112, 2), d.outcome(114, f"{d.FIX}\n{audit}", 5), resolved=True),
-            d.finding(121, d.escalate(122, 2)),
+            d.finding(111, d.escalate(112, 2), d.outcome(114, f"{d.FIX}\n{cited}", 5), resolved=True),
         ]
         owner = lambda login: login == "owner"
         inline = {"PRRT_11": (11, 13, "reject", ""), "PRRT_41": (41, 44, "apply", d.at(6)),
                   "PRRT_91": (91, 93, "apply", "")}
-        human = {"PRRT_21", "PRRT_31", "PRRT_51", "PRRT_61", "PRRT_71", "PRRT_81", "PRRT_101"}
-        handled = {"PRRT_1", "PRRT_111"}
-        held = "PRRT_121"
+        human = {"PRRT_21", "PRRT_31", "PRRT_51", "PRRT_61", "PRRT_71", "PRRT_81", "PRRT_101", "PRRT_111"}
+        handled = {"PRRT_1"}
         expected = ({(tid, "handled", None, None) for tid in handled}
                     | {(tid, "human", None, None) for tid in human}
                     | {(tid, "follow", f"{d.PR_URL}#discussion_r{cid}", action)
-                       for tid, (_, cid, action, _) in inline.items()} | {(held, "follow", group_url, "apply")})
+                       for tid, (_, cid, action, _) in inline.items()})
 
         def nodes():
             return [dict(t, line=1, originalLine=1, comments={"pageInfo": {"hasNextPage": False, "endCursor": None},
@@ -3533,7 +3476,7 @@ esac
 
         def states(threads):
             return {(t["id"], s.state, s.decision.url if s.decision else None, s.decision.action if s.decision else None)
-                    for t in threads for s in [triage_sweep.thread_state(t, owner)]}
+                    for t in threads for s in [triage_sweep.finding_state(t, owner)]}
 
         def reply(root, body):
             return {"type": "reply_to_pull_request_review_comment", "comment_id": root, "body": body,
@@ -3552,13 +3495,12 @@ esac
             labels = [{"id": f"L{i}", "createdAt": t, "label": {"name": "sdd:review-triage"}} for i, t in enumerate(history)]
             events = [{"id": i, "event": "labeled", "created_at": t, "label": {"name": "sdd:review-triage"}}
                       for i, t in enumerate(history, 1)]
-            events.insert(0, group)
             with self.subTest(history=name):
                 pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, nodes(),
-                                    labels=labels, events=events, source=original)
-                self.assertCountEqual(pre["pending"], [[tid, row[1]] for tid, row in inline.items()] + [[held, None]])
+                                    labels=labels, events=events)
+                self.assertCountEqual(pre["pending"], [[tid, row[1]] for tid, row in inline.items()])
                 self.assertEqual((pre["needs_triage"], pre["reads"]), ("true", ["rest"]))
-                data = self.snapshot(nodes(), labels=labels, events=events, source=original)
+                data = self.snapshot(nodes(), labels=labels, events=events)
                 self.assertEqual(self.snapshot_reads, ["rest"])
                 rows = {t["thread_id"]: (t["reply_to_comment_id"], t["decision"], t["decision_line"])
                         for t in data["unresolved_threads"] + data["resolved_threads"] if t["needs_action"]}
@@ -3569,29 +3511,21 @@ esac
                                  {tid: (root, f"{d.PR_URL}#discussion_r{cid}", action, edit)
                                   for tid, (root, cid, action, edit) in inline.items()})
                 live = json.loads(json.dumps(matrix))
-                env = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_RUN_ATTEMPT": "1", "DECISION_ID": "",
+                env = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_RUN_ATTEMPT": "1",
                        "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": self.outputs["inline_guards"]}
                 with patch.dict(os.environ, env), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
                         patch.object(triage_sweep, "fetch_pr", return_value=locked), \
                         patch.object(triage_sweep, "fetch_timeline", return_value=events), \
                         patch.object(triage_sweep, "fetch_threads", return_value=live), \
                         patch.object(triage_sweep, "_review_head", return_value="a" * 40), \
-                        patch.object(triage_sweep, "original_response", return_value=True), \
-                        patch.object(triage_sweep, "fetch_lock_events", side_effect=AssertionError("no inline claim")), \
                         patch.object(triage_sweep, "_pr_nodes", side_effect=AssertionError("no lock history")), \
                         redirect_stdout(StringIO()):
                     _, read = triage_sweep.verified_review_history("octo/repo", 14, owner, head="a" * 40)
                     self.assertEqual(states(read), expected)
                     self.assertEqual(triage_sweep.review_thread_counts(read, owner), (len(matrix) - len(handled), sorted(human)))
                     self.assertEqual({t["id"]: int(c.url.partition("#discussion_r")[2]) for t in read
-                                      if (c := triage_sweep.thread_state(t, owner).decision) and c.kind == "inline"},
+                                      if (c := triage_sweep.finding_state(t, owner).decision)},
                                      {tid: row[1] for tid, row in inline.items()})
-                    view = triage_sweep.decision_view("octo/repo", dict(locked, number=14), read, owner, events)
-                    self.assertEqual({t["id"]: kind for t, _, kind in view.entries.values()},
-                                     {**dict.fromkeys(human | {held}, ""), **{tid: r[2] for tid, r in inline.items()}})
-                    self.assertTrue(any("E121" in line and group_url in line
-                                        for line in triage_sweep.finding_actions(read, owner)))
-
                     def publish(outputs):
                         with patch.object(Path, "read_text", return_value=json.dumps({"items": outputs})):
                             triage_sweep.validate_live_decisions("octo/repo", 14, owner)
@@ -3601,7 +3535,7 @@ esac
                             (items[1:], "E11 needs one reply"),
                             ([reply(11, "Not applied: not needed.\n" + d.linked(11, 14)), *items[1:]],
                              "E11 must carry the supplied link line"),
-                            ([*items, reply(121, "Not applied: outside the validated claim.")],
+                            ([*items, reply(21, "Not applied: nobody decided.")],
                              "Reply is outside the locked review batch")):
                         with self.assertRaisesRegex(ValueError, reason):
                             publish(outputs)
@@ -3840,7 +3774,7 @@ esac
         self.assertIn('if [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', frontmatter)
         self.assertIn("      attempt: ${{ github.run_attempt }}\n", jobs.split("  lock:\n", 1)[1].split("    steps:", 1)[0])
         self.assertIn("  safe_outputs:\n    needs: [lock]\n    if: needs.lock.outputs.attempt == github.run_attempt && "
-                      "((!inputs.decision_id && !needs.lock.outputs.inline_guards) || needs.agent.result == 'success')\n", jobs)
+                      "(!needs.lock.outputs.inline_guards || needs.agent.result == 'success')\n", jobs)
         partial = jobs.split("      - name: Fail a partial rerun visibly\n", 1)[1]
         self.assertIn('if [ -n "${SNAPSHOT_ATTEMPT}" ] && [ "${SNAPSHOT_ATTEMPT}" != "${GITHUB_RUN_ATTEMPT}" ]; then', partial)
         # A failed snapshot (or cancelled lock job) still releases the lock label.
@@ -4067,15 +4001,15 @@ esac
         return script
 
     def precheck(self, event, payload, threads=(), locks=(), *, labels=None, comment_pages=None, events=None,
-                 permission="admin", change_head=False, revision="b" * 40, source=None, pr_state=None):
+                 permission="admin", change_head=False, revision="b" * 40, pr_state=None):
         """Runs `triage_sweep.py --precheck`, the step's only rule, against fake `gh` responses. Returns its
         `needs_triage` output (absent when the read stopped), the step's log, any error and the API reads."""
         labels, events = self.workflow_history(locks, labels, events)
         out = {"reads": [], "info": [], "pending": []}
         head_reads = 0
-        shared_rule = triage_sweep.thread_state
+        shared_rule = triage_sweep.finding_state
 
-        def thread_state(thread, decides):
+        def finding_state(thread, decides):
             state = shared_rule(thread, decides)
             if state.state == "follow":
                 decision = next((c["databaseId"] for c in thread["comments"]
@@ -4101,14 +4035,10 @@ esac
             if args[:2] == ["api", "--paginate"] and args[-1] == "repos/octo/repo/issues/14/timeline?per_page=100":
                 out["reads"].append("rest")
                 return json.dumps([events[i:i + 100] for i in range(0, len(events), 100)] or [[]])
-            if args[:2] == ["api", "repos/octo/repo/issues/comments/401"]:
-                return json.dumps(next(e for e in events if e["id"] == 401))
             if args[:2] == ["api", "repos/octo/repo"] and "--jq" in args:
                 return "main"
             self.assertEqual(args[:2], ["api", "graphql"], args)
             fields = dict(arg.split("=", 1) for arg in args if "=" in arg)
-            if "IssueComment" in fields["query"]:
-                return json.dumps({"data": {"node": source}})
             if "id" in fields:
                 return json.dumps({"data": {"node": {"comments": comment_pages[fields["id"]][fields["after"]]}}})
             pr = {"headRefOid": "a" * 40, "state": "OPEN", "isDraft": False, "isCrossRepository": False}
@@ -4129,12 +4059,11 @@ esac
             number = (payload.get("pull_request") or {}).get("number") or (payload.get("inputs") or {}).get("item_number")
             env = {"GITHUB_REPOSITORY": "octo/repo", "GITHUB_EVENT_NAME": event, "GITHUB_EVENT_PATH": str(event_path),
                    "GITHUB_OUTPUT": str(output), "PR": str(number or ""), "HARNESS_SHA": revision,
-                   "DECISION_ID": str((payload.get("inputs") or {}).get("decision_id") or ""),
                    "BLOCKED_USERS": "", "HANDOFF": ""}
             stdout = StringIO()
             with patch.dict(os.environ, env), patch.object(sys, "argv", ["triage_sweep.py", "--precheck"]), \
                     patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
-                    patch.object(triage_sweep, "thread_state", side_effect=thread_state), \
+                    patch.object(triage_sweep, "finding_state", side_effect=finding_state), \
                     patch.object(triage_sweep, "run_gh", side_effect=AssertionError("the pre-check writes nothing")), \
                     redirect_stdout(stdout):
                 code = triage_sweep.main()
@@ -4188,7 +4117,7 @@ esac
                 for e in events if e["event"] == "labeled"]
 
     def history_api(self, events, threads, more, labels, *, reads=None, change_head=False, partial=False,
-                    permission="admin", source=None, timeline_pages=None, label_page_size=100, partial_labels=False):
+                    permission="admin", timeline_pages=None, label_page_size=100, partial_labels=False):
         head_reads = 0
 
         def gh_text(args, **kwargs):
@@ -4209,9 +4138,6 @@ esac
                 return "main"
             self.assertEqual(args[:2], ["api", "graphql"])
             fields = dict(arg.split("=", 1) for arg in args if "=" in arg)
-            if "IssueComment" in fields["query"]:
-                self.assertEqual(fields["id"], "IC_401")
-                return json.dumps({"data": {"node": source}})
             if "id" in fields:
                 page = more[fields["id"]][fields["after"]]
                 return json.dumps({"data": {"node": {"comments": page}}})
@@ -4264,11 +4190,10 @@ esac
             fetched = triage_sweep.fetch_threads("octo/repo", 14)
             self.assertEqual(len(fetched), 35)
             decides = triage_sweep.permission_checker("octo/repo")
-            checked = triage_sweep.with_group_history("octo/repo", 14, fetched, timeline, decides)
-            self.assertEqual([[t["id"], int(d.url.partition("#discussion_r")[2])] for t in checked
-                              if (d := triage_sweep.thread_state(t, decides).decision) and d.kind == "inline"],
+            self.assertEqual([[t["id"], int(d.url.partition("#discussion_r")[2])] for t in fetched
+                              if (d := triage_sweep.finding_state(t, decides).decision)],
                              list(follow))
-            self.assertEqual(triage_sweep.review_thread_counts(checked, decides),
+            self.assertEqual(triage_sweep.review_thread_counts(fetched, decides),
                              (35, [t for t in self.LEGACY if t not in dict(follow)]))
         pre = self.precheck("pull_request_review", {"pull_request": {"number": 14}}, threads,
                             labels=labels, comment_pages=more, events=events)
@@ -4510,76 +4435,6 @@ esac
         for report in self.history_reports(*args, permission=None, failure=True):
             self.assertEqual(report["reason"], "permission unavailable")
 
-    def test_grouped_completion_retires_only_an_authenticated_escalation_boundary(self):
-        url = "https://github.com/octo/repo/pull/14#issuecomment-401"
-        event = dict(decisions.comment("triage: apply E11 E22 @0123456789ab", 401, 4, "owner", "User"), html_url=url)
-        source = dict(databaseId="401", createdAt=event["created_at"], lastEditedAt=None, isMinimized=False,
-                      body=event["body"], author=self.OWNER)
-        receipt = self.comment(201, self.TRIAGE, decisions.at(8),
-                               f"Applied in `fix`.\nDecision E11: apply by `owner` ([source]({url}))\n"
-                               "Evidence: passed at `aaaaaaaaaaaa`: regression." + self.FOOTER)
-        thread = self.thread("T11", self.comment(11, self.COPILOT, decisions.at(0), "Bug."),
-                             self.comment(77, self.OWNER, decisions.at(1), "triage: reject"),
-                             self.comment(111, self.TRIAGE, decisions.at(2), "🙋 **Escalated:** choose." + self.FOOTER),
-                             receipt)
-        thread["isResolved"] = True
-        args = [event], [thread], {}, []
-        for when in (decisions.at(4), "2026-12-14T20:00:04-05:00"):
-            with patch.dict(event, created_at=when, updated_at=when), patch.dict(source, createdAt=when):
-                gates, pre, snap = self.history_reports(*args, source=source)
-                self.assertEqual((gates["labels"], pre["labels"], snap["labels"]), ("removed",) * 3)
-                self.assertEqual(self.outputs["run_agent"], "false")
-        # No lock history decides these any more: the read completes, and a broken link leaves T11 open (FR-004).
-        # An unusable decision or outcome waits on a person: an edited receipt no longer proves the grouped selection,
-        # so the unlinked escalation after the inline decision reads as legacy. An apply receipt without a verified
-        # fix still needs the follow-through (US1 scenario 4), but its grouped claim is spent, so no round replays it
-        # and gates asks for a fresh decision instead of an escalation (P283c Q13: B).
-        for record, change, escalated in ((source, {"lastEditedAt": decisions.at(4)}, ["T11"]),
-                                          (source, {"isMinimized": True}, ["T11"]),
-                                          (event, {"performed_via_github_app": {"id": 1}}, ["T11"]),
-                                          (receipt, {"author": self.OWNER}, ["T11"]),
-                                          (receipt, {"lastEditedAt": decisions.at(9)}, ["T11"]),
-                                          (receipt, {"body": receipt["body"].replace("passed", "unverified")}, [])):
-            with self.subTest(change=change), patch.dict(record, change):
-                for report in self.history_reports(*args, source=source, needs="false"):
-                    self.assertEqual((report["reason"], report["labels"]), ("", "removed"))
-                self.assertIn(self.counts(1, escalated), self.count_history(*args, source=source)[1])
-
-    def test_an_unfinished_grouped_target_is_shown_but_never_replayed(self):
-        """P283c Q13 (B): the grouped response finished T11 but no trusted reply in T22 links it. Gates keeps T22
-        blocking, the pre-check starts no round, and the snapshot shows it without an action, a decision or a
-        guard, so the agent can't replay grouped work without its validated `grouped` payload. An inline
-        decision still to carry out is the positive control."""
-        url = "https://github.com/octo/repo/pull/14#issuecomment-401"
-        event = dict(decisions.comment("triage: apply E11 E22 @0123456789ab", 401, 4, "owner", "User"), html_url=url)
-        source = dict(databaseId="401", createdAt=event["created_at"], lastEditedAt=None, isMinimized=False,
-                      body=event["body"], author=self.OWNER)
-        escalation = "🙋 **Escalated:** choose." + self.FOOTER
-        done = self.thread("T11", self.comment(11, self.COPILOT, decisions.at(0), "Bug."),
-                           self.comment(111, self.TRIAGE, decisions.at(2), escalation),
-                           self.comment(201, self.TRIAGE, decisions.at(8),
-                                        f"Applied in `fix`.\nDecision E11: apply by `owner` ([source]({url}))\n"
-                                        "Evidence: passed at `aaaaaaaaaaaa`: regression." + self.FOOTER))
-        done["isResolved"] = True
-        unfinished = self.thread("T22", self.comment(22, self.COPILOT, decisions.at(0), "Bug."),
-                                 self.comment(122, self.TRIAGE, decisions.at(2), escalation))
-        args = [event], [done, unfinished], {}, []
-        for report in self.history_reports(*args, source=source, needs="false"):
-            self.assertEqual(report["reason"], "")
-        self.assertEqual(self.outputs["run_agent"], "false")
-        self.assertIn(self.outputs.get("inline_guards", ""), ("", "[]"))
-        self.assertIn(self.counts(1), self.count_history(*args, source=source)[1])
-        row = self.snapshot([done, unfinished], events=[event], source=source)["unresolved_threads"]
-        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"], "grouped" in t) for t in row],
-                         [("T22", False, None, False)])
-        self.assertEqual(row[0]["decision_line"], decisions.choices.none_line(22))
-        self.assertFalse(any(c["pending_decision"] for c in row[0]["comments"]))
-        # Control: an inline decision in the same thread is carried out as before.
-        unfinished["comments"]["nodes"].append(self.comment(222, self.OWNER, decisions.at(9), "triage: apply"))
-        row = self.snapshot([done, unfinished], events=[event], source=source)["unresolved_threads"]
-        self.assertEqual([(t["thread_id"], t["needs_action"], t["decision"]) for t in row], [("T22", True, "apply")])
-        self.assertEqual([g["thread"] for g in json.loads(self.outputs["inline_guards"])], ["T22"])
-
     def test_history_rechecks_each_stage_before_acting(self):
         events, threads, _ = self.long_review_history()
         # T1's instruction arrived inside the round. T2 is an independent open blocker.
@@ -4626,16 +4481,13 @@ esac
                 with self.subTest(reason=reason, stage="gates, precheck, snapshot"):
                     for report in self.history_reports(timeline, threads, {}, additions, failure=True, change_head=moved):
                         self.assertEqual(report["reason"], reason)
-            for mode, group in [("sweep", ""), ("--prepare-group", "401"),
-                                ("--verify-decisions", "401"), ("--verify-decisions", "")]:
-                if group and not reason:
-                    continue  # No grouped response in this inline control.
+            for mode in ("sweep", "--verify-decisions"):
                 sweeping = mode == "sweep"
                 env = {"GITHUB_REPOSITORY": decisions.REPO, "PR": "14", "DRY_RUN": "true",
-                       "DECISION_ID": group, "GITHUB_RUN_ATTEMPT": "1", "INLINE_GUARDS": "" if group else guards,
-                       "THREADS_JSON": "snapshot.json", "GH_AW_AGENT_OUTPUT": "detected.json"}
+                       "GITHUB_RUN_ATTEMPT": "1", "INLINE_GUARDS": guards,
+                       "GH_AW_AGENT_OUTPUT": "detected.json"}
                 reads = []
-                with self.subTest(reason=reason, mode=mode, group=group), \
+                with self.subTest(reason=reason, mode=mode), \
                         self.history_api(timeline, threads, {}, additions, reads=reads) as api, \
                         patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", *([] if sweeping else [mode])]), \
                         patch.object(triage_sweep, "fetch_pr", return_value=decisions.PR if sweeping else locked), \
@@ -4648,8 +4500,7 @@ esac
                     log = out.getvalue()
                     self.assertNotRegex(log, r"discussion_r|triage: apply|owner|private detail")
                     report = json.loads(log.split("Review history: ")[1].splitlines()[0])
-                    self.assertEqual(report["reader"], {"sweep": "sweep", "--prepare-group": "prepare",
-                                                        "--verify-decisions": "publish"}[mode])
+                    self.assertEqual(report["reader"], {"sweep": "sweep", "--verify-decisions": "publish"}[mode])
                     self.assertEqual(report["reason"], reason)
                     self.assertEqual(report["coverage"], "incomplete" if reason else "complete")
                     run.assert_not_called()
@@ -4910,10 +4761,8 @@ esac
                 patch.dict(os.environ, {"BLOCKED_USERS": ""}):
             decides = triage_sweep.decision_checker("octo/repo")
             head = triage_sweep._review_head("octo/repo", 14)
-            timeline = triage_sweep.fetch_timeline("octo/repo", 14, verify=True)
             fetched = triage_sweep.fetch_threads("octo/repo", 14, head=head)
-            checked = triage_sweep.with_group_history("octo/repo", 14, fetched, timeline, decides)
-            states = sorted((thread["id"], *triage_sweep.thread_state(thread, decides)[1:3]) for thread in checked)
+            states = sorted((thread["id"], *triage_sweep.finding_state(thread, decides)[1:3]) for thread in fetched)
         return (counts, pre["needs_triage"], sorted(map(tuple, pre["pending"])), self.outputs["run_agent"],
                 snapshot_pending, states), reads + pre["reads"][1:] + self.snapshot_reads[1:]
 
@@ -5136,19 +4985,7 @@ esac
         self.assertLessEqual({f"{name}.py" for name in local | {"triage_sweep"}},
                              set(re.search(r"for file in ([^;]+);", step).group(1).split()))
 
-    def test_group_locator_routes_strong_but_does_not_authorize_a_thread(self):
-        t = dict(self.escalated("A"), isResolved=True)
-        event = {"inputs": {"item_number": "14", "decision_id": "401"}}
-        self.assertEqual(self.precheck("workflow_dispatch", event, [t])["needs_triage"], "true")
-        data = self.snapshot([t], rounds=4, decision_id="401")
-        self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "strong"))
-        self.assertTrue(data["round_limit_reached"])
-        self.assertIsNone(data["resolved_threads"][0]["decision"])
-        self.assertFalse(data["resolved_threads"][0]["needs_action"])
-        event["inputs"]["decision_id"] = "401 junk"
-        self.assertEqual(self.precheck("workflow_dispatch", event, [t])["needs_triage"], "false")
-
-    def test_pasted_group_is_not_an_inline_instruction(self):
+    def test_a_pasted_bulk_command_is_not_an_inline_instruction(self):
         for command, kind in (("apply E11 E22 @0123456789ab", None),
                               ("reject E11 @0123456789ab -- not applicable", None),
                               ("apply E11 E22 @0123456789a", None),
@@ -5171,7 +5008,7 @@ esac
                 self.assertEqual(self.snapshot([t])["unresolved_threads"][0]["decision"], kind)
                 self.assertEqual(self.outputs["run_agent"], expected)
                 thread = dict(t, comments=t["comments"]["nodes"])
-                decision = triage_sweep.thread_state(thread, lambda _: True).decision
+                decision = triage_sweep.finding_state(thread, lambda _: True).decision
                 self.assertEqual(decision and decision.url, reply["url"] if kind else None)
                 self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True)[1],
                                  ["A"] if kind in (None, "explain") else [])
@@ -5221,32 +5058,25 @@ class NotifyTest(unittest.TestCase):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
         return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
 
-    def waiting_post(self, threads, timeline, ids="PRRT_11,PRRT_22", *, hidden=False, permission="write",
-                     blocked="", recipients=True):
-        """Capture a due post and replay its marker. A repeat must not even fetch the index."""
+    def waiting_post(self, threads, ids="PRRT_11,PRRT_22", *, permission="write", recipients=True):
+        """Capture a due post and replay its marker. A repeat must not even fetch the threads."""
         env = {"GITHUB_REPOSITORY": decisions.REPO, "GITHUB_SERVER_URL": "https://github.com",
-               "SDD_MAINTAINERS": "bob alice" if recipients else "github-actions", "BLOCKED_USERS": blocked}
+               "SDD_MAINTAINERS": "bob alice" if recipients else "github-actions", "BLOCKED_USERS": ""}
         args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--phase", "sdd:clarify",
                 "--awaiting-human", "--round", "round1", "--requester", "alice" if recipients else "",
                 "--threads", ids, "--escalated", "4"]
-        index = timeline[0] if isinstance(timeline, list) and timeline else {}
-        node = {"isMinimized": hidden, "body": index.get("body"), "updatedAt": index.get("updated_at")}
         sweep = decisions.sweep
         comments = []
         with patch.dict(os.environ, env), redirect_stdout(StringIO()), \
                 patch.object(notify, "gh_list", side_effect=[[], comments, [], comments]), \
-                patch.object(notify, "gh", return_value=json.dumps({"data": {"node": node}})), \
                 patch.object(notify, "post") as post, patch.object(time, "sleep", side_effect=AssertionError), \
                 patch.object(sweep, "fetch_threads", side_effect=[threads]) as fetch, \
-                patch.object(sweep, "fetch_timeline", side_effect=[timeline]) as history, \
                 patch.object(sweep, "fetch_pr", return_value=decisions.PR), \
                 patch.object(sweep, "gh_text", return_value=json.dumps({"permission": permission})), \
-                patch.object(sweep, "original_response", return_value=True), \
                 patch.object(sweep, "run_gh", side_effect=AssertionError("unexpected sweep write")):
             self.assertEqual(notify.main(args), 0)
             if not ids or not recipients:
                 fetch.assert_not_called()
-                history.assert_not_called()
             if not recipients:
                 post.assert_not_called()
                 return
@@ -5263,69 +5093,44 @@ class NotifyTest(unittest.TestCase):
 
     def test_waiting_posts_current_and_mixed_choices_only_when_due(self):
         threads = [decisions.thread(i) for i in (11, 22, 33)]
-        view = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
-        index = decisions.comment(view.render())
-        body = self.waiting_post(threads, [index], "PRRT_11,PRRT_22,PRRT_33")
-        self.assertIn("[Review decisions](https://github.com/octo/repo/pull/14#issuecomment-301)", body)
-        self.assertLess(body.index("[Review decisions]"), body.index("[E11]"))
-        self.assertEqual(body.count("**Grouped or inline**"), 3)
-        self.assertNotIn(view.code, body)
-        self.assertNotIn("Answer each", body)
-        self.waiting_post(threads, [index], recipients=False)
+        body = self.waiting_post(threads, "PRRT_11,PRRT_22,PRRT_33")
+        self.assertEqual(body.count("reviewer · undecided"), 3)
+        self.assertIn("reply in each thread with `triage: apply`", body)
+        self.waiting_post(threads, recipients=False)
 
         owner = {"__typename": "User", "login": "owner"}
         threads[1]["comments"] += [
-            dict(decisions.reply(77, "triage: apply", 4, owner), url=view.url + "#discussion_r77"),
+            dict(decisions.reply(77, "triage: apply", 4, owner), url=decisions.PR_URL + "#discussion_r77"),
             decisions.reply(302, decisions.blocked(root=22) + decisions.FOOTER, 6)]
-        mixed = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
-        body = self.waiting_post(threads, [decisions.comment(mixed.render(), second=7)])
-        self.assertIn("2 escalated review threads. Open [Review decisions]", body)
-        self.assertIn("#discussion_r11) · reviewer · undecided · **Grouped or inline**", body)
-        self.assertIn("#discussion_r22) · reviewer · blocked fix · **Inline only**", body)
-        self.assertIn("reply `triage: apply` after the fix lands", body)
+        threads[0]["comments"].append(
+            dict(decisions.reply(78, "triage: apply", 5, owner), url=decisions.PR_URL + "#discussion_r78"))
+        body = self.waiting_post(threads)
+        self.assertIn("2 escalated review threads.", body)
+        self.assertIn("#discussion_r11) · reviewer · awaiting triage · **No reply needed**", body)
+        self.assertIn("#discussion_r22) · reviewer · blocked fix · reply `triage: apply` after the fix lands", body)
         self.assertNotIn("E33", body)
 
-    def test_waiting_falls_back_without_losing_verified_links_or_other_reasons(self):
+    def test_waiting_keeps_verified_links_when_a_permission_read_fails(self):
         threads = [decisions.thread(i) for i in (11, 22)]
-        view = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [])
-        index = decisions.comment(view.render())
-        response = decisions.comment(f"triage: apply E11 @{view.code}", 401, 4, "owner", "User")
-        claimed = decisions.sweep.decision_view(decisions.REPO, decisions.PR, threads, lambda _: True, [index])
-        claimed.response = claimed.choose([index, response], lambda _: True)
-        claimed.claim = claimed.response.id
-        for case, timeline, options in (
-            ("missing", [], {}), ("hidden", [index], {"hidden": True}),
-            ("duplicate", [index, dict(index, id=302)], {}),
-            ("forged", [decisions.comment(index["body"], login="owner", kind="User")], {}),
-            ("stale", [dict(index, body=index["body"] + "changed")], {}),
-            ("claimed", [dict(index, body=claimed.render(), updated_at=decisions.at(5)), response], {}),
-            ("consumed", [index, response], {}),
-            ("permissions", [index, response], {"permission": None}),
-            ("timeline", subprocess.CalledProcessError(1, ["gh"]), {}),
-        ):
-            with self.subTest(case=case):
-                body = self.waiting_post(threads, timeline, **options)
-                self.assertNotRegex(body, "Review decisions|Grouped or inline|single-use code")
-                self.assertIn("#discussion_r11) · reviewer", body)
-                self.assertIn("#discussion_r22) · reviewer", body)
-                self.assertIn("**Inline only**", body)
-                self.assertIn("`triage: explain <question>`", body)
-                if case in ("claimed", "consumed"):
-                    self.assertIn("awaiting triage · **No reply needed**", body)
-        body = self.waiting_post(threads, [index, response], blocked="OWNER")
-        self.assertIn("[Review decisions]", body)
+        owner = {"__typename": "User", "login": "owner"}
+        threads[0]["comments"].append(
+            dict(decisions.reply(77, "triage: apply", 4, owner), url=decisions.PR_URL + "#discussion_r77"))
+        body = self.waiting_post(threads, permission=None)
+        for root in (11, 22):
+            self.assertIn(f"#discussion_r{root}) · reviewer · check current status", body)
+        self.assertIn("`triage: explain <question>`", body)
 
     def test_waiting_count_only_unreadable_and_oversized_threads_keep_inline_help(self):
-        many = [decisions.thread(i) for i in range(1, 651)]
+        many = [decisions.thread(i) for i in range(1, 901)]
         for ids, threads, count in (("", [], 4), ("PRRT_11", subprocess.TimeoutExpired("gh", 1), 1),
                                     (",".join(t["id"] for t in many), many, len(many))):
             with self.subTest(count=count):
-                body = self.waiting_post(threads, [], ids)
+                body = self.waiting_post(threads, ids)
                 self.assertLessEqual(len(body.encode()), 65536)
                 self.assertIn(f"{count} escalated review thread", body)
                 self.assertIn("escalated conversations", body)
                 self.assertIn("`triage: reject <reason>`", body)
-                self.assertNotRegex(body, "Review decisions|#discussion_r|Grouped or inline")
+                self.assertNotIn("#discussion_r", body)
 
     def test_waiting_only_review_reads_are_optional(self):
         args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--requester", "alice",
