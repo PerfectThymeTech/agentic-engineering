@@ -329,11 +329,12 @@ take precedence:
    On resumption with an existing approval prompt, skip
    publication and validate the prompt and reply below. For a new prompt,
    only when a fresh pass reports no unresolved findings, count the
-   unchecked items in every file under `<FEATURE_DIR>/checklists/`. Then ask:
+   unchecked items in every file under `<FEATURE_DIR>/checklists/` and
+   collect the agent decisions that have not been superseded. Then ask:
 
    ```markdown
    **Question:** Do you approve the spec, plan, and tasks for implementation?
-   <If the ledger has agent decisions: "Approving also confirms these agent
+   <If there are current agent decisions: "Approving also confirms these agent
    decisions: Q9: <choice> (<one-line reason>); Q12: ...". List all of them
    in this paragraph, because the pull request shows only this field.>
 
@@ -367,7 +368,18 @@ take precedence:
    `gates.py set approval=approved approved_by=<login> awaiting=agent` (the
    login without `@`) and `gates.py log "approved for implementation by @<login>"`.
    Use the login of the person who answered. Treat requested changes as
-   remediation answers: set `analyze=in-progress` and go back to step 4.
+   remediation answers only when they are attributable to a person and refer
+   to the current approval prompt. If the person names a listed agent decision,
+   obtain an unambiguous replacement. Before remediation, record the human
+   replacement under the same Q ID via `gates.py log`, with the author's login,
+   the direct human reply link and the prompted design revision. Retain the
+   original agent entry for audit and mark it superseded in the new entry.
+   Use the replacement, not the superseded choice, in the affected artifacts
+   and in later passes.
+
+   For a valid request for changes, mark the old approval prompt superseded,
+   set `analyze=in-progress approval=pending approved_by= awaiting=agent`,
+   and go back to step 4.
 
 7. **Report.** Show the final pass's report, the number of passes, the agent
    decisions, the risks that were accepted, and the next step:
