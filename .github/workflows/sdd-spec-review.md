@@ -241,7 +241,7 @@ jobs:
           body="$(jq -r --arg open "${open}" '
             ($open | split("\n") | map(select(. != ""))) as $open
             | [.body | split("\n### ")[] | select(startswith("Findings")) | splits("\n(?=[0-9]+\\. )")][1:] as $findings
-            | ($findings | map(select(. as $finding | any($open[]; . as $id | $finding | contains($id)) | not))) as $uncovered
+            | ($findings | map(select(. as $finding | any($open[]; . as $id | $finding | test("discussion_\($id)(?![0-9])")) | not))) as $uncovered
             | if $findings != [] and $uncovered == [] then empty else
               "The [spec-conformance review](\(.html_url)) requested changes without an inline comment. This thread stands for the findings that have no open thread; they may concern other files.\n\n\($uncovered | join("\n"))\n\nThe SDD review triage handles this thread. To decide it yourself, reply `triage: apply` or `triage: reject <reason>`."
               end' <<<"${review}")"

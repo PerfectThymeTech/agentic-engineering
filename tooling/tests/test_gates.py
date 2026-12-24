@@ -2681,12 +2681,14 @@ esac
         first, second = "A failed `$(read)`", "No deadline"
         one = (second, f"[No deadline]({self.URL}#discussion_r902)")
         both = (self.BODY.split("1. ")[1].split("### Next")[0],
-                f"**MAJOR**: Tracked in r901.\n2. **MAJOR**: [No deadline]({self.URL}#discussion_r902).\n\n")
+                f"**MAJOR**: Tracked in {self.URL}#discussion_r901.\n2. **MAJOR**: [No deadline]({self.URL}#discussion_r902).\n\n")
         prose = (self.BODY.split("### Findings\n\n")[1].split("### Next")[0], "The ledger is stale.\n\n")
         for name, change, threads, expected in (
             ("all open", both, [(901, False), (902, False)], None),
             ("one resolved", both, [(901, False), (902, True)], (False, True)),
             ("one linked", one, [(901, False), (902, False)], (True, False)),
+            ("bare ID", (second, "No deadline, unlike r901"), [(901, False)], (True, True)),
+            ("longer ID", (second, f"[No deadline]({self.URL}#discussion_r9010)"), [(901, False)], (True, True)),
             ("unrelated open thread", ("", ""), [(901, False)], (True, True)),
             ("no numbered findings", prose, [(901, False)], (False, False)),
         ):
