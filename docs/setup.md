@@ -148,8 +148,8 @@ intended policy. It:
 
 - requires a pull request with resolved review threads and squash merges;
 - requires the `SDD gates`, `Harness checks`, `Dependency review`, and `Project checks` checks;
-- turns on automatic Copilot code review on every push
-  ([optional: only at checkpoints](#copilot-review-only-at-checkpoints));
+- turns on automatic Copilot code review when a pull request becomes ready,
+  [not on later pushes](#copilot-review-only-at-checkpoints);
 - requires a **merge queue**: squash, up to 5 entries built and merged
   together, at least 1, a 1-minute wait for more, and a 30-minute timeout
   for the checks. Only pull requests whose own checks passed are merged
@@ -218,23 +218,16 @@ no person can be named, the workflow comments instead and asks you to add
 
 #### Copilot review only at checkpoints
 
-The ruleset requests a Copilot review when a pull request becomes ready and
-after every push (*Review new pushes*, `review_on_push`). `SDD gates` needs a
-completed review of the final material revision, and review triage and CI
-recovery request one after a repair, so the review of every push is optional.
-The template keeps it on. A maintainer can turn it off separately:
+The ruleset requests a Copilot review when a pull request becomes ready, not
+after later pushes (*Review new pushes*, `review_on_push`, is off). `SDD gates`
+needs a completed review of the final material revision, so review triage and
+CI recovery request one after a repair: at most two automatic reviews each time
+the pull request becomes ready. After that, a person requests any further one.
 
-1. In a test repository, turn *Review new pushes* off. Check that you get:
-   - one review when a pull request becomes ready;
-   - none after a push that only changes ledger bookkeeping;
-   - one, requested by `github-actions[bot]`, after a triage round that pushed;
-   - a new `SDD gates` result after a review without findings.
-2. When all four work, a maintainer decides, then turns *Review new pushes*
-   off in the live ruleset (**Settings → Rules → Rulesets**). Make the same
-   change in your copy of the checked-in ruleset, or the next
-   `setup-repo.sh` run turns it on again.
-3. To revert, turn *Review new pushes* back on in both. Nothing else changes:
-   the gate accepts any completed review.
+To review every push, turn *Review new pushes* on in the live ruleset
+(**Settings → Rules → Rulesets**) and in your copy of the checked-in one, or
+the next `setup-repo.sh` run turns it off again. The gate accepts any
+completed review.
 
 Review triage's `request_review` job and the sweep's CI recovery share the
 concurrency group `sdd-code-review-pr-<N>` (`queue: max`), so they request
@@ -245,7 +238,7 @@ requester, never the pull request's copy.
 Where parts of the automation are missing:
 
 - **`AGENTIC_WORKFLOWS` isn't `on`:** nothing requests a review after a repair
-  or refreshes `SDD gates` after a review. Keep *Review new pushes* on, or
+  or refreshes `SDD gates` after a review. Turn *Review new pushes* on, or
   re-request Copilot after the last material push. Then rerun `SDD gates` if
   it failed before the review finished.
 - **Pull requests from forks:** the sweep only reruns the fork's existing
@@ -466,7 +459,7 @@ secret:
   and the people whose review was requested. If there's nobody, it comments
   once and asks for `sdd:re-triage`.
 - The triage's own guards still apply: its roles check, pre-check, lock label,
-  and 3-round limit. Its lock job dispatches a separate `SDD gates` run;
+  and one-round limit. Its lock job dispatches a separate `SDD gates` run;
   see the triage run summary for its link or recovery instructions.
 
 Public repositories don't pay for GitHub-hosted Actions minutes, so the sweep
@@ -849,8 +842,8 @@ When no thread needs action any more, neither runs.
 
 | Tier | Model | When |
 | --- | --- | --- |
-| Cheap | `gpt-6.2-sol?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 or 2 |
-| Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 3 (the last before the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
+| Cheap | `gpt-6.2-sol?effort=medium` | All of these: at most 3 threads need action; each is a Copilot code review thread without replies, with at most 1,000 characters of prose outside code blocks (4,000 in all, so a suggestion block fits); no thread is security-relevant; the round is round 1 |
+| Strong | `gpt-6.2-sol?effort=high` | Everything else, in particular: a person's `triage:` reply waits (a decision or `triage: explain`), in an unresolved or a resolved thread; round 2 (past the limit) and later; a thread that a person or the spec-conformance review started; a security-relevant thread |
 
 A thread is **security-relevant** when its path, or a path or file name in
 its comments, is in `.github/`, `.specify/`, `.agents/`, `tooling/ci/`,

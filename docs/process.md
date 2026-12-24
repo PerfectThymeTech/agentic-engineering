@@ -40,7 +40,7 @@ GitHub Mobile.
 | 4 | Plan and tasks | Agent | `plan.md`, `tasks.md` and [applicable evidence](#evidence-by-scope) | Both written; required designs present |
 | 5 | Analyze loop | Human ↔ agent | Fixes applied in the spec, plan, or tasks | A fresh pass finds **no** findings, and a human approves (`analyze: passed`, `approval: approved`) |
 | 6 | Implement and converge | Agent | Code and tests; every task checked | `/speckit-converge` reports `Converged`; tests pass |
-| 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, or decided by a human); checks green |
+| 7 | Review and triage | Separate agents, triage, CI; human for escalations | PR reviews, triage decisions, checks | Every review thread resolved (applied, rejected, listed as a follow-up, or decided by a human); checks green |
 | 8 | Merge | Maintainer | Squash merge closes the issue | — |
 
 `NNN` is the issue number, zero-padded to three digits. Issue #42 becomes
@@ -567,8 +567,8 @@ and the human merge decision still apply.
    request is pending and Copilot hasn't reviewed the pull request yet.
 2. **Copilot code review.** It reviews code quality, bugs, and security using
    `REVIEW.md` and the repository instructions. When rulesets are available,
-   the ruleset requests it when the pull request becomes ready and on every
-   push ([optional: only at checkpoints](setup.md#copilot-review-only-at-checkpoints)).
+   the ruleset requests it when the pull request becomes ready, not on later
+   pushes ([setup](setup.md#copilot-review-only-at-checkpoints)).
    After a triage round whose own push changed reviewable files, or a CI
    repair that pushed, the workflow requests one review if the head still
    needs it. A round that only updated the ledger, or whose head someone else
@@ -576,7 +576,7 @@ and the human merge decision still apply.
    they request only after the head provably changed reviewable files since
    the commit it reviewed; that request doesn't clear the change request. The
    two requesters take turns per pull request
-   and read the evidence again just before they write. Workflows stop after three automatic
+   and read the evidence again just before they write. Workflows stop after two automatic
    reviews since the pull request became ready, the first one included. One 🔔
    then asks the maintainers to re-request a review from Copilot or leave the
    pull request unmerged. Apart from the first one, only the workflows' own
@@ -641,6 +641,7 @@ rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-tr
 | --- | --- | --- |
 | ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
 | ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
+| 📌 **Follow up** | After triage's one batch of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
 | 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
 
 The references are the constitution plus the feature's spec, plan, and
@@ -653,11 +654,11 @@ lists every decision. In feature PRs, the round is also counted in `gates.md`
 **Model tiers.** Each round runs on one of two model settings (the same
 review model at medium or high effort), chosen by fixed rules
 before the agent starts ([setup](setup.md#models-per-agent)). A round of up
-to 3 short Copilot code review threads without replies, in round 1 or 2, with
+to 3 short Copilot code review threads without replies, in round 1, with
 nothing security-relevant (the harness, CI, agent instructions, repository
 settings, dependency manifests, or a comment about security), runs on the
 **cheap** tier. Everything else runs on the **strong** tier, in particular
-every round that carries out or answers your `triage:` reply, and round 3 and
+every round that carries out or answers your `triage:` reply, and round 2 and
 later. The round summary's last line names the tier and why; so does the
 run's summary page.
 
@@ -915,8 +916,9 @@ checks before adding `sdd:re-triage`. Cleanup removes the lock even when
 the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. After 3 rounds per PR, triage stops deciding on its
-own and escalates threads nobody has decided yet. Your decisions still get
+nothing needs action. After one round per PR, triage makes no more fixes on its
+own. It records minor agent findings as follow-ups and escalates other threads
+nobody has decided yet. Your decisions still get
 carried out in full: `triage: apply` (it verifies and pushes the fix, or
 resolves the thread with evidence of an existing fix), `triage: reject`, and
 `triage: <instructions>`. It escalates a decided thread again only when it

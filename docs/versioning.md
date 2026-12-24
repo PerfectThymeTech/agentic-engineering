@@ -98,9 +98,12 @@ Upgrading across several releases? Follow every section from your version on.
   includes the new `code_review.py`. Then update open feature pull requests
   from the default branch. On an older branch, `SDD gates` runs that a
   workflow dispatches fail and say so.
-- **The ruleset is unchanged.** Copilot still reviews every push.
-  [Reviewing only at checkpoints](setup.md#copilot-review-only-at-checkpoints)
-  is a separate choice.
+- **Copilot no longer reviews every push.** The checked-in ruleset turns
+  *Review new pushes* off, so the next `setup-repo.sh` run does too. To keep
+  it on, see [the setup guide](setup.md#copilot-review-only-at-checkpoints).
+- **Review triage fixes one batch on its own**, down from three rounds. After
+  that, it lists minor findings from agent reviewers as follow-ups, escalates
+  other threads nobody has decided, and carries out your decisions.
 
 ### 1.5.0 to 1.6.0
 

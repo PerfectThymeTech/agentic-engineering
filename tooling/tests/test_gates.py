@@ -3367,18 +3367,18 @@ esac
                    "D": "triage: explain why?"}
         threads = [self.escalated(t, self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", body)) for t, body in replies.items()]
         threads.append(self.escalated("E"))
-        data = self.snapshot(threads, rounds=3)
-        self.assertEqual((data["completed_rounds"], data["round_limit_reached"]), (3, True))
+        data = self.snapshot(threads, rounds=1)
+        self.assertEqual((data["completed_rounds"], data["round_limit_reached"]), (1, True))
         decisions = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
         self.assertEqual(decisions, {"A": (True, "apply"), "B": (True, "reject"), "C": (True, "instructions"),
                                      "D": (True, "explain"), "E": (False, None)})
-        self.assertFalse(self.snapshot(threads, rounds=2)["round_limit_reached"])
+        self.assertFalse(self.snapshot(threads, rounds=0)["round_limit_reached"])
 
     def test_snapshot_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
         copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
         # #112: a decision posted before triage's first reply in the thread, at round 0 and at the round limit.
         early = self.thread("A", copilot, self.comment(3, self.OWNER, "2026-12-08T00:55:00Z", "triage: reject Not reachable."))
-        for rounds in (0, 3):
+        for rounds in (0, 1):
             with self.subTest(rounds=rounds):
                 data = self.snapshot([early, self.thread("B", copilot)], rounds=rounds)
                 flags = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
@@ -3408,13 +3408,11 @@ esac
         suggestion = "Off by one.\n\n```suggestion\n" + "    total = 1\n" * 200 + "```"
         threads = [self.copilot("A"), self.copilot("B", "src/app.py", "This counts tokens twice, as `utils.py` does."),
                    self.copilot("C", "tests/test_app.py", suggestion)]
-        for rounds in (0, 1):
-            with self.subTest(rounds=rounds):
-                self.snapshot(threads, rounds=rounds)
-                self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "cheap"))
-                self.assertEqual(self.outputs["route"],
-                                 f"Model tier: **cheap** (`{self.outputs['model']}`): 3 short Copilot code review threads "
-                                 f"without replies, nothing security-relevant, round {rounds + 1} of 3.")
+        self.snapshot(threads, rounds=0)
+        self.assertEqual((self.outputs["run_agent"], self.outputs["tier"]), ("true", "cheap"))
+        self.assertEqual(self.outputs["route"],
+                         f"Model tier: **cheap** (`{self.outputs['model']}`): 3 short Copilot code review threads "
+                         "without replies, nothing security-relevant, round 1.")
 
     def test_snapshot_keeps_the_strong_tier_for_decisions_late_rounds_security_and_larger_rounds(self):
         decided = self.escalated("D", self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", "triage: apply"))
@@ -3422,8 +3420,7 @@ esac
         cases = [
             ("a person's `triage:` reply waits (1 thread)", [self.copilot("A"), decided], 0),
             ("a person's `triage:` reply waits (1 thread)", [asked], 0),
-            ("last round before the limit (round 3 of 3)", [self.copilot("A")], 2),
-            ("round limit reached (3 rounds)", [self.copilot("A")], 3),
+            ("round limit reached (1 round)", [self.copilot("A")], 1),
             ("not a Copilot code review thread (1 thread)",
              [self.thread("P", self.comment(1, self.OWNER, "2026-12-08T00:50:00Z", "Rename this."))], 0),
             ("not a Copilot code review thread (1 thread)",

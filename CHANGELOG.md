@@ -21,12 +21,17 @@ and how to upgrade a repository created from the template.
   its own push changed reviewable files, and the two requesters take turns per
   pull request. While a Copilot change request is outstanding, they re-request
   only after a proven repair since the commit it reviewed. They don't repeat a
-  request whose review of the same commit failed. After three
+  request whose review of the same commit failed. After two
   automatic reviews since the pull request became ready, one 🔔 leaves the
   decision to the maintainers (#271).
 
 ### Changed
 
+- The ruleset no longer requests a Copilot review
+  [on every push](docs/setup.md#copilot-review-only-at-checkpoints), only when
+  a pull request becomes ready. Review triage fixes one batch of findings on
+  its own instead of three. After that, it lists minor findings from agent
+  reviewers as follow-ups, and a person decides the rest.
 - **Action needed:** ready SDD feature pull requests now need a completed
   Copilot code review of their final material revision to pass `SDD gates`.
   Merges of the base branch and ledger bookkeeping don't need another one. A
@@ -34,10 +39,7 @@ and how to upgrade a repository created from the template.
   it; a later error review keeps earlier coverage. The sweep refreshes the
   check after a completed review without findings, after a Copilot change
   request (also when the check had passed) and after its dismissal, for forks
-  only by rerunning their own `SDD gates` run. The ruleset still
-  requests a review on every push;
-  [reviewing only at checkpoints](docs/setup.md#copilot-review-only-at-checkpoints)
-  is optional. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)
+  only by rerunning their own `SDD gates` run. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)
   (#271).
 - SDD now selects [evidence by scope](docs/process.md#evidence-by-scope).
   Proven internal repairs keep the requirement, plan, tasks and failing
