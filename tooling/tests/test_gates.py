@@ -2570,6 +2570,139 @@ if [ "$FAIL" = "$name" ]; then echo "HTTP 502" >&2; exit 1; fi
         self.assertNotRegex(step, r"(?m)^        if:")
 
 
+class SpecReviewThreadTest(unittest.TestCase):
+    """A spec review that requests changes always leaves a review thread for SDD gates and triage (#175)."""
+
+    PULL = "repos/octo/repo/pulls/14"
+    URL = "https://github.com/octo/repo/pull/14"
+    # Abridged from the review that passed SDD gates with two MAJOR findings (PerfectThymeTech/allegro#196).
+    BODY = ("## Spec-conformance review: Image tags (#102)\n\n**Verdict:** {verdict}\n\n| FR-001 | a.py:1 | t.py:2 | \u2705 |\n\n"
+            "### Findings\n\n1. **MAJOR**: A failed `$(read)` \"loses\" the digest (`a.py:119`).\n2. **MAJOR**: No deadline.\n\n"
+            "### Next step\n\nAnswer escalated threads with `triage: apply` or `triage: reject <reason>`.\n\n"
+            "<!-- gh-aw-agentic-workflow: SDD spec-conformance review, engine: copilot, id: {run}, workflow_id: "
+            "sdd-spec-review, run: https://github.com/octo/repo/actions/runs/{run} -->\n")
+    CHANGES = "\u274c Changes requested"
+
+    def review(self, verdict=CHANGES, run=77, login="github-actions[bot]", rid=5, change=("", "")):
+        body = self.BODY.format(verdict=verdict, run=run).replace(*change)
+        return {"id": rid, "user": {"login": login}, "state": "COMMENTED", "body": body,
+                "html_url": f"{self.URL}#pullrequestreview-{rid}"}
+
+    def start_triage(self, *pages, inline=(), threads=(), fail=""):
+        """Run every step of the start_triage job; return its exit code, the posted comments and the `gh` calls."""
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq:
+            self.skipTest("bash or jq isn't installed")
+        source = (ROOT / ".github/workflows/sdd-spec-review.md").read_text(encoding="utf-8")
+        job = source.split("\n  start_triage:\n", 1)[1].split("\n---\n", 1)[0]
+        scripts = [dedent(step.split("        run: |\n", 1)[1]) for step in job.split("\n      - name: ")[1:]]
+        self.assertNotIn("${{", "".join(scripts))
+        fake = r'''#!/usr/bin/env bash
+echo "$*" >> gh.log
+if [ -n "$FAIL" ] && [[ "$*" == *"$FAIL"* ]]; then echo "HTTP 502" >&2; exit 1; fi
+filter=.
+if [ "${*: -2:1}" = "--jq" ]; then filter="${!#}"; fi
+case "$*" in
+  "api --paginate repos/octo/repo/pulls/14/reviews?per_page=100"*) jq -c "$filter" reviews.json ;;
+  "api repos/octo/repo/pulls/14/reviews/5/comments"*) jq -r "$filter" inline.json ;;
+  "api graphql --paginate "*) jq -r "$filter" threads.json ;;
+  "api --method POST repos/octo/repo/pulls/14/comments --input -"*) jq -c . >> posted.json ;;
+  "pr view 14 --repo octo/repo --json "*) jq -r "$filter" pull.json ;;
+  "workflow run sdd-review-triage.lock.yml "*) ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+'''
+        pull = {"headRefOid": "a" * 40, "files": [{"path": "code/a file.py"}, {"path": "b.py"}]}
+        nodes = [{"isResolved": resolved, "comments": {"nodes": [{"databaseId": n}]}} for n, resolved in threads]
+        found = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            files = {"gh": fake, "threads.json": json.dumps(found), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
+                     "pull.json": json.dumps(pull), "posted.json": "", "gh.log": "",
+                     **{f"step{i}.sh": script for i, script in enumerate(scripts)}}
+            for name, text in files.items():
+                Path(tmp, name).write_bytes(text.encode("utf-8"))
+            env = dict(os.environ, PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ.get("PATH", "")]),
+                       GITHUB_REPOSITORY="octo/repo", GITHUB_RUN_ID="77", PR="14", DEFAULT_BRANCH="main",
+                       EVENT_ACTOR="owner", AW_CONTEXT="", FAIL=fail)
+            result = subprocess.run([bash, "-c", "chmod +x gh && for step in step?.sh; do bash $step || exit; done"], cwd=tmp,
+                                    env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
+                                    stdin=subprocess.DEVNULL)
+            read = lambda name: Path(tmp, name).read_text(encoding="utf-8").splitlines()
+            return result, [json.loads(line) for line in read("posted.json")], read("gh.log")
+
+    def test_changes_requested_without_inline_comments_block_until_a_decision_is_carried_out(self):
+        result, posted, calls = self.start_triage([self.review("\u2705 Conforms", run=76, rid=4)], [self.review()])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        t, owner = TriageSweepTest(), lambda login: login == "maintainer"
+        threads = []
+        for body in (c["body"] for c in posted):
+            threads.append(t.thread("github-actions"))
+            threads[-1]["comments"][0]["body"] = body
+        self.assertEqual(triage_sweep.review_thread_counts(threads, owner), (1, []))
+        self.assertTrue(sdd_gates.review_problems(False, 1, 0, False))
+        self.assertTrue(t.waits_for_triage(threads[0]))
+        self.assertIn("workflow run", calls[-1])  # triage starts after the thread exists
+
+        self.assertEqual({k: v for k, v in posted[0].items() if k != "body"},
+                         {"commit_id": "a" * 40, "path": "code/a file.py", "subject_type": "file"})
+        body = posted[0]["body"]
+        self.assertIn(f"{self.URL}#pullrequestreview-5", body)
+        self.assertIn("\n\n1. **MAJOR**: A failed `$(read)` \"loses\" the digest (`a.py:119`).\n2. **MAJOR**: No deadline.",
+                      body)
+        self.assertNotIn("### Next step", body)
+        self.assertNotIn("workflow_id:", body)
+
+        for command, outcome in (("triage: apply", "Applied in fix: handled." + t.EVIDENCE),
+                                 ("triage: reject out of scope", "Not applied: out of scope")):
+            with self.subTest(command):
+                root, *_ = threads[0]["comments"]
+                decision = t.reply("2026-12-05T22:00:00Z", command)
+                decided = dict(threads[0], comments=[root, decision])
+                self.assertTrue(t.waits_for_triage(decided))
+                receipt = t.linked("2026-12-05T22:10:00Z", decision, outcome)(root["databaseId"])
+                done = dict(decided, comments=[root, decision, receipt], isResolved=True)
+                self.assertEqual(triage_sweep.review_thread_counts([done], owner), (0, []))
+
+    def test_no_thread_without_a_new_uncovered_request_for_changes(self):
+        for name, reviews, inline in (
+            ("conforms", [self.review("\u2705 Conforms")], ()),
+            ("notes", [self.review("\u26a0\ufe0f Conforms with notes\n\nThe earlier verdict was Changes requested.")], ()),
+            ("inline comments", [self.review()], [{"id": 9}]),
+            ("an earlier run's review", [self.review(run=770)], ()),
+            ("someone else's review", [self.review(login="octocat")], ()),
+            ("no review", [], ()),
+        ):
+            with self.subTest(name):
+                result, posted, calls = self.start_triage(reviews, inline=inline)
+                self.assertEqual((result.returncode, posted), (0, []), result.stderr)
+                self.assertIn("workflow run", calls[-1])
+
+    def test_the_thread_leaves_out_findings_that_link_an_open_thread(self):
+        first, second = "A failed `$(read)`", "No deadline"
+        one = (second, f"[No deadline]({self.URL}#discussion_r902)")
+        both = (self.BODY.split("1. ")[1].split("### Next")[0],
+                f"**MAJOR**: Tracked in r901.\n2. **MAJOR**: [No deadline]({self.URL}#discussion_r902).\n\n")
+        prose = (self.BODY.split("### Findings\n\n")[1].split("### Next")[0], "The ledger is stale.\n\n")
+        for name, change, threads, expected in (
+            ("all open", both, [(901, False), (902, False)], None),
+            ("one resolved", both, [(901, False), (902, True)], (False, True)),
+            ("one linked", one, [(901, False), (902, False)], (True, False)),
+            ("unrelated open thread", ("", ""), [(901, False)], (True, True)),
+            ("no numbered findings", prose, [(901, False)], (False, False)),
+        ):
+            with self.subTest(name):
+                result, posted, _ = self.start_triage([self.review(change=change)], threads=threads)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([(first in c["body"], second in c["body"]) for c in posted], [expected] if expected else [])
+
+    def test_a_failed_call_fails_the_job(self):
+        for fail in ("/reviews?", "/reviews/5/comments", "graphql", "headRefOid,files", "--method POST"):
+            with self.subTest(fail):
+                result, _, calls = self.start_triage([self.review()], fail=fail)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse([call for call in calls if call.startswith("workflow run")])
+
+
 class TriageWorkflowTest(unittest.TestCase):
     """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
