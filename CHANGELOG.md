@@ -70,11 +70,6 @@ and how to upgrade a repository created from the template.
 - The spec review no longer repeats a Copilot code review that is already
   requested or done when a pull request becomes ready. If GitHub can't be
   read, it leaves the request to a person (#271).
-- The **Review decisions** index now marks an undecided escalation in a
-  resolved thread as `resolved on GitHub, not a decision`, so a thread that
-  Copilot code review resolved doesn't look settled. Near the index's size
-  limit, the excerpts of marked entries may be shortened, so every entry and
-  reply option stays available (#261).
 
 ### Removed
 
@@ -86,6 +81,9 @@ and how to upgrade a repository created from the template.
   and gate refreshes for forks, dismissed change requests and missing
   escalation labels. Select **Ready for review** by hand; see the
   [upgrade notes](docs/versioning.md#160-to-the-next-release).
+- **Action needed:** the **Review decisions** comment and its coded bulk
+  replies (`triage: apply E12 E34 @code`). Reply `triage: <decision>` in each
+  thread instead. A comment on a pull request no longer starts the sweep.
 - Removed the unused `triage_report.py` and the offline sweep replay tests.
 - Retired the unreleased discovery runner benchmark and its CLI (#199, #209).
   The [one exploratory pair](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50042407115)

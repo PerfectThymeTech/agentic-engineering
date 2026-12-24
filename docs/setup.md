@@ -331,8 +331,6 @@ time, without AI or another secret. It runs when `AGENTIC_WORKFLOWS` is `on`.
   the same wait with a dispatch.
 - **`SDD gates` finishes on a `copilot/**` branch**, for
   [automatic continuation](#automatic-continuation).
-- **A person comments on an open pull request**, for the coded replies to a
-  **Review decisions** comment.
 - **You run it** from the **Actions** tab with a pull request number. With
   **wait** on, it waits for a requested review first.
 
@@ -933,7 +931,7 @@ session without a person:
   one comment.
 - **When the sweep arrives early.** If the last ledger entry records a
   pause with tasks or convergence left and Copilot is still running, the
-  sweep that `SDD gates` or a comment started can start **SDD continuation
+  sweep that `SDD gates` started can start **SDD continuation
   wait** for that PR. It checks immediately and then every 30 seconds for up to five
   minutes, outside the review queue. It reads session status after checking
   comments, so shutdown during verification doesn't cost another sleep.

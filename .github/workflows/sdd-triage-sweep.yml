@@ -18,7 +18,6 @@
 #   GITHUB_TOKEN start no run, so sdd-review-triage.md dispatches this workflow
 #   with `wait`.
 # - SDD gates complete on one of Copilot's branches, for automatic continuation.
-# - A person comments on a pull request, for coded bulk replies.
 #
 # With SDD_AUTO_CONTINUE=on, it also continues paused SDD work on Copilot's
 # pull requests (tooling/ci/auto_continue.py): when Copilot's session ended
@@ -32,8 +31,6 @@ on:
   pull_request:
     # A Copilot review was requested; the `wait` job handles it.
     types: [review_requested]
-  issue_comment:
-    types: [created]
   workflow_run:
     workflows: [SDD gates]
     types: [completed]
@@ -113,15 +110,13 @@ jobs:
         needs.wait.result == 'success' ||
         (needs.wait.result == 'skipped' && (
           (github.event_name == 'workflow_run' && github.event.workflow_run.pull_requests[0].number) ||
-          (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.issue.state == 'open' &&
-           github.event.comment.user.type == 'User') ||
           (github.event_name == 'workflow_dispatch' && !inputs.wait))))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # A handoff, a completed review wait and an ordinary sweep do different
     # work, so they queue without replacing each other.
     concurrency:
-      group: sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
+      group: sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
       cancel-in-progress: false
       queue: max
     permissions:
@@ -145,7 +140,7 @@ jobs:
       - name: Dispatch review triage where Copilot threads wait
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.pull_requests[0].number }}
+          PR: ${{ inputs.pr || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}
           HANDOFF: ${{ inputs.handoff }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Like the triage's pre-check: a blocked person's `triage:` reply never counts.
@@ -157,7 +152,7 @@ jobs:
           SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
           RELAY_TOKEN: ${{ secrets.GH_AW_AGENT_TOKEN }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
-          # Only activity starts a continuation wait. A dispatched sweep never
+          # Only a finished gate run starts a continuation wait. A dispatched sweep never
           # does, so a session that never ends can't start them in a loop.
-          START_WAITER: ${{ contains(fromJSON('["workflow_run", "issue_comment"]'), github.event_name) }}
+          START_WAITER: ${{ github.event_name == 'workflow_run' }}
         run: python3 tooling/ci/triage_sweep.py
