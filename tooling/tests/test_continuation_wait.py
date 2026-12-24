@@ -134,8 +134,16 @@ class HandoffTest(unittest.TestCase):
                 self.recheck()
                 self.assertEqual(len(self.posts), 1)
 
+    def test_session_that_ends_well_after_its_last_push_still_continues(self):
+        self.seconds = -900
+        triage_sweep.main()
+        self.assertEqual(self.wait(), 0)
+        self.assertEqual(len(self.rechecks), 1)
+        workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
+        self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", workflow)[1]) * 60, continuation_wait.WAIT_SECONDS)
+
     def test_timeout_duplicate_and_rerun_do_not_extend_the_wait(self):
-        self.seconds = -600
+        self.seconds = -1500
         triage_sweep.main()
         self.assertEqual(self.wait(), 0)
         self.assertIn("timed out", self.output.getvalue())

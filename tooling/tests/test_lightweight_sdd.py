@@ -79,7 +79,7 @@ class FeatureHistory(unittest.TestCase):
         group = self.commit("Combined queue tree")
         entries = [
             {"position": i, "headCommit": {"oid": combined}, "pullRequest": {
-                "number": i, "headRefOid": member, "baseRefOid": base, "baseRefName": "main"}}
+                "number": i, "headRefOid": member, "baseRefName": "main"}}
             for i, (member, combined) in enumerate(((earlier, earlier), (head, group)), 1)
         ]
         with chdir(self.root), patch.object(sdd_gates, "GATES", ROOT / sdd_gates.GATES):

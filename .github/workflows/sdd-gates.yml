@@ -172,7 +172,7 @@ jobs:
                       nodes {
                         position headCommit { oid }
                         pullRequest {
-                          number headRefOid baseRefOid baseRefName
+                          number headRefOid baseRefName
                           labels(first:100) { nodes { name } }
                         }
                       }

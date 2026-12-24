@@ -73,6 +73,11 @@ and how to upgrade a repository created from the template.
 - A spec review that requests changes without any inline comment now opens one
   review thread with its findings, unless they link open threads. Before,
   `SDD gates` could pass and review triage had nothing to do (#175).
+- `SDD gates` no longer rejects a pull request in the merge queue because it is
+  behind its base branch or changes a file that the base or an earlier entry
+  also changed. It repeats each merge and requires the same result.
+- Automatic continuation now waits up to 20 minutes for Copilot to finish after
+  a pause, instead of five.
 
 ### Removed
 
