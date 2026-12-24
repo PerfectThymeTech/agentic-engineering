@@ -729,7 +729,7 @@ class SddGatesTest(unittest.TestCase):
 
         def entry(number, head, combined):
             return {"position": number, "headCommit": {"oid": combined}, "pullRequest": {
-                "number": number, "headRefOid": head, "baseRefOid": base, "baseRefName": "main"}}
+                "number": number, "headRefOid": head, "baseRefName": "main"}}
 
         one, two = entry(1, first, first), entry(2, second, group)
         def verify(entries):
@@ -746,12 +746,51 @@ class SddGatesTest(unittest.TestCase):
         bad = commit("unexpected combined change")
         with self.assertRaises(ValueError):
             sdd_gates.queue_members([one, entry(2, second, bad)], base, bad, "main", 2, second)
-        git("checkout", "-q", "--detach", base)
-        git("rm", "-q", "old")
-        deleted = commit("remove rename source")
-        git("checkout", "-q", "--detach", group)
-        with self.assertRaisesRegex(ValueError, "overlap"):
-            sdd_gates.queue_members([one, entry(2, deleted, group)], base, group, "main", 2, deleted)
+
+    def test_queue_accepts_clean_merges_onto_a_base_that_moved(self):
+        def git(*args):
+            return subprocess.check_output(["git", *args], text=True).strip()
+
+        def commit(parent, **lines):
+            git("checkout", "-q", "--detach", parent)
+            text = Path("shared").read_text() if Path("shared").exists() else "a\nb\nc\nd\ne\nf\ng\n"
+            for old, new in lines.items():
+                text = text.replace(f"{old}\n", f"{new}\n")
+            Path("shared").write_text(text)
+            git("add", "-A")
+            git("commit", "-qm", "change")
+            return git("rev-parse", "HEAD")
+
+        def verify(base, group, *entries, branch="main"):
+            git("checkout", "-q", "--detach", group)
+            queue = [{"position": i, "headCommit": {"oid": combined}, "pullRequest": {
+                "number": i, "headRefOid": head, "baseRefName": "main"}} for i, (head, combined) in enumerate(entries, 1)]
+            return sdd_gates.queue_members(queue, base, group, branch, len(entries), entries[-1][0])
+
+        git("init", "-q")
+        for name, value in (("user.name", "Fixture"), ("user.email", "fixture@example.com"),
+                            ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            git("config", name, value)
+        git("commit", "-q", "--allow-empty", "-m", "root")
+        fork = commit("HEAD")
+        base = commit(fork, a="main")
+        one, two = commit(fork, d="one"), commit(fork, g="two")
+        first = commit(base, d="one")
+        second = commit(first, g="two")
+
+        # All three changed the same file. GitHub's base for a later entry is the entry ahead of it.
+        self.assertEqual(verify(base, first, (one, first)), {one: ["shared"]})
+        for event_base in (base, first):
+            self.assertEqual(verify(event_base, second, (one, first), (two, second)),
+                             {one: ["shared"], two: ["shared"]})
+        with self.assertRaisesRegex(ValueError, "membership"):
+            verify(base, first, (one, first), branch="release")
+        extra = commit(first, b="nobody")
+        with self.assertRaisesRegex(ValueError, "combined tree"):
+            verify(base, extra, (one, extra))
+        conflict = commit(fork, a="other")
+        with self.assertRaisesRegex(ValueError, "merge cleanly"):
+            verify(base, first, (conflict, first))
 
     def test_earlier_exemption_only_skips_its_own_ledger_after_attribution(self):
         env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
@@ -892,7 +931,7 @@ class SddGatesTest(unittest.TestCase):
             queued = commit("queued")
             Path("out/entries.json").write_text(json.dumps([
                 {"position": number, "headCommit": {"oid": combined}, "pullRequest": {
-                    "number": number, "headRefOid": member, "baseRefOid": base, "baseRefName": "main"}}
+                    "number": number, "headRefOid": member, "baseRefName": "main"}}
                 for number, (member, combined) in enumerate(((ahead, ahead), (own, queued)), 1)]), encoding="utf-8")
             check(queued, *problems, QUEUE_ENTRIES="out/entries.json", QUEUE_BASE_REF="main", QUEUE_PR="2",
                   APPROVAL_HISTORY=own)

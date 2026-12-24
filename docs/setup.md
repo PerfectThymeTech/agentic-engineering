@@ -932,7 +932,7 @@ session without a person:
 - **When the sweep arrives early.** If the last ledger entry records a
   pause with tasks or convergence left and Copilot is still running, the
   sweep that `SDD gates` started can start **SDD continuation
-  wait** for that PR. It checks immediately and then every 30 seconds for up to five
+  wait** for that PR. It checks immediately and then every 30 seconds for up to 20
   minutes, outside the review queue. It reads session status after checking
   comments, so shutdown during verification doesn't cost another sleep.
   Ordinary progress pushes don't start waits. The job skips reruns and
@@ -960,7 +960,7 @@ session without a person:
   branch with `actions: read`. When the sweep stops continuation while the
   block still shows 🔁, it reruns `SDD gates` to refresh it.
 - **Cost.** The wait uses Actions minutes, not AI credits or one of the
-  eight sessions. Allow for five minutes of polling plus job setup and the
+  eight sessions. Allow for up to 20 minutes of polling plus job setup and the
   return sweep in a private repository. Runner queue time can delay either
   job. Each Copilot session costs its own AI credits on the task's model:
   about 30–34 AIC for a near-idle Claude Opus 5.5 session, more for a

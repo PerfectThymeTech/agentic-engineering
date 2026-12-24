@@ -312,11 +312,12 @@ the agent compares the issue, authority and approved design with the full
 diff, including uncommitted work. It logs the comparison and why any gates
 reopen. `SDD gates` uses the PR's approval history even in the merge queue.
 The queue checks each member's proof against its own head and validates
-the combined checkout separately. It compares the live queue prefix with
-the event base and the exact file changes, including both names of a move.
-Unrelated entries preserve proof. An overlap, unexplained tree change or
-missing member blocks the check: refresh the branch and its evidence on
-the updated base rather than treating a queue squash as the approved head.
+the combined checkout separately. It repeats the merge of each entry in the
+live queue prefix onto the event base and requires exactly the same files.
+A branch behind its base passes if it merges cleanly, even when both changed
+the same file. A conflict, unexplained tree change or missing member blocks
+the check: refresh the branch and its evidence on the updated base rather
+than treating a queue squash as the approved head.
 An approval predating scope records needs a verified ledger reassessment,
 not edits to an unchanged design. It keeps at least standard evidence.
 If it was reset before reassessment, retain every plausible obligation
@@ -462,7 +463,7 @@ the manual instructions. It stops with a 🔔 at the cap, or when a session
 makes no progress. Large features take several sessions this way.
 
 If the sweep sees a recorded pause before Copilot finishes, **SDD
-continuation wait** can check that PR for up to five minutes without
+continuation wait** can check that PR for up to 20 minutes without
 blocking review. It asks the sweep to check again after completion, even
 when project CI has another name or fails. If the wait times out or
 verification fails, check the [recovery steps](setup.md#automatic-continuation)

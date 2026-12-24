@@ -104,14 +104,6 @@ def listed_files(path: str) -> list[str]:
     return [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _changes(base: str, head: str) -> dict[str, str]:
-    # Compare both modes and blob IDs. No rename detection: a move touches both paths.
-    raw = subprocess.check_output(["git", "diff", "--raw", "-z", "--no-renames", "--no-abbrev",
-                                   "--no-ext-diff", base, head, "--"]).decode("utf-8")
-    fields = raw.split("\0")[:-1]
-    return dict(zip(fields[1::2], fields[::2], strict=True))
-
-
 def queue_members(entries: list, base: str, group: str, branch: str, number: int,
                   head: str) -> dict[str, list[str]]:
     """Bind the checked tree to the live queue prefix ending at this PR."""
@@ -125,29 +117,32 @@ def queue_members(entries: list, base: str, group: str, branch: str, number: int
         raise ValueError("unverified merge-group base, revision or checkout")
     members = {}
     numbers = set()
-    combined = {}
+    tree = base
     for position, entry in enumerate(entries, 1):
         pr = entry["pullRequest"]
         revision, owner = pr["headRefOid"], pr["number"]
-        if (entry["position"] != position or pr["baseRefName"] != branch or pr["baseRefOid"] != base
-                or not sha(revision) or revision in members or type(owner) is not int or owner in numbers):
+        if (entry["position"] != position or pr["baseRefName"] != branch or not sha(revision)
+                or revision in members or type(owner) is not int or owner in numbers):
             raise ValueError("ambiguous queue membership")
         numbers.add(owner)
         fork = (_git("merge-base", "--all", base, revision) or "").strip()
         if not sha(fork):
             raise ValueError("missing or ambiguous merge base")
-        changes = _changes(fork, revision)
-        if changes.keys() & combined.keys():
-            raise ValueError("queue changes overlap; refresh affected proof on the updated base")
-        combined.update(changes)
-        members[revision] = list(changes)
+        # Repeat the queue's own merge. GitHub reports a stale base for a PR behind its branch,
+        # and a file changed on both sides matches neither side.
+        tree = (_git("merge-tree", "--write-tree", f"--merge-base={fork}", tree, revision) or "").strip()
+        if not sha(tree):
+            raise ValueError("queue member doesn't merge cleanly")
+        # No rename detection: a move touches both paths.
+        members[revision] = subprocess.check_output(
+            ["git", "diff", "--name-only", "-z", "--no-renames", fork, revision, "--"]).decode("utf-8").split("\0")[:-1]
         if owner == number:
             if revision != head or entry["headCommit"]["oid"] != group:
                 raise ValueError("stale queue entry or PR head")
             break
     else:
         raise ValueError("missing queue entry")
-    if combined != _changes(base, group):
+    if _git("rev-parse", f"{group}^{{tree}}") != tree + "\n":
         raise ValueError("combined tree does not match the verified member changes")
     return members
 
