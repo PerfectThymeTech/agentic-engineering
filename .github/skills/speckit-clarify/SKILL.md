@@ -27,12 +27,13 @@ the core text, these rules take precedence:
 - **Scope coverage.** On every scan read `gates.py status --format json`.
   Verify the cited statement, authority and impact facts. Compare
   `evidence.required` with the issue, observed failure and expected outcome.
-  Never ask solely about `evidence.omitted` or for a track choice. Keep all
-  material questions, including conflicting intent or unknown impacts, open
-  for the human. Update `sdd-scope` with verified answers before rescanning.
-- **The human answers.** Never answer your own questions and never assume an
-  answer to keep going. `yes`, `recommended`, or `suggested` accepts your
-  recommendation.
+  Never ask solely about `evidence.omitted` or for a track choice. Keep
+  scope questions, including conflicting intent or unknown impacts, open for
+  the human. Update `sdd-scope` with verified answers before rescanning.
+- **The human answers the first round.** Ask everything in it. After that,
+  settle what the shared policy's *Agent decisions* allow and ask only about
+  the rest. Never treat silence as an answer. `yes`, `recommended`, or
+  `suggested` accepts your recommendation.
 - **Early stop.** If the human says `done`, `stop`, or `proceed` while
   candidate questions remain, don't stop silently. List the remaining items
   and ask whether to defer them. Only low-impact items can be deferred
@@ -110,9 +111,9 @@ the core text, these rules take precedence:
    continue**, say: comment `@copilot continue` on the pull request.
    Complete core steps 1–4 for **all** candidates. Verify original sources
    and run `decisions.py` after the full scan. Integrate applicable settled
-   decisions with citations, not new answers; if the spec changes, save,
-   push and rescan via steps 3–4 before asking. If nothing remains, run
-   core step 9 and go to step 4. Otherwise write the complete decision list
+   decisions with citations, not new answers, and apply the allowed agent
+   decisions; if the spec changes, save, push and rescan (step 4) before
+   asking. If nothing remains, run core step 9 and go to step 4. Otherwise write the complete decision list
    to `<FEATURE_DIR>/questions.md` with `gate: clarify`,
    `round: <n>` and `status: open`. For new or changed prompts choose n
    above both `clarify_rounds` and the highest published clarify round,
@@ -141,7 +142,7 @@ the core text, these rules take precedence:
      announce `Clarify round <n+1>` and continue.
      If the queue is empty but a marker or unchecked ambiguity item remains,
      formulate a question about that item rather than looping on an empty
-     queue; it still needs a human answer.
+     queue.
    - If nothing remains (all categories are Clear, or Outstanding items were
      explicitly deferred as low impact), close the gate.
 
