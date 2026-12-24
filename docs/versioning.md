@@ -104,12 +104,23 @@ Upgrading across several releases? Follow every section from your version on.
 - **Review triage fixes one batch on its own**, down from three rounds. After
   that, it lists minor findings from agent reviewers as follow-ups, escalates
   other threads nobody has decided, and carries out your decisions.
+- **The triage sweep does less.** It no longer runs on a schedule, recovers
+  failed CI or marks cloud drafts ready.
+  - Select **Ready for review** yourself when `SDD gates` posts its 🔔. If a
+    Copilot review takes longer than 10 minutes, add `sdd:re-triage` or
+    [run the sweep by hand](setup.md#copilot-code-reviews-and-the-triage-sweep).
+  - Delete `.github/sdd-readiness.json`, `.github/sdd-ci-recovery.json` if
+    you added one, and the `readiness*.py`, `ci_recovery*.py` and
+    `triage_report.py` scripts in `tooling/ci/` with their tests.
+  - If you had turned on CI recovery, delete the variable `SDD_AUTO_FIX_CI`
+    and the `sdd-ci-recovery` environment with its secrets.
+  - Delete the labels `sdd:hold-ready`, `sdd:ready-tracked` and
+    `sdd:ci-tracked`. Nothing reads them anymore.
 
 ### 1.5.0 to 1.6.0
 
 This minor release adds no required check or human gate. Keep existing
-ledgers, approvals and task lists. Only opting in to CI recovery needs
-new secrets.
+ledgers, approvals and task lists.
 
 The optional [preflight](setup.md#read-only-setup-and-upgrade-preflight)
 is new in 1.6.0. To check for local customizations **before** upgrading,
@@ -146,30 +157,11 @@ the upgrade, run `python3 -I tooling/repo/doctor.py` from your own copy.
   results in ledger history, `research.md` or the PR, even if the task
   asks for evidence in `tasks.md`.
 
-#### Automatic CI recovery
-
-Recovery stays off even if automatic continuation is on. To
-[opt in on GitHub.com](setup.md#automatic-ci-recovery), include both
-`ci_recovery` modules and add `sdd:ci-tracked` from `tooling/repo/labels.txt`;
-don't apply it to PRs yourself. Review `.github/sdd-ci-recovery.json` and
-the selected workflows on the default branch. Update older PR branches
-with the repair instructions and the revision binding for merge CI.
-Run the offline fixtures before enabling live retries.
-
-Restrict the `sdd-ci-recovery` environment to the default branch, with
-`SDD_CI_STATE_KEY` and a separate `SDD_CI_VARIABLES_TOKEN` (Variables
-read only). The shared relay needs no new scope. With `AGENTIC_WORKFLOWS=on`,
-set the repository variable `SDD_AUTO_FIX_CI=on` **last**.
-
-**Rollback:** Set `SDD_AUTO_FIX_CI=off` first. Check for pending retries,
-sessions and review requests before reverting the integration as a unit.
-Keep the signed status, tracking label and environment key for open PRs.
-If the key must rotate, treat existing unverifiable records as manual work;
-do not discard them or start a new budget. Remove recovery-only permissions
-and environment material only after reconciling tracked PRs. Do not remove
-the shared relay token or disable unrelated triage and continuation.
-
+1.6.0 also added optional automatic CI recovery. The next release
+[removes it](#160-to-the-next-release), so don't turn it on. If you already
+use it, see its [1.6.0 notes](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/versioning.md#automatic-ci-recovery).
 ### 1.4.0 to 1.5.0
+
 
 This minor release changes the [models per agent](setup.md#models-per-agent)
 (#144) and fixes review triage's denial notice (#151). The implementing

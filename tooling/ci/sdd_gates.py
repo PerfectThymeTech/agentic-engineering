@@ -342,7 +342,7 @@ REVIEWS_NOT_LOADED = ("Copilot code review required: this branch's workflow didn
 
 def review_required(reviews_file: str, base_branch: str, head: str) -> str:
     """Why the head still needs a Copilot code review, or an empty string."""
-    import code_review  # here: it imports ci_recovery, whose status_block imports this module
+    import code_review  # here: only the merge gate needs it
 
     try:
         reviews = [json.loads(line) for line in Path(reviews_file).read_text(encoding="utf-8").splitlines()]

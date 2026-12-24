@@ -1,7 +1,7 @@
 {
   "integration": "copilot",
   "version": "1.4.7",
-  "installed_at": "2026-12-23T20:11:56.539165+00:00",
+  "installed_at": "2026-12-24T01:13:18.580373+00:00",
   "files": {
     ".github/skills/speckit-analyze/SKILL.md": "b928854ce52937a73e3cf5a229267bbb0153e89bbc2d219206250e5b0e8b2408",
     ".github/skills/speckit-clarify/SKILL.md": "ee7b7019d102343f22e2a3dcd0128ec6ca3200140dd26a30253badc8d82dc8bc",

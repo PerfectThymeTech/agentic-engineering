@@ -115,7 +115,7 @@ the `gh` context or the `owner/repo` argument.
 | Area | Setting | Applied by |
 | --- | --- | --- |
 | Repository | Marked as a template repository (**Use this template**) | `gh repo edit --template` |
-| Labels | 20 `sdd:*` labels (including `sdd:ci-tracked` to guard CI recovery history), 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
+| Labels | 19 `sdd:*` labels, 11 `assess:*` labels, `constitution`, and `dependencies` ([list](../tooling/repo/labels.txt)) | `tooling/repo/setup-repo.sh` |
 | Merging | Squash only; the commit title is the PR title and the message is the PR body; merged branches are deleted; *Update branch* and auto-merge are allowed. The default branch requires a merge queue ([ruleset](#default-branch-ruleset-and-merge-queue)); maintainers merge with **Merge when ready** ([stage 9](process.md#9-merge)) | `setup-repo.sh` |
 | Discussions | On, with the *Ideas* (with a form, `.github/DISCUSSION_TEMPLATE/ideas.yml`) and *Q&A* categories for outside ideas and questions. Agents never act on Discussions; maintainers re-file accepted ideas as issues ([contributing](../CONTRIBUTING.md)) | `setup-repo.sh` |
 | Actions | Read-only default `GITHUB_TOKEN`; workflows may open pull requests (used by **Spec Kit sync**). All actions are allowed, but every action must be **pinned to a full-length commit SHA** (`sha_pinning_required`); GitHub fails any run that uses a tag or branch ref ([details](#actions-pinned-to-commit-shas)) | `setup-repo.sh` |
@@ -123,7 +123,7 @@ the `gh` context or the `owner/repo` argument.
 | Tags and releases | Only repository admins create, move, or delete tags ([tag ruleset](#tag-ruleset-and-immutable-releases)). Releases are **immutable** once published: their tag and assets can't change | `setup-repo.sh` |
 | Code scanning | CodeQL default setup with the **extended** query suite (actions and Python) | `setup-repo.sh` |
 | Automations → agentic workflows | The five Copilot Automations are replaced by GitHub Agentic Workflows in `.github/workflows/*.md` (compiled to `*.lock.yml`): **SDD intake**, **Assess intake**, **SDD spec-conformance review**, **SDD review triage**, **SDD daily dashboard**. They stay off until `tooling/repo/enable-agentic-workflows.sh` sets `AGENTIC_WORKFLOWS=on` and disables the Automations ([cutover](#turn-on-the-agentic-workflows)) | gh-aw v1.4.8 (`gh aw compile`) |
-| Triage sweep | **SDD triage sweep** checks for requested Copilot reviews, responds to pull request activity and has a best-effort 15-minute fallback ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
+| Triage sweep | **SDD triage sweep** starts review triage after Copilot reviews and continues paused Copilot sessions ([why](#copilot-code-reviews-and-the-triage-sweep)). No AI; off unless `AGENTIC_WORKFLOWS=on` | `.github/workflows/sdd-triage-sweep.yml`, `tooling/ci/triage_sweep.py` |
 | Spec Kit | 1.4.7 with the Copilot integration (skills), the `git`, `github`, and `assess` extensions, the `agentic` extension, and the `agentic-sdd` preset | **Spec Kit sync** workflow |
 | Idea assessment | The *Idea assessment* issue form, the `idea-assessor` agent, `.github/instructions/assessments.instructions.md`, and the **Assessment outcome** workflow ([guide](assessment.md)) | Files |
 | Custom agents | `sdd-developer` (implements), `spec-reviewer` (reviews, read-only), `review-triager` (applies, rejects, or escalates review comments). The review workflows import the last two. The `sdd-developer` and `idea-assessor` profiles point to their rules in `.github/copilot-instructions.md` ([one source](#one-source-for-the-agents-rules)) | `.github/agents/` |
@@ -220,20 +220,17 @@ no person can be named, the workflow comments instead and asks you to add
 
 The ruleset requests a Copilot review when a pull request becomes ready, not
 after later pushes (*Review new pushes*, `review_on_push`, is off). `SDD gates`
-needs a completed review of the final material revision, so review triage and
-CI recovery request one after a repair: at most two automatic reviews each time
-the pull request becomes ready. After that, a person requests any further one.
+needs a completed review of the final material revision, so review triage
+requests one after a repair: at most two automatic reviews each time the pull
+request becomes ready. After that, a person requests any further one.
 
 To review every push, turn *Review new pushes* on in the live ruleset
 (**Settings → Rules → Rulesets**) and in your copy of the checked-in one, or
 the next `setup-repo.sh` run turns it off again. The gate accepts any
 completed review.
 
-Review triage's `request_review` job and the sweep's CI recovery share the
-concurrency group `sdd-code-review-pr-<N>` (`queue: max`), so they request
-reviews and post the budget notice one at a time per pull request. Neither
-has more permissions than before, and both run the default branch's
-requester, never the pull request's copy.
+Review triage's `request_review` job requests the review and posts the budget
+notice. It runs the default branch's requester, never the pull request's copy.
 
 Where parts of the automation are missing:
 
@@ -241,13 +238,9 @@ Where parts of the automation are missing:
   or refreshes `SDD gates` after a review. Turn *Review new pushes* on, or
   re-request Copilot after the last material push. Then rerun `SDD gates` if
   it failed before the review finished.
-- **Pull requests from forks:** the sweep only reruns the fork's existing
-  `SDD gates` run, once per review: a failed one after a completed Copilot
-  review, and also a passed one after a Copilot change request. Overlapping
-  sweeps queue. If it can't prove that a run belongs to this pull request (for
-  example, another one has the same branch and commit), it skips that run and
-  leaves the rerun to you. GitHub may hold a fork's rerun until a maintainer
-  approves it. Forks never get review triage, a review request or CI recovery.
+- **Pull requests from forks:** nothing refreshes `SDD gates` after a Copilot
+  review, so rerun the check yourself. Forks never get review triage or a
+  review request.
 - **No ruleset:** request Copilot yourself when a pull request becomes ready,
   unless the spec-conformance review does it.
 - **No Copilot code review:** ready feature pull requests can't pass
@@ -316,321 +309,100 @@ completes.
 
 ### Copilot code reviews and the triage sweep
 
-GitHub holds the workflow runs
-that Copilot code review's events trigger (`pull_request_review`,
-`pull_request_review_comment`) for approval. They end as *action_required*
-with no jobs, the approval API refuses them, and turning off *Require approval
-for workflow runs* (manual step 1) doesn't change this; it was verified on a
-test pull request. So a Copilot review can't start `SDD review triage` or
-`SDD gates` itself. The **SDD triage sweep** (`sdd-triage-sweep.yml`, logic in
-`tooling/ci/triage_sweep.py`) fills the gap without AI and without another
-secret:
+GitHub holds the workflow runs that Copilot code review's events trigger
+(`pull_request_review`, `pull_request_review_comment`) for approval. They end
+as *action_required* with no jobs, the approval API refuses them, and turning
+off *Require approval for workflow runs* (manual step 1) doesn't change this.
+So a Copilot review can't start `SDD review triage` or `SDD gates` itself.
+The **SDD triage sweep** (`sdd-triage-sweep.yml`, logic in
+`tooling/ci/triage_sweep.py`) does it instead, for one pull request at a
+time, without AI or another secret. It runs when `AGENTIC_WORKFLOWS` is `on`.
 
-- It runs when `AGENTIC_WORKFLOWS` is `on`, on pull request activity and on a
-  schedule.
-- When a Copilot review is requested (by a person, or by the ruleset when a
-  pull request becomes ready or receives a push), a `wait` job polls the pull
-  request for up to 10 minutes. Under normal service it starts checks at
-  most 20 seconds apart, counting read time. It ends early on a visible
-  review or a closed or draft PR. A timeout still leads to a fresh sweep
-  (a failed or superseded wait does not). Runner queue time is separate. This
-  `review_requested` run isn't held: GitHub attributes the request to the
-  person who requested it, or for the ruleset's requests to the pull request's
-  author, not to Copilot. Verified live in #56 for a pull request becoming
-  ready, a push by a person, and a push by review triage (`GITHUB_TOKEN`). Like
-  every `pull_request` run, it uses the workflow file from the pull request's
-  merge commit (its branch merged into `main`). Fork and draft pull requests
-  are skipped; Dependabot's runs get the permissions each job declares.
-- Some review requests start no run: GitHub doesn't run pull request
-  workflows while a pull request still counts as conflicted, for example
-  right after a push that resolves the conflict. The next activity or
-  scheduled sweep catches that: when Copilot's review was requested more than
-  a minute ago, hasn't landed, and no waiting run exists for it, the sweep
-  dispatches one. Native waits are named `SDD triage sweep: wait for PR #N`.
-  Recovery waits append `requested <UTC time>` and use a separate group for
-  that PR and request. A delayed recovery can't cancel a newer native wait.
-  If a review landed before the recovery run was created, the waiter can
-  finish immediately only when the latest request matches, Copilot reviewed
-  it, and the live PR shows no outstanding Copilot request. Otherwise the
-  run creation time remains the cutoff. Waiting and dispatched sweeps never
-  start new waits, so a review that never lands can't loop.
-- The other activity triggers are a person's comment on a pull request, and a
-  check or a `CI`, `SDD gates`, or `SDD review triage` run completing on its
-  head commit. These run the workflow from the default branch, and the
-  completions cover pushes, `ready_for_review`, reopening, and `triage:`
-  replies (a reply's review event runs `SDD gates` and `SDD review triage`).
-  Runs that the sweep dispatches with the `GITHUB_TOKEN` start no sweep. `pull_request_target` is not used:
-  GitHub's [default policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)
-  blocks it on public repositories (since 2026-12-02), and its runs end as
-  *startup_failure*. `Running Copilot Code Review` completions aren't used
-  either: their runs are held like Copilot's review events. Review and label
-  events are not triggers.
-- **Before allocation:** equivalent completion signals share a group by
-  commit, open-PR comments by PR, and scheduled scans their own group.
-  A newer pending check replaces an interchangeable one, not a running
-  publication. The surviving check reads current threads and decisions;
-  comments needn't match a command. Manual runs, review waits and continuation
-  handoffs don't compete for those pending slots.
-- **Routing:** a numbered dispatch (plain positive decimal), open-PR
-  comment or successful review wait goes straight to the PR job. A scan,
-  legacy spelling such as `#14`, or commit completion uses read-only
-  `resolve` first. Even a single suggested PR isn't proof that no other PR
-  shares the revision. Discovery checks every page for matching open heads.
-  Failed checks and incomplete PR lists still count: the event may be the
-  only signal after a missed review request or a pause.
-- **Publication:** both routes use the same per-PR lock. The writer checks
-  current eligibility, revision and active triage before acting. Distinct
-  writers use [the larger Actions queue](https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/)
-  (`queue: max`, up to 100 pending jobs per group). Don't rely on arrival
-  order. If GitHub cancels excess jobs, recheck affected PRs manually.
-  A job that dispatched triage keeps its
-  slot until GitHub lists a run for that pull request with an ID not seen
-  before dispatch (up to 30 seconds). This prevents a recent failed run from
-  counting as its own retry.
-  Deduplication stays best-effort if GitHub lists the run later than that.
-  Fork PRs cannot start triage or continuation. Privileged helpers are
-  checked out from the default branch, never from the PR head.
-- The schedule (every 15 minutes) is the fallback; it checks every open pull
-  request. You can also run it from the **Actions** tab, optionally for one pull
-  request.
-- Before ordinary triage, the serialized job checks [cloud draft readiness](#cloud-draft-readiness).
-  Triage itself picks open, non-draft pull requests from this repository's branches that
-  have an unresolved Copilot thread without a triage reply. It skips a pull
-  request while `sdd:review-triage` or `sdd:re-triage` is set, after a triage
-  round already started since the latest Copilot review, and after it already
-  dispatched triage since then (the triage's run name carries the pull request
-  number). A dispatch that failed before its round started is retried, up to
-  3 times per review.
-- It also dispatches triage, acting for the person, when a person with write
-  access (not in `GH_AW_GITHUB_BLOCKED_USERS`) replied `triage: ...` in a
-  thread and no triage reply linked that decision with its outcome: the same
-  rule as the triage's pre-check and thread snapshot (`finding_state` in
-  `tooling/ci/triage_sweep.py`, see
-  [how a decision reaches its finding](process.md#how-a-decision-reaches-its-finding)).
-  A triage reply counts only if it links that exact decision; when a round
-  started doesn't matter, and no reader requests lock history for it. A
-  reply counts also before triage's first reply in the thread, and in a
-  resolved thread, `triage: reject` included: the resolution isn't
-  evidence, so triage posts a linked `Not applied: <reason>` reply (#283).
-  The reply's own run usually
-  handles it, but it uses the triage workflow from the pull request's merge
-  commit, and on a pull request behind `main` an older copy can skip it
-  (seen on #63). The sweep waits while a triage run for the pull request is
-  still going (that run's completion starts a sweep), and skips after a
-  round started or a dispatch is visible since the reply.
-- `SDD gates` counts review threads with the same rules
-  (`triage_sweep.py --count-review-threads`). An escalated thread waits on a
-  person until somebody with write access (and not blocked) replies with a
-  `triage:` decision after the latest escalation (as in the triage's
-  pre-check); a newer `triage: explain` waits again, even after triage
-  answers it. A legacy decision that no triage reply links (no inline
-  recheck line, grouped audit line or handoff receipt) also waits on a
-  person: the step summary lists each such finding with a link and one
-  action under **Review findings that need a person**. An escalation resolved without such a decision
-  (Copilot code review resolves its own threads when a re-review finds them
-  addressed, outdated or not, and a person's **Resolve** doesn't decide
-  either) still counts as unresolved and escalated. The workflows'
-  `GITHUB_TOKEN` can't unresolve a thread that someone else resolved, so it's
-  flagged instead of reopened. A
-  resolved thread with a decision that triage hasn't carried out yet also
+**When it runs:**
+
+- **A Copilot review is requested**, by a person or by the ruleset when a
+  pull request becomes ready. A `wait` job polls the pull request for up to
+  10 minutes, about every 20 seconds, and the sweep follows when the review
+  lands or the wait times out. GitHub attributes these runs to a person, so
+  it doesn't hold them. They use the workflow file from the pull request's
+  merge commit. Fork and draft pull requests are skipped.
+- **Review triage requested a review of its own push.** Requests made with
+  `GITHUB_TOKEN` start no run, so the triage's `request_review` job starts
+  the same wait with a dispatch.
+- **`SDD gates` finishes on a `copilot/**` branch**, for
+  [automatic continuation](#automatic-continuation).
+- **A person comments on an open pull request**, for the coded replies to a
+  **Review decisions** comment.
+- **You run it** from the **Actions** tab with a pull request number. With
+  **wait** on, it waits for a requested review first.
+
+There's no schedule. A review that lands after the 10 minutes, or whose
+request started no run (GitHub runs no pull request workflows while a pull
+request conflicts), waits until the next of these events. Add
+`sdd:re-triage` or run the sweep by hand to go on at once.
+
+**What it does:**
+
+- **Starts review triage** when an open, ready pull request from this
+  repository's branches has an unresolved Copilot thread without a triage
+  reply. It skips a pull request while `sdd:review-triage` or
+  `sdd:re-triage` is set, after a round already started since the latest
+  Copilot review, and after it already dispatched triage since then. A
+  dispatch that failed before its round started is retried, up to 3 times
+  per review.
+- **Names a person for the round** in `aw_context`: the first with write
+  access among whoever requested the Copilot review, the author, an
+  assignee, and the people whose review was requested. If there's nobody,
+  it comments once and asks for `sdd:re-triage`.
+- **Refreshes `SDD gates`** when a Copilot review finishes without findings:
+  it reruns the oldest failed or cancelled PR-triggered gates run that last
+  started before that review. While a Copilot change request is
+  outstanding, it reruns the newest PR-triggered gates run once if that run
+  started before the change request, even if it passed. It never repeats a
+  run for the same review and dispatches nothing. Until that rerun
+  finishes, an earlier pass is stale, so look at Copilot's review as well
+  before you merge. After you dismiss a change request, rerun `SDD gates`
+  yourself.
+- **Continues paused work** ([automatic continuation](#automatic-continuation)).
+
+Sweeps for one pull request queue (`queue: max`) instead of replacing each
+other. A job that dispatched triage keeps its slot until GitHub lists the new
+run (up to 30 seconds), so the next one doesn't start it again. Privileged
+steps check out the default branch, never the pull request's head. The
+triage's own guards still apply: its roles check, pre-check, lock label and
+one-round limit.
+
+**A person's inline `triage:` reply doesn't need the sweep.** Its review event
+starts `SDD gates` and `SDD review triage` directly. That run uses the triage
+workflow from the pull request's merge commit, so on a pull request behind
+`main` an older copy can skip it (seen on #63). If nothing happens, add
+`sdd:re-triage`.
+
+**What `SDD gates` counts.** It counts review threads with the same rules as
+triage (`triage_sweep.py --count-review-threads`, see
+[how a decision reaches its finding](process.md#how-a-decision-reaches-its-finding)):
+
+- An escalated thread waits on a person until somebody with write access
+  (and not in `GH_AW_GITHUB_BLOCKED_USERS`) replies with a `triage:`
+  decision after the latest escalation. A newer `triage: explain` waits
+  again, even after triage answers it.
+- A legacy decision that no triage reply links also waits on a person. The
+  step summary lists each such finding with a link and one action under
+  **Review findings that need a person**.
+- An escalation resolved without such a decision still counts as unresolved
+  and escalated, because neither Copilot code review resolving its own
+  thread nor a person's **Resolve** decides it.
+- A resolved thread with a decision that triage hasn't carried out yet also
   counts as unresolved, until a triage reply links it with its outcome
   (#109, #283).
-- While a thread waits on a person but `sdd:needs-input` isn't set (no event
-  runs `SDD gates` when Copilot resolves a thread, or a dispatch was lost),
-  the sweep refreshes `SDD gates`, which sets the label and mentions the
-  people it waits on. The sweep defers if a gates run is active or it can't
-  confirm the PR head is unchanged. Otherwise, it reruns the oldest failed
-  or cancelled PR-triggered gates run, or dispatches one if none qualifies.
-  A failed refresh is retried on the next sweep while the label is missing.
-- When a Copilot review finishes without findings, no triage round refreshes
-  `SDD gates`. So on a ready pull request with no thread waiting on a person,
-  each sweep reruns the oldest failed or cancelled PR-triggered gates run that
-  last started before that review, until none is left. It never reruns the
-  same run twice for one review, and dispatches nothing.
-- While a Copilot change request is outstanding, an earlier pass is stale, and
-  the change request never counts as coverage. So each sweep checks the newest
-  PR-triggered gates run and reruns it once if it last started before the
-  change request, whether it passed, failed or was cancelled. Dismissing the
-  change request, or the Copilot approval that superseded it, also refreshes
-  the check once. The check changes only with the next sweep, usually within
-  15 minutes, so look at Copilot's review as well before you merge.
-- It dispatches triage with `aw_context` naming the first person with write
-  access among: whoever requested the Copilot review, the author, an assignee,
-  and the people whose review was requested. If there's nobody, it comments
-  once and asks for `sdd:re-triage`.
-- The triage's own guards still apply: its roles check, pre-check, lock label,
-  and one-round limit. Its lock job dispatches a separate `SDD gates` run;
-  see the triage run summary for its link or recovery instructions.
 
-Public repositories don't pay for GitHub-hosted Actions minutes, so the sweep
-runs every 15 minutes, and the `wait` job can wait up to 10 minutes for each
-Copilot review. In a private repository that wait bills up to about 10 Actions
-minutes per review (usually 2 to 5, how long a review at the Balanced cap
-takes). At this cadence there are about 2,900 scheduled opportunities
-per month, before delays or dropped runs. Budget for discovery and a job
-per matching PR, not one minute per workflow. Consider changing the `cron`
-line to hourly (`23 * * * *`, about 720 opportunities per month) in private
-copies of this template. GitHub can take hours to start a new schedule,
-especially in a new private repository (in this repository, no scheduled run
-had started 2 hours after the merge). GitHub also runs schedules on a
-best-effort basis: after the move to the public organization the hourly
-sweep started about every 8 hours, and the 15-minute schedule hadn't started
-at all 2 hours after it was merged (2026-12-07). Until it does, and whenever you don't
-want to wait, run **SDD triage sweep** from the **Actions** tab (optionally
-for one pull request), or add `sdd:re-triage` to the pull request.
+`sdd:needs-input` follows the last `SDD gates` run. When Copilot resolves an
+escalated thread, no event runs the check, so the label can lag until the next
+push, reply or label change. The merge gate still counts the thread.
 
-#### Reading sweep results
-
-The [completion audit](../specs/204-reduce-sweep-triggers/research.md#integrated-result)
-kept `check_run` completions and `workflow_run` completions for `CI`,
-`SDD gates` and `SDD review triage`. In synthetic replays, two PRs shared
-a commit. When the other signal was lost or cancelled, each of the ten
-proposed filters missed both reviews. With the workflow unchanged, savings
-are zero workflow creations and zero runner starts. No rollback is needed.
-
-| What you see | What it means |
-| --- | --- |
-| No new run for a `gh-readonly-queue/**` workflow completion | The subscription excludes synthetic merge-queue revisions, not the PR's own head. |
-| Skipped job or replaced pending activity | GitHub created the run, but that job didn't start a runner. Closed-PR comments, bot or issue comments, Actions checks, identified queue checks and completions without a head can't evict eligible work. A skipped `resolve` is normal on a direct route. |
-| PR summary says `skip` | A runner checked current state. It may have found no outstanding work, a changed head, an active round or an existing dispatch. Check that round before retrying. |
-| Review wait timed out | The final sweep still checks for a review. If the review arrives later, use normal activity, the schedule or a manual sweep. See [continuation recovery](#automatic-continuation) for a paused session. |
-
-If a review, `triage:` reply or eligible pause goes unhandled, check the
-sweep summary for **each PR on that commit**. Look for a missing PR, a
-missed deadline or duplicate dispatches for the same action. Check the
-current head, human stops and active work before retrying. Later activity
-and the 15-minute schedule are best-effort fallbacks, not deadlines.
-
-For a manual recheck, use **Actions → SDD triage sweep → Run workflow** on
-the default branch. Enter the PR number, leave `handoff` and `requested_at`
-blank and `wait` off. An empty PR field scans all open PRs. Don't cancel
-an active writer to make room for another check.
-
-#### Offline sweep replay
-
-Run `python3 -m unittest discover -s tooling/tests -p 'test_sweep_replay.py' -v`
-from the repository root. The figures below are from an earlier comparison,
-not the completion audit. The replay compares a frozen `c698dfee` model with the
-current workflow's routing rules and Python helpers using synthetic events,
-simulated time and local GitHub responses. The trace deliberately overlaps
-events while a writer is busy. It includes a shared head, unrelated checks,
-one queue completion, one closed-PR comment and two shutdown races.
-
-| Measure | Baseline | Current |
-| --- | ---: | ---: |
-| Framework workflow runs created, including skipped and replaced runs | 48 | 47 |
-| Of those: sweep runs / separate continuation waits | 31 / 2 | 30 / 2 |
-| Sweep-family jobs allocated (discovery + PR checks + waits) | 55 (29 + 22 + 4) | 36 (11 + 21 + 4) |
-| Redundant executions with unchanged state and no new work | 9 | 1 |
-| Runner-held seconds (review + shutdown + dispatch visibility) | 920 (680 + 210 + 30) | 320 (80 + 210 + 30) |
-| Triage dispatches / notices / continuation requests | 6 / 1 / 2 | 6 / 1 / 2 |
-
-The replay counts the first negative lookup as necessary, not redundant.
-Eight fewer repeated executions (**88.9%**) beat the proposed 75% reduction.
-One fewer workflow creation (**2.1%**) misses the proposed 50% reduction:
-coalescing happens after creation, and the denominator also includes nine
-upstream runs and six downstream triage runs. The six dispatches cover two
-human decisions, a new review, a changed head, and early and delayed reviews.
-Both shutdown races still request the next session once (sessions 3 and 8).
-
-The **65.2%** drop in held time comes from a single already-landed review
-that formerly waited 600 seconds. The trace assumes five seconds for each
-dispatch to appear. These figures are not production savings: neither
-runner setup nor queue latency, billing, agent execution or service outages
-are simulated. Faster allocation cannot be inferred from fewer jobs.
-
-### Cloud draft readiness
-
-With `AGENTIC_WORKFLOWS=on`, the default-branch **SDD triage sweep** automatically
-handles cloud SDD features and bug fixes. It does not need automatic continuation
-or CI repair. Workflow and check completions, human PR comments, scheduled
-scans and ordinary manual rechecks share the same per-PR queue. Review waits,
-continuation callbacks and merge queue runs cannot promote drafts.
-
-**Waiting for the author.** When the sweep identifies the active Copilot
-session on a tracked, converged draft, it starts one read-only watch outside
-the PR queue. The watch checks the run and PR timeline immediately, then
-every 30 seconds for up to five minutes from the start of monitoring.
-Duplicate signals for the same revision, draft round and session don't
-restart the clock. Once both sources show inactivity, the sweep rechecks
-all prerequisites in the PR queue without another push. An eligible draft
-can advance once; finishing the session alone doesn't make it ready.
-
-When the sweep verifies that gate scripts differ from the trusted default
-branch, the PR stays in draft. Both the existing bot comment and PR status
-show **Manual action required** followed by a **Changed gate scripts:** line.
-It lists up to five paths, using the affected directory when file names
-can't be listed safely. Inspect the changes, verify the other prerequisites
-and confirm no holds remain before selecting **Ready for review**.
-
-**Policy and rollback.** The default branch ships `.github/sdd-readiness.json`
-as `{"mode":"auto"}`. To stop promotion, change it to `{"mode":"manual"}`
-on the default branch. Missing or invalid policy also prevents promotion.
-This does not reverse readiness, disable independent review or remove existing
-tracking records. A manually readied cloud PR still needs full validation.
-Keep unsupported installations manual; never add grants to make this work.
-
-**Check capability before rollout.** Use a maintainer-authorized test
-repository and a harmless cloud feature, not a production PR.
-
-1. Verify a same-repository `copilot/*` branch into the default branch, one
-   closing `sdd:feature` or `bug` issue without `assess:idea` and one feature
-   ledger. The author must be Copilot or a person with write access or
-   higher. Confirm an attributable, completed Copilot session, no pending
-   author or triage work, verified approval, completed tasks, convergence
-   and no open questions.
-2. Check that the existing `GH_AW_AGENT_TOKEN` identifies an unblocked
-   writer who can update this PR (`viewerCanUpdate`). Only the trusted
-   readiness step uses that identity for the ready call. The job token must
-   already support reading rules, workflow runs, jobs and history, writing
-   PR labels, comments and status, and dispatching `sdd-triage-sweep.yml`
-   and `ci.yml`. Confirm the template's draft SDD gates and every mandatory
-   pre-ready job passed at this head and applicable base. Unknown required
-   contexts, providers or changed workflow sources require manual verification.
-3. Install the two labels in `tooling/repo/labels.txt`. Apply `sdd:hold-ready`
-   first and recheck with **Actions → SDD triage sweep → Run workflow** on
-   the default branch, entering only the PR number. Expect **Held**. Have a
-   maintainer remove that label and recheck without pushing. Confirm one
-   transition in the timeline and one bot record under `sdd:ready-tracked`.
-   Return the test PR to draft; another sweep must leave it there. Only a
-   person selecting **Ready for review** releases that independent hold.
-4. Confirm native Copilot and spec review execution, a fresh ready SDD gates
-   evaluation and the [dispatch response](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
-   on GitHub.com (API `2026-03-10`, HTTP 200, `workflow_run_id`). Compare the
-   reserved run with the status links: same workflow, unique open PR, branch,
-   SHA and ready event, latest attempt and actual Harness, Dependency review
-   and Project work. A queued request, setup step, other run at the same SHA
-   or the receipt alone proves no start. Do not merge as a test.
-
-**Recovery.** Read the PR status, bot comment and sweep check summary.
-If the watch expires or its dispatch can't be confirmed, ordinary sweeps
-can still recheck the draft. To recheck now, run **Actions → SDD triage
-sweep → Run workflow** on the default branch with only the PR number (`pr`).
-Leave the other inputs at their defaults. Don't resend the watch or repeat
-an uncertain ready or CI request.
-
-Never remove the tracking label, edit or recreate the bot record. If history
-is missing or conflicts, inspect the timeline and Actions manually. A push
-or hold racing the ready call is a dispute: check the actual state and
-revision; do not retry, reverse it automatically or dispatch validation for
-that revision. Never retry a denied or uncertain request, even after a
-timeout. Only a proven pre-call abort permits a fresh attempt after all
-eligibility checks pass again. For a late ready result, verify the original
-writer against the ready actor, the exact head and draft round, and complete
-history since reservation. Any push, hold (even if removed), conversion or
-gap in that evidence requires manual reconciliation, not a validation dispatch.
-
-Known suppression is actionable immediately. Otherwise the first recheck
-at least five minutes after readiness flags missing starts; scheduled checks
-are best effort. Check for active work first. Request Copilot review if idle, check
-workflow policy and apply `sdd:re-review` for missing spec review, or inspect
-the reserved CI jobs and refresh missing SDD gates. A review-triggered
-gates run or a rerun that starts after readiness can count. For a recovery
-dispatch, check the run ID and PR number in **Load the pull request** and
-confirm **Evaluate gates** ran on that attempt. Reconcile a lost or
-uncertain CI receipt manually; **never resend it or substitute another run**.
-See [review and merge](process.md#8-review-by-separate-agents-then-automated-triage):
-starts aren't successes, and only a human decides to merge.
+Public repositories don't pay for GitHub-hosted Actions minutes. In a private
+repository the wait bills up to about 10 minutes per Copilot review, usually
+2 to 5.
 
 ## Secrets for the agentic workflows
 
@@ -1145,7 +917,7 @@ implementation continues by itself, so a large feature runs session after
 session without a person:
 
 - **How.** The triage sweep (`tooling/ci/auto_continue.py`, from the
-  default branch, on pull request activity and a best-effort schedule) posts one
+  default branch, when `SDD gates` finishes on Copilot's branch) posts one
   `@copilot continue: run /speckit-agentic-start <issue> ...` comment with
   `GH_AW_AGENT_TOKEN`. It comes from the token's owner, so Copilot starts
   the next session as for any maintainer comment. That session keeps the
@@ -1160,9 +932,9 @@ session without a person:
   clean pause. Each relay names the run it follows, so one session end gets
   one comment.
 - **When the sweep arrives early.** If the last ledger entry records a
-  pause with tasks or convergence left and Copilot is still running, an
-  activity or scheduled sweep can start **SDD continuation wait** for that
-  PR. It checks immediately and then every 30 seconds for up to five
+  pause with tasks or convergence left and Copilot is still running, the
+  sweep that `SDD gates` or a comment started can start **SDD continuation
+  wait** for that PR. It checks immediately and then every 30 seconds for up to five
   minutes, outside the review queue. It reads session status after checking
   comments, so shutdown during verification doesn't cost another sleep.
   Ordinary progress pushes don't start waits. The job skips reruns and
@@ -1204,159 +976,12 @@ Actions → Variables. This repository uses `on`.
 **Recovery.** Check the **SDD triage sweep** summary and the **SDD
 continuation wait** log for the PR number. If no sweep saw the pause, the
 wait expired, a dispatch failed or the current state couldn't be verified,
-the waiter never posts a comment or starts another wait. Normal activity
-and scheduled sweeps can still recover the PR. To recheck immediately, run
-**SDD triage sweep** on the default branch with just the PR number; leave
-`handoff` and `requested_at` blank and review wait off. If no session starts after
-about 20 minutes, check for a pending session, relay or human gate before
-commenting `@copilot continue` once. Don't re-run the wait to extend it.
-
-**Upgrading an existing repository.** Bring `sdd-triage-sweep.yml` and
-`sdd-continuation-wait.yml` under `.github/workflows/` onto the default
-branch together with the matching `tooling/ci/` helpers via the
-[template upgrade](versioning.md#upgrade-a-repository-created-from-the-template).
-`triage_sweep.py` imports `auto_continue.py`, `continuation_wait.py` and
-`triage_decisions.py` at startup, even when no grouped decision is pending.
-Keep `notify.py` in sync for continuation stop notices.
-Include the sweep tests and `.github/actionlint.yaml` with the upgrade.
-The pinned actionlint v1.7.12 predates `queue: max`; the configuration
-ignores only that key's diagnostic for the sweep. The replay tests check its
-value and location. Confirm your Actions host supports larger queues; do not
-silently switch to replacing pending writers. Keep `AGENTIC_WORKFLOWS=on`
-and your existing continuation opt-in. No new secret or CI rename is needed.
-Update open branches that still run an older review waiter when prompted.
-
-### Automatic CI recovery
-
-**Off by default.** This is separate from `SDD_AUTO_CONTINUE`. It handles
-failed required project checks **after** implementation and convergence, even
-when there are no review threads. It only considers ready, same-repository
-`copilot/*` PRs with a verified implementing session and one approved, complete
-SDD feature. It yields to human gates, manual work, active sessions and
-review triage. It never makes a PR ready, merges or deploys it.
-
-After a successful sweep on the default branch, recovery checks the same
-PRs as discovery. When discovery was skipped, only a person's comment on
-an open PR or a numbered manual sweep can supply one direct target.
-Review waits, continuation handoffs and failed or empty lookups never use
-that fallback. Recovery remains a separate protected job.
-
-**Choose the checks first.** Review `.github/sdd-ci-recovery.json` on the
-default branch. This example is a policy, not a workflow to run:
-
-```json
-{
-  "workflows": [
-    {
-      "path": ".github/workflows/project.yml",
-      "target": "merge",
-      "required": {
-        "Required summary": {
-          "Integration (Windows)": ["Run integration tests"],
-          "Integration (Linux)": ["Run integration tests"]
-        },
-        "Build": {"Build": ["Compile"]}
-      }
-    }
-  ]
-}
-```
-
-Use literal workflow paths and exact job names as GitHub displays them,
-including matrix values. A direct required check maps to itself. A required
-summary maps to the jobs that feed it, not itself. Each list names only the
-build or test steps that can justify a repair, never setup or provisioning.
-Don't reuse a contributor in multiple mappings. No wildcards. Choose only
-workflows whose jobs **and their dependents** are safe to rerun, with no
-publishing, deployment or other external side effects. A workflow display
-name isn't an authorization rule.
-
-Only `pull_request` runs qualify. GitHub must confirm the check is required
-for this PR. The workflow file must match its reviewed default-branch
-version at the head **and the current test merge**, even for head checkout.
-Pick one target per file:
-
-- **`merge`** for the default PR checkout. Include the exact top-level line
-  `run-name: sdd-ci-merge-${{ github.sha }}` in that reviewed workflow.
-  Recovery checks the generated title on every attempt and verifies both
-  parents of the current test merge. A PR title or a linked PR entry is
-  not proof. A [rerun reuses the original SHA and ref](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs);
-  after base drift, get fresh PR CI instead of rerunning an old merge.
-- **`head`** only for a reviewed workflow that explicitly checks out and
-  tests `github.event.pull_request.head.sha`. A matching run head alone
-  does not establish the workflow source. With the same `run-name` line
-  above, the title must name the same original test merge as GitHub's
-  `head_commit`; a title alone is workflow-controlled, so a missing
-  `head_commit` or one that only names the PR head requires fresh CI.
-  Recovery checks the original merge's head parent
-  and workflow blob, even if the base has since restored the reviewed file.
-  A missing source, different blob or competing merge check blocks action.
-
-Before requesting reviews or verifying a repaired PR, recovery reads the
-base branch's active rulesets independently of the reported check list.
-Every expected context must report, with its required provider if specified.
-Only a matching current merge result supersedes a head result; a head-only
-check remains required. A check and a commit status are distinct. If the
-branch has only classic protection, uncovered classic requirements or
-uncertain coverage, verify manually. No Administration permission is needed
-or requested. Change requests on older commits still count until dismissed
-or superseded by the same reviewer's approval.
-
-**Opt in on GitHub.com only after reviewing the policy and cost:**
-
-1. Install the current sweep, helpers, agent rules and the `sdd:ci-tracked`
-   label ([upgrade notes](versioning.md#automatic-ci-recovery)). Run
-   `python3 -m unittest discover -s tooling/tests -p 'test_ci_recovery*.py' -v`
-   offline. These fixtures exercise the real command with a fake transport;
-   they don't establish that your repository permissions or live CI work.
-2. Under **Settings → Environments**, create `sdd-ci-recovery`, restrict
-   **deployment branches and tags** to the exact default branch (no tags
-   or PR refs), and add a private, independent signing secret named
-   `SDD_CI_STATE_KEY` there. Use at least 32 random bytes encoded as text
-   (the helper rejects values shorter than 32 bytes). Never put it in the
-   repository, organization secrets or logs, and don't reuse a token. Leave
-   recovery off if you cannot enforce the branch restriction. The job uses
-   `deployment: false`; it doesn't create a deployment.
-3. The recovery job uses `GITHUB_TOKEN` with Actions and Pull requests write,
-   Checks, Contents, Issues and Commit statuses read (`statuses: read` is
-   needed for status contexts). For live settings checks only, store a
-   **separate** `SDD_CI_VARIABLES_TOKEN` in the same restricted environment:
-   one repository, **Variables: read** and implicit Metadata read, no writes.
-   Do not grant the shared `GH_AW_AGENT_TOKEN` extra permissions. The relay
-   uses its [usual permissions](#secrets-for-the-agentic-workflows) for
-   identity, repair comments and review requests. Its owner must have
-   write access and not be blocked. Missing, reused or denied credentials
-   block recovery rather than falling back to stale settings. Keep
-   `SDD_MAINTAINERS` current (otherwise individual `CODEOWNERS` are used).
-4. Use **repository** Actions variables, not environment overrides. Keep
-   `AGENTIC_WORKFLOWS=on` and set `SDD_AUTO_FIX_CI=on` **last**. Use literal
-   lowercase `on`. Live values for the switches, limits, maintainers and
-   `GH_AW_GITHUB_BLOCKED_USERS` must match the queued job. Setup scripts
-   do not enable this feature.
-
-| Optional variable | Default | Meaning |
-| --- | --- | --- |
-| `SDD_CI_RETRIES` | `1` | One retry per workflow and tested revision; `0` requires manual handling, never direct repair. |
-| `SDD_CI_FIX_ROUNDS` | `3` | Maximum automatic repair requests per PR, `0` through `3`. `0` permits retry only. |
-
-**Costs and limits.** A separate five-minute maximum job runs per resolved
-PR after the sweep when enabled. Existing activity and the best-effort
-schedule wake it; add a custom CI display name to the sweep's
-`workflow_run.workflows` list for quicker observation. There is no extra
-polling loop or delivery-time guarantee. Each retry consumes runner time for
-the failed jobs and their dependents. The lifetime caps are **four automatic
-retry requests and three repair sessions per PR**, not four jobs. Manual
-equivalent retries count as evidence without consuming an automatic request.
-New pushes, reapproval and toggling settings don't reset the counts.
-Repairs and independent reviews consume their usual credits; review requests
-are limited to one per missing reviewer per repaired head. See
-[the recovery process](process.md#post-convergence-ci-recovery) for stops
-and manual handling.
-
-**Disable** by setting `SDD_AUTO_FIX_CI=off`. This prevents new recovery
-actions, not cancellation of work already accepted. Preserve the signing
-key, status and label while reconciling tracked PRs; see
-[rollback](versioning.md#automatic-ci-recovery).
+the waiter never posts a comment or starts another wait. To recheck, run
+**SDD triage sweep** on the default branch with just the PR number, or
+comment `@copilot continue`. If no session starts about 20 minutes after a
+relay, check for a pending session or human gate, then comment
+`@copilot continue` once. Nothing runs on a schedule, so a relay that Copilot
+ignored is noticed only at the next event on the pull request.
 
 ### Intake assignment
 
@@ -1436,8 +1061,8 @@ GitHub Mobile like any mention.
 | Clarify or analyze questions, the approval question, assessment questions, or the verdict (the ledger says `awaiting: human`) | The pull request | `SDD gates` |
 | Escalated review threads | The pull request | `SDD gates` (the triage dispatches it after each round) |
 | Missing information in a new issue (`sdd:needs-info`, `assess:needs-info`) | The issue | The intake's `notify` job |
-| A pull request that's ready for review | The pull request | `SDD gates` requests reviews from maintainers other than the author. For Copilot PRs outside the automatic handoff it also mentions the requester and maintainers it couldn't request. |
-| A completed cloud SDD feature | PR status and one updated bot comment, or the check summary if posting is unsafe | [Cloud draft readiness](#cloud-draft-readiness): the sweep reports the revision, reason and next action. When automation is off, `SDD gates` retains the manual **Ready for review** reminder for an unheld draft. |
+| A pull request that's ready for review | The pull request | `SDD gates` requests reviews from maintainers other than the author. For Copilot PRs it also mentions the requester and maintainers it couldn't request. |
+| A completed cloud SDD feature (draft) | The pull request | `SDD gates`, once every gate passes: it asks the requester and the maintainers to select **Ready for review** |
 | A pull request that conflicts with its base branch. GitHub runs no pull request checks (CI, SDD gates) on it until the conflict is resolved, so nothing else would say why | The pull request | [SDD conflicts](#conflict-scans-and-recovery), once per pull request and head commit. For Copilot's pull requests it gives the comment that asks Copilot to merge the actual base branch |
 | A pull request that still runs an older copy of the review automation. Pull request events run review triage, the spec-conformance review, and the triage sweep's review waiter from the pull request's merge commit. GitHub rebuilds it when the pull request's head changes, but not reliably when `main` moves: on #63 it stayed five hours old through two merges to `main`, while on #88 it once followed `main` within seconds | The pull request | `SDD conflicts`, on default-branch pushes and manual runs (`notify.py harness`): for open, mergeable, non-draft pull requests from this repository into its default branch. It checks commit ancestry rather than timestamps and asks once per missing change for **Update branch**, or, while a Copilot session works on the pull request, for `@copilot merge main into this branch` |
 | A shell command or URL that review triage was denied, so it couldn't verify a fix ([details](#let-review-triage-run-your-checks-and-read-sources)) | The pull request | Review triage's `denied` job (`notify.py denied`), after the round's threat detection passed: one comment that names the fix for each new command or host, once per pull request |
@@ -1850,22 +1475,16 @@ organization):
     reporting (which `SECURITY.md` links to), and approval for workflow runs
     from all external contributors. Do the web UI steps it prints for anything
     GitHub refused.
-12. **Triage Copilot reviews faster**: merge the draft pull request that runs
-    the [triage sweep](#copilot-code-reviews-and-the-triage-sweep) every
-    15 minutes instead of hourly. Public repositories don't pay for
-    GitHub-hosted Actions minutes; in a private repository that cadence would
-    exceed the 2,000 free minutes.
-13. **Check it works**:
+12. **Check it works**:
     - `CI` passes on the default branch.
     - **SDD triage sweep** runs from the Actions tab.
     - A maintainer-written test issue with `sdd:ready` gets Copilot assigned,
       which proves the new token.
-    - A scheduled sweep run appears within a day.
 
     GitHub disables scheduled workflows in public repositories after 60 days
     without activity; re-enable them on the workflow's page in the Actions
     tab.
-14. **Optional:**
+13. **Optional:**
     - Point `.github/CODEOWNERS` at an organization team.
     - Re-add issue assignees that the transfer cleared.
 

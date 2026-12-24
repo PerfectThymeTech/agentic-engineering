@@ -1,5 +1,4 @@
-# v1.7.12 predates Actions' larger concurrency queues. test_sweep_replay.py
-# and test_conflict_replay.py check the keys, values and writer policies.
+# v1.7.12 predates Actions' larger concurrency queues (`queue: max`).
 paths:
   .github/workflows/sdd-conflicts.yml:
     ignore:

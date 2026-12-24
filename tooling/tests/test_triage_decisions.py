@@ -123,7 +123,7 @@ class DecisionTest(unittest.TestCase):
                  threads_page([dict(b, comments=page(b["comments"][:1], True))]),
                  json.dumps({"data": {"node": {"comments": page(b["comments"][1:])}}})]
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
-                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "fetch_pr", return_value=PR), \
                 patch.object(sweep, "fetch_timeline", return_value=[]), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "gh_text", side_effect=pages), patch.object(sweep, "run_gh") as run:
             self.assertEqual(sweep.main(), 0)
@@ -287,7 +287,7 @@ class DecisionTest(unittest.TestCase):
         index = timeline[0] if timeline else {}
         node = {"isMinimized": False, "body": index.get("body"), "updatedAt": index.get("updated_at")}
         node.update(changes)
-        with patch.object(sweep, "select_prs", side_effect=[[pr], [live or pr]]), \
+        with patch.object(sweep, "fetch_pr", side_effect=[pr, live or pr]), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
                 patch.dict(os.environ, {"BLOCKED_USERS": ""}), \
                 patch.object(notify, "gh", return_value=json.dumps({"data": {"node": node}})) as read, \
@@ -586,7 +586,7 @@ class DecisionTest(unittest.TestCase):
         newer = comment(older["body"].replace("apply", "resolve"), 402, 5, "writer", "User")
         env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "BLOCKED_USERS": "WRITER", "DRY_RUN": "true"}
         with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
-                patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sweep, "fetch_pr", return_value=PR), \
                 patch.object(sweep, "fetch_timeline", return_value=[index, older, newer]), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
@@ -630,7 +630,7 @@ class DecisionTest(unittest.TestCase):
         events = [index, source]
         runs, independent = [], []
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}, clear=True), \
-                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "fetch_pr", return_value=PR), \
                 patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -733,7 +733,7 @@ class DecisionTest(unittest.TestCase):
             summary = Path(tmp) / "summary.md"
             env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
             with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
-                    patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "fetch_pr", return_value=PR), \
                     patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
                     patch.object(sweep, "fetch_threads", return_value=self.threads), \
                     patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -781,7 +781,7 @@ class DecisionTest(unittest.TestCase):
             summary = Path(tmp) / "summary.md"
             env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
             with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
-                    patch.object(sweep, "select_prs", return_value=[PR]), \
+                    patch.object(sweep, "fetch_pr", return_value=PR), \
                     patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
                     patch.object(sweep, "fetch_threads", return_value=self.threads), \
                     patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -801,8 +801,8 @@ class DecisionTest(unittest.TestCase):
         events = list(self.published())
         moved = dict(PR, head=dict(PR["head"], sha="b" * 40))
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14"}, clear=True), \
-                patch.object(sys, "argv", ["sweep", "--sweep-one"]), \
-                patch.object(sweep, "select_prs", side_effect=[[PR], [moved]]), \
+                patch.object(sys, "argv", ["sweep"]), \
+                patch.object(sweep, "fetch_pr", side_effect=[PR, moved]), \
                 patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -1050,38 +1050,34 @@ class DecisionTest(unittest.TestCase):
                 code = "publication_possible" if blocked else "rotation_unproven"
                 self.assertEqual((view.claim, view.status), (401, sweep.group_status("recovery", code)))
 
-    def test_consumed_grouped_command_never_drives_a_later_inline_dispatch(self):
-        """E5009710492: a recovery-blocked claim dispatches nothing; an independent inline decision still does."""
+    def test_consumed_grouped_command_dispatches_nothing(self):
+        """E5009710492: a recovery-blocked claim dispatches nothing."""
         events, locks = self.failed_round()
         person = {"__typename": "User", "login": "owner"}
         # The consumed command, even repeated as a thread reply, is not an inline decision.
         self.threads[0]["comments"].append(reply(402, events[1]["body"], 8, person))
         now = datetime(2026, 12, 15, 5, 0, 5, tzinfo=timezone.utc)
-        for name, inline in (("blocked claim alone", None), ("independent inline decision", reply(403, "triage: apply", 9, person))):
-            if inline:
-                self.threads[2]["comments"].append(dict(inline, url="https://github.com/octo/repo/pull/14#discussion_r403"))
-            with self.subTest(name), \
-                    patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
-                    patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
-                    patch.object(sweep, "decision_checker", return_value=self.writer), \
-                    patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
-                    patch.object(sweep, "target_blocker", return_value=""), \
-                    patch.object(sweep, "publication_blocker", return_value=""), \
-                    patch.object(sweep, "fetch_lock_events", return_value=locks), \
-                    patch.object(sweep, "fetch_triage_runs", return_value=[]), \
-                    patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
-                    patch.object(sweep, "original_response", side_effect=AssertionError("spent claim (E8)")), \
-                    patch.object(sweep, "refresh_gates"), patch.object(sweep, "gh_text", return_value="main"), \
-                    patch.object(sweep, "datetime", wraps=datetime) as clock, \
-                    patch.object(sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
-                clock.now.return_value = now
-                self.assertEqual(sweep.main(), 0)
-                self.assertIn(sweep.group_status("recovery", "run_missing"), out.getvalue())
-                commands = [call.args[0] for call in run.call_args_list]
-                self.assertFalse(any("issues/comments" in " ".join(c) for c in commands))
-                self.assertFalse(any(arg.startswith("decision_id=") for c in commands for arg in c))
-                dispatched = [c for c in commands if c[:2] == ["workflow", "run"] and sweep.TRIAGE_WORKFLOW in c]
-                self.assertEqual(len(dispatched), 1 if inline else 0)
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
+                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "fetch_pr", return_value=PR), \
+                patch.object(sweep, "decision_checker", return_value=self.writer), \
+                patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
+                patch.object(sweep, "target_blocker", return_value=""), \
+                patch.object(sweep, "publication_blocker", return_value=""), \
+                patch.object(sweep, "fetch_lock_events", return_value=locks), \
+                patch.object(sweep, "fetch_triage_runs", return_value=[]), \
+                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
+                patch.object(sweep, "original_response", side_effect=AssertionError("spent claim (E8)")), \
+                patch.object(sweep, "refresh_gates"), patch.object(sweep, "gh_text", return_value="main"), \
+                patch.object(sweep, "datetime", wraps=datetime) as clock, \
+                patch.object(sweep, "run_gh") as run, redirect_stdout(StringIO()) as out:
+            clock.now.return_value = now
+            self.assertEqual(sweep.main(), 0)
+            self.assertIn(sweep.group_status("recovery", "run_missing"), out.getvalue())
+            commands = [call.args[0] for call in run.call_args_list]
+            self.assertFalse(any("issues/comments" in " ".join(c) for c in commands))
+            self.assertFalse(any(arg.startswith("decision_id=") for c in commands for arg in c))
+            dispatched = [c for c in commands if c[:2] == ["workflow", "run"] and sweep.TRIAGE_WORKFLOW in c]
+            self.assertEqual(dispatched, [])
 
     def test_skipped_binding_in_one_attempt_never_masks_an_unclassified_publishing_attempt(self):
         """E5010131829: each attempt is classified on its own; an unmarked attempt that published blocks rotation."""
@@ -1126,7 +1122,7 @@ class DecisionTest(unittest.TestCase):
                 summary = Path(tmp) / name
                 env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
                 with self.subTest(case=name), patch.dict(os.environ, env, clear=True), \
-                        patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "fetch_pr", return_value=PR), \
                         patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
                         patch.object(sweep, "permission_checker", return_value=self.writer), \
                         patch.object(sweep, "original_response", return_value=True), \
@@ -1154,22 +1150,6 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("POST", write.call_args.args[0])
         fresh = comment(write.call_args.args[0][-1].removeprefix("body="), second=8)
         self.assertIsNone(self.choose(fresh, events[1]))
-    def test_duplicate_indexes_do_not_block_inline_sweep(self):
-        index, _ = self.published()
-        events = [index, dict(index, id=311)]
-        self.threads[0]["comments"].append(reply(77, "triage: apply", 4, {"__typename": "User", "login": "owner"}))
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true"}, clear=True), \
-                patch.object(sys, "argv", ["sweep"]), patch.object(sweep, "select_prs", return_value=[PR]), \
-                patch.object(sweep, "fetch_timeline", return_value=events), patch.object(sweep, "refresh_gates"), \
-                patch.object(sweep, "fetch_threads", return_value=self.threads), \
-                patch.object(sweep, "permission_checker", return_value=self.writer), \
-                patch.object(sweep, "fetch_recent_triage_runs", return_value=[]), \
-                patch.object(sweep, "fetch_triage_runs", return_value=[]), \
-                patch.object(sweep, "gh_text", return_value="main"), patch.object(sweep, "run_gh") as run:
-            self.assertEqual(sweep.main(), 0)
-            run.assert_called_once()
-            self.assertEqual(run.call_args.args[0], sweep.dispatch_command(REPO, "main", 14, HEAD, "owner"))
-
     def test_pre_and_post_validation_bind_actual_user_and_unchanged_threads(self):
         events = self.claimed()
         snapshot = {"evidence": {"head": HEAD}, "unresolved_threads": [], "resolved_threads": []}
@@ -1389,7 +1369,7 @@ class DecisionTest(unittest.TestCase):
                 summary = Path(tmp) / "summary.md"
                 env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "DRY_RUN": "true", "GITHUB_STEP_SUMMARY": str(summary)}
                 with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep"]), \
-                        patch.object(sweep, "select_prs", return_value=[PR]), \
+                        patch.object(sweep, "fetch_pr", return_value=PR), \
                         patch.object(sweep, "fetch_timeline", return_value=events), \
                         patch.object(sweep, "refresh_gates"), \
                         patch.object(sweep, "fetch_threads", return_value=self.threads), \
@@ -1532,7 +1512,7 @@ class DecisionTest(unittest.TestCase):
         failure = sweep.PermissionUnavailable("Cannot confirm repository permission for @owner; retry later.")
         for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
             with self.subTest(mode=mode), patch.dict(os.environ, env, clear=True), \
-                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "fetch_pr", return_value=locked), \
                     patch.object(sweep, "permission_checker", return_value=self.writer), \
                     patch.object(sweep, "verified_review_history", side_effect=failure), \
                     redirect_stdout(StringIO()) as out:
@@ -1559,7 +1539,7 @@ class DecisionTest(unittest.TestCase):
         for mode, stage in (("--prepare-group", "preparation"), ("--verify-decisions", "publication")):
             for name, response in responses.items():
                 with self.subTest(mode=mode, failure=name), patch.dict(os.environ, env, clear=True), \
-                        patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                        patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "fetch_pr", return_value=locked), \
                         patch.object(sweep, "verified_review_history", return_value=(events, self.threads)), \
                         patch.object(sweep, "permission_checker", return_value=self.writer), \
                         patch.object(sweep, "fetch_lock_events", return_value=self.locks), \
@@ -1581,7 +1561,7 @@ class DecisionTest(unittest.TestCase):
                             ("--verify-decisions", "")):
             inputs = dict(env, DECISION_ID="401") if stage else dict(env, INLINE_GUARDS='[{"thread":"PRRT_11"}]')
             with self.subTest(mode=mode, grouped=bool(stage)), patch.dict(os.environ, inputs, clear=True), \
-                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "select_prs", return_value=[locked]), \
+                    patch.object(sys, "argv", ["sweep", mode]), patch.object(sweep, "fetch_pr", return_value=locked), \
                     patch.object(sweep, "_read_review_history", side_effect=failure), redirect_stdout(StringIO()) as out:
                 self.assertEqual(sweep.main(), 1)
                 action = sweep.history_error(failure if stage else sweep.HistoryIncomplete("permission unavailable"))
@@ -1597,7 +1577,7 @@ class DecisionTest(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
                                      "DECISION_ID": "401", "BLOCKED_USERS": "", "GH_AW_AGENT_OUTPUT": "detected.json"}, clear=True), \
                 patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
-                patch.object(sweep, "select_prs", return_value=[locked]), \
+                patch.object(sweep, "fetch_pr", return_value=locked), \
                 patch.object(sweep, "fetch_timeline", return_value=events), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -1750,7 +1730,7 @@ class DecisionTest(unittest.TestCase):
             a["comments"][-1] = old
         a["comments"].append(reply(78, "triage: apply", 10, owner))
         self.assertIn("Next: triage", self.view().render())
-        self.assertEqual(sweep.awaited_decision(a, self.writer)["databaseId"], 78)
+        self.assertTrue(sweep.thread_state(a, self.writer).decision.url.endswith("#discussion_r78"))
 
     def test_first_inline_apply_needs_proof_and_ordered_writes(self):
         guard = {"thread": "PRRT_11", "root": 11, "source": "https://github.com/octo/repo/pull/14#discussion_r77",
@@ -1823,7 +1803,7 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("1 outstanding", pending.render())
         self.assertIn(f"[apply recorded]({url}303), resolution pending · Next: maintainer", pending.render())
         self.assertFalse(pending.selectable)
-        self.assertIsNone(sweep.awaited_decision(a, self.writer))
+        self.assertIsNone(sweep.thread_state(a, self.writer).decision)
         a["isResolved"] = True
         self.assertIn("0 outstanding", self.view().render())
 
@@ -1869,7 +1849,7 @@ class DecisionTest(unittest.TestCase):
         env = {"GITHUB_REPOSITORY": REPO, "PR": "14", "GITHUB_RUN_ATTEMPT": "1",
                "GH_AW_AGENT_OUTPUT": "detected.json", "INLINE_GUARDS": json.dumps([guard])}
         with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
-                patch.object(sweep, "select_prs", return_value=[locked]), \
+                patch.object(sweep, "fetch_pr", return_value=locked), \
                 patch.object(sweep, "fetch_timeline", return_value=[]), \
                 patch.object(sweep, "fetch_threads", return_value=self.threads), \
                 patch.object(sweep, "permission_checker", return_value=self.writer), \
@@ -2367,16 +2347,10 @@ class FindingStateTest(unittest.TestCase):
             return {t["id"]: found for t in threads if (found := read(t))}
 
         follow = {key: s.decision for key, s in rule.items() if s.decision}
-        self.assertEqual(each(lambda t: (sweep.awaited_decision(t, self.decides) or {}).get("url")),
-                         {key: d.url for key, d in follow.items() if d.kind == "inline"})
         # A grouped decision acts only through its own claim: no reader replays it or starts a round for it,
         # and SDD gates links it for a fresh decision (P283c Q13).
         held = {key for key, s in rule.items() if sweep.claim_only(s)}
         self.assertEqual(held, {key for key, d in follow.items() if d.kind == "grouped"})
-        self.assertEqual(each(lambda t: sweep.pending_decision([t], self.decides)[0]),
-                         {key: d.created for key, d in follow.items() if key not in held})
-        self.assertEqual(sweep.pending_decision(threads, self.decides)[0],
-                         max((d.created for key, d in follow.items() if key not in held), default=""))
         self.assertEqual(each(lambda t: [line for line in sweep.finding_actions([t], self.decides)
                                          if "needs a fresh decision" in line]),
                          {key: [f"- [{rule[key].entry}]({t['comments'][0]['url']}) · needs a fresh decision "
@@ -2386,7 +2360,7 @@ class FindingStateTest(unittest.TestCase):
         self.assertEqual(sweep.review_thread_counts(threads, self.decides),
                          (len(open_threads | {key for key, s in rule.items() if s.state != "handled"}), sorted(waiting)))
         self.assertEqual({t["id"] for t in sweep.undecided_resolutions(threads, self.decides)}, waiting - open_threads)
-        self.assertEqual(set(each(lambda t: sweep.gates_stale_since({"labels": []}, [t], self.decides))), waiting)
+        self.assertEqual(set(each(lambda t: sweep.waiting_since(t, self.decides))), waiting)
 
         def waits_for(key):
             state = rule[key]
@@ -2620,7 +2594,7 @@ class FindingStateTest(unittest.TestCase):
             out.write_text(json.dumps({"items": []}), encoding="utf-8")
             env = {"INLINE_GUARDS": json.dumps([guard]), "GH_AW_AGENT_OUTPUT": str(out)}
             with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["sweep", "--verify-decisions"]), \
-                    patch.object(sweep, "select_prs", return_value=[pr]), \
+                    patch.object(sweep, "fetch_pr", return_value=pr), \
                     patch.object(sweep, "verified_review_history", return_value=([], [thread])), \
                     patch.object(choices, "check_inline_outputs"):
                 try:
@@ -2773,7 +2747,7 @@ class FindingStateTest(unittest.TestCase):
 
     def test_an_unfinished_grouped_target_waits_for_a_fresh_decision(self):
         """P283c Q13 (B): a target a grouped response named but no trusted reply in its thread carried out stays
-        pending under the claim policy. No reader replays it: the pre-check and the sweep start no round, the
+        pending under the claim policy. No reader replays it: the pre-check starts no round, the
         snapshot shows it with `needs_action: false` (test_gates), and SDD gates links it for a fresh grouped or
         inline decision. An inline decision still to carry out is the positive control."""
         source = comment("triage: apply E1 E11 @1a2b3c4d5e6f", 4400, 3, "owner", "User")
@@ -2788,11 +2762,8 @@ class FindingStateTest(unittest.TestCase):
         inline = finding(21, escalate(22, 2), decide(23, "triage: apply", 3))
         self.assertFalse(sweep.claim_only(sweep.thread_state(inline, self.decides)))
 
-        def dispatch(items):
-            return sweep.plan(PR, [], lambda: items, lambda: [], self.decides)[0]
-
-        self.assertEqual((self.precheck([held]), dispatch([held])), (False, "skip"))
-        self.assertEqual((self.precheck([held, inline]), dispatch([held, inline])), (True, "dispatch"))
+        self.assertFalse(self.precheck([held]))
+        self.assertTrue(self.precheck([held, inline]))
         self.assertEqual(sweep.finding_actions([held, inline], self.decides),
                          [f"- [E11]({self.r(11)}) · needs a fresh decision ([grouped response]"
                           f"({PR_URL}#issuecomment-4400) unfinished): reply `triage: <decision>` in the thread, "

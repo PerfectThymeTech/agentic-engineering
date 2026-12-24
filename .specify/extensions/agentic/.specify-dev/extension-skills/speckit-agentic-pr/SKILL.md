@@ -80,18 +80,9 @@ questions from any device.
 5. **Readiness.** Run
    `python3 .specify/extensions/agentic/scripts/python/gates.py check --feature-dir <FEATURE_DIR> --require merge`.
    - If the check passes, use `gh pr ready` on a workstation. In a cloud
-     agent session, finish the session. The default-branch triage sweep
-     rechecks eligible cloud features after the session and required draft
-     checks finish. Do not promote or dispatch from the session. Report the
-     observed state and revision, not a prediction of readiness.
-   - Follow the handoff status or check summary. Respect `sdd:hold-ready`
-     and human returns to draft. For a manual handoff, a maintainer verifies
-     prerequisites and holds before selecting **Ready for review**. For a
-     dispute, missing `sdd:ready-tracked` history or lost dispatch receipt,
-     reconcile manually; never repeat the operation. Check actual Copilot
-     review, spec review and validation starts separately. See `docs/setup.md`
-     (Cloud draft readiness) for capability checks, recovery and rollback.
-     Readiness is not approval; only a human decides to merge.
+     agent session, finish the session and tell the maintainer to select
+     **Ready for review**. Readiness is not approval; only a human decides
+     to merge.
    - If the check fails, keep the pull request in draft and report the
      failing items. Metadata previews and warnings are not merge gates.
 

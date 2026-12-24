@@ -14,16 +14,12 @@ and how to upgrade a repository created from the template.
   exceeds 40 tasks, four story phases or 15 tasks in any phase. One `SIZE`
   finding offers a manual split, one PR with checkpoints or a scope trim.
   Verified choices carry forward while their basis still applies (#103).
-- Offline sweep tests now check empty, single and paginated discovery results
-  directly against the production resolver.
-- Review triage and CI recovery request one Copilot code review after a round
-  or repair that pushed, if the head still needs it. Triage requests only when
-  its own push changed reviewable files, and the two requesters take turns per
-  pull request. While a Copilot change request is outstanding, they re-request
-  only after a proven repair since the commit it reviewed. They don't repeat a
-  request whose review of the same commit failed. After two
-  automatic reviews since the pull request became ready, one 🔔 leaves the
-  decision to the maintainers (#271).
+- Review triage requests one Copilot code review after a round whose own push
+  changed reviewable files, if the head still needs it. While a Copilot change
+  request is outstanding, it re-requests only after a proven repair since the
+  commit it reviewed. It doesn't repeat a request whose review of the same
+  commit failed. After two automatic reviews since the pull request became
+  ready, one 🔔 leaves the decision to the maintainers (#271).
 
 ### Changed
 
@@ -37,10 +33,9 @@ and how to upgrade a repository created from the template.
   Merges of the base branch and ledger bookkeeping don't need another one. A
   Copilot change request blocks until Copilot approves or a person dismisses
   it; a later error review keeps earlier coverage. The sweep refreshes the
-  check after a completed review without findings, after a Copilot change
-  request (also when the check had passed) and after its dismissal, for forks
-  only by rerunning their own `SDD gates` run. See the [upgrade notes](docs/versioning.md#160-to-the-next-release)
-  (#271).
+  check after a completed review without findings and after a Copilot change
+  request (also when the check had passed). See the
+  [upgrade notes](docs/versioning.md#160-to-the-next-release) (#271).
 - SDD now selects [evidence by scope](docs/process.md#evidence-by-scope).
   Proven internal repairs keep the requirement, plan, tasks and failing
   and passing test evidence without unrelated design documents. Status
@@ -83,10 +78,19 @@ and how to upgrade a repository created from the template.
 
 ### Removed
 
+- **Action needed:** the [triage sweep](docs/setup.md#copilot-code-reviews-and-the-triage-sweep)
+  now only starts review triage after a Copilot review, refreshes `SDD gates`
+  and continues paused sessions. Removed: the 15-minute schedule and the scan
+  of all open pull requests, automatic CI recovery, automatic promotion of
+  cloud drafts, the recovery of missed `triage:` replies and review waits,
+  and gate refreshes for forks, dismissed change requests and missing
+  escalation labels. Select **Ready for review** by hand; see the
+  [upgrade notes](docs/versioning.md#160-to-the-next-release).
+- Removed the unused `triage_report.py` and the offline sweep replay tests.
 - Retired the unreleased discovery runner benchmark and its CLI (#199, #209).
   The [one exploratory pair](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50042407115)
   was excluded from the comparison. It doesn't establish which runner is
-  faster. Production discovery stays on `ubuntu-latest`.
+  faster.
 - Removed the unused SDD-only Python aliases `ALLOWED`, `DEFAULTS` and
   `PHASE_LABELS` from the Spec Kit extension source. Use `SCHEMAS["sdd"]`
   for the corresponding `allowed`, `defaults` and `labels` mappings.
@@ -125,18 +129,18 @@ is separate from automatic continuation and stays off unless you enable it.
   `sdd-ci-recovery` environment with `SDD_CI_STATE_KEY` and a separate
   Variables-read-only `SDD_CI_VARIABLES_TOKEN`.
   The shared relay needs no new permissions. See
-  [setup](docs/setup.md#automatic-ci-recovery) and the
-  [upgrade notes](docs/versioning.md#automatic-ci-recovery).
+  [setup](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#automatic-ci-recovery) and the
+  [upgrade notes](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/versioning.md#automatic-ci-recovery).
 
 ### Changed
 
-- [SDD triage sweeps](docs/setup.md#reading-sweep-results) group repeated
+- [SDD triage sweeps](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#reading-sweep-results) group repeated
   activity before allocating runners, exclude synthetic merge-queue completions
   and skip discovery for known PRs. Recovery waits no longer replace native
   review waits. A verified early review ends the wait, and continuation
   checks again whether Copilot has finished after reading comments (#170, #172).
   [Upgrade the workflows, helpers and lint configuration together](docs/setup.md#automatic-continuation).
-  The [offline replay](docs/setup.md#offline-sweep-replay) used 36 instead
+  The [offline replay](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#offline-sweep-replay) used 36 instead
   of 55 jobs but created 47 instead of 48 runs; live queue latency wasn't measured.
 - `/speckit-tasks` uses project checks to group dependent edits in one
   push and describe how to verify it. Tests go first within that task

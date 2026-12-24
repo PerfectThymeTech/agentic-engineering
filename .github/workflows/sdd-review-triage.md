@@ -1492,9 +1492,9 @@ jobs:
             exit 1
           fi
   request_review:
-    # Requests one Copilot review of this round's material push. CI recovery's
-    # recover job shares the concurrency group, so only one requester per pull
-    # request reads and writes at a time and neither is cancelled or dropped.
+    # Requests one Copilot review of this round's material push, then
+    # starts the wait for it: a request made with the GITHUB_TOKEN starts no run.
+    # Requests for one pull request queue, and none is cancelled or dropped.
     # The request re-reads its evidence right before writing, so it runs beside
     # finish: gh-aw doesn't let a job depend on finish's status-only gate.
     needs: [lock, safe_outputs]
@@ -1506,6 +1506,8 @@ jobs:
       cancel-in-progress: false
       queue: max
     permissions:
+      # Only to dispatch the triage sweep.
+      actions: write
       contents: read
       issues: write
       pull-requests: write
@@ -1516,6 +1518,7 @@ jobs:
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
       EVIDENCE: ${{ needs.lock.outputs.evidence }}
       SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Check out the requester
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1531,8 +1534,12 @@ jobs:
         run: |
           # An empty starting head gives "unproven": a pushed SHA alone proves nothing.
           before="$(python3 -c 'import json, os; print((json.loads(os.environ.get("EVIDENCE") or "{}")).get("head") or "")' || true)"
-          python3 tooling/ci/code_review.py request --number "${PR}" --before "${before}" --after "${PUSHED_SHA}" \
+          outcome="$(python3 tooling/ci/code_review.py request --number "${PR}" --before "${before}" --after "${PUSHED_SHA}")" \
             || echo "::warning::Couldn't confirm a Copilot review request. SDD gates shows whether the head still needs a review."
+          echo "${outcome}"
+          if [ "${outcome}" = "requested" ]; then
+            gh workflow run sdd-triage-sweep.yml --repo "${GITHUB_REPOSITORY}" --ref "${DEFAULT_BRANCH}" -f pr="${PR}" -f wait=true
+          fi
 ---
 
 # SDD review triage
