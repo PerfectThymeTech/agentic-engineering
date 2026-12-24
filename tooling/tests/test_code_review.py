@@ -12,7 +12,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling/ci"))
-import ci_recovery_github  # noqa: E402
 import code_review  # noqa: E402
 
 SPEC = importlib.util.spec_from_file_location(
@@ -403,22 +402,17 @@ class RequestTest(Repository):
         self.reviewed_then_pushed()
         self.request("exhausted")
 
-    def test_triage_and_recovery_post_one_budget_notice_per_ready_cycle(self):
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
+    def test_one_budget_notice_per_ready_cycle(self):
         for cycle in range(1, 3):
             with self.subTest(cycle=cycle):
                 self.hub.ready(requested_by="github-actions[bot]")
                 self.reviewed_then_pushed()
-                self.assertFalse(recovery.code_review_exhausted(7, self.head()))
                 self.request("requested", 1)
                 self.assertEqual(len(self.hub.notices), cycle - 1)
                 self.reviewed_then_pushed()
-                if cycle == 1:
-                    self.request("exhausted")
-                self.assertTrue(recovery.code_review_exhausted(7, self.head()))
+                self.request("exhausted")
                 self.push()
                 self.request("exhausted")
-                self.assertTrue(recovery.code_review_exhausted(7, self.head()))
                 self.assertEqual(len(self.hub.notices), cycle)
                 self.hub.draft()
         self.assertEqual(self.hub.notices[0], self.hub.notices[1])
@@ -551,27 +545,13 @@ class RequestTest(Repository):
         self.hub.ready(requested_by="github-actions[bot]")
         self.hub.asked("github-actions[bot]")
         self.hub.reviewed(state="CHANGES_REQUESTED")
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         self.request("blocked")
-        recovery.request_review(7, "code", self.head())
         self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — paused\n")
         self.commit("ledger")
         self.request("blocked")
         self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
         self.push()
         self.request("exhausted")
-        self.assertEqual(len(self.hub.notices), 1)
-
-    def test_recovery_posts_no_budget_notice_for_an_unrepaired_change_request(self):
-        self.hub.ready(requested_by="github-actions[bot]")
-        self.hub.asked("github-actions[bot]")
-        self.hub.reviewed(state="CHANGES_REQUESTED")
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
-        self.assertFalse(recovery.code_review_exhausted(7, self.head()))
-        self.assertFalse(recovery.request_review(7, "code", self.head()), "blocked asked nobody")
-        self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
-        self.push()
-        self.assertTrue(recovery.code_review_exhausted(7, self.head()), "a proven repair is up to a person at the limit")
         self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_change_request_that_lands_before_the_write_blocks_the_request(self):
@@ -582,32 +562,11 @@ class RequestTest(Repository):
         self.hub.before_recheck = None
         self.assertEqual(self.hub.mutations, [])
 
-    def test_recovery_acts_only_on_the_head_it_verified(self):
-        self.hub.ready(requested_by="github-actions[bot]")
-        self.reviewed_then_pushed()
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
-        verified = self.head()
-        self.push()
-        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
-            recovery.request_review(7, "code", verified)
-        self.hub.asked("github-actions[bot]")
-        self.reviewed_then_pushed()
-        verified = self.head()
-        self.push()
-        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
-            recovery.code_review_exhausted(7, verified)
-        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
-            recovery.request_review(7, "code", verified)
-        self.assertEqual((self.hub.mutations, self.hub.notices), ([], []))
-        self.assertTrue(recovery.code_review_exhausted(7, self.head()))
-
-    def test_a_push_between_recoverys_reads_stops_its_request(self):
+    def test_a_push_between_the_reads_stops_the_request(self):
         self.hub.ready()
         self.reviewed_then_pushed()
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         self.hub.reads, self.hub.before_recheck = 0, self.push
-        with self.assertRaisesRegex(ci_recovery_github.Ineligible, "moved"):
-            recovery.request_review(7, "code", self.head())
+        self.request("failed")
         self.assertEqual(self.hub.mutations, [])
 
     def test_a_failed_review_is_not_requested_again_for_the_same_head(self):
@@ -619,13 +578,8 @@ class RequestTest(Repository):
         delivery = ("--before", start, "--after", pushed)
         self.request("requested", 1, *delivery)
         self.hub.reviewed(body=ERROR)
-        recovery = ci_recovery_github.GitHub("o/r", self.hub.gh, code_review.sweep)
         for options in (delivery, delivery, ()):
             self.request("attempted", 0, *options)
-        self.assertFalse(recovery.request_review(7, "code", pushed), "nobody was asked")
-        with self.assertRaises(ci_recovery_github.Pending) as waiting:
-            recovery.code_review_exhausted(7, pushed)
-        self.assertEqual(waiting.exception.stage, "review")
         self.assertFalse(code_review.coverage(self.hub.reviews, "main", pushed).covered, "an error isn't coverage")
         self.hub.asked("marvinbuss")
         self.request("pending", 0, *delivery)

@@ -21,22 +21,20 @@ counted or blocked.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ci_recovery_github import GitHub
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import notify  # noqa: E402  (tooling/ci, next to this script)
 import triage_sweep as sweep  # noqa: E402
-from ci_recovery import Ineligible  # noqa: E402
 
 SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 # Copilot posts its failures as ordinary COMMENTED reviews.
@@ -59,6 +57,52 @@ REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
 REQUEST = """mutation($pullRequest: ID!, $bots: [ID!]!) {
   requestReviews(input: {pullRequestId: $pullRequest, botIds: $bots, union: true}) { pullRequest { id } }
 }"""
+
+
+class Ineligible(ValueError):
+    """A request that must not be made, or evidence that can't be read."""
+
+
+def _rows(items: object) -> list[dict]:
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise Ineligible("Incomplete GitHub evidence")
+    return items
+
+
+class GitHub:
+    """Complete GitHub reads within one deadline. `gh` runs the CLI."""
+
+    def __init__(self, repo: str, gh: Callable[..., str], *, timeout: float = 120):
+        self.repo = repo
+        self.gh = gh
+        self.deadline = time.monotonic() + timeout
+
+    def request(self, args: list[str]):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise Ineligible("GitHub deadline reached")
+        try:
+            return json.loads(self.gh(["api", *args], timeout=min(20, remaining)))
+        except (subprocess.SubprocessError, OSError):
+            raise Ineligible("GitHub evidence unavailable") from None
+        except (json.JSONDecodeError, RecursionError):
+            raise Ineligible("Invalid GitHub response") from None
+
+    def pages(self, path: str) -> list[dict]:
+        separator = "&" if "?" in path else "?"
+        pages = self.request(["--paginate", "--slurp", f"repos/{self.repo}/{path}{separator}per_page=100"])
+        if not isinstance(pages, list) or not pages:
+            raise Ineligible("Missing GitHub pages")
+        return [item for page in pages for item in _rows(page)]
+
+    def graphql(self, query: str, **variables) -> dict:
+        args = ["graphql", "-f", f"query={query}"]
+        for key, value in variables.items():
+            args.extend(["-F" if isinstance(value, int) else "-f", f"{key}={value}"])
+        result = self.request(args)
+        if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
+            raise Ineligible("Incomplete GraphQL response")
+        return result["data"]
 
 
 @dataclass(frozen=True)
@@ -242,15 +286,11 @@ def attempted(reviews: list[dict], timeline: list[dict], head: str) -> bool:
     return any([by for asked, by in requests if asked <= at][-1:] == [notify.NOTIFIER] for at in failed)
 
 
-def evaluate(api: GitHub, number: int, before: str | None = None, after: str | None = None,
-             verified: str | None = None) -> tuple[str, dict, list[dict]]:
-    """The outcome for the live pull request, or "request" when a request may follow. With `verified`, only for
-    that head."""
+def evaluate(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> tuple[str, dict, list[dict]]:
+    """The outcome for the live pull request, or "request" when a request may follow."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
     timeline = api.pages(f"issues/{number}/timeline")
     head, base = pr["head"]["sha"], base_ref(pr["base"]["ref"])
-    if head != (verified or head):
-        return "moved", pr, timeline
     if after is not None:
         if head != after:
             return "moved", pr, timeline
@@ -277,16 +317,15 @@ def evaluate(api: GitHub, number: int, before: str | None = None, after: str | N
     return "request", pr, timeline
 
 
-def request(api: GitHub, number: int, before: str | None = None, after: str | None = None,
-            verified: str | None = None) -> str:
+def request(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> str:
     """Request one review if the live head needs it. With `after`, only for the triage round that started at
-    `before` and pushed `after`; with `verified`, only for the head that CI recovery verified. Returns the outcome;
-    raises Ineligible when no request was made or confirmed. Never retry after that: the request may have arrived."""
-    outcome, pr, _ = evaluate(api, number, before, after, verified)
+    `before` and pushed `after`. Returns the outcome; raises Ineligible when no request was made or confirmed.
+    Never retry after that: the request may have arrived."""
+    outcome, pr, _ = evaluate(api, number, before, after)
     if outcome not in ("exhausted", "request"):
         return outcome
     # Read everything again right before writing: another requester or a review may have acted since.
-    fresh, live, timeline = evaluate(api, number, before, after, verified)
+    fresh, live, timeline = evaluate(api, number, before, after)
     if fresh != "moved" and live["head"]["sha"] != pr["head"]["sha"]:
         raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
     if fresh == "exhausted":
@@ -300,8 +339,6 @@ def request(api: GitHub, number: int, before: str | None = None, after: str | No
 
 
 def main(argv: list[str] | None = None) -> int:
-    from ci_recovery_github import GitHub
-
     parser = argparse.ArgumentParser(description="Request a Copilot code review if the head needs one.")
     parser.add_argument("command", choices=["request"])
     parser.add_argument("--number", type=int, required=True)
@@ -311,8 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.before is not None and args.after is None:
         parser.error("--before needs --after")
     try:
-        outcome = request(GitHub(os.environ["GITHUB_REPOSITORY"], sweep.gh_text, sweep), args.number, args.before,
-                          args.after)
+        outcome = request(GitHub(os.environ["GITHUB_REPOSITORY"], sweep.gh_text), args.number, args.before, args.after)
     except (Ineligible, KeyError, TypeError) as error:
         print(f"failed: {notify.one_line(error)}")
         return 1

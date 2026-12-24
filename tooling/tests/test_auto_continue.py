@@ -293,7 +293,7 @@ class CheckPrTest(unittest.TestCase):
 
     def test_relays_only_when_the_token_owner_passes_the_marker_trust_rule(self):
         for sender in ("stranger", None):
-            with self.subTest(sender=sender), redirect_stdout(StringIO()) as out:
+            with self.subTest(sender=sender), redirect_stdout(StringIO()):
                 (action, reason), posted, _ = self.check(sender=sender)
                 self.assertEqual((action, posted), ("skip", []))
                 self.assertIn("relay token's owner", reason)
@@ -391,10 +391,10 @@ class SweepWiringTest(unittest.TestCase):
               "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}}
         env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat", "DRY_RUN": "true"}
         with patch.dict(os.environ, env, clear=True), patch.object(triage_sweep.sys, "argv", ["x"]), \
-                patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                patch.object(triage_sweep, "fetch_pr", return_value=pr), \
                 patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
-                patch.object(triage_sweep, "verified_review_history", return_value=([], [])), \
-                patch.object(triage_sweep, "gates_stale_since", return_value="2026-12-20T10:00:00Z" if stale else ""), \
+                patch.object(triage_sweep, "verified_review_history", return_value=([], [{"id": "T1", "comments": [{}]}])), \
+                patch.object(triage_sweep, "waiting_since", return_value="2026-12-20T10:00:00Z" if stale else ""), \
                 patch.object(triage_sweep, "refresh_gates") as refresh, \
                 patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \
                 patch.object(triage_sweep, "gh_text", return_value="main\n"), \

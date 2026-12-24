@@ -4,20 +4,14 @@
 GitHub holds the workflow runs that Copilot code review's events trigger
 (`pull_request_review`, `pull_request_review_comment`) for approval: they end
 as `action_required` with no jobs, and the approval API refuses them. So a
-Copilot review never starts the review triage by itself. This sweep runs on a
-schedule, without AI, and dispatches the triage for each open pull request
-with an unresolved Copilot review thread that has no triage reply yet.
+Copilot review never starts the review triage by itself. The sweep checks one
+pull request (PR), without AI, and dispatches the triage when an unresolved
+Copilot review thread has no triage reply yet. It also reruns SDD gates when
+Copilot's review made their result stale (gates_refresh_point, refresh_gates)
+and continues paused SDD work (auto_continue.py).
 
-It also dispatches the triage when a person's `triage:` reply (a decision
-or a `triage: explain` question) in an unresolved thread waits without a
-later triage reply. That reply's own review event normally starts triage,
-but it can be lost: a pull request behind the default branch runs its own,
-older copy of the triage workflow, and an event can be dropped. The sweep
-runs from the default branch, so it catches those. It waits while a triage
-run for the pull request is still going (a run that a person's event
-started sweeps its pull request when it ends; the schedule catches the
-rest), and skips when a round already started after the reply or a dispatch
-since then is visible.
+A person's inline `triage:` reply starts the triage through its own review
+event, not here. If that run is lost, `sdd:re-triage` starts one.
 
 It skips a pull request that is a draft or comes from a fork, whose triage
 round is running or requested (`sdd:review-triage`, `sdd:re-triage`), where a
@@ -26,58 +20,31 @@ added), or where the triage was already dispatched since that review (a
 dispatch that failed is retried, up to 3 times). The triage's own guards
 (roles, pre-check, lock label, round limit) still apply.
 
-A ready pull request from a fork gets only a check-only refresh
-(`--refresh-forks`, its own job): an existing SDD gates run on its head is
-rerun when a Copilot review, or the dismissal of one, made its result stale
-(gates_refresh_point, refresh_gates). Nothing is dispatched for it, and it
-never reaches triage, a waiter or CI recovery.
-
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
 write access: whoever requested the Copilot review, the pull request's
 author, an assignee, or a person whose review was requested. When nobody
 qualifies, it comments once and asks for the `sdd:re-triage` label.
 
-The workflow also runs on pull request activity (a person's comment, or a
-check or workflow finishing on the head commit, which covers pushes,
-`ready_for_review`, and reopening). It then passes PR (the pull request) or
-HEAD_SHA (the commit) so that only the pull requests the event concerns are
-checked; the schedule checks all of them. The checks above make repeated
-events harmless.
+`--wait-review` polls the pull request's timeline until Copilot submits a
+review after its latest request and after this run (GITHUB_RUN_ID) was
+created. It waits up to WAIT_SECONDS (10 minutes, including reads), prints
+`landed=true` or `landed=false` to GITHUB_OUTPUT, and decides and writes
+nothing else. The workflow then sweeps the pull request either way: a review
+can finish before the run started (#59).
 
-When a Copilot review is requested, `--wait-review` polls the pull request's
-timeline until Copilot submits a review after its latest request and after this
-run (GITHUB_RUN_ID) was created. A recovered request can also finish early
-when the timeline and current reviewers confirm it already landed. The job
-waits up to WAIT_SECONDS (10 minutes, including reads), and prints `landed=true`
-or `landed=false` to GITHUB_OUTPUT. The workflow then sweeps that pull request
-as usual either way: after a timeout the sweep still catches a review that
-finished before this run started (#59). It decides and writes nothing else.
+The review workflows also use this script as a reader: `--precheck`,
+`--prepare-group` and `--verify-decisions` for the triage, and
+`--count-review-threads` for SDD gates.
 
-Some review requests start no waiting run, for example the ruleset's request
-after a push that resolves a merge conflict (GitHub doesn't run pull request
-workflows while the pull request still counts as conflicted). With
-START_WAITER=true (activity and schedule runs, never the waiting runs
-themselves), a sweep that finds a Copilot review requested at least
-WAITER_GRACE ago, with no review after it and no waiting run created since,
-dispatches this workflow with `wait=true` and the observed `requested_at`
-time for that pull request. Waiting runs are recognized by their run name
-(WAITER_TITLE).
+Environment: GITHUB_REPOSITORY, GH_TOKEN, PR, optional BLOCKED_USERS (gh-aw's
+GH_AW_GITHUB_BLOCKED_USERS: never acted for), optional DRY_RUN=1,
+GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 
-Environment: GITHUB_REPOSITORY, GH_TOKEN, optional PR (check one pull request),
-optional HEAD_SHA (check the open pull requests with this head commit),
-optional BLOCKED_USERS (gh-aw's GH_AW_GITHUB_BLOCKED_USERS: never acted for),
-optional DRY_RUN=1, GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
-
-With `--resolve` it only prints `prs=[...]` (the pull request numbers the
-trigger concerns) to GITHUB_OUTPUT. Known PRs bypass that job. In either
-case the workflow runs `--sweep-one` with a canonical number in each job
-under a per-pull-request concurrency key; each job re-reads the pull request,
-its timeline, threads, and triage runs after the queue. After dispatching
-triage, a job keeps its slot until the new run shows in the runs list (up to
-DISPATCH_VISIBLE_SECONDS), so the next queued job for the same pull request
-sees it and skips. Dedupe stays best-effort if GitHub takes longer than that
-to list the run.
+The workflow runs one sweep per pull request at a time. After dispatching
+triage, a sweep keeps its slot until the new run shows in the runs list (up to
+DISPATCH_VISIBLE_SECONDS), so the next queued one sees it and skips. Dedupe
+stays best-effort if GitHub takes longer than that to list the run.
 """
 
 from __future__ import annotations
@@ -133,16 +100,11 @@ ACTIVE_RUN_WINDOW = timedelta(hours=3)
 # --wait-review: how long to wait for a requested Copilot review, and how often to look.
 WAIT_SECONDS = 600
 POLL_SECONDS = 20
-SWEEP_WORKFLOW = "sdd-triage-sweep.yml"
 # After a triage dispatch: how long to hold this pull request's sweep slot until the new run is listed, how
 # often to look, and how far before the dispatch a listed run may start (runner and GitHub clocks differ).
 DISPATCH_VISIBLE_SECONDS = 30
 DISPATCH_POLL_SECONDS = 5
 DISPATCH_CLOCK_SKEW = timedelta(seconds=10)
-# The run name of a sweep run that waits for a pull request's Copilot review (sdd-triage-sweep.yml run-name).
-WAITER_TITLE = re.compile(r"\bwait for PR #(\d+)(?: requested (\S+))?\s*$")
-# A review_requested run appears within seconds; give it this long before starting a waiting run instead.
-WAITER_GRACE = timedelta(minutes=1)
 # Grouped decision status (specs/253-recover-grouped-claims/contracts/grouped-status.md):
 # code -> (stages it may be reported at, next actor, action).
 _ALL_STAGES = ("selection", "preparation", "publication", "recovery")
@@ -290,43 +252,9 @@ def review_pending(timeline: list[dict]) -> str:
     return requested if requested and latest_copilot_review(timeline) < requested else ""
 
 
-def waiter_since(runs: list[dict], number: int, since: str) -> bool:
-    """Whether a sweep run that waits for this pull request's Copilot review was created at or after `since`."""
-    for run in runs:
-        match = WAITER_TITLE.search(run.get("display_title") or "")
-        if (match and int(match.group(1)) == number and (run.get("created_at") or "") >= since
-                and match.group(2) in (None, since)):
-            return True
-    return False
-
-
-def needs_waiter(timeline: list[dict], number: int, load_sweep_runs: Callable[[str], list[dict]],
-                 now: datetime) -> str:
-    """The pending Copilot review request that no waiting run covers, or empty. Requests younger than
-    WAITER_GRACE get their own review_requested run, and ones older than ACTIVE_RUN_WINDOW are left to
-    the scheduled sweep."""
-    requested = review_pending(timeline)
-    if not requested:
-        return ""
-    at = datetime.strptime(requested, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    if not (now - ACTIVE_RUN_WINDOW <= at <= now - WAITER_GRACE):
-        return ""
-    return "" if waiter_since(load_sweep_runs(requested), number, requested) else requested
-
-
-def recovered_review_landed(timeline: list[dict], live: dict, requested_at: str, not_before: str) -> bool:
-    """A stale timeline alone cannot prove there isn't a newer outstanding request."""
-    reviewers = live.get("requested_reviewers")
-    return bool(requested_at and requested_at == latest_copilot_request(timeline)
-                and requested_at < latest_copilot_review(timeline) < not_before
-                and live.get("state") == "open" and live.get("draft") is False
-                and isinstance(reviewers, list)
-                and all(isinstance(r, dict) and _login(r) and _login(r) not in COPILOT_REVIEWERS for r in reviewers))
-
-
 def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callable[[float], None],
                     timeout: float = WAIT_SECONDS, interval: int = POLL_SECONDS, not_before: str = "", *,
-                    requested_at: str = "", load_pr: Callable[[float], dict] | None = None) -> bool | None:
+                    load_pr: Callable[[float], dict] | None = None) -> bool | None:
     """True on completion, False on timeout, None when the PR is no longer reviewable."""
     deadline = time.monotonic() + timeout
     previous = None
@@ -339,20 +267,17 @@ def wait_for_review(load_timeline: Callable[[float], list[dict]], sleep: Callabl
                 return True
             # Check eligibility on entry and when the timeline changes. Do not
             # double every poll's API traffic while a review is still pending.
-            early = requested_at and requested_at < latest_copilot_review(timeline) < not_before
-            if load_pr and (early or timeline != previous) and (remaining := deadline - time.monotonic()) > 0:
+            if load_pr and timeline != previous and (remaining := deadline - time.monotonic()) > 0:
                 try:
                     live = load_pr(remaining)
                 except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
-                    print(f"::warning::Couldn't verify current reviewers; keeping the run creation floor: {err}")
+                    print(f"::warning::Couldn't check whether the pull request is still open: {err}")
                 else:
                     previous = timeline
                     if time.monotonic() >= deadline:
                         return False
                     if live.get("state") == "closed" or live.get("draft") is True:
                         return None
-                    if recovered_review_landed(timeline, live, requested_at, not_before):
-                        return True
         except subprocess.TimeoutExpired:
             return False
         delay = min(started + interval, deadline) - time.monotonic()
@@ -626,24 +551,6 @@ def thread_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
     return finding_state(thread, decides, {f"E{root}": thread.get("grouped_decisions", [])})
 
 
-def awaited_decision(thread: dict, decides: Callable[[str], bool]) -> dict | None:
-    """The inline `triage:` reply that triage still has to carry out in this thread, or None."""
-    decision = thread_state(thread, decides).decision
-    return next((c for c in thread["comments"] if decision and c.get("url") == decision.url), None)
-
-
-def pending_decision(threads: list[dict], decides: Callable[[str], bool]) -> tuple[str, str]:
-    """The newest decision that triage still has to carry out in any thread: (its time, its author), or ("", "").
-    A grouped one counts only through its own claim (`claim_only`), never as a reason for another round."""
-    found = ("", "")
-    for thread in threads:
-        state = thread_state(thread, decides)
-        decision = None if claim_only(state) else state.decision
-        if decision and decision.created > found[0]:
-            found = (decision.created, decision.login)
-    return found
-
-
 def _runs_for(runs: list[dict], number: int) -> list[dict]:
     return [run for run in runs if (m := RUN_TITLE.search(run.get("display_title") or "")) and int(m.group(1)) == number]
 
@@ -692,33 +599,11 @@ def candidates(pr: dict, timeline: list[dict]) -> list[str]:
 
 
 def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], load_runs: Callable[[], list[dict]],
-         has_write: Callable[[str], bool],
-         load_recent_runs: Callable[[str], list[dict]] = lambda since: []) -> tuple[str, str, str]:
-    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own.
-    `load_recent_runs(since)` returns the triage runs of every event created around `since`."""
+         has_write: Callable[[str], bool]) -> tuple[str, str, str]:
+    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
     reason = precheck(pr)
     if reason:
         return "skip", reason, ""
-    number = int(pr["number"])
-    decided_at, decider = pending_decision(load_threads(), has_write)
-    held = ""
-    if decided_at:
-        what = "the latest `triage:` reply"
-        if round_started_since(timeline, decided_at):
-            held = f"a triage round already started after {what}; add `sdd:re-triage` for another"
-        elif any(run.get("status") != "completed" for run in _runs_for(load_recent_runs(decided_at), number)):
-            return "skip", f"a triage run for it is still going; the sweep checks {what} again when it ends", ""
-        else:
-            held = dispatched_since(load_runs(), number, decided_at, what)
-        if not held:
-            return "dispatch", f"a `triage:` reply waits for triage; started for @{decider}", decider
-    action, reason, actor = copilot_plan(pr, timeline, load_threads, load_runs, has_write)
-    return ("skip", held, "") if action == "skip" and held else (action, reason, actor)
-
-
-def copilot_plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
-                 load_runs: Callable[[], list[dict]], has_write: Callable[[str], bool]) -> tuple[str, str, str]:
-    """The Copilot code review part of `plan`, after the pre-check."""
     since = latest_copilot_review(timeline)
     if not since:
         return "skip", "no Copilot code review", ""
@@ -794,23 +679,8 @@ def gh_pages(path: str, *, timeout: float | None = None) -> list:
     return json.loads(gh_text(["api", "--paginate", "--slurp", path], timeout=timeout) or "[]")
 
 
-def select_prs(repo: str, only: str, head_sha: str) -> list[dict]:
-    """The pull requests to check: one by number, the open ones whose head is the commit, or all open ones."""
-    if only:
-        return [json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"]))]
-    if head_sha:
-        return [pr for page in gh_pages(f"repos/{repo}/commits/{head_sha}/pulls?per_page=100") for pr in page
-                if pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == head_sha]
-    return [pr for page in gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for pr in page]
-
-
-def resolve_numbers(repo: str, only: str, head_sha: str) -> list[int]:
-    """Every trigger resolved to pull request numbers: the one named, or the open same-repository pull requests
-    matching the commit, or all open ones. Reads nothing else, so it stays cheap and decides nothing."""
-    if only:
-        return [int(only)]
-    return [int(pr["number"]) for pr in select_prs(repo, "", head_sha)
-            if ((pr.get("head") or {}).get("repo") or {}).get("full_name", repo) == repo]
+def fetch_pr(repo: str, number: int | str) -> dict:
+    return json.loads(gh_text(["api", f"repos/{repo}/pulls/{number}"]))
 
 
 def publication_blocker(repo: str, pr: dict, snapshot: list[dict]) -> str:
@@ -825,7 +695,7 @@ def publication_blocker(repo: str, pr: dict, snapshot: list[dict]) -> str:
 
 def target_blocker(repo: str, pr: dict) -> str:
     number = pr["number"]
-    live, = select_prs(repo, str(number), "")
+    live = fetch_pr(repo, number)
     if reason := precheck(live):
         return reason
     head = live["head"]
@@ -900,7 +770,6 @@ def fetch_timeline(repo: str, number: int, *, timeout: float | None = None, veri
 
 # Triage's escalation reply starts with this (review-triager.agent.md, step 6).
 ESCALATION = re.compile(r"\s*🙋\s*\*\*Escalated")
-NEEDS_INPUT = auto_continue.NEEDS_INPUT_LABEL
 
 
 def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
@@ -1236,7 +1105,7 @@ def validate_group(view: triage_decisions.View, timeline: list[dict], decides: C
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
     locator = os.environ.get("DECISION_ID")
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
-    pr = select_prs(repo, str(number), "")[0]
+    pr = fetch_pr(repo, number)
     if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not (locator or guards)
             or (locator and os.environ["GITHUB_RUN_ATTEMPT"] != "1")):
@@ -1363,56 +1232,11 @@ def triage_precheck(repo: str, number: int, decides: Callable[[str], bool]) -> t
     return bool(pending), f"{len(pending)} thread(s) on PR #{number} need triage."
 
 
-def gates_stale_since(pr: dict, threads: list[dict], decides: Callable[[str], bool]) -> str:
-    """When the latest thread started to wait on a person without `sdd:needs-input`, or empty. Every thread is
-    read first, so an incomplete one stops the sweep whatever the labels say."""
-    since = max((waiting_since(t, decides) for t in threads), default="")
-    labels = {label.get("name") for label in pr.get("labels") or []}
-    return "" if NEEDS_INPUT in labels else since
-
-
-def owns_run(repo: str, pr: dict, run: dict) -> bool:
-    """Whether an SDD gates run provably belongs to a fork's pull request. Runs of forks usually link no pull
-    request, and several can share one commit, so then only one pull request may have the run's branch and commit."""
-    head, links = pr["head"], run.get("pull_requests")
-    if links:
-        return all(link.get("number") == pr["number"] for link in links)
-    source = head["repo"]["full_name"]
-    if (run.get("head_repository") or {}).get("full_name") != source or run.get("head_branch") != head["ref"]:
-        return False
-    branch = quote(f"{source.partition('/')[0]}:{head['ref']}", safe=":/")
-    pages = gh_pages(f"repos/{repo}/pulls?state=all&head={branch}&per_page=100")
-    return [other["number"] for page in pages for other in page
-            if other["head"]["sha"] == head["sha"]] == [pr["number"]]
-
-
 def copilot_review_run(run: dict) -> bool:
     return run.get("event") == "pull_request_review" and _login(run.get("actor")) in COPILOT_REVIEWERS
 
 
-def tried_thread_refresh(repo: str, pr: dict, runs: list[dict], escalated_since: str) -> bool:
-    """A check ran after the latest escalation, even if its label sync failed."""
-    for run in runs:
-        if ((run.get("run_started_at") or "") < escalated_since or run.get("conclusion") not in ("success", "failure")
-                or copilot_review_run(run)):
-            continue
-        if run.get("event") in ("pull_request", "pull_request_review") and owns_run(repo, pr, run):
-            return True
-        if run.get("event") == "workflow_dispatch" and (attempt := run.get("run_attempt")):
-            # A dispatch on the same commit can name another PR. Use its attempt-specific input marker.
-            marker = f"Load the pull request (run {run['id']}, PR {pr['number']})"
-            for page in fetch_attempt_jobs(repo, run["id"], attempt):
-                for job in page["jobs"]:
-                    if (job.get("name") == "SDD gates" and job.get("run_id") == run["id"]
-                            and job.get("run_attempt") == attempt and job.get("head_sha") == pr["head"]["sha"]
-                            and any(step.get("name") == marker and step.get("conclusion") == "success"
-                                    for step in job.get("steps") or [])):
-                        return True
-    return False
-
-
-def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False,
-                  *, escalated_since: str = "") -> None:
+def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False) -> None:
     """Refresh stale gates once, using the run-selection policy of triage's finish job. With `since` (from
     gates_refresh_point), only rerun a run whose latest attempt started before it: a rerun moves
     `run_started_at`, so each run is repeated at most once per change, and the next sweep takes the next one.
@@ -1429,11 +1253,6 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
         print(f"PR #{number}: an SDD gates run is already going; deferring refresh.")
         return
 
-    if escalated_since and not (outstanding and tried_thread_refresh(repo, pr, runs, escalated_since)):
-        # Give the thread refresh first chance. Once a check ran for it, don't keep preferring it
-        # over a stale green check just because the needs-input label is still missing.
-        since, outstanding = "", False
-
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
     def candidate(run: dict) -> bool:
         # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide a stale pass.
@@ -1446,18 +1265,12 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
     def stale(run: dict) -> bool:
         return not since or (run.get("run_started_at") or since) < since
 
-    def owned(run: dict) -> bool:
-        return not since or not ready_fork(pr, repo) or owns_run(repo, pr, run)
-
     rerun = None
     for run in sorted(filter(candidate, runs), key=lambda run: run.get("created_at", ""), reverse=outstanding):
         if not outstanding and not stale(run):
             continue
-        if owned(run):
-            rerun = run if stale(run) else None
-            break
-        print(f"PR #{number}: SDD gates run {run['id']} may belong to another pull request; skipping it. "
-              "Rerun it by hand if the check stays stale.")
+        rerun = run if stale(run) else None
+        break
     if since and not rerun:
         return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
@@ -1470,9 +1283,6 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
         if latest.get("status") != "completed" or not candidate(latest) or not stale(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
             return
-        if not owned(latest):
-            print(f"PR #{number}: SDD gates run {rerun['id']} may belong to another pull request; rerun it by hand.")
-            return
     if rerun:
         print(f"PR #{number}: rerunning SDD gates run {rerun['id']} for the merge box.")
         run_gh(["run", "rerun", str(rerun["id"]), "--repo", repo], dry_run)
@@ -1480,26 +1290,6 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
         print(f"PR #{number}: no PR run to rerun; dispatching SDD gates.")
         run_gh(["workflow", "run", "sdd-gates.yml", "--repo", repo, "--ref", pr["head"]["ref"],
                 "-f", f"pr={number}"], dry_run)
-
-
-def ready_fork(pr: dict, repo: str) -> bool:
-    """An open, non-draft pull request whose branch is in another, still existing repository."""
-    head = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
-    base = ((pr.get("base") or {}).get("repo") or {}).get("full_name")
-    return pr.get("state") == "open" and pr.get("draft") is False and base == repo and bool(head) and head != base
-
-
-def refresh_fork(repo: str, pr: dict, dry_run: bool) -> None:
-    """Check only: a fork never gets triage, a waiter or CI recovery, just a rerun of an existing SDD
-    gates run that a Copilot review or its dismissal made stale. With such a time, refresh_gates never dispatches."""
-    number = pr["number"]
-    try:
-        since, outstanding = gates_refresh_point(fetch_timeline(repo, number))
-        if since:
-            refresh_gates(repo, pr, dry_run, since, outstanding)
-    except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
-        print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
-              f"{(getattr(err, 'stderr', None) or '').strip() or err}")
 
 
 def _review_query(query: str, args: list[str], after: str | None) -> dict:
@@ -1809,7 +1599,7 @@ def fetch_recent_triage_runs(repo: str, since: str, *, verify: bool = False) -> 
 # Only a round dispatched with a grouped decision runs this step (sdd-review-triage.md); safe_outputs publishes.
 GROUP_BINDING_STEP = "Bind the original grouped response to the locked threads"
 PUBLISH_JOB = "safe_outputs"
-# Local job-listing budget per run, matching the ceiling used by CI recovery.
+# Local job-listing budget per run.
 MAX_RECOVERY_ATTEMPTS = 51
 
 
@@ -1886,12 +1676,6 @@ def fetch_dispatched_triage_runs(repo: str, since: str) -> list[dict]:
     """Dispatched triage runs created at or after `since`, from the list the next sweep's dedupe reads."""
     pages = gh_pages(f"repos/{repo}/actions/workflows/{TRIAGE_WORKFLOW}/runs"
                      f"?event=workflow_dispatch&created=%3E%3D{since}&per_page=100")
-    return [run for page in pages for run in page.get("workflow_runs", [])]
-
-
-def fetch_sweep_runs(repo: str, since: str) -> list[dict]:
-    """This workflow's runs of every event created at or after `since`."""
-    pages = gh_pages(f"repos/{repo}/actions/workflows/{SWEEP_WORKFLOW}/runs?created=%3E%3D{since}&per_page=100")
     return [run for page in pages for run in page.get("workflow_runs", [])]
 
 
@@ -1989,13 +1773,135 @@ def main() -> int:
         return 1
 
 
+def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: bool,
+             handoff: str) -> tuple[list[str], bool]:
+    """Sweep one pull request: (its summary rows, whether its review history was unreadable)."""
+    start_waiter = os.environ.get("START_WAITER", "") == "true"
+    continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
+    relay_token = os.environ.get("RELAY_TOKEN", "")
+    rows = []
+    number = int(pr["number"])
+    action, reason, actor = "skip", precheck(pr), ""
+    grouped = None
+    awaited = False
+    if not reason:
+        try:
+            timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
+            awaited = any([waiting_since(t, has_write) for t in threads])
+            action, reason, actor = plan(pr, timeline, lambda: threads, lambda: fetch_triage_runs(repo), has_write)
+        except (HistoryIncomplete, PermissionUnavailable) as err:
+            reason = history_error(err)
+            print(f"::error::PR #{number}: {reason}")
+            rows.append(f"| #{number} | blocked | {reason} |")
+            return rows, True
+        try:
+            # SDD gates depends on Copilot's reviews, but their own events can't start it.
+            since, outstanding = gates_refresh_point(timeline)
+            if since:
+                refresh_gates(repo, pr, dry_run, since, outstanding)
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+            # Triage dispatch below doesn't depend on it.
+            print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
+                  f"{(getattr(err, 'stderr', None) or '').strip() or err}")
+        indexes = triage_decisions.index_comments(timeline)
+        if len(indexes) > 1:
+            print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
+        elif indexes or any(_trusted_escalation(c) for t in threads for c in t["comments"][1:]):
+            view = decision_view(repo, pr, threads, has_write, timeline)
+            # Maintaining an existing index can itself write to the PR.
+            if blocker := target_blocker(repo, pr):
+                print(f"PR #{number}: skip: {blocker}.")
+                rows.append(f"| #{number} | skip | {blocker} |")
+                return rows, False
+            try:
+                grouped = grouped_decision(view, timeline, has_write, dry_run, load_lock_events=lambda: (
+                    fetch_lock_events(repo, number, pr["head"].get("sha") or "")))
+            except (HistoryIncomplete, PermissionUnavailable) as err:
+                reason = history_error(err)
+                print(f"::error::PR #{number}: {reason}")
+                rows.append(f"| #{number} | blocked | {reason} |")
+                return rows, True
+            if view.status:
+                # The claim waits; other work for this pull request continues.
+                print(f"PR #{number}: {view.status}")
+                rows.append(f"| #{number} | grouped | {view.status} |")
+            if grouped:
+                action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
+    snapshot = []
+    known_ids: set[int] = set()
+    if action == "dispatch":
+        ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
+        since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # A failed run inside the clock-skew window can trigger a retry but isn't the new run. A failed
+        # snapshot doesn't block the dispatch; the hold then counts any run listed since `since`.
+        if not dry_run:
+            try:
+                snapshot = _runs_for(fetch_dispatched_triage_runs(repo, since), number)
+                known_ids = {run["id"] for run in snapshot if "id" in run}
+            except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
+                print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
+                      f"{(getattr(err, 'stderr', None) or '').strip() or err}")
+    if action in ("dispatch", "ask"):
+        blocker = publication_blocker(repo, pr, snapshot)
+        # Grouped responses have their own one-use claim. A completed
+        # dispatch for another decision is not evidence of that claim.
+        if not blocker and snapshot and not grouped:
+            # A newly visible dispatch may already cover this review.
+            blocker = dispatched_since(snapshot, number, latest_copilot_review(timeline))
+        if blocker:
+            print(f"PR #{number}: skip: {blocker}.")
+            rows.append(f"| #{number} | skip | {blocker} |")
+            return rows, False
+    print(f"PR #{number}: {action}: {reason}.")
+    if action == "dispatch":
+        # A blocked dispatch leaves the original response selectable. Once
+        # we attempt dispatch, the claim must survive even a lost receipt.
+        if grouped:
+            refresh_index(view, dry_run)
+        run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
+        # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
+        # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
+        if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
+                                                     number, since, known_ids, time.sleep):
+            print(f"::warning::PR #{number}: the dispatched triage run wasn't listed within "
+                  f"{DISPATCH_VISIBLE_SECONDS} seconds; a sweep right after this one may start it again.")
+    elif action == "ask":
+        body = ask_comment(untriaged_copilot_threads(threads))
+        run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)
+    rows.append(f"| #{number} | {action} | {reason} |")
+    if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
+        # Give triage priority; a queued run may not have taken the label lock yet.
+        done = "skip"
+        try:
+            if action == "dispatch":
+                why = "review triage was dispatched in this sweep"
+            elif awaited:
+                why = "an escalated review thread waits for a human decision"
+            elif not (why := auto_continue.pr_skip_reason(repo, pr)):
+                now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                runs = _runs_for(fetch_recent_triage_runs(repo, now), number)
+                if any(run.get("status") != "completed" for run in runs):
+                    why = "a review triage run is queued or active"
+                else:
+                    done, why = auto_continue.check_pr(
+                        repo, pr, auto_continue.write_checker(repo, os.environ.get("BLOCKED_USERS", ""), strict=True),
+                        relay_token, dry_run, handoff=handoff,
+                        start_wait=continuation_wait.start if start_waiter and not handoff else None)
+                    if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
+                        # The status block still says the next session starts by itself: rerun SDD
+                        # gates, whose status refresh shows the stop.
+                        refresh_gates(repo, pr, dry_run)
+        except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
+            done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
+            print(f"::warning::PR #{number}: automatic continuation {why}")
+        print(f"PR #{number}: continue: {done}: {why}.")
+        rows.append(f"| #{number} | continue: {done} | {why} |")
+    return rows, False
+
+
 def _main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    if "--recover-ci" in sys.argv[1:]:
-        # This is a standalone protected job, never part of the PR-context waiter.
-        import ci_recovery_github
-        return ci_recovery_github.run_from_environment(sys.modules[__name__])
     repo = os.environ["GITHUB_REPOSITORY"]
     handoff = os.environ.get("HANDOFF", "")
     if handoff and not continuation_wait.valid_inputs(os.environ.get("PR", ""), handoff):
@@ -2006,31 +1912,17 @@ def _main() -> int:
     if raw_pr and not re.fullmatch(r"[1-9][0-9]*", only):
         print("::error::PR must be a positive pull request number.")
         return 1
-    if "--sweep-one" in sys.argv[1:] and (not only or raw_pr != only):
-        print("::error::A sweep writer requires exactly one canonical pull request number.")
-        return 1
-    head_sha = os.environ.get("HEAD_SHA", "").strip()
-    if head_sha and not re.fullmatch(r"[0-9a-f]{40}", head_sha):
-        print(f"::error::HEAD_SHA must be a full commit SHA, not '{head_sha}'.")
-        return 1
     if "--wait-review" in sys.argv[1:]:
         if not only:
             print("::error::--wait-review needs PR.")
             return 1
-        requested_at = os.environ.get("REQUESTED_AT", "")
-        if requested_at:
-            try:
-                datetime.strptime(requested_at, "%Y-%m-%dT%H:%M:%SZ")
-            except ValueError:
-                print("::error::REQUESTED_AT must be a UTC timestamp (YYYY-MM-DDTHH:MM:SSZ).")
-                return 1
         timeout = min(int(os.environ.get("WAIT_SECONDS") or WAIT_SECONDS), WAIT_SECONDS)
         deadline = time.monotonic() + timeout
         try:
             floor = run_created(repo, os.environ.get("GITHUB_RUN_ID", ""), timeout=timeout)
             landed = wait_for_review(
                 lambda remaining: fetch_timeline(repo, int(only), timeout=remaining),
-                time.sleep, deadline - time.monotonic(), not_before=floor, requested_at=requested_at,
+                time.sleep, deadline - time.monotonic(), not_before=floor,
                 load_pr=lambda remaining: json.loads(gh_text(["api", f"repos/{repo}/pulls/{only}"], timeout=remaining)))
         except subprocess.TimeoutExpired:
             landed = False
@@ -2043,20 +1935,7 @@ def _main() -> int:
                   "which catches a review that finished before this run started.")
         write_output(f"landed={str(bool(landed)).lower()}")
         return 0
-    if "--resolve" in sys.argv[1:]:
-        if not only and not head_sha and os.environ.get("GITHUB_EVENT_NAME") not in (None, "schedule", "workflow_dispatch"):
-            print("::error::A targeted event cannot resolve all open pull requests.")
-            return 1
-        numbers = resolve_numbers(repo, only, head_sha)
-        write_output(f"prs={json.dumps(sorted(set(numbers)))}")
-        return 0
     dry_run = os.environ.get("DRY_RUN", "") in ("1", "true")
-    if "--refresh-forks" in sys.argv[1:]:
-        # Forks stay out of the candidates (`--resolve`), so they never reach triage or CI recovery.
-        for pr in select_prs(repo, only, head_sha):
-            if ready_fork(pr, repo):
-                refresh_fork(repo, pr, dry_run)
-        return 0
     has_write = decision_checker(repo)
 
     if "--prepare-group" in sys.argv or "--verify-decisions" in sys.argv:
@@ -2088,163 +1967,14 @@ def _main() -> int:
             with open(summary, "a", encoding="utf-8") as fh:
                 fh.write("### Review findings that need a person\n\n" + "\n".join(actions) + "\n")
         return 0
-    prs = select_prs(repo, only, head_sha)
-
-    @cache
-    def load_runs() -> list[dict]:
-        return fetch_triage_runs(repo)
-
-    ref = None
-    start_waiter = os.environ.get("START_WAITER", "") == "true"
-    continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
-    relay_token = os.environ.get("RELAY_TOKEN", "")
-    rows = []
-    failed = False
-    for pr in prs:
-        number = int(pr["number"])
-        action, reason, actor = "skip", precheck(pr), ""
-        grouped = None
-        escalated_since = ""
-        if not reason:
-            try:
-                timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
-                escalated_since = gates_stale_since(pr, threads, has_write)
-                action, reason, actor = plan(pr, timeline, lambda: threads, load_runs, has_write,
-                                             lambda since: fetch_recent_triage_runs(repo, since))
-            except (HistoryIncomplete, PermissionUnavailable) as err:
-                failed = True
-                reason = history_error(err)
-                print(f"::error::PR #{number}: {reason}")
-                rows.append(f"| #{number} | blocked | {reason} |")
-                continue
-            try:
-                # SDD gates depends on Copilot's reviews, but their own events can't start it.
-                since, outstanding = gates_refresh_point(timeline)
-                if escalated_since or since:
-                    refresh_gates(repo, pr, dry_run, since, outstanding, escalated_since=escalated_since)
-            except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
-                # Retried on the next sweep; triage dispatch below doesn't depend on it.
-                print(f"::warning::PR #{number}: couldn't rerun SDD gates: "
-                      f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-            indexes = triage_decisions.index_comments(timeline)
-            if len(indexes) > 1:
-                print(f"::warning::PR #{number}: multiple decision indexes; use inline replies until reconciled.")
-            elif indexes or any(_trusted_escalation(c) for t in threads for c in t["comments"][1:]):
-                view = decision_view(repo, pr, threads, has_write, timeline)
-                # Maintaining an existing index can itself write to the PR.
-                if blocker := target_blocker(repo, pr):
-                    print(f"PR #{number}: skip: {blocker}.")
-                    rows.append(f"| #{number} | skip | {blocker} |")
-                    continue
-                try:
-                    grouped = grouped_decision(view, timeline, has_write, dry_run, load_lock_events=lambda: (
-                        fetch_lock_events(repo, number, pr["head"].get("sha") or "")))
-                except (HistoryIncomplete, PermissionUnavailable) as err:
-                    failed = True
-                    reason = history_error(err)
-                    print(f"::error::PR #{number}: {reason}")
-                    rows.append(f"| #{number} | blocked | {reason} |")
-                    continue
-                if view.status:
-                    # The claim waits; other work for this pull request continues.
-                    print(f"PR #{number}: {view.status}")
-                    rows.append(f"| #{number} | grouped | {view.status} |")
-                if grouped:
-                    action, reason, actor = "dispatch", f"grouped response {grouped.id}", grouped.login
-            if start_waiter:
-                try:
-                    requested = needs_waiter(timeline, number, lambda since: fetch_sweep_runs(repo, since),
-                                             datetime.now(timezone.utc))
-                    if requested:
-                        if ref is None:
-                            ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
-                        print(f"PR #{number}: Copilot's review requested at {requested} has no waiting run; "
-                              "starting one.")
-                        run_gh(["workflow", "run", SWEEP_WORKFLOW, "--repo", repo, "--ref", ref,
-                                "-f", f"pr={number}", "-f", "wait=true", "-f", f"requested_at={requested}"], dry_run)
-                        reason += "; started a run that waits for the requested Copilot review"
-                except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
-                    # The next activity or scheduled sweep tries again.
-                    print(f"::warning::PR #{number}: couldn't start a run that waits for Copilot's review: "
-                          f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-        snapshot = []
-        known_ids: set[int] = set()
-        if action == "dispatch":
-            if ref is None:
-                ref = gh_text(["api", f"repos/{repo}", "--jq", ".default_branch"]).strip()
-            since = (datetime.now(timezone.utc) - DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
-            # A failed run inside the clock-skew window can trigger a retry but isn't the new run. A failed
-            # snapshot doesn't block the dispatch; the hold then counts any run listed since `since`.
-            if not dry_run:
-                try:
-                    snapshot = _runs_for(fetch_dispatched_triage_runs(repo, since), number)
-                    known_ids = {run["id"] for run in snapshot if "id" in run}
-                except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
-                    print(f"::warning::PR #{number}: couldn't list triage runs before dispatching: "
-                          f"{(getattr(err, 'stderr', None) or '').strip() or err}")
-        if action in ("dispatch", "ask"):
-            blocker = publication_blocker(repo, pr, snapshot)
-            # Grouped responses have their own one-use claim. A completed
-            # dispatch for another decision is not evidence of that claim.
-            if not blocker and snapshot and not grouped:
-                # A newly visible dispatch may already cover this decision, but a
-                # completed run before the decision must not suppress a later one.
-                decided_at, _ = pending_decision(threads, has_write)
-                blocker = dispatched_since(snapshot, number, max(decided_at, latest_copilot_review(timeline)),
-                                           "the pending work")
-            if blocker:
-                print(f"PR #{number}: skip: {blocker}.")
-                rows.append(f"| #{number} | skip | {blocker} |")
-                continue
-        print(f"PR #{number}: {action}: {reason}.")
-        if action == "dispatch":
-            # A blocked dispatch leaves the original response selectable. Once
-            # we attempt dispatch, the claim must survive even a lost receipt.
-            if grouped:
-                refresh_index(view, dry_run)
-            run_gh(dispatch_command(repo, ref, number, pr["head"]["sha"], actor, grouped.id if grouped else None), dry_run)
-            # Hold this pull request's slot until the run is listed: the next queued sweep job for it reads
-            # the same list and would otherwise start triage again (#99 got two runs 9 seconds apart).
-            if not dry_run and not wait_until_dispatched(lambda: fetch_dispatched_triage_runs(repo, since),
-                                                         number, since, known_ids, time.sleep):
-                print(f"::warning::PR #{number}: the dispatched triage run wasn't listed within "
-                      f"{DISPATCH_VISIBLE_SECONDS} seconds; a sweep right after this one may start it again.")
-        elif action == "ask":
-            body = ask_comment(untriaged_copilot_threads(threads))
-            run_gh(["pr", "comment", str(number), "--repo", repo, "--body", body], dry_run)
-        rows.append(f"| #{number} | {action} | {reason} |")
-        if continue_on and ((pr.get("head") or {}).get("ref") or "").startswith("copilot/"):
-            # Give triage priority; a queued run may not have taken the label lock yet.
-            done = "skip"
-            try:
-                if action == "dispatch":
-                    why = "review triage was dispatched in this sweep"
-                elif escalated_since:
-                    why = "an escalated review thread waits for a human decision"
-                elif not (why := auto_continue.pr_skip_reason(repo, pr)):
-                    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                    runs = _runs_for(fetch_recent_triage_runs(repo, now), number)
-                    if any(run.get("status") != "completed" for run in runs):
-                        why = "a review triage run is queued or active"
-                    else:
-                        done, why = auto_continue.check_pr(
-                            repo, pr, auto_continue.write_checker(repo, os.environ.get("BLOCKED_USERS", ""), strict=True),
-                            relay_token, dry_run, handoff=handoff,
-                            start_wait=continuation_wait.start if start_waiter and not handoff else None)
-                        if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
-                            # The status block still says the next session starts by itself: rerun SDD
-                            # gates, whose status refresh shows the stop.
-                            refresh_gates(repo, pr, dry_run)
-            except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, ValueError) as err:
-                done, why = "skip", f"couldn't check: {(getattr(err, 'stderr', None) or '').strip() or err}"
-                print(f"::warning::PR #{number}: automatic continuation {why}")
-            print(f"PR #{number}: continue: {done}: {why}.")
-            rows.append(f"| #{number} | continue: {done} | {why} |")
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        table = "| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) if rows else "No open pull requests."
+    if not only or raw_pr != only:
+        # The workflow's concurrency group uses the number as given.
+        print("::error::The sweep needs PR as a plain pull request number.")
+        return 1
+    rows, failed = sweep_pr(repo, fetch_pr(repo, only), has_write, dry_run, handoff)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as fh:
-            fh.write(f"### Triage sweep\n\n{table}\n")
+            fh.write("### Triage sweep\n\n| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n")
     return int(failed)
 
 
