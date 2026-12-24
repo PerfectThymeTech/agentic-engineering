@@ -23,13 +23,26 @@ the pull request.
 People decide what gets built and whether it ships. Agents propose; people
 answer. In particular:
 
-- Every clarify question and every analyze finding is answered by a human.
-  Agents never answer their own questions or treat silence as consent.
+- A person answers every question in the first clarify round. A person also
+  decides every CRITICAL and HIGH analyze finding, and how to deliver a plan
+  that is too large for one review.
+- After the first round, an agent may settle a remaining clarify question or
+  fix any other LOW or MEDIUM finding with its own recommendation. It records
+  each one as an agent decision. It asks a person instead when:
+  - the choice would change the agreed scope or outcome, contradict a person's
+    answer, or weaken security or privacy;
+  - it has no recommendation it can defend; or
+  - a finding comes back after its fix.
+- Apart from these agent decisions, agents never answer their own questions.
+  They never treat silence as consent.
 - The clarify loop repeats until a fresh scan finds no remaining questions.
   The analyze loop repeats until a pass finds no unresolved findings.
-  CRITICAL and HIGH findings are fixed, never accepted.
+  CRITICAL and HIGH findings are fixed, never accepted. Only a person accepts
+  a LOW or MEDIUM risk, with a reason.
 - Implementation starts only after explicit human approval, recorded in
-  `gates.md`. A human merges every pull request.
+  `gates.md`. The approval request lists every agent decision. Approving
+  confirms them, and the person can overturn any of them instead. A human
+  merges every pull request.
 - An idea assessment's verdict (`go`, `kill`, or parked) takes effect only
   after a person accepts it, as recorded in the assessment's `gates.md`.
   Agents never open feature work from an unaccepted verdict.
@@ -145,4 +158,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-24
+**Version**: 3.0.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-24
