@@ -1497,6 +1497,36 @@ class LoopContractTest(unittest.TestCase):
             self.assertIn(term, text)
         self.assertNotIn("Ignore findings already", text)
 
+    def test_agent_decisions_keep_the_human_only_choices(self):
+        text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
+        policy = " ".join(text.split("### Agent decisions", 1)[1].split("### Reconciliation protocol", 1)[0].split())
+        allowed, still_asked = policy.split("Still ask, in any round, when:")
+        for term in ("`clarify_rounds` is 1 or more", "only LOW or MEDIUM findings, except `SIZE`"):
+            self.assertIn(term, allowed)
+        for term in ("agreed scope or outcome", "contradict a human answer", "weaken security or privacy",
+                     "no recommendation you can defend", "accept a risk", "hasn't answered", "visual question",
+                     "comes back after its fix"):
+            self.assertIn(term, still_asked)
+        # A spec change from settled choices must not count as the first human round.
+        settled = self.wrapper("clarify").split("2. **Run one round", 1)[1].split("**Live**: present", 1)[0]
+        self.assertIn("rescan (step 4) before asking", settled)
+
+    def test_approval_question_shows_the_agent_decisions_on_the_pull_request(self):
+        path = self.root / "tooling/speckit/presets/agentic-sdd/commands/speckit.analyze.wrap.md"
+        prompt = path.read_text(encoding="utf-8").split("**Question:** Do you approve", 1)[1]
+        # The pull request shows only the Question paragraph.
+        self.assertIn("agent decisions: Q9: <choice> (<one-line reason>)", " ".join(prompt.split("\n\n", 1)[0].split()))
+
+    def test_approval_override_preserves_human_authority_across_passes(self):
+        approval = self.wrapper("analyze").split("6. **Approval.**", 1)[1].split("7. **Report.**", 1)[0]
+        prompt, changes = approval.split("Treat requested changes as remediation answers", 1)
+        self.assertIn("agent decisions that have not been superseded", prompt)
+        record, _ = changes.split("go back to step 4", 1)
+        for term in ("gates.py log", "same Q ID", "direct human reply", "design revision",
+                     "original agent entry for audit", "mark it superseded", "approval=pending"):
+            with self.subTest(term=term):
+                self.assertIn(term, record)
+
     def test_direct_reentry_resets_authority_and_changed_prompts_get_new_rounds(self):
         clarify = self.wrapper("clarify")
         setup = clarify.split("1. **Ingest pending answers.")[0]

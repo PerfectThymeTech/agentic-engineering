@@ -13,11 +13,10 @@ Issue ─► specify ─► clarify loop 🧑 ─► plan/tasks ─► analyze l
 
 ## What makes it different
 
-- **Human-gated loops that repeat until clean.** `/speckit-clarify` asks
-  questions round after round until a fresh scan finds nothing.
-  `/speckit-analyze` turns every finding into a question for you, applies
-  your answer, and analyzes again until no findings remain. Then it asks for
-  your approval.
+- **Human-gated loops that repeat until clean.** `/speckit-clarify` asks you
+  everything in one round, and `/speckit-analyze` asks about serious findings.
+  The agent settles smaller follow-ups itself, and both loops rescan until
+  nothing is left. Then you see its decisions and approve or change them.
 - **Answer from anywhere.** Cloud agent sessions post their questions on the
   pull request and stop. Reply with one comment, such as
   `@copilot Q1: B, Q2: yes`, from GitHub Mobile, and a new session picks up

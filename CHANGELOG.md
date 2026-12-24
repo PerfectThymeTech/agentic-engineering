@@ -23,6 +23,10 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- SDD asks fewer rounds of questions. You answer the first clarify round and
+  decide CRITICAL and HIGH analyze findings. The agent
+  [settles smaller follow-ups itself](docs/process.md#what-the-agent-decides-itself)
+  and lists them for you to confirm or overturn at approval (#243).
 - The ruleset no longer requests a Copilot review
   [on every push](docs/setup.md#copilot-review-only-at-checkpoints), only when
   a pull request becomes ready. Review triage fixes one batch of findings on

@@ -34,9 +34,11 @@ non-negotiable.
 
 ## Human gates (never bypass)
 
-- Humans answer every clarify question and every analyze finding. Never answer
-  your own question. Never set a gate to `passed` or `approved` on a human's
-  behalf. Never treat silence as consent.
+- Humans answer the first clarify round and decide CRITICAL and HIGH analyze
+  findings. Settle the rest yourself only where *Agent decisions* in
+  `.specify/extensions/agentic/templates/questions-template.md` allows it.
+  Never answer your own question in any other case. Never set
+  `approval: approved` on a human's behalf. Never treat silence as consent.
 - If you can't wait for a reply (an issue assignment, a pull request mention,
   or an agentic workflow), write the questions to `specs/<feature>/questions.md`,
   set `awaiting=human` in the ledger, refresh the pull request status block,
@@ -176,13 +178,12 @@ approve, merge or enqueue the PR as part of a repair.
   index, compatibility, transition, rollout and recovery evidence.
   Unknowns retain plausible obligations. No track waives a gate.
   They're the feature's deliverables, not notes. Only the human gates wait
-  for a person: clarify questions, analyze findings, approval to implement,
-  and an open converge question (a budget or phase pause isn't a gate; the
-  next session goes on). Never add a gate of your own or ask permission for
-  the next step.
+  for a person: clarify and analyze questions that you may not settle,
+  approval to implement, and an open converge question (a budget or phase
+  pause isn't a gate; the next session goes on). Never add a gate of your own
+  or ask permission for the next step.
 - The clarify loop repeats until a fresh scan finds nothing left to ask. The
-  analyze loop repeats until a pass finds no unresolved findings. Each loop
-  closes only with human answers.
+  analyze loop repeats until a pass finds no unresolved findings.
 - Implement only after the ledger shows `approval: approved`. Converge until
   the result is `Converged`.
 - On every resume, direct entry to implement or converge, before adding
