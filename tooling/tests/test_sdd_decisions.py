@@ -1517,6 +1517,16 @@ class LoopContractTest(unittest.TestCase):
         # The pull request shows only the Question paragraph.
         self.assertIn("agent decisions: Q9: <choice> (<one-line reason>)", " ".join(prompt.split("\n\n", 1)[0].split()))
 
+    def test_approval_override_preserves_human_authority_across_passes(self):
+        approval = self.wrapper("analyze").split("6. **Approval.**", 1)[1].split("7. **Report.**", 1)[0]
+        prompt, changes = approval.split("Treat requested changes as remediation answers", 1)
+        self.assertIn("agent decisions that have not been superseded", prompt)
+        record, _ = changes.split("go back to step 4", 1)
+        for term in ("gates.py log", "same Q ID", "direct human reply", "design revision",
+                     "original agent entry for audit", "mark it superseded", "approval=pending"):
+            with self.subTest(term=term):
+                self.assertIn(term, record)
+
     def test_direct_reentry_resets_authority_and_changed_prompts_get_new_rounds(self):
         clarify = self.wrapper("clarify")
         setup = clarify.split("1. **Ingest pending answers.")[0]
