@@ -116,6 +116,9 @@ Upgrading across several releases? Follow every section from your version on.
     and the `sdd-ci-recovery` environment with its secrets.
   - Delete the labels `sdd:hold-ready`, `sdd:ready-tracked` and
     `sdd:ci-tracked`. Nothing reads them anymore.
+- **Agents settle smaller clarify and analyze follow-ups themselves.** Bring
+  principle II of constitution 3.0.0 into your own constitution before the new
+  commands. See [what the agent decides itself](process.md#what-the-agent-decides-itself).
 - **Decide each escalation in its own thread.** The **Review decisions**
   comment and its coded bulk replies are gone, and a PR comment no longer
   starts the sweep. On pull requests that are still open, decide again in

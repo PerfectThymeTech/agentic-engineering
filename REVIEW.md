@@ -30,7 +30,9 @@ Copilot code review, and the spec-conformance reviewer agent.
 ## SDD pull requests
 
 - `gates.md` must be truthful. Flag a passed gate that has no matching human
-  answers (in `## Clarifications`, the accepted-risk list, or `approved_by`).
+  answers (in `## Clarifications`, the accepted-risk list, or `approved_by`)
+  or logged agent decisions. Flag an agent decision only if the constitution
+  (principle II) required a human answer.
 - Every checked task in `tasks.md` has matching code or tests in the diff.
 - Choices in `plan.md` (stack, structure, contracts) are followed. If the code
   deviates, the plan must be updated in the same pull request with a reason.
