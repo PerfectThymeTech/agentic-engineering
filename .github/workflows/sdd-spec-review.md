@@ -178,7 +178,8 @@ safe-outputs:
     # REQUEST_CHANGES from github-actions[bot] ("without explicit repository
     # access"), and the whole review with its inline comments is lost. The
     # verdict is in the body and the sdd:spec-* label; the inline threads are
-    # what block the merge until triage or a person resolves them.
+    # what block the merge until triage or a person resolves them
+    # (start_triage opens one if the review has none).
     allowed-events: [COMMENT]
     max: 1
   add-labels:
@@ -216,6 +217,38 @@ jobs:
       EVENT_ACTOR: ${{ github.actor }}
       AW_CONTEXT: ${{ inputs.aw_context }}
     steps:
+      - name: Open a review thread for findings that have none
+        run: |
+          set -euo pipefail
+          # SDD gates and the triage read only review threads, so a review that
+          # requests changes only in its body would block nothing (#175).
+          pull="repos/${GITHUB_REPOSITORY}/pulls/${PR}"
+          # This run's review, from gh-aw's footer, if its verdict requests changes.
+          review="$(gh api --paginate "${pull}/reviews?per_page=100" | jq -cs --arg footer "id: ${GITHUB_RUN_ID}, workflow_id: sdd-spec-review," '
+            [.[][] | select(.user.login == "github-actions[bot]" and (.body | contains($footer)
+              and test("(^|\n)\\W*Verdict\\W+Changes requested"; "i")))] | last // empty')"
+          [ -n "${review}" ] || exit 0
+          inline="$(gh api "${pull}/reviews/$(jq -r .id <<<"${review}")/comments" --jq length)"
+          [ "${inline}" = 0 ] || exit 0
+          # A re-review links the open thread that already covers a finding.
+          open="$(gh api graphql --paginate -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F pr="${PR}" -f query='
+            query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {
+              repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                reviewThreads(first: 100, after: $endCursor) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { isResolved comments(first: 1) { nodes { databaseId } } } } } } }' \
+            --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "r\(.comments.nodes[0].databaseId)"')"
+          body="$(jq -r --arg open "${open}" '
+            ($open | split("\n") | map(select(. != ""))) as $open
+            | [.body | split("\n### ")[] | select(startswith("Findings")) | splits("\n(?=[0-9]+\\. )")][1:] as $findings
+            | ($findings | map(select(. as $finding | any($open[]; . as $id | $finding | test("discussion_\($id)(?![0-9])")) | not))) as $uncovered
+            | if $findings != [] and $uncovered == [] then empty else
+              "The [spec-conformance review](\(.html_url)) requested changes without an inline comment. This thread stands for the findings that have no open thread; they may concern other files.\n\n\($uncovered | join("\n"))\n\nThe SDD review triage handles this thread. To decide it yourself, reply `triage: apply` or `triage: reject <reason>`."
+              end' <<<"${review}")"
+          [ -n "${body}" ] || exit 0
+          gh pr view "${PR}" --repo "${GITHUB_REPOSITORY}" --json headRefOid,files \
+            | jq --arg body "${body}" '{commit_id: .headRefOid, path: .files[0].path, subject_type: "file", body: $body}' \
+            | gh api --method POST "${pull}/comments" --input - --silent
       - name: Start the SDD review triage
         run: |
           set -euo pipefail
@@ -299,7 +332,8 @@ its reviews, comments, and labels.
    instructions define. Add an inline comment
    (`create_pull_request_review_comment`) on the affected line for every
    finding that needs a change, because the SDD review triage processes
-   review threads. Then call `submit_pull_request_review` with `COMMENT`,
+   review threads. If an open thread already covers a finding, link that thread
+   in the finding instead. Then call `submit_pull_request_review` with `COMMENT`,
    also when a finding is BLOCKING: the verdict line in the body and the label
    below say whether changes are needed. (GitHub refuses `REQUEST_CHANGES`
    from this workflow when the repository limits code reviews.) The inline
