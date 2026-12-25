@@ -711,11 +711,11 @@ class ConvergenceWrapperTest(unittest.TestCase):
                         self.implement.index("set implement=done"))
         order = ["Only `next=eligible`", "final-reassessment", "check --through completion",
                  "set converge=converged"]
-        positions = [self.rules.index(step) for step in order]
-        self.assertEqual(positions, sorted(positions))
+        position = 0
+        for step in order:
+            position = self.rules.index(step, position)
 
-    def test_review_repairs_reenter_convergence_before_the_task_check(self):
-        self.assertIn("For review-driven repairs after convergence", self.rules)
+    def test_another_pass_reenters_convergence_before_the_task_check(self):
         enter = self.rules.index("set converge=in-progress")
         task_check = self.rules.index("check --through tasks")
         self.assertLess(enter, task_check)

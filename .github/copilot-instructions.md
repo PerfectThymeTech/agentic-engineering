@@ -141,9 +141,10 @@ infrastructure failures or uncertainty and report a safe manual next step.
 Reproduce the failure, add a regression test and fix the root cause within
 the approved design; never weaken checks or tests. If the design must
 change, stop for the affected human gates. Log the evidence without raw
-logs or secrets, push the scoped fix and run `/speckit-converge` again.
-Leave fresh CI and independent reviews to verify the new head. Never mark ready,
-approve, merge or enqueue the PR as part of a repair.
+logs or secrets and push the scoped fix. Convergence stays valid: don't run
+`/speckit-converge` again. Leave fresh CI and independent reviews to verify
+the new head. Never mark ready, approve, merge or enqueue the PR as part of
+a repair.
 
 #### Interaction mode
 
@@ -266,7 +267,8 @@ comments yourself, follow the same rubric and reply format, and also:
 1. Fix the code, or explain in a reply why a comment doesn't apply.
 2. If the fix changes behavior, update `spec.md`, `plan.md`, or `tasks.md`
    first. That reopens gates as described above.
-3. Run `/speckit-converge` again before finishing.
+3. Run the affected tests. Don't run `/speckit-converge` again unless step 2
+   reopened it: review fixes don't undo convergence.
 
 #### Finish every session with
 

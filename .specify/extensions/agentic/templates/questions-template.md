@@ -59,8 +59,9 @@ by revision and scope or ask. Never infer a replacement from a later reply.
 
 Settle a ready choice with your own recommendation instead of asking when it is:
 
-- a clarify question, once a person has answered the first round
-  (`clarify_rounds` is 1 or more), or
+- a clarify question, once a person has answered or deferred every question
+  of the first round (`clarify_rounds` is 1 or more and no first-round
+  question is still open), or
 - an analyze choice that covers only LOW or MEDIUM findings, except `SIZE`.
 
 Still ask, in any round, when:

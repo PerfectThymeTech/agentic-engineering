@@ -230,6 +230,10 @@ class DecisionTest(unittest.TestCase):
         choices.check_inline_outputs([guard], [push, dict(patch, **{"depends-on": "push"}), close])
         choices.check_inline_outputs([dict(guard, action="instructions")], [dict(bare, body="Not applied: as requested." + link), close])
         choices.check_inline_outputs([dict(guard, action="instructions")], [proof, close])
+        rejected = dict(guard, action="reject")
+        choices.check_inline_outputs([rejected], [dict(bare, body="Not applied: as requested." + link), close])
+        with self.assertRaisesRegex(ValueError, "E11 was rejected by a person, which is final"):
+            choices.check_inline_outputs([rejected], [dict(bare, body="🙋 **Escalated:** I doubt it." + link)])
         # An acknowledgment alone is no outcome for instructions (P283b Q9).
         for body, closure in (("", close), ("Instructions carried out." + link, close),
                               ("Instructions carried out." + link, dict(close, **{"depends-on": "other"})),
@@ -895,8 +899,9 @@ class LegacyFindingTest(unittest.TestCase):
     def actions(self, threads):
         return sweep.finding_actions(threads, self.decides)
 
-    def action(self, root, reason="legacy"):
-        return (f"- [E{root}]({self.r(root)}) · needs a human ({reason}): reply `triage: <decision>` in the thread.")
+    def action(self, root, reason="legacy", resolved=False):
+        why = f"({reason})" + (", already resolved on GitHub but undecided" if resolved else "")
+        return (f"- [E{root}]({self.r(root)}) · needs a human {why}: reply `triage: <decision>` in the thread.")
 
     def test_each_existing_link_line_resolves_the_finding_directly(self):
         recheck = finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, f"{FIX}\n{linked(1, 3)}", 4))
@@ -916,7 +921,7 @@ class LegacyFindingTest(unittest.TestCase):
                 with self.subTest(name, resolved=resolved):
                     item = finding(1, escalate(2, 2), decide(3, text, 3), outcome(4, body, 4), resolved=resolved)
                     self.assertEqual(self.observed([item]), {("E1", "human", "legacy", None)})
-                    self.assertEqual(self.actions([item]), [self.action(1)])
+                    self.assertEqual(self.actions([item]), [self.action(1, resolved=resolved)])
 
     def test_an_unlinked_legacy_decision_asks_for_exactly_one_action(self):
         threads = [finding(1, escalate(2, 2), decide(3, "triage: apply", 3), outcome(4, FIX, 4)),

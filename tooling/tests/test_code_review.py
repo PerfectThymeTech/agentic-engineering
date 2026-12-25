@@ -250,7 +250,7 @@ class FakeGitHub:
         self.hour = 0
         self.pr = {"number": 7, "node_id": "PR_7", "state": "open", "draft": True, "created_at": self.now(),
                    "requested_reviewers": [], "base": {"ref": "main"}}
-        self.timeline, self.reviews, self.mutations, self.notices = [], [], [], []
+        self.timeline, self.reviews, self.mutations = [], [], []
         self.before_recheck = self.respond = None
         self.reads = 0
 
@@ -286,12 +286,6 @@ class FakeGitHub:
                 return self.respond()
             self.asked("github-actions[bot]")
             return json.dumps({"data": {"requestReviews": {"pullRequest": {"id": "PR_7"}}}})
-        if "POST" in args:
-            assert "repos/o/r/issues/7/comments" in args
-            body = args[-1].removeprefix("body=")
-            self.event("commented", "github-actions[bot]", user={"login": "github-actions[bot]"}, body=body)
-            self.notices.append(body)
-            return json.dumps({"id": 1, "body": body})
         path = args[-1].removeprefix("repos/o/r/").removesuffix("?per_page=100")
         if path == "pulls/7":
             self.reads += 1
@@ -309,7 +303,7 @@ class RequestTest(Repository):
         self.git("update-ref", "refs/remotes/origin/main", "main")
         self.hub = FakeGitHub(self.git)
         for patcher in (mock.patch.object(code_review.sweep, "gh_text", self.hub.gh),
-                        mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r", SDD_MAINTAINERS="ada, grace")):
+                        mock.patch.dict("os.environ", GITHUB_REPOSITORY="o/r")):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -366,87 +360,44 @@ class RequestTest(Repository):
             self.hub.respond = respond
             self.request("failed", 1)
 
-    def test_the_readiness_request_counts_once_whoever_it_is_credited_to(self):
-        for login in ("marvinbuss", "Copilot", "github-actions[bot]"):
-            with self.subTest(login):
-                self.hub = FakeGitHub(self.git)
-                with mock.patch.object(code_review.sweep, "gh_text", self.hub.gh):
-                    self.hub.ready(login)
-                    self.reviewed_then_pushed()
-                    self.request("requested", 1)
-                    self.reviewed_then_pushed()
-                    self.request("exhausted")
-
-    def test_a_persons_later_request_is_not_counted(self):
-        self.hub.ready()
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.hub.asked("marvinbuss")
-        self.reviewed_then_pushed()
-        self.request("requested", 1)
-        self.reviewed_then_pushed()
-        self.request("exhausted")
-
-    def test_a_new_ready_event_resets_the_count_and_a_person_who_asks_after_a_draft_is_not_counted(self):
+    def test_two_completed_reviews_end_the_requests_whoever_asked_for_them(self):
         self.hub.ready()
         self.reviewed_then_pushed()
         self.request("requested", 1)
-        self.reviewed_then_pushed()
-        self.request("exhausted")
-        self.hub.draft()
-        self.request("draft")
-        self.hub.ready(requested_by="marvinbuss")
-        for _ in range(2):
-            self.reviewed_then_pushed()
-            self.request("requested", 1)
-        self.reviewed_then_pushed()
-        self.request("exhausted")
-
-    def test_one_budget_notice_per_ready_cycle(self):
-        for cycle in range(1, 3):
-            with self.subTest(cycle=cycle):
-                self.hub.ready(requested_by="github-actions[bot]")
-                self.reviewed_then_pushed()
-                self.request("requested", 1)
-                self.assertEqual(len(self.hub.notices), cycle - 1)
-                self.reviewed_then_pushed()
-                self.request("exhausted")
-                self.push()
-                self.request("exhausted")
-                self.assertEqual(len(self.hub.notices), cycle)
-                self.hub.draft()
-        self.assertEqual(self.hub.notices[0], self.hub.notices[1])
-        self.assertIn("@ada @grace: Two automatic Copilot reviews ran since", self.hub.notices[0])
-        self.assertIn("<!-- sdd-notify:code-review-budget -->", self.hub.notices[0])
-
-    def test_a_person_can_still_ask_after_the_budget_is_spent(self):
-        self.hub.ready()
-        self.reviewed_then_pushed()
+        self.hub.reviewed(body=ERROR)
+        self.push()
         self.request("requested", 1)
         self.reviewed_then_pushed()
-        self.request("exhausted")
-        self.assertFalse(code_review.coverage(self.hub.reviews, "main", self.git("rev-parse", "HEAD")).covered)
+        self.request("ended")
         self.hub.asked("marvinbuss")
         self.request("pending")
         self.hub.reviewed()
         self.request("covered")
-        self.assertEqual(len(self.hub.notices), 1)
 
-    def test_an_unconfirmed_notice_fails_and_is_posted_next_time(self):
-        self.hub.ready(requested_by="github-actions[bot]")
-        self.hub.asked("github-actions[bot]")
+    def test_a_return_to_draft_starts_the_count_again(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+        self.request("ended")
+        self.hub.draft()
+        self.request("draft")
+        self.hub.ready(requested_by=None)
+        self.request("requested", 1)
         self.reviewed_then_pushed()
-        gh = self.hub.gh
+        self.request("requested", 1)
+        self.reviewed_then_pushed()
+        self.request("ended")
 
-        def rejected(args, *, timeout=None):
-            if "POST" in args:
-                raise subprocess.CalledProcessError(1, args)
-            return gh(args, timeout=timeout)
-
-        with mock.patch.object(code_review.sweep, "gh_text", rejected):
-            self.request("failed")
-        self.request("exhausted")
-        self.assertEqual(len(self.hub.notices), 1)
+    def test_an_outstanding_change_request_before_repair_takes_precedence_over_the_limit(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        self.request("blocked")
+        repaired = self.push()
+        self.request("ended")
+        self.assertEqual(code_review.coverage(self.hub.reviews, "main", repaired).reason,
+                         code_review.CHANGES_REQUESTED, "the limit never clears the change request")
 
     def test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests(self):
         self.hub.ready()
@@ -472,9 +423,8 @@ class RequestTest(Repository):
         self.assertEqual([e["event"] for e in self.hub.timeline].count("review_requested"), 2)
 
     def test_a_triage_round_requests_only_for_its_own_material_push(self):
-        self.hub.draft()  # so the readiness request isn't counted
-        self.hub.ready()
-        self.reviewed_then_pushed()
+        self.reviewed_then_pushed()  # as a draft, so this review isn't counted
+        self.hub.ready(requested_by=None)
         start = self.git("rev-parse", "HEAD")
         self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — review round 1\n")
         bookkeeping = self.commit("ledger")
@@ -501,13 +451,12 @@ class RequestTest(Repository):
         self.request("moved", 0, "--before", start, "--after", pushed)
 
     def test_evidence_that_lands_before_the_write_prevents_the_request(self):
-        self.hub.ready()
         for landed, expected in ((lambda: self.hub.asked("github-actions[bot]"), "pending"),
                                  (lambda: self.hub.reviewed(), "covered"),
                                  (lambda: self.hub.pr.update(draft=True), "draft")):
             with self.subTest(expected):
-                self.hub.pr["draft"] = False
                 self.reviewed_then_pushed()
+                self.hub.ready(requested_by=None)
                 self.hub.before_recheck = landed
                 self.request(expected)
         self.hub.before_recheck = None
@@ -535,24 +484,10 @@ class RequestTest(Repository):
         self.commit("replace the reviewed commit")
         self.request("blocked", 0, "--before", ledger, "--after", self.git("rev-parse", "HEAD"))
         self.git("reset", "-q", "--hard", repaired)
-        self.assertEqual(self.hub.notices, [])
         self.request("requested", 1, "--before", ledger, "--after", repaired)
         self.request("pending")
         self.assertEqual(code_review.coverage(self.hub.reviews, "main", repaired).reason,
                          code_review.CHANGES_REQUESTED, "the request never supersedes the change request")
-
-    def test_a_change_request_at_the_budget_limit_posts_no_notice_until_a_proven_repair(self):
-        self.hub.ready(requested_by="github-actions[bot]")
-        self.hub.asked("github-actions[bot]")
-        self.hub.reviewed(state="CHANGES_REQUESTED")
-        self.request("blocked")
-        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — paused\n")
-        self.commit("ledger")
-        self.request("blocked")
-        self.assertEqual((self.hub.notices, self.hub.mutations), ([], []))
-        self.push()
-        self.request("exhausted")
-        self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_change_request_that_lands_before_the_write_blocks_the_request(self):
         self.hub.ready()
@@ -570,7 +505,6 @@ class RequestTest(Repository):
         self.assertEqual(self.hub.mutations, [])
 
     def test_a_failed_review_is_not_requested_again_for_the_same_head(self):
-        self.hub.draft()  # so the readiness request isn't counted
         self.hub.ready()
         self.hub.reviewed()
         start = self.head()
@@ -587,21 +521,11 @@ class RequestTest(Repository):
         self.request("attempted", 0, *delivery)
         self.push()
         self.request("requested", 1)
-        self.assertEqual(self.hub.notices, [])
 
     def test_only_an_automatic_request_uses_up_a_heads_attempt(self):
         self.hub.ready()
         self.hub.reviewed(body=ERROR)
         self.request("requested", 1)
-
-    def test_a_failed_last_automatic_review_still_asks_a_person_once(self):
-        self.hub.ready(requested_by="github-actions[bot]")
-        self.reviewed_then_pushed()
-        self.request("requested", 1)
-        self.hub.reviewed(body=ERROR)
-        for _ in range(2):
-            self.request("exhausted")
-        self.assertEqual(len(self.hub.notices), 1)
 
     def test_a_native_readiness_request_already_present_is_pending(self):
         self.hub.reviewed()

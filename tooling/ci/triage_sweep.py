@@ -721,8 +721,9 @@ def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list
             continue
         state = finding_state(thread, decides)
         why = f" ({state.reason})" if state.reason else ""
-        lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human{why}: "
-                      "reply `triage: <decision>` in the thread."))
+        resolved = ", already resolved on GitHub but undecided" if thread["isResolved"] else ""
+        lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human"
+                      f"{why}{resolved}: reply `triage: <decision>` in the thread."))
     for thread in threads:
         state = finding_state(thread, decides)
         # A verified outcome is posted but its thread is still open: a maintainer resolves it. Triage never
@@ -1245,6 +1246,7 @@ def _main() -> int:
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
+        write_output(f"escalated_resolved={len(undecided_resolutions(checked, has_write))}")
         if (summary := os.environ.get("GITHUB_STEP_SUMMARY")) and (actions := finding_actions(checked, has_write)):
             with open(summary, "a", encoding="utf-8") as fh:
                 fh.write("### Review findings that need a person\n\n" + "\n".join(actions) + "\n")

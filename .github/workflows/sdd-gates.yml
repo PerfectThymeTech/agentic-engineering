@@ -5,7 +5,8 @@
 # - Ready pull requests need every gate in the ledger (specs/<feature>/gates.md
 #   or .specify/assessments/<NNN>-<slug>/gates.md) passed, every review thread
 #   resolved, and no review triage in progress. Feature pull requests also need
-#   a completed Copilot code review of their final material revision.
+#   a completed Copilot code review of their content, until two completed since
+#   they last became ready.
 # It also mirrors the phase onto the pull request and its issue as sdd:<phase>
 # or assess:<phase> labels, rewrites the description's sdd-status block from
 # the ledger, and sets sdd:needs-input while a human must answer
@@ -157,6 +158,8 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" > "${RUNNER_TEMP}/pr.json"
           gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq '.[]' \
             > "${RUNNER_TEMP}/reviews.jsonl"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${pr}/events?per_page=100" --jq '.[]' \
+            > "${RUNNER_TEMP}/events.jsonl"
           jq -r '"same_repo=\(.head.repo.full_name == .base.repo.full_name)"' "${RUNNER_TEMP}/pr.json" >> "${GITHUB_OUTPUT}"
           if [ -n "${QUEUE_REF}" ]; then
             # Read the whole ordered queue independently of the branch name; a
@@ -210,12 +213,12 @@ jobs:
         # decision (a question doesn't decide). A plain
         # reply leaves the thread escalated, and so does resolving it without a
         # decision (Copilot code review resolves its own outdated threads): such
-        # a thread still counts, as unresolved and escalated, because the
-        # workflows' token can't unresolve it. A resolved thread whose
-        # `triage:` decision no triage reply links with its outcome counts as
-        # unresolved until triage carries it out; a legacy decision no reply
-        # links waits on a person (finding_state, no lock history read;
-        # tooling/ci/triage_sweep.py --count-review-threads).
+        # a thread still counts as escalated, and the failure says that it's
+        # already resolved, because the workflows' token can't unresolve it. A
+        # resolved thread whose `triage:` decision no triage reply links with
+        # its outcome counts as unresolved until triage carries it out; a
+        # legacy decision no reply links waits on a person (finding_state, no
+        # lock history read; tooling/ci/triage_sweep.py --count-review-threads).
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}
@@ -239,6 +242,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
           ESCALATED_THREADS: ${{ steps.threads.outputs.escalated }}
+          RESOLVED_THREADS: ${{ steps.threads.outputs.escalated_resolved }}
           QUEUE_ENTRIES: ${{ steps.pr.outputs.queue_entries }}
           QUEUE_PR: ${{ steps.pr.outputs.number }}
           QUEUE_BASE_REF: ${{ github.event.merge_group.base_ref }}
@@ -255,7 +259,8 @@ jobs:
           BASE_REF="$(jq -r .base.ref "${pr}")"
           QUEUE_BASE_REF="${QUEUE_BASE_REF#refs/heads/}"
           COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"
-          export BASE_SHA BASE_REF IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY QUEUE_BASE_REF COPILOT_REVIEWS
+          PR_EVENTS="${RUNNER_TEMP}/events.jsonl"
+          export BASE_SHA BASE_REF IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY QUEUE_BASE_REF COPILOT_REVIEWS PR_EVENTS
           python3 "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels

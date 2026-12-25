@@ -336,7 +336,7 @@ class ApprovalDriftTest(unittest.TestCase):
         paths = [tasks.as_posix()]
         for history in (head, "f" * 40):
             result = sdd_gates.evaluate(paths, draft=False, exempt=False, approval_history=history,
-                                        uncovered=lambda: "")
+                                        review=lambda: (False, ""))
             self.assertEqual(result["ok"], history == head, result["messages"])
         # The squash alone would accept the changed rationale as the approved design.
         plan = directory / "plan.md"
