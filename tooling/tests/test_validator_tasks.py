@@ -1,4 +1,4 @@
-"""The task prompt resets the approval, and its example is a task that the gates accept."""
+"""Checks for task examples and prompts that protect task approval."""
 
 import re
 import subprocess
@@ -54,3 +54,20 @@ class TaskGenerationTest(unittest.TestCase):
         self.assertEqual(approved_lines(example), approved_lines(example.replace("[ ]", "[X]")))
         self.assertNotEqual(approved_lines(example), approved_lines(task))
         self.assertNotEqual(approved_lines(example), approved_lines(example.replace("make diagrams", "echo ok")))
+
+
+class TaskEvidenceTest(unittest.TestCase):
+    def test_prompts_keep_observed_evidence_out_of_approved_tasks(self):
+        for command, start, end, wording in (
+            ("implement", "Never put implementation evidence in `tasks.md`", "\n\n",
+             "approved wording and indented lines unchanged"),
+            ("analyze", "Flag instructions to record", "\n   - **",
+             "changes its wording and reopens approval"),
+        ):
+            with self.subTest(command=command):
+                before, _ = wrapper(command)
+                self.assertIn(start, before)
+                rule = " ".join((start + before.split(start, 1)[1].split(end, 1)[0]).split())
+                for fragment in ("observed results", "`tasks.md`", "`gates.py log`", "`research.md`",
+                                 "or the pull request", wording):
+                    self.assertIn(fragment, rule)
