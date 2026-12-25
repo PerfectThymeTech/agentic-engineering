@@ -236,7 +236,7 @@ class GatesLedgerTest(unittest.TestCase):
     def test_budget_stops_the_session_under_its_reserve(self):
         def budget(minutes, **environ):
             left = gates.session_budget(environ, 1_000_000 + minutes * 60)
-            return left["minutes_left"], left["minutes_total"], left["stop"]
+            return left.get("minutes_left"), left.get("minutes_total"), left["stop"]
 
         started = {"SDD_SESSION_START": "1000000"}
         # Copilot's limit wins; without it (or with a bad value), the 59-minute maximum.
