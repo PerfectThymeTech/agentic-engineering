@@ -210,6 +210,29 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("NEEDS CLARIFICATION", output)
 
+    def test_each_unfinished_gate_or_open_question_blocks_the_merge(self):
+        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
+        (self.dir / "decision.md").write_text("- **Verdict**: go\n", encoding="utf-8")
+        feature = dict(pair.split("=") for pair in PASSED)
+        assessment = {"kind": "assess", "intake": "done", "research": "done", "define": "done", "shape": "done",
+                      "decide": "done", "verdict": "go", "approval": "approved", "awaiting": "none"}
+        questions = self.dir / "questions.md"
+        for ledger, gate_names in ((feature, ("clarify", "plan", "tasks", "analyze", "approval", "implement", "converge")),
+                                   (assessment, ("intake", "research", "define", "shape", "decide", "approval"))):
+            self.assertEqual(gates.merge_problems(self.dir, ledger), [])
+            for name in gate_names:
+                with self.subTest(name):
+                    problem, = gates.merge_problems(self.dir, dict(ledger, **{name: "pending"}))
+                    self.assertIn(f"`{name}` is `pending`", problem)
+            problem, = gates.merge_problems(self.dir, dict(ledger, awaiting="human"))
+            self.assertIn("awaiting human", problem)
+            questions.write_text("---\nstatus: open\n---\n## Q1: x\n", encoding="utf-8")
+            problem, = gates.merge_problems(self.dir, ledger)
+            self.assertIn("open questions", problem)
+            questions.unlink()
+        (self.dir / "decision.md").unlink()
+        self.assertIn("decision.md is missing", gates.merge_problems(self.dir, assessment)[0])
+
     def write_tasks(self, open_in_phase_two=13):
         lines = ["# Tasks", "", "## Format: `[ID] [P?] [Story] Description`", "", "## Phase 1: Setup", "",
                  "- [X] T001 Create the project", "- [x] T002 [P] Configure linting", "", "## Phase 2: User Story 1", ""]

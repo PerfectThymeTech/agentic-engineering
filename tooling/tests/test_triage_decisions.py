@@ -188,7 +188,7 @@ class DecisionTest(unittest.TestCase):
                 ("resolved without a reply", "apply", [close()], False),
                 ("handed back for another branch", "apply", [says(blocked(branch="wrong"))], False),
                 ("rejected", "reject", [says(refused + link), close()], True),
-                ("a person's rejection escalated again", "reject", [says("🙋 **Escalated:** I doubt it." + link)], False),
+                ("a person's rejection escalated again", "reject", [says(blocked())], False),
                 ("instructions declined", "instructions", [says(refused + link), close()], True),
                 ("instructions carried out", "instructions", [says(proven + link), close()], True),
                 ("instructions only acknowledged", "instructions", [says("Instructions carried out." + link), close()], False),
