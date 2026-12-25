@@ -1185,6 +1185,12 @@ class StageTest(ScopeHistory):
         self.check("--through", "completion")
         self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
+        ledger_path = self.feature / "gates.md"
+        converged = ledger_path.read_text()
+        for record in ("[]", "null"):
+            with self.subTest(non_object_proof=record):
+                ledger_path.write_text(converged + f"- 2026-12-03 — final-reassessment {record}\n")
+                self.check("--require", "merge", missing="current scope")
 
     def test_repair_requires_the_first_test_then_matching_observations(self):
         decision = self.classify(self.scope("internalOnly"))
@@ -1245,6 +1251,13 @@ class StageTest(ScopeHistory):
         self.check("--require", "merge")
         self.gates("log", "regression " + json.dumps(fixed))
         self.check("--require", "merge")
+        ledger.write_text(saved)
+        self.gates("log", "reproduction " + json.dumps(red))
+        self.gates("log", "regression " + json.dumps(fixed))
+        self.check("--require", "merge")
+        ledger.write_text(saved.replace(json.dumps(green), json.dumps(green | {"result": "mismatch"})))
+        self.gates("log", "regression " + json.dumps(green))
+        self.check("--require", "merge", missing="passing regression")
         ledger.write_text(saved)
         self.gates("set", "converge=in-progress")
         self.check(missing="passing regression")
