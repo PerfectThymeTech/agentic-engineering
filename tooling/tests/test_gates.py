@@ -433,6 +433,11 @@ class GatesLedgerTest(unittest.TestCase):
                 self.assertEqual(code, 0 if passes else 1, output)
                 self.assertEqual("missing evidence: tasks" in output, not passes, output)
 
+    def test_installed_gates_script_matches_source(self):
+        installed = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
+        self.assertTrue(installed.read_bytes() == GATES_PATH.read_bytes(),
+                        "installed gates.py differs from its source; run Spec Kit sync")
+
     def test_feature_evidence_outside_the_invoking_checkout_is_rejected(self):
         with tempfile.TemporaryDirectory(prefix="outside-feature-", dir=ROOT.parent) as tmp:
             feature = Path(tmp) / "specs/042-outside"
