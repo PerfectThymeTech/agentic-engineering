@@ -298,6 +298,37 @@ class GroupedReplyTest(unittest.TestCase):
         self.assertEqual([q["id"] for q in view["settled"]], ["Q1"])
         self.assertEqual([q["id"] for q in view["ready"]], ["Q2"])
 
+    def test_link_matches_cannot_take_an_exact_id(self):
+        data = clarify()
+        data["previous"] = [choice()]
+        data["candidates"] = [dict(choice("Q7"), premises=["Different importer"]),
+                              dict(choice("Q8"), requirements=["spec.md#fr-002"])]
+        self.assertEqual([q["id"] for q in decisions.reconcile(data)["ready"]], ["Q7", "Q1"])
+
+    def test_published_id_survives_a_superseded_equivalent_alias(self):
+        data = clarify()
+        retired = dict(choice("Q1"), presented={"gate": "clarify", "revision": "old", "status": "superseded"})
+        published = dict(choice("Q2"), presented={"gate": "clarify", "revision": REVISION, "status": "ready",
+                                                  "presentation_id": "p1"})
+        data["previous"] = [retired, published]
+        data["presentation"] = publication(data, ["Q2"])
+        data["replies"] = [reply({"Q2": "A"})]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual([q["id"] for q in view["superseded"]], ["Q1"])
+
+    def test_ambiguous_question_does_not_discard_an_independent_reply(self):
+        data = clarify()
+        data["candidates"].append(dict(choice("Q2"), scope="Another export"))
+        present(data)
+        other = deepcopy(data["previous"][0])
+        other["presented"]["presentation_id"] = "p2"
+        data["previous"].append(other)
+        data["replies"] = [reply({"Q1": "A", "Q2": "B"})]
+        view = decisions.reconcile(data)
+        self.assertEqual([q["id"] for q in view["settled"]], ["Q2"])
+        self.assertEqual([q["id"] for q in view["reply_issues"]], ["Q1"])
+
     def test_variant_links_must_identify_one_choice_on_both_sides(self):
         data = clarify()
         data["previous"] = [choice(), dict(choice("Q2"), premises=["Other importer"])]
@@ -980,6 +1011,10 @@ class RecordBoundaryTest(unittest.TestCase):
         other.update(id="Q2", prerequisites=["Q1"])
         with self.assertRaisesRegex(ValueError, "F1"):
             decisions.reconcile({**data, "candidates": data["candidates"] + [other]})
+        twice = analysis()
+        twice["candidates"][0]["findings"].append(twice["candidates"][0]["findings"][0])
+        with self.assertRaisesRegex(ValueError, "F1"):
+            decisions.reconcile(twice)
         for fields in ({"id": "F3"}, {"revision": "def5678"}, {"pass": 1},
                        {"pass": True}, {"severity": "OK"}, {"source": ""}, {"location": None},
                        {"source": "https://example.com:invalid/report"},

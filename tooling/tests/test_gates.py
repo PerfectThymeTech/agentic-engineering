@@ -684,6 +684,8 @@ class SddGatesTest(unittest.TestCase):
                 verify(base, second, *entries, number=2, head=two)
         with self.assertRaisesRegex(ValueError, "membership"):
             verify(base, first, (one, first), branch="release")
+        with self.assertRaisesRegex(ValueError, "unverified merge-group base"):
+            verify(two, first, (one, first))
         extra = commit(first, b="nobody")
         with self.assertRaisesRegex(ValueError, "combined tree"):
             verify(base, extra, (one, extra))

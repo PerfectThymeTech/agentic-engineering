@@ -464,6 +464,13 @@ class AssessmentTest(unittest.TestCase):
         request["open_tasks"] = []
         self.assertTrue(convergence.assess(request)["eligible"])
 
+    def test_an_open_repair_blocks_completion_despite_complete_evidence(self):
+        request = final_assessment()
+        finding = gap("US2/AC1", "preserve-accents")
+        request.update(gaps=[finding], matches=[match(finding, "T003")])
+        result = convergence.assess(request)
+        self.assertEqual((result["next"], result["eligible"]), ("repair", False))
+
     def test_mid_pass_change_or_stale_tested_inputs_block_completion(self):
         for field in ("head", "base", "tree", "approval", "inputs"):
             for location in ("current", "tested"):
