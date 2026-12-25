@@ -551,26 +551,32 @@ You can always run it from the Actions tab.
 
 Every agent names its model explicitly, so a review is always done by a
 different model family than the work it checks: the implementing agents run
-on Anthropic's Claude Opus 5.5, and every agent that reviews their work runs
-on OpenAI's GPT (maintainer's choice, 2026-12-21). The intakes and the
+on Anthropic's Claude Opus 5.6, and every agent that reviews their work runs
+on OpenAI's GPT (maintainer's choice, 2026-12-25). The intakes and the
 dashboard run on Claude Opus too (they don't review the developer's work),
 and every model that can take an effort runs at **high**, except review
 triage's cheap tier (**medium**). The IDs are exact catalog IDs, verified on
-2026-12-21: `gh aw models` (its *AWF Model Inventory* lists what the
-`COPILOT_GITHUB_TOKEN` account can use) lists `claude-opus-5.5` and
-`gpt-6.2-sol`; for the cloud agent, `claude-opus-5.5`
+2026-12-25: `gh aw models` (its *AWF Model Inventory* lists what the
+`COPILOT_GITHUB_TOKEN` account can use) lists `claude-opus-5.6` and
+`gpt-6.2-sol`; for the cloud agent, `claude-opus-5.6`
 must be in the assigning user's catalog (the Assign dialog's model picker,
 or `GET https://api.githubcopilot.com/models` with that user's token, which
 also lists each model's effort levels).
 
+**Copilot Business and Enterprise:** without zero data retention, Claude Opus
+5.6 is off by default. An administrator must read the data retention notice
+(Anthropic keeps prompts and outputs for its safety classifiers) and enable
+the model's policy in the Copilot settings
+([announcement](https://github.blog/changelog/2026-12-21-claude-opus-5-6-and-claude-sonnet-5-6-in-github-copilot/#enabling-access)).
+
 | Agent | Runs in | Model | Why | Change it in |
 | --- | --- | --- | --- | --- |
-| `sdd-developer` | Copilot cloud agent | `claude-opus-5.5`, effort **high** (the Assign dialog and the comment model picker set it; an automated assignment runs the model's default, [see below](#cloud-agent-model-and-effort)) | The strongest Claude model for specify, plan, and implement, a different family than the GPT reviewers (maintainer's choice, 2026-12-21) | `model:` in `.github/agents/sdd-developer.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/sdd-intake.md` |
-| `idea-assessor` | Copilot cloud agent | `claude-opus-5.5`, effort **high** (as for `sdd-developer`) | Research and writing for the go or kill decision; the same model as `sdd-developer` (maintainer's choice, 2026-12-21) | `model:` in `.github/agents/idea-assessor.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/assess-intake.md` |
+| `sdd-developer` | Copilot cloud agent | `claude-opus-5.6`, effort **high** (the Assign dialog and the comment model picker set it; an automated assignment runs the model's default, [see below](#cloud-agent-model-and-effort)) | The strongest Claude model for specify, plan, and implement, a different family than the GPT reviewers (maintainer's choice, 2026-12-25) | `model:` in `.github/agents/sdd-developer.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/sdd-intake.md` |
+| `idea-assessor` | Copilot cloud agent | `claude-opus-5.6`, effort **high** (as for `sdd-developer`) | Research and writing for the go or kill decision; the same model as `sdd-developer` (maintainer's choice, 2026-12-25) | `model:` in `.github/agents/idea-assessor.agent.md`, and `assign-to-agent.model` and `reasoning-effort` in `.github/workflows/assess-intake.md` |
 | SDD spec-conformance review (`spec-reviewer`) | gh-aw | `gpt-6.2-sol?effort=high`, threat detection the same | A different family (OpenAI) than the developer (Anthropic), so the review is independent; at high effort for a careful review (maintainer's choice, 2026-12-21). About 20–50 AIC per review, by the size of the diff ([measured](#reasoning-effort-measured) before #143) | `engine.model` in `.github/workflows/sdd-spec-review.md` (and `model:` in the agent file for IDE use) |
 | SDD review triage (`review-triager`) | gh-aw | Two tiers, chosen per round ([see below](#review-triage-model-tiers)): **strong** `gpt-6.2-sol?effort=high`, **cheap** `gpt-6.2-sol?effort=medium`; threat detection always strong | Judges review comments on the developer's work, so also the OpenAI family; both tiers use the same model, the strong tier at high effort for decisions, security-relevant changes, and late rounds, the cheap tier at medium effort for a few short Copilot findings | `TIERS` in the thread snapshot step of `.github/workflows/sdd-review-triage.md` (and the agent file's `model:` for IDE use); the fallback in `engine.model` and `safe-outputs.threat-detection` stay on the strong tier |
-| SDD intake, Assess intake | gh-aw | `claude-opus-5.5?effort=high`, threat detection the same | A completeness check and an assignment, on the strongest Claude model at high effort (maintainer's choice, 2026-12-14, #143). It costs 20 to 40 times as much per token as the former Claude Haiku 5.5 at low (20× on cached input, 40× otherwise), and high effort uses more tokens: expect about 35–50 AIC per run instead of 0.8 | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
-| SDD daily dashboard | gh-aw | `claude-opus-5.5?effort=high` | A summary of open work, on the same model as the intakes (maintainer's choice, 2026-12-14, #143): about 45–60 AIC per run instead of 1.1 (43 AIC measured on 2026-12-14), so about 1,300–1,800 AIC a month with `SDD_DASHBOARD=on` | `engine.model` in `sdd-dashboard.md` |
+| SDD intake, Assess intake | gh-aw | `claude-opus-5.6?effort=high`, threat detection the same | A completeness check and an assignment, on the strongest Claude model at high effort (maintainer's choice, 2026-12-25). It costs 20 to 40 times as much per token as the former Claude Haiku 5.5 at low (20× on cached input, 40× otherwise), and high effort uses more tokens: expect about 35–50 AIC per run instead of 0.8 | `engine.model` in `sdd-intake.md` and `assess-intake.md` |
+| SDD daily dashboard | gh-aw | `claude-opus-5.6?effort=high` | A summary of open work, on the same model as the intakes (maintainer's choice, 2026-12-25): about 45–60 AIC per run instead of 1.1 (43 AIC measured on Claude Opus 5.5, 2026-12-14), so about 1,300–1,800 AIC a month with `SDD_DASHBOARD=on` | `engine.model` in `sdd-dashboard.md` |
 | Copilot code review | GitHub | GitHub's choice, effort **Adaptive** with a maximum of **Balanced** | The model isn't configurable; the effort is (Settings → Copilot → Code review, or `review_effort` in the API). The maximum is UI-only ([manual step 9](#manual-steps)) | `setup-repo.sh` |
 
 How the settings apply:
@@ -587,7 +593,7 @@ How the settings apply:
 - **IDE use of the custom agents:** a profile's `model:` picks the model
   when you choose the agent in an IDE (`spec-reviewer` and `review-triager`
   name `gpt-6.2-sol`, `sdd-developer` and `idea-assessor`
-  `claude-opus-5.5`), but a profile can't set the reasoning effort. Pick
+  `claude-opus-5.6`), but a profile can't set the reasoning effort. Pick
   **High** in the IDE's model or effort picker (exception approved by the
   maintainer on #144).
 - **Copilot cloud agent sessions:** see
@@ -723,10 +729,10 @@ permissions the endpoint accepts, never the comment itself.
 
 ### Cloud agent model and effort
 
-The implementing agents run on `claude-opus-5.5` at **High** effort
-(maintainer's choice, 2026-12-21; from 2026-12-14, #143, until then they ran
-on GPT-6.3 Astra). The evidence below was gathered on Claude Opus 5.5 and
-describes how GitHub picks a session's model and effort.
+The implementing agents run on `claude-opus-5.6` at **High** effort
+(maintainer's choice, 2026-12-25; they ran on GPT-6.3 Astra from 2026-12-14,
+#143, to 2026-12-21, then on Claude Opus 5.5). The evidence below was gathered
+on Claude Opus 5.5 and describes how GitHub picks a session's model and effort.
 
 Verified live on 2026-12-08 (throwaway issue #64 and its pull requests,
 compared with the sessions of #37 to #40 and #61). Each cloud agent session
@@ -744,9 +750,9 @@ lists each session's `model` and `usage` (AI credits × 10⁹).
 
 | Entry point | Model | Effort |
 | --- | --- | --- |
-| SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`, `SDD_INTAKE_ASSIGN=auto`) | `assign-to-agent.model`: `claude-opus-5.5`. It overrides the agent profile's `model:` | **The model's default** (it was medium for Claude Opus 5.5). gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it. Workaround: the Assign dialog (below) |
-| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.5` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." So the agents' rules live in `.github/copilot-instructions.md`, which every cloud agent session gets in its prompt, and the profiles only point there ([one source for the rules](#one-source-for-the-agents-rules)) | The task's effort: **high** after a dialog start at High (#81), the model's default after an intake start |
-| `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | The default. Workaround: pick Claude Opus 5.5 and High in the comment box's model picker |
+| SDD intake or Assess intake assigns the agent (gh-aw `assign-to-agent`, `SDD_INTAKE_ASSIGN=auto`) | `assign-to-agent.model`: `claude-opus-5.6`. It overrides the agent profile's `model:` | **The model's default** (it was medium for Claude Opus 5.5). gh-aw forwards `reasoning-effort: high` as `agent_assignment.reasoning_effort`, but GitHub ignores it (also as `reasoning_level`). It stays set so it applies once GitHub honors it. Workaround: the Assign dialog (below) |
+| `@copilot` comment on the pull request | The model of the task it joins (`claude-opus-5.6` from the intake or the dialog), but **without the custom agent**: every such session logs "Proceeding without custom agent." So the agents' rules live in `.github/copilot-instructions.md`, which every cloud agent session gets in its prompt, and the profiles only point there ([one source for the rules](#one-source-for-the-agents-rules)) | The task's effort: **high** after a dialog start at High (#81), the model's default after an intake start |
+| `@copilot` comment that starts a new task (seen after someone reassigned Copilot in the UI without choosing a model or agent) | **Auto** (for example `gpt-6-luna`), without the custom agent | The default. Workaround: pick Claude Opus 5.6 and High in the comment box's model picker |
 | Assign to Copilot dialog, the model picker below the pull request comment box, the Agents tab, or GitHub Mobile | What you pick | What you pick |
 
 Verified on #81 (2026-12-08, on Claude Opus 5.5): a dialog assignment with
@@ -763,10 +769,10 @@ pickers. Two paths are verified (2026-12-08):
 - **Start a feature:** on the issue, choose **Assign** → **Copilot**. The
   dialog has pickers for the repository, the branch, the custom agent, the
   model, and the effort (up to **Extra High**). Pick `sdd-developer` (or
-  `idea-assessor` for an idea), **Claude Opus 5.5**, and **High**, instead of
+  `idea-assessor` for an idea), **Claude Opus 5.6**, and **High**, instead of
   adding `sdd:ready` (or `assess:ready`).
 - **Implementation:** answer the approval question on GitHub.com with
-  `@copilot approve`, and choose **Claude Opus 5.5** and **High** in the comment
+  `@copilot approve`, and choose **Claude Opus 5.6** and **High** in the comment
   box's model picker before you send it. The approval's 🔔 notification
   repeats this.
 
@@ -775,10 +781,11 @@ default effort, because GitHub ignores the effort an API assignment asks for.
 When you reassign Copilot in the UI, pick the model and agent again, or later
 `@copilot` comments run on Auto.
 
-**Cost.** Claude Opus 5.5 costs $4 input and $20 output per million tokens,
-half of GPT-6.3 Astra's price ($8 and $40), the developer model from
-2026-12-14 (#143) to 2026-12-21. Expect about 95 AIC for a working session
-at High (#81's first Opus session) and 30–34 AIC for a near-empty one. The
+**Cost.** Claude Opus 5.6 costs $4 input and $20 output per million tokens,
+the same as Claude Opus 5.5 and half of GPT-6.3 Astra's price ($8 and $40), the
+developer model from 2026-12-14 (#143) to 2026-12-21. Expect about 95 AIC for
+a working session at High (#81's first session, on Claude Opus 5.5) and 30–34
+AIC for a near-empty one. The
 one measured GPT-6.3 Astra session at High (throwaway #145, 2026-12-14:
 specify up to the first clarify gate, about 3 minutes) cost 109 AIC. Earlier, Claude Sonnet sessions cost 18–58 AIC (11 sessions in the
 first feature run). Check the agent tasks API before you plan a budget.
@@ -994,8 +1001,8 @@ intakes accept `auto` and `manual` regardless of case. To change it later, run
 
 | Value | After its checks, the intake… |
 | --- | --- |
-| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.5, as the account behind `GH_AW_AGENT_TOKEN`: that account's Copilot catalog must have `claude-opus-5.5`, and the sessions bill it. Hands-off from any device, but the session runs at the model's default effort, not High. |
-| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.5, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
+| `auto` (the default; also when unset or any value other than `manual`, in any letter case) | Assigns Copilot with the `sdd-developer` (or `idea-assessor`) agent and Claude Opus 5.6, as the account behind `GH_AW_AGENT_TOKEN`: that account's Copilot catalog must have `claude-opus-5.6`, and the sessions bill it. Hands-off from any device, but the session runs at the model's default effort, not High. |
+| `manual` | Labels the issue (`sdd:specify` or `assess:running`) and comments as usual, but doesn't assign Copilot. Instead it posts a 🔔 mention: "Ready: assign Copilot from the issue (**Assign** → **Copilot**) with the `sdd-developer` agent, Claude Opus 5.6, and High". A maintainer then assigns Copilot from the issue's dialog, which sets the effort. |
 
 Both values run the same checks first: the author gate and conversation lock,
 the completeness check, and the `needs-info` round. With `manual`, the
@@ -1016,9 +1023,9 @@ hands-off starts from any device.
 ### Reasoning effort, measured
 
 These measurements predate #143 and name the model of each row. The
-current defaults (2026-12-21: Claude Opus 5.5 for development, `gpt-6.2-sol`
+current defaults (2026-12-25: Claude Opus 5.6 for development, `gpt-6.2-sol`
 for spec review and both triage tiers (high, and medium for the cheap tier),
-Claude Opus 5.5 for the intakes and the dashboard) match the rows' review
+Claude Opus 5.6 for the intakes and the dashboard) match the rows' review
 models again. The measurements of the #143 models (2026-12-14, the pull
 request for #143): a GPT-6.3 Astra developer session 109 AIC, a spec review
 168 AIC on a 29-file pull request, a strong-tier triage round 112 AIC for 2
