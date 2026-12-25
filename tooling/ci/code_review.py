@@ -131,9 +131,10 @@ def completed_reviews(reviews: list[dict]) -> list[dict]:
 
 def requirement_ended(reviews: list[dict], events: list[dict]) -> bool:
     """Whether LIMIT reviews completed since the pull request last became ready. Reviews from before its latest
-    return to draft never count, and without either boundary the requirement stays active."""
+    return to draft never count. One that opened as ready has neither event, so all its reviews count; an empty
+    history is no evidence, so the requirement stays."""
     since = max(notify.ready_since({}, events), notify.latest(events, lambda e: e.get("event") == "convert_to_draft"))
-    return bool(since) and sum(r["submitted_at"] >= since for r in completed_reviews(reviews)) >= LIMIT
+    return bool(events) and sum(r["submitted_at"] >= since for r in completed_reviews(reviews)) >= LIMIT
 
 
 def change_request(reviews: list[dict]) -> dict | None:

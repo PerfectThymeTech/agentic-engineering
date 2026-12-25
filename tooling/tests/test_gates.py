@@ -935,9 +935,11 @@ class SddGatesTest(unittest.TestCase):
         check(late, f"{required}a Copilot review requests changes")
         save(reviews, review(), second)
         check(late, outdated, PR_EVENTS=None)
-        for cycle in ((), (event("labeled", "09:00"),)):
-            save(events, *cycle)
-            check(late, stale, next_step)
+        save(events)
+        check(late, stale, next_step)
+        # Opened as ready: GitHub records neither a ready nor a draft event.
+        save(events, event("review_requested", "09:00"))
+        check(late, says="No further Copilot code review is required")
         events.write_text("[]\n", encoding="utf-8")
         check(late, outdated)
         draft = event("convert_to_draft", "10:30")

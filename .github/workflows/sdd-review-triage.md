@@ -1427,7 +1427,7 @@ How this workflow carries out your decisions:
   with "triage round limit reached" or "resolve manually". Escalate a decided
   thread only when you can't carry the decision out (for example a fix in
   `.github/workflows/`), and say what blocks it. Never escalate a rejected
-  thread: a reply that does fails the round. For threads without a
+  thread: the round fails if you do. For threads without a
   decision, follow up on minor agent findings as the rubric allows and
   escalate the rest, giving the reason "triage round limit reached".
 - A pending comment with `explain_request: true` is a
