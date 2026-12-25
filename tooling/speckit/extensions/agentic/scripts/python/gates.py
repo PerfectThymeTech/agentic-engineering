@@ -928,11 +928,15 @@ def _observations(feature: Path, body: str, scope: dict, test_id: str, at: str =
     file = test_id.partition("::")[0]
     red = None
     passed = False
-    for entry in HISTORY_ENTRY_RE.findall(body.partition("## History")[2]):
+    entries = HISTORY_ENTRY_RE.findall(body.partition("## History")[2])
+    if at:
+        # Records from after the finished pass don't undo what it checked.
+        entries = entries[:max(i for i, entry in enumerate(entries) if entry.startswith("final-reassessment "))]
+    for entry in entries:
         name, _, payload = entry.partition(" ")
         if name not in ("reproduction", "regression"):
             continue
-        before, passed = passed, False
+        passed = False
         failing = name == "reproduction"
         if failing:
             red = None
@@ -947,10 +951,6 @@ def _observations(feature: Path, body: str, scope: dict, test_id: str, at: str =
                     or obs["test"] != test_id):
                 continue
             revision = _observation_revision(feature, obs, entry)
-            # A rerun after a review fix doesn't undo what the pass checked.
-            if at and not failing and _snapshot(feature, revision) != _snapshot(feature, at):
-                passed = before
-                continue
             test = _pinned_document(root, at, file) if at else _regular_text(root / file)
             if not test.strip() or (revision and _pinned_document(root, revision, file) != test):
                 continue
@@ -1077,11 +1077,13 @@ def _final_proof(feature: Path, data: dict, body: str, approval: str) -> bool:
         return False
     try:
         record = json.loads(entries[-1], object_pairs_hook=_unique_fields)
+        if not isinstance(record, dict):
+            return False
         # The prospective check runs before the loop commits the new ordinal.
         ordinal = int(data.get("converge_passes", "0")) + (data["converge"] == "in-progress")
         # A finished pass stays valid for the code it checked: review fixes afterwards need no new pass.
         code = record.get("snapshot") if data["converge"] == "converged" else _snapshot(feature)
-        return (isinstance(record, dict) and record.get("type") == "full"
+        return (record.get("type") == "full"
                 and type(record.get("pass")) is int and record["pass"] == ordinal > 0
                 and record.get("approval") == approval and _substantive(record.get("changes"))
                 and bool(code) and record.get("snapshot") == code

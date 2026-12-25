@@ -14,6 +14,11 @@ and how to upgrade a repository created from the template.
   `specs/`, which your copy doesn't have. The last command for
   [open feature pull requests](docs/versioning.md#open-feature-pull-requests)
   now runs as written.
+- `SDD gates` keeps the result of a finished converge pass when a review fix
+  repeats a repair's test, and reports a malformed final result as missing
+  proof instead of crashing. A Copilot change request now counts as one of the
+  two reviews after which automatic requests end; it still blocks the merge
+  (#310).
 
 ## [2.0.0] - 2026-12-25
 
