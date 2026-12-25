@@ -459,6 +459,17 @@ class GatesLedgerTest(unittest.TestCase):
         (self.dir / "data-model.md").write_text(table + "| count | integer |\n")
         self.assertEqual(run(*args)[0], 0)
 
+    def test_task_line_may_end_in_a_colon_but_needs_text(self):
+        standard_design(self.dir)
+        args = ("check", "--feature-dir", str(self.dir), "--through", "tasks")
+        for text, passes in ((" Add `a.py` with these cases:", True), (" [P] [US1] **Add these cases:**", True),
+                             ("", False), (":", False), (" [P] [US1]:", False), (" TODO:", False)):
+            with self.subTest(text=text):
+                (self.dir / "tasks.md").write_text(f"- [ ] T001{text}\n  - empty input\n- [ ] T002 Count\n")
+                code, output = run(*args)
+                self.assertEqual(code, 0 if passes else 1, output)
+                self.assertEqual("missing evidence: tasks" in output, not passes, output)
+
     def test_feature_evidence_outside_the_invoking_checkout_is_rejected(self):
         with tempfile.TemporaryDirectory(prefix="outside-feature-", dir=ROOT.parent) as tmp:
             feature = Path(tmp) / "specs/042-outside"
