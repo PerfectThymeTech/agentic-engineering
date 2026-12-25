@@ -465,6 +465,7 @@ class FindingStateTest(unittest.TestCase):
                  [asked, apply, decide(4, "triage: reject -- no", 4), outcome(5, fixed, 5)], pending(4)),
                 ("decided again after the outcome",
                  [asked, apply, outcome(4, fixed, 4), decide(5, "triage: reject -- revert", 5)], pending(5)),
+                ("two decisions in one second", [asked, apply, decide(4, "triage: reject -- no", 3)], pending(4)),
                 # Only a writer's visible comment decides.
                 ("a stranger decides", [asked, decide(3, "triage: apply", 3, login="stranger")], waits),
                 ("a stranger's decision carried out",
@@ -522,6 +523,7 @@ class FindingStateTest(unittest.TestCase):
                 # Questions and handoffs go back to whoever waited.
                 ("question", [asked, explain], pending(3)),
                 ("answered question", [asked, explain, outcome(4, answer, 4)], waits),
+                ("another question answered", [asked, explain, outcome(4, answer.replace("r3)", "r33)"), 4)], pending(3)),
                 ("answered question without an escalation", [explain, outcome(4, answer, 4)], done),
                 ("handed back", [asked, apply, outcome(4, blocked(1, "discussion_r3"), 4)], ("human", "handoff", None)),
                 ("question answered after a handoff",

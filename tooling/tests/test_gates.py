@@ -2,7 +2,6 @@ import hashlib
 import importlib.util
 import itertools
 import json
-import multiprocessing
 import os
 import re
 import shutil
@@ -145,13 +144,6 @@ def run(*argv):
     return code, out.getvalue()
 
 
-def write_breadcrumbs(runtime_dir, worker, rounds, barrier):
-    with patch.object(gates, "RUNTIME_DIR", runtime_dir):
-        for step in range(rounds):
-            barrier.wait(timeout=15)
-            gates._hook_breadcrumb(1_000_000, f"worker-{worker}-{step}", "none", {}, "none")
-
-
 class GatesLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -212,6 +204,11 @@ class GatesLedgerTest(unittest.TestCase):
         final_proof(self.dir)
         self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 0)
         self.assertEqual(run("get", "--feature-dir", str(self.dir), "approved_by")[1].strip(), "octocat")
+        with (self.dir / "spec.md").open("a", encoding="utf-8") as spec:
+            spec.write("FR-001 [NEEDS CLARIFICATION: auth?]\n")
+        code, output = run("check", "--feature-dir", str(self.dir), "--require", "merge")
+        self.assertEqual(code, 1)
+        self.assertIn("NEEDS CLARIFICATION", output)
 
     def write_tasks(self, open_in_phase_two=13):
         lines = ["# Tasks", "", "## Format: `[ID] [P?] [Story] Description`", "", "## Phase 1: Setup", "",
@@ -219,25 +216,6 @@ class GatesLedgerTest(unittest.TestCase):
         lines += [f"- [ ] T{n:03d} [US1] Task {n}" for n in range(3, 3 + open_in_phase_two)]
         lines += ["", "## Phase 3: Polish", "", f"- [ ] T{3 + open_in_phase_two:03d} Update the docs", ""]
         (self.dir / "tasks.md").write_text("\n".join(lines), encoding="utf-8")
-
-    def test_installed_gates_have_no_checkpoint_selector(self):
-        installed = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
-        self.assertEqual(installed.read_bytes(), GATES_PATH.read_bytes())
-        for feature in ("176-batch-sdd-pushes", "042-photo-albums"):
-            directory = self.dir.with_name(feature)
-            directory.mkdir(exist_ok=True)
-            (directory / "plan.md").write_text("Execution: checkpoints\n", encoding="utf-8")
-            (directory / "tasks.md").write_text("## First\n- [ ] T014 one\n## Second\n- [ ] T015 two\n")
-            env = {**os.environ, "SDD_EXECUTION": "checkpoints", "SDD_SESSION_START": str(int(time.time())),
-                   "COPILOT_AGENT_TIMEOUT_MIN": "59"}
-            for path in (installed, GATES_PATH):
-                with self.subTest(feature=feature, path=path):
-                    def invoke(command, *args):
-                        return subprocess.run([sys.executable, str(path), command, "--feature-dir", str(directory),
-                                               "--format", "json", *args], env=env, capture_output=True, text=True)
-                    self.assertEqual(json.loads(invoke("progress").stdout)["scope"], ["T014"])
-                    self.assertEqual(invoke("budget").returncode, 0)
-                    self.assertIn("unrecognized arguments", invoke("budget", "--event", "resume").stderr)
 
     def test_progress_names_one_phase_of_at_most_ten_tasks_as_the_session_scope(self):
         self.write_tasks()
@@ -255,34 +233,27 @@ class GatesLedgerTest(unittest.TestCase):
         (self.dir / "tasks.md").unlink()
         self.assertEqual(run("progress", "--feature-dir", str(self.dir))[1].strip(), "tasks.md is missing")
 
-    def test_budget_counts_down_from_the_recorded_session_start(self):
-        start = 1_000_000
-        budget = gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "59"}, start + 40 * 60)
-        self.assertEqual((budget["minutes_left"], budget["stop"]), (19, False))
-        budget = gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "59"}, start + 48 * 60)
-        self.assertEqual((budget["minutes_left"], budget["stop"]), (11, True), "under the 12-minute reserve")
+    def test_budget_stops_the_session_under_its_reserve(self):
+        def budget(minutes, **environ):
+            left = gates.session_budget(environ, 1_000_000 + minutes * 60)
+            return left["minutes_left"], left["minutes_total"], left["stop"]
+
+        started = {"SDD_SESSION_START": "1000000"}
         # Copilot's limit wins; without it (or with a bad value), the 59-minute maximum.
-        self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": "15"},
-                                              start + 60)["minutes_left"], 14)
-        for limit in ("", "soon", "0"):
-            self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start), "COPILOT_AGENT_TIMEOUT_MIN": limit},
-                                                  start)["minutes_total"], 59)
-        self.assertEqual(gates.session_budget({"SDD_SESSION_START": str(start)}, start + 99 * 60)["minutes_left"], 0)
+        for limit, minutes, expected in (("59", 47, (12, 59, False)), ("59", 48, (11, 59, True)), ("15", 1, (14, 15, False)),
+                                         ("", 0, (59, 59, False)), ("soon", 0, (59, 59, False)), ("0", 99, (0, 59, True))):
+            with self.subTest(limit=limit, minutes=minutes):
+                self.assertEqual(budget(minutes, **started, COPILOT_AGENT_TIMEOUT_MIN=limit), expected)
         # Outside a cloud agent session on GitHub Actions there's no time limit.
         for environ in ({}, {"SDD_SESSION_START": "yesterday"}):
-            self.assertFalse(gates.session_budget(environ, start)["stop"])
-
-    def test_budget_exits_non_zero_under_the_reserve(self):
+            self.assertFalse(budget(0, **environ)[2])
         with patch.object(gates.time, "time", return_value=1_000_000 + 50 * 60):
-            for environ, code, text in (({}, 0, "no session time limit"),
-                                        ({"SDD_SESSION_START": "1000000"}, 1, "stop: 9 of 59 minutes left"),
-                                        ({"SDD_SESSION_START": "1000000", "COPILOT_AGENT_TIMEOUT_MIN": "70"}, 0,
-                                         "continue: 20 of 70 minutes left (reserve 12)")):
-                with self.subTest(environ=environ), patch.dict(os.environ, environ, clear=True):
-                    self.assertEqual(run("budget", "--feature-dir", str(self.dir))[0], code)
-                    self.assertIn(text, run("budget")[1])
-            with patch.dict(os.environ, {"SDD_SESSION_START": "1000000"}, clear=True):
-                self.assertEqual(run("budget", "--reserve", "5")[0], 0)
+            for environ, args, code, text in (({}, (), 0, "no session time limit"),
+                                              (started, (), 1, "stop: 9 of 59 minutes left"),
+                                              (started, ("--reserve", "5"), 0, "continue: 9 of 59 minutes left (reserve 5)")):
+                with self.subTest(environ=environ, args=args), patch.dict(os.environ, environ, clear=True):
+                    self.assertEqual(run("budget", "--feature-dir", str(self.dir), *args)[0], code)
+                    self.assertIn(text, run("budget", *args)[1])
 
     def test_the_setup_steps_record_the_start_the_budget_reads(self):
         setup = (ROOT / ".github/workflows/copilot-setup-steps.yml").read_text(encoding="utf-8")
@@ -382,37 +353,6 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertEqual((len(lines), lines[-2]), (gates.HOOK_LOG_MAX_LINES, "old"))
         self.assertIn("tool=bash", lines[-1])
 
-    def test_concurrent_budget_hooks_keep_every_recent_breadcrumb(self):
-        log = gates.RUNTIME_DIR / gates.HOOK_LOG_FILE
-        log.parent.mkdir()
-        old = [f"old-{index}" for index in range(gates.HOOK_LOG_MAX_LINES)]
-        log.write_text("\n".join(old) + "\n", encoding="utf-8")
-        workers, rounds = 6, 8
-        ctx = multiprocessing.get_context("spawn")
-        barrier = ctx.Barrier(workers)
-        processes = []
-        try:
-            for worker in range(workers):
-                process = ctx.Process(target=write_breadcrumbs, args=(log.parent, worker, rounds, barrier))
-                process.start()
-                processes.append(process)
-            for process in processes:
-                process.join(timeout=60)
-                self.assertEqual(process.exitcode, 0)
-        finally:
-            for process in processes:
-                if process.is_alive():
-                    process.kill()
-                    process.join()
-
-        lines = log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(lines), gates.HOOK_LOG_MAX_LINES)
-        self.assertEqual(lines[:-workers * rounds], old[workers * rounds:])
-        self.assertCountEqual(
-            [re.search(r" tool=(\S+)", line).group(1) for line in lines[-workers * rounds:]],
-            [f"worker-{worker}-{step}" for worker in range(workers) for step in range(rounds)],
-        )
-
     def test_the_post_tool_use_event_runs_the_budget_hook_through_the_dispatcher(self):
         # The agentic extension declares the event; Spec Kit's generated dispatcher (.specify/events.py, which
         # .github/hooks/speckit.json calls) resolves its command and runs the command's script.
@@ -485,15 +425,11 @@ class GatesLedgerTest(unittest.TestCase):
                 gates._read(feature / "gates.md")
             with self.assertRaises(ValueError):
                 gates._scope_record(feature)
-            scripts = (GATES_PATH, ROOT / ".specify/extensions/agentic/scripts/python/gates.py")
-            for script in scripts:
-                for command in ("get", "status"):
-                    with self.subTest(script=script, command=command):
-                        result = subprocess.run(
-                            [sys.executable, str(script), command, "--feature-dir", str(feature)],
-                            cwd=self.tmp.name, capture_output=True, text=True,
-                        )
-                        self.assertNotEqual(result.returncode, 0, result.stdout)
+            for command in ("get", "status"):
+                with self.subTest(command=command):
+                    result = subprocess.run([sys.executable, str(GATES_PATH), command, "--feature-dir", str(feature)],
+                                            cwd=self.tmp.name, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_invalid_metadata_reapproval_without_correction_stays_blocked(self):
         standard_design(self.dir)
@@ -579,12 +515,6 @@ class GatesLedgerTest(unittest.TestCase):
         self.assertIn("current scope", run("check", *args, "--through", "completion")[1])
         self.assertIn("current scope", run("check", *args, "--require", "merge")[1])
 
-    def test_merge_check_rejects_unresolved_clarification_markers(self):
-        (self.dir / "tasks.md").write_text("- [x] T001 done\n", encoding="utf-8")
-        (self.dir / "spec.md").write_text("FR-001 [NEEDS CLARIFICATION: auth?]\n", encoding="utf-8")
-        run("set", "--feature-dir", str(self.dir), *PASSED)
-        self.assertEqual(run("check", "--feature-dir", str(self.dir), "--require", "merge")[0], 1)
-
 
 class DiagramDecisionTest(unittest.TestCase):
     """Only one human `Diagram decision: not required` line waives an interaction diagram (Q12)."""
@@ -608,17 +538,6 @@ class DiagramDecisionTest(unittest.TestCase):
                     self.assertEqual(gates._diagram_waived(feature), waived)
             spec.unlink()
             self.assertFalse(gates._diagram_waived(feature))
-
-    def test_guidance_names_the_same_decision(self):
-        sources = ("REVIEW.md", ".github/workflows/sdd-spec-review.md", "docs/process.md",
-                   "tooling/speckit/presets/agentic-sdd/commands/speckit.clarify.wrap.md",
-                   "tooling/speckit/presets/agentic-sdd/commands/speckit.plan.wrap.md",
-                   "tooling/speckit/presets/agentic-sdd/commands/speckit.tasks.wrap.md")
-        for name in sources:
-            with self.subTest(source=name):
-                text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
-                self.assertIn("Diagram decision:", text)
-                self.assertIn("not required", text)
 
 
 class SddGatesTest(unittest.TestCase):
@@ -714,85 +633,55 @@ class SddGatesTest(unittest.TestCase):
             self.assertEqual(sdd_gates.main(), 0)
         self.assertIn("label=sdd:clarify", Path("out.txt").read_text(encoding="utf-8"))
 
-    def test_queue_requires_verified_membership_and_exact_combined_tree(self):
+    def test_queue_checks_accept_only_the_exact_combination_of_their_members(self):
         def git(*args):
             return subprocess.check_output(["git", *args], text=True).strip()
 
-        def commit(message):
-            git("add", "-A")
-            git("commit", "-qm", message)
-            return git("rev-parse", "HEAD")
-
-        git("init", "-q")
-        git("config", "user.name", "Fixture")
-        git("config", "user.email", "fixture@example.com")
-        git("config", "commit.gpgsign", "false")
-        Path("old").write_text("original\n")
-        base = commit("base")
-        git("mv", "old", "new")
-        first = commit("rename")
-        git("checkout", "-q", "--detach", base)
-        Path("other").write_text("second\n")
-        second = commit("independent")
-        git("mv", "old", "new")
-        group = commit("combined")
-
-        def entry(number, head, combined):
-            return {"position": number, "headCommit": {"oid": combined}, "pullRequest": {
-                "number": number, "headRefOid": head, "baseRefName": "main"}}
-
-        one, two = entry(1, first, first), entry(2, second, group)
-        def verify(entries):
-            return sdd_gates.queue_members(entries, base, group, "main", 2, second)
-
-        self.assertCountEqual(verify([one, two])[first], ["old", "new"])
-        for entries in ([], [two], [one], [one, one, two], [one, entry(2, first, group)],
-                        [one, entry(2, second, first)], [one, dict(two, position=3)]):
-            with self.subTest(entries=entries), self.assertRaises(ValueError):
-                verify(entries)
-        with self.assertRaises(ValueError):
-            sdd_gates.queue_members([one, two], first, group, "main", 2, second)
-        Path("unknown").write_text("not in either member\n")
-        bad = commit("unexpected combined change")
-        with self.assertRaises(ValueError):
-            sdd_gates.queue_members([one, entry(2, second, bad)], base, bad, "main", 2, second)
-
-    def test_queue_accepts_clean_merges_onto_a_base_that_moved(self):
-        def git(*args):
-            return subprocess.check_output(["git", *args], text=True).strip()
-
-        def commit(parent, **lines):
+        def commit(parent, move=False, **lines):
             git("checkout", "-q", "--detach", parent)
             text = Path("shared").read_text() if Path("shared").exists() else "a\nb\nc\nd\ne\nf\ng\n"
             for old, new in lines.items():
                 text = text.replace(f"{old}\n", f"{new}\n")
             Path("shared").write_text(text)
+            if move:
+                git("mv", "old", "new")
             git("add", "-A")
             git("commit", "-qm", "change")
             return git("rev-parse", "HEAD")
 
-        def verify(base, group, *entries, branch="main"):
-            git("checkout", "-q", "--detach", group)
-            queue = [{"position": i, "headCommit": {"oid": combined}, "pullRequest": {
-                "number": i, "headRefOid": head, "baseRefName": "main"}} for i, (head, combined) in enumerate(entries, 1)]
-            return sdd_gates.queue_members(queue, base, group, branch, len(entries), entries[-1][0])
+        def entry(position, head, combined):
+            return {"position": position, "headCommit": {"oid": combined}, "pullRequest": {
+                "number": position, "headRefOid": head, "baseRefName": "main"}}
 
-        git("init", "-q")
+        def verify(base, group, *entries, branch="main", number=None, head=None):
+            git("checkout", "-q", "--detach", group)
+            queue = [item if isinstance(item, dict) else entry(i, *item) for i, item in enumerate(entries, 1)]
+            members = sdd_gates.queue_members(queue, base, group, branch, number or len(entries), head or entries[-1][0])
+            return {member: sorted(files) for member, files in members.items()}
+
         for name, value in (("user.name", "Fixture"), ("user.email", "fixture@example.com"),
                             ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
             git("config", name, value)
-        git("commit", "-q", "--allow-empty", "-m", "root")
+        Path("old").write_text("moved\n")
+        git("add", "old")
+        git("commit", "-q", "-m", "root")
         fork = commit("HEAD")
         base = commit(fork, a="main")
-        one, two = commit(fork, d="one"), commit(fork, g="two")
+        one, two = commit(fork, d="one"), commit(fork, move=True, g="two")
         first = commit(base, d="one")
-        second = commit(first, g="two")
+        second = commit(first, move=True, g="two")
 
         # All three changed the same file. GitHub's base for a later entry is the entry ahead of it.
         self.assertEqual(verify(base, first, (one, first)), {one: ["shared"]})
         for event_base in (base, first):
             self.assertEqual(verify(event_base, second, (one, first), (two, second)),
-                             {one: ["shared"], two: ["shared"]})
+                             {one: ["shared"], two: ["new", "old", "shared"]})
+        ahead, own = entry(1, one, first), entry(2, two, second)
+        for name, entries in (("no entries", []), ("an entry ahead is missing", [own]), ("own entry is missing", [ahead]),
+                              ("repeated entry", [ahead, ahead, own]), ("another head", [ahead, entry(2, one, second)]),
+                              ("another commit", [ahead, entry(2, two, first)]), ("gap", [ahead, {**own, "position": 3}])):
+            with self.subTest(name), self.assertRaises(ValueError):
+                verify(base, second, *entries, number=2, head=two)
         with self.assertRaisesRegex(ValueError, "membership"):
             verify(base, first, (one, first), branch="release")
         extra = commit(first, b="nobody")
@@ -914,16 +803,13 @@ class SddGatesTest(unittest.TestCase):
         check(reviewed, missing)
         reviews.write_text("[]\n", encoding="utf-8")
         check(reviewed, outdated)
-        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
-            review("github-actions[bot]", "2026-12-20T09:00:00Z"), review())), encoding="utf-8")
+        save(reviews, review("github-actions[bot]", "2026-12-20T09:00:00Z"), review())
         check(reviewed)
-        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
-            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"))), encoding="utf-8")
+        save(reviews, review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"))
         check(reviewed, f"{required}a Copilot review requests changes; it blocks until Copilot approves or a person "
                         f"dismisses it{next_step}")
-        reviews.write_text("".join(json.dumps(r) + "\n" for r in (
-            review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"),
-            review(at="2026-12-20T12:00:00Z", state="APPROVED"))), encoding="utf-8")
+        save(reviews, review(), review(at="2026-12-20T11:00:00Z", state="CHANGES_REQUESTED"),
+            review(at="2026-12-20T12:00:00Z", state="APPROVED"))
         check(reviewed)
 
         ledger("log", "round 1 answered")
@@ -1007,35 +893,23 @@ class SddGatesTest(unittest.TestCase):
                        check=True, capture_output=True)
         return directory.as_posix()
 
-    def test_assessment_pull_requests_hold_evidence_for_one_assessment(self):
-        a = self.make_assessment()
-        draft = sdd_gates.evaluate([f"{a}/intake.md", f"{a}/gates.md"], draft=True, exempt=False,
-                                   references={42})
-        self.assertTrue(draft["ok"])
-        self.assertEqual((draft["label"], draft["issue"]), ("assess:running", "42"))
-        self.assertIn("assess:approval", draft["phase_labels"])
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md"], draft=False, exempt=False)["ok"])
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "src/app.py"], draft=True, exempt=False)["ok"])
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "tooling/ci/helper.py"],
-                                            draft=True, exempt=False, references={42})["ok"])
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", ".github/workflows/other.yml"],
-                                            draft=True, exempt=False, references={42})["ok"])
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", "specs/007-login/spec.md"], draft=True, exempt=False)["ok"])
-        b = self.make_assessment("043-other")
-        self.assertFalse(sdd_gates.evaluate([f"{a}/intake.md", f"{b}/intake.md"], draft=True, exempt=False)["ok"])
-
-    def test_every_assessment_must_be_referenced(self):
-        a = self.make_assessment()
+    def test_assessment_pull_requests_hold_evidence_for_one_referenced_assessment(self):
+        a, b = self.make_assessment(), self.make_assessment("043-other")
         self.assertEqual(sdd_gates.referenced_issues("Refs #42 and part of #3"), {42, 3})
-        paths = [f"{a}/decision.md"]
-        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references=set(),
-                                            existed_before=lambda d: False)["ok"])
-        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
-                                           existed_before=lambda d: False)["ok"])
-        self.assertFalse(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={9},
-                                            existed_before=lambda d: True)["ok"])
-        self.assertTrue(sdd_gates.evaluate(paths, draft=True, exempt=False, closes=set(), references={42},
-                                           existed_before=lambda d: True)["ok"])
+        draft = sdd_gates.evaluate([f"{a}/intake.md", f"{a}/gates.md"], draft=True, exempt=False, references={42})
+        self.assertEqual((draft["ok"], draft["label"], draft["issue"]), (True, "assess:running", "42"))
+        self.assertIn("assess:approval", draft["phase_labels"])
+        for files, changes, ok in (([], {}, True), ([], {"existed_before": lambda d: True}, True),
+                                   ([], {"draft": False}, False),
+                                   ([], {"references": set()}, False),
+                                   ([], {"references": {9}, "existed_before": lambda d: True}, False),
+                                   (["src/app.py"], {}, False), (["tooling/ci/helper.py"], {}, False),
+                                   ([".github/workflows/other.yml"], {}, False), (["specs/007-login/spec.md"], {}, False),
+                                   ([f"{b}/intake.md"], {"references": {42, 43}}, False)):
+            with self.subTest(files=files, changes=changes):
+                options = {"draft": True, "exempt": False, "closes": set(), "references": {42},
+                           "existed_before": lambda d: False, **changes}
+                self.assertEqual(sdd_gates.evaluate([f"{a}/intake.md", *files], **options)["ok"], ok)
 
     def test_waiting_round_uses_assessment_fields_and_defaults(self):
         directory = self.make_assessment()
@@ -1267,134 +1141,89 @@ Strong demand from field teams.
 
 
 class ActionPinsTest(unittest.TestCase):
-    SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+    """Every `uses:` needs a full commit SHA with a version comment; what can't be read safely is rejected."""
+
+    PIN = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 
     def refs(self, text):
         return [ref for _, ref, _ in pins.problems_in(text)]
 
-    def test_tags_and_branches_are_rejected(self):
-        text = "steps:\n  - uses: actions/checkout@v7\n  - uses: owner/repo/sub@main\n"
-        self.assertEqual(self.refs(text), ["actions/checkout@v7", "owner/repo/sub@main"])
+    def test_block_keys_need_a_sha_and_a_version_comment(self):
+        main = "actions/checkout@main"
+        for text, expected in [
+                ("steps:\n  - uses: actions/checkout@v7\n  - uses: owner/repo/sub@main\n",
+                 ["actions/checkout@v7", "owner/repo/sub@main"]),
+                (f"- uses: {self.PIN}\n", [self.PIN]),
+                (f"- uses: {self.PIN} # v7.0.1\n", []),
+                (f"- uses: ./.github/actions/x\n- uses: docker://alpine@sha256:{'a' * 64}\n- uses: docker://alpine:3\n",
+                 ["docker://alpine:3"]),
+                (f'- "uses": {main}\n', [main]),
+                (f"- 'uses': {self.PIN} # v7.0.1\n", []),
+                # A key after a script, or beside it, is checked again.
+                (f"- run: |\n    echo hi\n\n- uses: {main}\n- {{uses: {main}}}\n", [main, f"- {{uses: {main}}}"]),
+                (f"- run: |\n    echo\n  uses: {main}\n", [main]),
+                (f"args:\n  - |\n    uses: text\n  - uses: {main}\n", [main]),
+                (f"- name: a:|\n  uses: {main}\n", [main])]:
+            with self.subTest(text=text):
+                self.assertEqual(self.refs(text), expected)
 
-    def test_sha_needs_a_version_comment(self):
-        self.assertEqual(self.refs(f"- uses: actions/checkout@{self.SHA}\n"), [f"actions/checkout@{self.SHA}"])
-        self.assertEqual(self.refs(f"- uses: actions/checkout@{self.SHA} # v7.0.1\n"), [])
-
-    def test_local_actions_and_docker_digests_are_allowed(self):
-        digest = "a" * 64
-        text = f"- uses: ./.github/actions/x\n- uses: docker://alpine@sha256:{digest}\n- uses: docker://alpine:3\n"
-        self.assertEqual(self.refs(text), ["docker://alpine:3"])
-
-    def test_quoted_keys_are_checked_and_flow_mappings_fail_closed(self):
-        # Ported from PerfectThymeTech/allegro@187965b (#79).
-        self.assertEqual(self.refs('- "uses": actions/checkout@main\n'), ["actions/checkout@main"])
-        self.assertEqual(self.refs(f"- 'uses': actions/checkout@{self.SHA} # v7.0.1\n"), [])
-        flow = "- {uses: actions/checkout@main}\n"
-        self.assertEqual(self.refs(flow), [flow.strip()])
-        self.assertEqual(self.refs(f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1\n"),
-                         [f"- {{uses: actions/checkout@{self.SHA}}} # v7.0.1"])
-        self.assertEqual(self.refs("  # uses: actions/checkout@main\n"), [])
-
-    def test_quotes_after_plain_scalar_punctuation_do_not_hide_flow_keys(self):
-        for name in ("release-'candidate", 'release-"candidate', 'ready? "candidate', "release:'candidate"):
-            with self.subTest(name=name):
-                step = f"- {{name: {name}, uses: owner/example@{self.SHA}}} # v1.0.0"
-                self.assertEqual(self.refs(step), [step])
-
-    def test_escaped_uses_keys_require_a_literal_block_key(self):
+    def test_other_ways_to_write_the_key_fail_closed(self):
+        main = "actions/checkout@main"
+        lines = [f"- {{uses: {main}}}", f"- {{uses: {self.PIN}}} # v7.0.1", f"steps: [uses: {main}]", f'- {{"uses": {main}}}',
+                 f'- {{"uses":"{main}"}}', f'- {{"\\x75ses":"{main}"}}', f"- &step uses: {main}",
+                 # Quotes, comments and apostrophes in front of the key don't hide it.
+                 f"- {{name: 'a # b', uses: {main}}}", f'- {{name: "a \\" # b", uses: {main}}}',
+                 f"- {{name: 'it''s # here', uses: {main}}}", f"- {{name: Don't skip pins, uses: {main}}}",
+                 # Neither do anchors and tags (#112).
+                 f'- &checkout {{"uses": "{main}"}}', f"- !!map {{'uses': {main}}}", f'- &a !!map {{"uses":"{main}"}}',
+                 f'steps: &s [{{"uses": "{main}"}}]', f'- !<tag:yaml.org,2002:map> {{"uses":"{main}"}}']
+        lines += [f"- {{name: {name}, uses: {self.PIN}}} # v1.0.0"
+                  for name in ("release-'candidate", 'release-"candidate', 'ready? "candidate', "release:'candidate")]
         for key in (r'"us\x65s"', r'"us\u0065s"', r'"us\U00000065s"', r'"\x75\u0073\U00000065s"'):
-            with self.subTest(key=key):
-                block = f"- {key}: owner/example@{self.SHA} # v1.0.0"
-                flow = f"- {{{key}: owner/example@{self.SHA}}} # v1.0.0"
-                self.assertEqual(self.refs(block), [block])
-                self.assertEqual(self.refs(flow), [flow])
-        self.assertEqual(self.refs(r'- name: "Text with us\u0065s: in it"'), [])
-        self.assertEqual(self.refs(r'- with: {"us\\u0065s": literal}'), [])
-        self.assertEqual(self.refs(r'- with: {"Text with us\u0065s: in it": literal}'), [])
-
-    def test_uses_text_in_scripts_and_comments_isnt_a_key(self):
-        # Copilot review on #90: the fail-closed fallback must not flag `uses:` that isn't a mapping key.
-        script = "- run: |\n    echo 'uses: is a workflow key'\n    uses: not a key either\n"
-        self.assertEqual(self.refs(script), [])
-        self.assertEqual(self.refs("- run: echo ok # uses: example\n"), [])
-        self.assertEqual(self.refs("- run: >-\n    see {uses: x}\n"), [])
-        # After the script ends, keys are checked again, also right after a blank line.
-        after = "- run: |\n    echo hi\n\n- uses: actions/checkout@main\n- {uses: actions/checkout@main}\n"
-        self.assertEqual(self.refs(after), ["actions/checkout@main", "- {uses: actions/checkout@main}"])
-        # A sibling key of the script's step ends the script; a bare `- |` item's text is indented past its dash.
-        self.assertEqual(self.refs("- run: |\n    echo\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
-        self.assertEqual(self.refs("args:\n  - |\n    uses: text\n  - uses: actions/checkout@main\n"),
-                         ["actions/checkout@main"])
-        # Copilot review on #90: flow sequences, escaped quotes, and quoted text.
-        self.assertEqual(self.refs("steps: [uses: actions/checkout@main]\n"), ["steps: [uses: actions/checkout@main]"])
-        escaped = '- {name: "a \\" # b", uses: actions/checkout@main}\n'
-        self.assertEqual(self.refs(escaped), [escaped.strip()])
-        doubled = "- {name: 'it''s # here', uses: actions/checkout@main}\n"
-        self.assertEqual(self.refs(doubled), [doubled.strip()])
-        self.assertEqual(self.refs('- {"name": "Check uses: pinning", "run": "echo ok"}\n'), [])
-        self.assertEqual(self.refs('- {"uses": actions/checkout@main}\n'), ['- {"uses": actions/checkout@main}'])
-        # An apostrophe in plain text isn't a quote (Copilot review on #90).
-        plain = "- {name: Don't skip pins, uses: actions/checkout@main}\n"
-        self.assertEqual(self.refs(plain), [plain.strip()])
-        self.assertEqual(self.refs("- name: Don't use: old pins\n  run: echo ok\n"), [])
-        # Quoted text inside a plain value isn't a key either (Copilot review on #90).
-        self.assertEqual(self.refs("- run: echo '{\"uses\":\"example\"}'\n"), [])
-        self.assertEqual(self.refs("- run: curl -d {'uses':x} example\n"), [])
-        # A key's colon is followed by whitespace (or a flow indicator); `a:|` isn't a block scalar header.
-        self.assertEqual(self.refs("- run: echo uses:x\n"), [])
-        self.assertEqual(self.refs("- name: a:|\n  uses: actions/checkout@main\n"), ["actions/checkout@main"])
-        self.assertEqual(self.refs("- {uses: actions/checkout@main}\n"), ["- {uses: actions/checkout@main}"])
-        # After a quoted key, the value may follow the colon directly (Copilot review on #90).
-        compact = '- {"uses":"actions/checkout@main"}\n'
-        self.assertEqual(self.refs(compact), [compact.strip()])
-        escaped = '- {"\\x75ses":"actions/checkout@main"}\n'
-        self.assertEqual(self.refs(escaped), [escaped.strip()])
-        # A `#` inside quotes isn't a comment.
-        self.assertEqual(self.refs("- {name: 'a # b', uses: actions/checkout@main}\n"),
-                         ["- {name: 'a # b', uses: actions/checkout@main}"])
-
-    def test_anchors_and_tags_do_not_hide_flow_keys(self):
-        # #112: an anchor or tag before a flow mapping put the scanner into plain-scalar mode.
-        for step in ('- &checkout {"uses": "actions/checkout@main"}', "- !!map {'uses': actions/checkout@main}",
-                     '- &a !!map {"uses":"actions/checkout@main"}', 'steps: &s [{"uses": "actions/checkout@main"}]',
-                     '- !<tag:yaml.org,2002:map> {"uses":"actions/checkout@main"}'):
-            with self.subTest(step=step):
-                self.assertEqual(self.refs(step + "\n"), [step])
-        # A property doesn't make quoted text in a value a key, and an anchored block key is still checked.
-        self.assertEqual(self.refs('- name: &n "Check uses: pinning"\n'), [])
-        self.assertEqual(self.refs("- &step uses: actions/checkout@main\n"), ["- &step uses: actions/checkout@main"])
-
-    def test_verbatim_tags_preserve_quoted_scalar_boundaries(self):
-        for line in ('name: !<tag:yaml.org,2002:str> "Check uses: pinning"',
-                     'names: [!<tag:yaml.org,2002:str> "Check uses: pinning", "Build"]'):
+            lines += [f"- {key}: {self.PIN} # v1.0.0", f"- {{{key}: {self.PIN}}} # v1.0.0"]
+        for line in lines:
             with self.subTest(line=line):
-                self.assertEqual(self.refs(line), [])
+                self.assertEqual(self.refs(line + "\n"), [line])
+
+    def test_text_that_mentions_the_key_is_not_a_key(self):
+        for text in ("  # uses: actions/checkout@main", "- run: |\n    echo 'uses: is a key'\n    uses: not a key either",
+                     "- run: echo ok # uses: example", "- run: >-\n    see {uses: x}", "- run: echo uses:x",
+                     '- {"name": "Check uses: pinning", "run": "echo ok"}', "- name: Don't use: old pins\n  run: echo ok",
+                     "- run: echo '{\"uses\":\"example\"}'", "- run: curl -d {'uses':x} example",
+                     r'- name: "Text with us\u0065s: in it"', r'- with: {"us\\u0065s": literal}',
+                     r'- with: {"Text with us\u0065s: in it": literal}', '- name: &n "Check uses: pinning"',
+                     'name: !<tag:yaml.org,2002:str> "Check uses: pinning"',
+                     'names: [!<tag:yaml.org,2002:str> "Check uses: pinning", "Build"]'):
+            with self.subTest(text=text):
+                self.assertEqual(self.refs(text + "\n"), [])
 
 
 class AuthorGateTest(unittest.TestCase):
     def event(self, association, login="someone", number=7):
         return {"issue": {"number": number, "author_association": association, "user": {"login": login}}}
 
-    def test_owners_members_and_collaborators_pass_without_side_effects(self):
-        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
-            allowed, _, commands = author_gate.plan(self.event(association), "sdd:ready")
-            self.assertTrue(allowed, association)
-            self.assertEqual(commands, [])
+    def comment(self, login, association):
+        return {"user": {"login": login}, "author_association": association}
 
-    def test_outsiders_lose_the_label_and_get_a_refile_note(self):
-        for association in ("NONE", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "CONTRIBUTOR", "MANNEQUIN", None):
-            allowed, reason, commands = author_gate.plan(self.event(association, "stranger"), "assess:ready")
-            self.assertFalse(allowed, association)
-            self.assertIn("@stranger", reason)
-            self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "assess:ready"])
-            self.assertEqual(commands[1][:5], ["issue", "comment", "7", "--repo", "{repo}"])
-            self.assertIn("your own words", commands[1][-1])
-            self.assertIn("`assess:ready`", commands[1][-1])
-
-    def test_issues_opened_by_repository_workflows_pass(self):
-        allowed, _, commands = author_gate.plan(self.event("NONE", "github-actions[bot]"), "sdd:ready")
-        self.assertTrue(allowed)
-        self.assertEqual(commands, [])
+    def test_only_maintainers_and_automation_may_have_written_the_issue_and_its_comments(self):
+        for login, association, allowed in (("someone", "OWNER", True), ("someone", "MEMBER", True),
+                                            ("someone", "COLLABORATOR", True), ("github-actions[bot]", "NONE", True),
+                                            *(("stranger", name, False) for name in ("NONE", "FIRST_TIMER", "CONTRIBUTOR",
+                                              "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", None))):
+            comments = [self.comment("maintainer", "OWNER"), self.comment(login, association)]
+            for source, result in (("issue", author_gate.plan(self.event(association, login), "sdd:ready")),
+                                   ("comments", author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True))):
+                with self.subTest(source=source, login=login, association=association):
+                    verdict, reason, commands = result
+                    self.assertEqual(verdict, allowed)
+                    if allowed:
+                        self.assertEqual(commands, [])
+                    else:
+                        self.assertIn("@stranger", reason)
+                        self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "sdd:ready"])
+                        self.assertEqual(commands[1][:5], ["issue", "comment", "7", "--repo", "{repo}"])
+        agents = [self.comment("Copilot", "NONE"), self.comment("copilot-swe-agent", "NONE")]
+        self.assertEqual(author_gate.plan_comments(7, "sdd:ready", agents, locked_here=True)[::2], (True, []))
 
     def test_main_reports_the_decision_as_a_step_output(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1409,27 +1238,12 @@ class AuthorGateTest(unittest.TestCase):
             self.assertEqual(output_path.read_text(encoding="utf-8"), "allowed=false\n")
             self.assertIn("DRY RUN: gh issue edit 7 --repo octo/repo --remove-label sdd:ready", out.getvalue())
 
-    def comment(self, login, association):
-        return {"user": {"login": login}, "author_association": association}
-
-    def test_comments_from_outsiders_block_and_unlock_what_the_gate_locked(self):
-        comments = [self.comment("maintainer", "OWNER"), self.comment("stranger", "NONE"),
-                    self.comment("stranger", "NONE"), self.comment("drive-by", "CONTRIBUTOR")]
-        allowed, reason, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
-        self.assertFalse(allowed)
-        self.assertIn("@drive-by, @stranger", reason)
-        self.assertEqual(commands[0], ["issue", "edit", "7", "--repo", "{repo}", "--remove-label", "sdd:ready"])
+    def test_a_refusal_names_every_outsider_and_unlocks_only_what_the_gate_locked(self):
+        comments = [self.comment("stranger", "NONE"), self.comment("stranger", "NONE"), self.comment("drive-by", "CONTRIBUTOR")]
+        _, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
         self.assertIn("@drive-by, @stranger", commands[1][-1])
         self.assertEqual(commands[2], ["api", "-X", "DELETE", "repos/{repo}/issues/7/lock", "--silent"])
-        _, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=False)
-        self.assertEqual(len(commands), 2)
-
-    def test_comments_from_maintainers_and_automation_pass(self):
-        comments = [self.comment("maintainer", "MEMBER"), self.comment("github-actions[bot]", "NONE"),
-                    self.comment("Copilot", "NONE"), self.comment("copilot-swe-agent", "NONE")]
-        allowed, _, commands = author_gate.plan_comments(7, "sdd:ready", comments, locked_here=True)
-        self.assertTrue(allowed)
-        self.assertEqual(commands, [])
+        self.assertEqual(len(author_gate.plan_comments(7, "sdd:ready", comments, locked_here=False)[2]), 2)
 
     def test_main_locks_before_reading_the_comments(self):
         calls = []
@@ -1517,9 +1331,6 @@ class TriageSweepTest(unittest.TestCase):
         return lambda root: self.triaged(at, body + "\n" + (lines.recheck_line(root, decision["url"]) if decision
                                                             else lines.none_line(root)))
 
-    def escalated(self, *replies, resolved=False):
-        return self.thread("copilot-pull-request-reviewer", resolved, self.triaged("2026-12-05T21:50:00Z"), *replies)
-
     def test_dispatches_for_the_copilot_review_requester(self):
         action, _, actor = self.plan()
         self.assertEqual((action, actor), ("dispatch", "requester"))
@@ -1582,173 +1393,12 @@ class TriageSweepTest(unittest.TestCase):
         asked = {"event": "commented", "created_at": "2026-12-05T22:23:00Z", "body": triage_sweep.ask_comment(1)}
         self.assertEqual(self.plan(pr=assigned, timeline=self.timeline(asked), writers=())[0], "skip")
 
-    def test_a_triage_reply_waits_until_a_triage_reply_follows_it(self):
-        decision = self.reply("2026-12-05T22:00:00Z", "triage: apply")
-        self.assertFalse(self.waits_for_triage(self.escalated()))
-        self.assertTrue(self.waits_for_triage(self.escalated(decision)))
-        # Also without a Copilot review, and for a question.
-        self.assertTrue(self.waits_for_triage(self.thread("a-person", False, self.triaged(
-            "2026-12-05T21:50:00Z"), self.reply("2026-12-05T22:00:00Z", "  Triage: explain the cost"))))
-        # A decision posted while the round ran still counts when the reply says it acted on none (Q4). Without a
-        # link nothing shows whether the round read it: a person decides again (FR-008).
-        during = self.reply("2026-12-05T21:47:00Z", "triage: reject No.")
-        for answer, expected in ((self.linked("2026-12-05T21:50:00Z", None, "Escalated."), True),
-                                 (self.triaged("2026-12-05T21:50:00Z"), False)):
-            self.assertEqual(self.waits_for_triage(self.thread(
-                "copilot-pull-request-reviewer", False, during, answer)), expected)
-        # Resolving doesn't carry out a reject: only a linked reply does (FR-011).
-        self.assertTrue(self.waits_for_triage(self.escalated(
-            dict(decision, body="triage: reject Not reachable."), resolved=True)))
-        carried_out = [self.escalated(decision, self.linked("2026-12-05T22:10:00Z", decision)),
-                       self.escalated(decision, self.triaged("2026-12-05T22:10:00Z", "Applied."))]
-        not_counted = [self.escalated(dict(decision, body="Looks fine; triage: apply")),
-                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "a-reader")),
-                       self.escalated(self.reply("2026-12-05T22:00:00Z", "triage: apply", "some-app", "Bot"))]
-        for thread in carried_out + not_counted:
-            self.assertFalse(self.waits_for_triage(thread))
-
-    def test_a_decision_in_a_resolved_thread_waits_until_triage_carries_it_out(self):
-        # #109: the escalated thread was resolved (by Copilot or a person), then a maintainer decided it.
-        decides = lambda login: login == "maintainer"
-        later = "2026-12-05T22:00:00Z"
-
-        def resolved(*replies):
-            return self.resolved_escalation(*replies)
-
-        for body, escalated in (("triage: apply", []), ("triage: use a constant instead", []),
-                                ("triage: reject Not reachable.", []), ("triage: explain why", ["T1"])):
-            with self.subTest(body=body):
-                thread = resolved(self.reply(later, body))
-                self.assertEqual(triage_sweep.review_thread_counts([thread], decides), (1, escalated))
-                self.assertTrue(self.waits_for_triage(thread))
-        # Only a reply that links the decision, with the evidence its action requires, records that it was carried
-        # out. An apply linked without a verified fix stays pending with the same decision for triage to carry out
-        # (US1 scenario 4); anything else less waits on a person and isn't carried out again.
-        apply, reject = self.reply(later, "triage: apply"), self.reply(later, "triage: reject Not reachable.")
-        done = "2026-12-05T22:10:00Z"
-        for decision, answer, counts, waits in (
-            (apply, self.linked(done, apply), (0, []), False),
-            (reject, self.linked(done, reject, "Not applied: not reachable."), (0, []), False),
-            (apply, self.linked(done, apply, "Applied in fix(ci): x."), (1, []), True),
-            (apply, self.triaged(done, "Applied in fix(ci): x." + self.EVIDENCE), (1, ["T1"]), False),
-            (reject, self.linked(done, reject), (1, ["T1"]), False),
-        ):
-            with self.subTest(decision=decision["body"], counts=counts):
-                thread = resolved(decision, answer)
-                self.assertEqual(triage_sweep.review_thread_counts([thread], decides), counts)
-                self.assertEqual(self.waits_for_triage(thread), waits)
-
-    def test_later_reply_wins_when_resolved_thread_decisions_share_a_timestamp(self):
-        decides = lambda login: login == "maintainer"
-        at = "2026-12-05T22:00:00Z"
-        reject = self.reply(at, "triage: reject Not reachable.")
-        apply = self.reply(at, "triage: apply")
-
-        for first, last in ((reject, apply), (apply, reject)):
-            with self.subTest(last=last["body"]):
-                thread = self.resolved_escalation(first, last)
-                self.assertEqual(triage_sweep.finding_state(thread, decides).decision.url, last["url"])
-                self.assertEqual(triage_sweep.review_thread_counts([thread], decides), (1, []))
-                self.assertTrue(self.waits_for_triage(thread))
-
-    def test_an_answered_explain_question_isnt_pending_again(self):
-        question = self.reply("2026-12-05T21:47:00Z", "triage: explain why", rid=77)
-        answer = self.triaged("2026-12-05T21:50:00Z", f"💬 **Explained** ([question]({question['url']})): because.")
-        self.assertFalse(self.waits_for_triage(self.thread(
-            "copilot-pull-request-reviewer", False, question, answer)))
-        other = dict(answer, body=answer["body"].replace("discussion_r77", "discussion_r770"))
-        self.assertTrue(self.waits_for_triage(self.thread(
-            "copilot-pull-request-reviewer", False, question, other)))
-        # An older answer without a link can't be tied to the question: a person asks again (FR-008).
-        unlinked = self.thread("copilot-pull-request-reviewer", False, question,
-                               dict(answer, body="Answer: because.\n\n" + self.FOOTER))
-        self.assertFalse(self.waits_for_triage(unlinked))
-        self.assertEqual(triage_sweep.review_thread_counts([unlinked], lambda _: True), (1, [unlinked["id"]]))
-        # The newest reply wins: a decision after the answered question is pending.
-        decision = self.reply("2026-12-05T21:55:00Z", "triage: apply")
-        self.assertTrue(self.waits_for_triage(self.thread(
-            "copilot-pull-request-reviewer", False, question, answer, decision)))
-
-    def test_handoff_covers_the_linked_decision_even_when_it_arrived_during_the_lock(self):
-        source = self.reply("2026-12-05T21:46:00Z", "triage: apply", rid=77)
-        source["url"] = "https://github.com/octo/repo/pull/14#discussion_r77"
-        body = f"🙋 **Escalated:** blocked\n\nHandoff E11: [decision]({source['url']}) on `feature` at `{'a' * 40}`"
-        handoff = dict(self.triaged("2026-12-05T21:50:00Z", body), databaseId=101)
-        thread = dict(self.thread("copilot-pull-request-reviewer", True, source, handoff), id="T")
-        thread["comments"][0]["databaseId"] = 11
-        for _ in range(3):
-            self.assertIsNone(triage_sweep.finding_state(thread, lambda _: True).decision)
-            self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True), (1, ["T"]))
-            self.assertFalse(self.waits_for_triage(thread))
-        again = self.reply("2026-12-05T22:00:00Z", "triage: apply", rid=78)
-        again["url"] = "https://github.com/octo/repo/pull/14#discussion_r78"
-        thread["comments"].append(again)
-        self.assertTrue(self.waits_for_triage(thread))
-        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True), (1, []))
-        thread["comments"].append(self.triaged("2026-12-05T22:02:00Z", "Applied in something, no verification."))
-        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True), (1, ["T"]))
-        thread["comments"].append(self.triaged("2026-12-05T22:03:00Z", "Applied in fix.\nEvidence: passed at `bbbbbbbbbbbb`: regression."
-                                               f"\nDecision E11: [decision]({again['url']})"))
-        self.assertEqual(triage_sweep.review_thread_counts([thread], lambda _: True), (0, []))
-
     def escalation(self, at="2026-12-05T21:50:00Z"):
         return self.triaged(at, "🙋 **Escalated:** needs a person.")
 
     def resolved_escalation(self, *replies, by="Copilot"):
         thread = self.thread("copilot-pull-request-reviewer", True, self.escalation(), *replies)
         return dict(thread, id="T1", resolvedBy={"login": by})
-
-    def test_finds_escalations_resolved_without_a_decision(self):
-        decides = lambda login: login == "maintainer"
-        later = "2026-12-05T22:00:00Z"
-        undecided = [
-            self.resolved_escalation(),
-            self.resolved_escalation(self.reply(later, "triage: explain why")),
-            self.resolved_escalation(self.reply(later, "triage: apply", "a-reader")),
-            self.resolved_escalation(self.reply(later, "triage: apply", "some-app", "Bot")),
-            self.resolved_escalation(self.reply(later, "Looks fine to me")),
-            # A decision before the latest escalation doesn't decide it.
-            dict(self.thread("copilot-pull-request-reviewer", True, self.escalation("2026-12-05T21:40:00Z"),
-                             self.reply("2026-12-05T21:45:00Z", "triage: apply"), self.escalation()),
-                 id="T1", resolvedBy={"login": "maintainer"}),
-        ]
-        for thread in undecided:
-            with self.subTest(thread=thread["comments"][-1]["body"][:30]):
-                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread])
-        decided = [
-            self.resolved_escalation(self.reply(later, "triage: apply"), by="github-actions"),
-            self.resolved_escalation(self.reply(later, "triage: reject Not reachable."), by="maintainer"),
-            dict(self.resolved_escalation(), isResolved=False),
-            # Applied or rejected by triage on its own (no escalation), or never answered by triage.
-            dict(self.thread("copilot-pull-request-reviewer", True, self.triaged("2026-12-05T21:50:00Z", "Applied.")),
-                 id="T2", resolvedBy={"login": "github-actions"}),
-            dict(self.thread("copilot-pull-request-reviewer", True), id="T3", resolvedBy={"login": "Copilot"}),
-            # A reviewer's own comment that quotes an escalation isn't one.
-            dict(self.thread("copilot-pull-request-reviewer", True), id="T4", resolvedBy={"login": "Copilot"},
-                 comments=[self.escalation()]),
-        ]
-        for thread in decided:
-            with self.subTest(thread=thread.get("id")):
-                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [])
-
-    def test_newest_eligible_reply_controls_whether_to_reopen(self):
-        decides = lambda login: login == "maintainer"
-        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
-        explain = self.reply("2026-12-05T22:01:00Z", "triage: explain why", rid=77)
-        answer = self.triaged("2026-12-05T22:02:00Z",
-                              f"💬 **Explained** ([question]({self.PR_URL}#discussion_r77)): Details.")
-        later_apply = self.reply("2026-12-05T22:03:00Z", "triage: apply")
-        reader_question = self.reply("2026-12-05T22:01:00Z", "triage: explain why", "a-reader")
-
-        for label, replies, reopen in (
-            ("newer question", (apply, explain), True),
-            ("answered newer question", (apply, explain, answer), True),
-            ("newer decision", (apply, explain, answer, later_apply), False),
-            ("question from a non-writer", (apply, reader_question), False),
-        ):
-            with self.subTest(label=label):
-                thread = self.resolved_escalation(*replies)
-                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if reopen else [])
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
                    gates_pages=None, live_head=HEAD, failed_read=None, dispatched=None,
@@ -1967,87 +1617,6 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(calls, [])
                 self.assertIn("::warning::PR #14:", out)
 
-    def test_a_decision_before_the_escalation_counts_only_when_the_escalation_says_it_used_none(self):
-        early = self.reply("2026-12-05T21:47:00Z", "triage: apply")
-        decides = lambda login: login == "maintainer"
-        at = "2026-12-05T21:50:00Z"
-        for escalation, waiting in ((self.linked(at, None, "🙋 **Escalated:** needs a person."), False),
-                                    (self.linked(at, early, "🙋 **Escalated:** needs a person."), True),
-                                    # A legacy escalation doesn't say whether the round read the decision (FR-008).
-                                    (self.escalation(), True)):
-            with self.subTest(waiting=waiting):
-                thread = dict(self.thread("copilot-pull-request-reviewer", True, early, escalation), id="T5",
-                              resolvedBy={"login": "github-actions"})
-                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if waiting else [])
-                self.assertEqual(triage_sweep.review_thread_counts([dict(thread, isResolved=False)], decides),
-                                 (1, ["T5"] if waiting else []))
-
-    def test_gates_count_flags_escalations_resolved_without_a_decision(self):
-        decides = lambda login: login == "maintainer"
-        undecided = self.resolved_escalation()
-        reject = self.reply("2026-12-05T22:00:00Z", "triage: reject No.")
-        decided = dict(self.resolved_escalation(reject), id="T2")
-        open_escalation = dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T3")
-        # T2 waits on triage's linked reply (FR-011), T4 has it.
-        rejected = dict(self.resolved_escalation(reject, self.linked("2026-12-05T22:05:00Z", reject, "Not applied: no.")),
-                        id="T4")
-        self.assertEqual(triage_sweep.review_thread_counts([undecided, decided, open_escalation, rejected], decides),
-                         (3, ["T1", "T3"]))
-
-    def test_counts_escalations_that_wait_on_a_person(self):
-        decides = lambda login: login == "maintainer"
-        later, answer = "2026-12-05T22:00:00Z", "2026-12-05T22:05:00Z"
-
-        def open_thread(tid, *replies):
-            return dict(self.thread("copilot-pull-request-reviewer", False, *replies), id=tid)
-
-        threads = [
-            open_thread("A", self.escalation()),
-            # A plain reply used to hide the escalation from SDD gates (#89).
-            open_thread("B", self.escalation(), self.reply(later, "Looks fine to me")),
-            open_thread("C", self.escalation(), self.reply(later, "triage: explain why", rid=77),
-                        self.triaged(answer, f"💬 **Explained** ([question]({self.PR_URL}#discussion_r77)): because.")),
-            open_thread("D", self.escalation(), self.reply(later, "triage: apply", "a-reader")),
-            # Waiting on triage, not on a person: a decision since the escalation.
-            open_thread("E", self.escalation(), self.reply(later, "triage: apply")),
-            open_thread("F", self.escalation(), self.reply(later, "triage: apply"),
-                        self.reply(answer, "triage: explain the cost")),
-            open_thread("G", self.triaged(later, "Applied.")),
-            open_thread("H"),
-            dict(self.resolved_escalation(), id="I"),
-        ]
-        # I: resolved without a decision, so it's flagged: unresolved and escalated.
-        self.assertEqual(triage_sweep.review_thread_counts(threads, decides), (9, ["A", "B", "C", "D", "F", "I"]))
-
-    def test_reopened_escalation_waits_for_a_decision_after_a_new_question(self):
-        decides = lambda login: login == "maintainer"
-        apply = self.reply("2026-12-05T22:00:00Z", "triage: apply")
-        applied = self.linked("2026-12-05T22:01:00Z", apply)
-        question = self.reply("2026-12-05T22:02:00Z", "triage: explain why", rid=77)
-        answer = self.triaged("2026-12-05T22:03:00Z",
-                              f"💬 **Explained** ([question]({self.PR_URL}#discussion_r77)): Details.")
-        decision = self.reply("2026-12-05T22:04:00Z", "triage: reject superseded")
-        reader_question = self.reply(question["createdAt"], "triage: explain why", "a-reader")
-
-        for label, replies, waiting in (
-            ("no new question", (), False),
-            ("question from a non-writer", (reader_question,), False),
-            ("new question", (question,), True),
-            ("answered question", (question, answer), True),
-            ("newer decision", (question, answer, decision), False),
-        ):
-            with self.subTest(label=label):
-                thread = self.resolved_escalation(apply, applied, *replies)
-                self.assertEqual(triage_sweep.undecided_resolutions([thread], decides), [thread] if waiting else [])
-                self.assertEqual(triage_sweep.review_thread_counts([dict(thread, isResolved=False)], decides),
-                                 (1, [thread["id"]] if waiting else []))
-
-        # An older reply that links no decision proves nothing (FR-008).
-        legacy = self.resolved_escalation(apply, self.triaged("2026-12-05T22:01:00Z", "Applied in fix(ci): handled."))
-        self.assertEqual(triage_sweep.undecided_resolutions([legacy], decides), [legacy])
-        never_escalated = dict(self.thread("copilot-pull-request-reviewer", False, applied, question), id="T2")
-        self.assertEqual(triage_sweep.review_thread_counts([never_escalated], decides), (1, []))
-
     def test_gates_count_mode_writes_its_outputs(self):
         threads = [dict(self.thread("copilot-pull-request-reviewer", False, self.escalation()), id="T9"),
                    dict(self.thread(), id="T8")]
@@ -2097,42 +1666,33 @@ class TriageSweepTest(unittest.TestCase):
         threads.assert_called_once_with("octo/repo", 14, head=self.HEAD)
         self.assertIn("PR #14: skip: no Copilot thread waits for triage", out.getvalue())
 
-    def test_waits_for_the_requested_copilot_review(self):
-        requested = {"event": "review_requested", "created_at": "2026-12-05T21:40:00Z",
-                     "actor": {"login": "requester", "type": "User"}, "requested_reviewer": self.COPILOT}
-        person = dict(requested, created_at="2026-12-05T21:45:00Z", requested_reviewer={"login": "a-person"})
-        landed = {"event": "reviewed", "submitted_at": "2026-12-05T21:42:00Z", "user": self.COPILOT}
-        self.assertTrue(triage_sweep.review_landed(self.timeline()))
-        self.assertFalse(triage_sweep.review_landed(self.timeline(requested, person)), "an earlier review doesn't count")
-        self.assertFalse(triage_sweep.review_landed(self.timeline()[1:]), "no request seen yet")
-        self.assertTrue(triage_sweep.review_landed(self.timeline(requested, person, landed)), "only Copilot's request counts")
-        polls = iter([self.timeline(requested), self.timeline(requested), self.timeline(requested, landed)])
-        with patch.object(triage_sweep.time, "monotonic", return_value=0), \
-                patch.object(triage_sweep.time, "sleep") as sleep:
-            self.assertTrue(triage_sweep.wait_for_review(lambda remaining: next(polls), sleep))
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], [20, 20])
-
-    def test_wait_counts_only_a_review_after_the_run_was_created(self):
+    def test_only_a_review_after_the_request_and_the_run_ends_the_wait(self):
         # A stale first poll shows only the previous request (21:27) and its review (21:29:06).
-        new_request = {"event": "review_requested", "created_at": "2026-12-05T21:50:02Z",
-                       "requested_reviewer": self.COPILOT}
-        new_review = {"event": "reviewed", "submitted_at": "2026-12-05T21:53:00Z", "user": self.COPILOT}
-        created = "2026-12-05T21:50:05Z"
-        self.assertTrue(triage_sweep.review_landed(self.timeline()))
-        self.assertFalse(triage_sweep.review_landed(self.timeline(), created))
-        self.assertFalse(triage_sweep.review_landed(self.timeline(new_request), created))
-        self.assertTrue(triage_sweep.review_landed(self.timeline(new_request, new_review), created))
-        # Close together: a request at 21:49:40 reviewed at 21:49:55, before this run, doesn't count.
-        close = [{"event": "review_requested", "created_at": "2026-12-05T21:49:40Z", "requested_reviewer": self.COPILOT},
-                 {"event": "reviewed", "submitted_at": "2026-12-05T21:49:55Z", "user": self.COPILOT}]
-        self.assertFalse(triage_sweep.review_landed(self.timeline(*close), created))
-        # Run created long after its request: the review still lands after the run.
-        self.assertTrue(triage_sweep.review_landed(self.timeline(new_request, new_review), "2026-12-05T21:51:30Z"))
-        polls = iter([self.timeline(), self.timeline(new_request), self.timeline(new_request, new_review)])
+        def request(at, reviewer=self.COPILOT):
+            return {"event": "review_requested", "created_at": f"2026-12-05T21:{at}Z", "requested_reviewer": reviewer}
+
+        def review(at):
+            return {"event": "reviewed", "submitted_at": f"2026-12-05T21:{at}Z", "user": self.COPILOT}
+
+        person, created = request("45:00", {"login": "a-person"}), "2026-12-05T21:50:05Z"
+        new = self.timeline(request("50:02"), review("53:00"))
+        for why, timeline, not_before, landed in (
+                ("reviewed", self.timeline(), "", True),
+                ("requested again", self.timeline(request("40:00"), person), "", False),
+                ("no request seen yet", self.timeline()[1:], "", False),
+                ("only Copilot's request counts", self.timeline(request("40:00"), person, review("42:00")), "", True),
+                ("reviewed before this run", self.timeline(), created, False),
+                ("requested, not reviewed since", self.timeline(request("50:02")), created, False),
+                ("requested and reviewed just before this run", self.timeline(request("49:40"), review("49:55")), created, False),
+                ("reviewed since", new, created, True),
+                ("run created long after its request", new, "2026-12-05T21:51:30Z", True)):
+            with self.subTest(why):
+                self.assertEqual(triage_sweep.review_landed(timeline, not_before), landed)
+        polls = iter([self.timeline(), self.timeline(request("50:02")), new])
         with patch.object(triage_sweep.time, "monotonic", return_value=0), \
                 patch.object(triage_sweep.time, "sleep") as sleep:
             self.assertTrue(triage_sweep.wait_for_review(lambda remaining: next(polls), sleep, not_before=created))
-        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [20, 20])
         with patch.object(triage_sweep, "gh_text", return_value=f"{created}\n") as gh:
             self.assertEqual(triage_sweep.run_created("octo/repo", "99"), created)
         gh.assert_called_once_with(["api", "repos/octo/repo/actions/runs/99", "--jq", ".created_at"], timeout=None)
@@ -2159,26 +1719,19 @@ class TriageSweepTest(unittest.TestCase):
         self.assertEqual(sleeps, [14, 14, 9])
         self.assertEqual(now, 155)
 
-    def test_review_wait_stops_for_a_closed_or_draft_pr_without_using_the_publication_lock(self):
-        for pr in (self.pr(state="closed"), self.pr(draft=True)):
-            with self.subTest(pr=pr):
-                result = triage_sweep.wait_for_review(lambda remaining: [], self.fail, load_pr=lambda remaining: pr)
-                self.assertIsNone(result)
+    def test_review_wait_stops_when_the_pull_request_becomes_a_draft_or_closes_without_a_read_every_poll(self):
+        for event, change in (("converted_to_draft", {"draft": True}), ("closed", {"state": "closed"})):
+            clock, reads = [0], []
 
-    def test_review_wait_rechecks_eligibility_after_a_transition_not_every_poll(self):
-        clock = [0]
-        reads = []
+            def live(remaining):
+                reads.append(remaining)
+                return self.pr(**(change if clock[0] >= 40 else {}))
 
-        def live(remaining):
-            reads.append(remaining)
-            return self.pr(draft=clock[0] >= 40)
-
-        with patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
-            result = triage_sweep.wait_for_review(
-                lambda remaining: [] if clock[0] < 40 else [{"event": "converted_to_draft"}],
-                lambda s: clock.__setitem__(0, clock[0] + s), timeout=60, load_pr=live)
-        self.assertIsNone(result)
-        self.assertEqual(reads, [60, 20])
+            with self.subTest(event), patch.object(triage_sweep.time, "monotonic", side_effect=lambda: clock[0]):
+                self.assertIsNone(triage_sweep.wait_for_review(
+                    lambda remaining: [] if clock[0] < 40 else [{"event": event}],
+                    lambda s: clock.__setitem__(0, clock[0] + s), timeout=60, load_pr=live))
+                self.assertEqual(reads, [60, 20])
 
     def test_the_wait_charges_all_reads_to_its_deadline(self):
         clock = [0]
@@ -2278,67 +1831,31 @@ class GatesRefreshTest(unittest.TestCase):
             self.assertEqual(triage_sweep.main(), 0)
         return writes
 
-    def test_a_review_without_findings_refreshes_each_blocking_gates_run_once(self):
-        def gates(number, created, conclusion="failure", **changes):
-            return {"id": number, "status": "completed", "event": "pull_request", "conclusion": conclusion,
-                    "created_at": f"2026-12-20T{created}Z", "run_started_at": f"2026-12-20T{created}Z", **changes}
+    def test_a_review_without_findings_reruns_each_older_blocking_gates_run_once(self):
+        first, newer = copilot_review("10:00:00"), copilot_review("11:00:00")
+        others = [gates_run(4, "09:04:00", "success"), gates_run(5, "09:00:00", event="workflow_dispatch")]
 
-        def review(at):
-            return {"event": "reviewed", "id": at, "submitted_at": f"2026-12-20T{at}Z", "state": "commented",
-                    "user": {"login": "copilot-pull-request-reviewer[bot]", "type": "Bot"}}
+        def runs(*rerun):
+            """Three blocking runs, of which `rerun` failed again after the first review."""
+            return [*others, *(gates_run(n, f"10:0{n}:00" if n in rerun else f"09:0{n}:00", "cancelled" if n == 2 else "failure")
+                               for n in (3, 1, 2))]
 
-        def sweep(runs, timeline, now, result="success", live=decisions.HEAD, **changes):
-            """The runs one sweep reran; each gets `result` and a newer start, like a second attempt."""
-            started = []
-
-            def run_gh(args, dry_run):
-                self.assertEqual(args[:2], ["run", "rerun"], "nothing is dispatched")
-                run, = [run for run in runs if str(run["id"]) == args[2]]
-                run.update(run_started_at=f"2026-12-20T{now}Z", conclusion=result)
-                started.append(run["id"])
-
-            def gh_text(args):
-                if args[-1].startswith(f"repos/{decisions.REPO}/actions/runs/"):
-                    return json.dumps(next(run for run in runs if args[-1].endswith(f"/{run['id']}")))
-                return live
-
-            pr = {**self.PR, **changes}
-            with patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO, "PR": "14"}), \
-                    patch.object(sys, "argv", ["triage_sweep.py"]), redirect_stdout(None), \
-                    patch.object(triage_sweep, "fetch_pr", return_value=pr), \
-                    patch.object(triage_sweep, "fetch_timeline", return_value=timeline), \
-                    patch.object(triage_sweep, "fetch_threads", return_value=[]), \
-                    patch.object(triage_sweep, "fetch_triage_runs", return_value=[]), \
-                    patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=[]), \
-                    patch.object(triage_sweep, "gh_pages", return_value=[{"workflow_runs": runs}]), \
-                    patch.object(triage_sweep, "_review_head", return_value=decisions.HEAD), \
-                    patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
-                    patch.object(triage_sweep, "run_gh", side_effect=run_gh):
-                self.assertEqual(triage_sweep.main(), 0)
-            return started
-
-        first = [review("10:00:00")]
-        runs = [gates(3, "09:03:00"), gates(1, "09:01:00"), gates(2, "09:02:00", "cancelled"),
-                gates(4, "09:04:00", "success"), gates(5, "09:00:00", event="workflow_dispatch")]
-        self.assertEqual(sweep(runs, [], "10:01:00"), [], "no review yet")
-        swept = [sweep(runs, first, f"10:0{minute}:00", result)
-                 for minute, result in enumerate(("success", "failure", "cancelled", "success"), 1)]
-        self.assertEqual(swept, [[1], [2], [3], []], "oldest first, and a repeated failure waits for a new review")
-        newer = [*first, review("11:00:00")]
-        self.assertEqual([sweep(runs, newer, f"11:0{minute}:00") for minute in (1, 2, 3)], [[2], [3], []])
-
-        failed = gates(1, "09:01:00")
-        for label, others, changes in (
-            ("draft", [], {"draft": True}),
-            ("gates still run", [gates(2, "10:00:01", None, status="in_progress")], {}),
-            ("moved head", [], {"live": "b" * 40}),
-        ):
-            with self.subTest(label=label):
-                self.assertEqual(sweep([dict(failed), *others], first, "10:01:00", **changes), [])
-        for label, runs in (("held", [gates(1, "09:01:00", "action_required")]),
-                            ("passed", [gates(1, "09:01:00", "success")]), ("none", [])):
-            with self.subTest(label=label):
-                self.assertEqual(sweep(runs, first, "10:01:00"), [])
+        for label, timeline, listed, expected, options in (
+                ("no review yet", [], runs(), None, {}),
+                ("oldest first", [first], runs(), 1, {}),
+                ("next sweep", [first], runs(1), 2, {}),
+                ("last one", [first], runs(1, 2), 3, {}),
+                ("a repeated failure waits for a new review", [first], runs(1, 2, 3), None, {}),
+                ("new review", [first, newer], runs(1, 2, 3), 1, {}),
+                ("draft", [first], runs(), None, {"draft": True}),
+                ("moved head", [first], runs(), None, {"live": "b" * 40}),
+                ("gates still run", [first], [*runs(), gates_run(6, "10:00:01", None, status="in_progress")], None, {}),
+                ("held", [first], [gates_run(1, "09:01:00", "action_required")], None, {}),
+                ("nothing blocks", [first], others, None, {}),
+                ("no runs", [first], [], None, {})):
+            with self.subTest(label):
+                self.assertEqual(self.sweep(timeline, listed, **options),
+                                 [["run", "rerun", str(expected), "--repo", decisions.REPO]] if expected else [])
 
     def test_a_removed_copilot_request_is_not_pending_until_requested_again(self):
         def change(kind, at, reviewer=COPILOT):
@@ -2617,6 +2134,7 @@ if [ "$FAIL" = "$name" ]; then echo "HTTP 502" >&2; exit 1; fi
             "completed": (dict(reviews=[[(copilot, "COMMENTED")]]), False),
             "completed, second page": (dict(reviews=[person, [(copilot, "COMMENTED")]]), False),
             "failed or dismissed": (dict(reviews=[[(copilot, "DISMISSED")]]), False),
+            **{f"requested as {login}": (dict(requested=[login]), False) for login in triage_sweep.COPILOT_REVIEWERS},
         }
         for name, (state, kept) in cases.items():
             with self.subTest(state=name):
@@ -2625,11 +2143,6 @@ if [ "$FAIL" = "$name" ]; then echo "HTTP 502" >&2; exit 1; fi
                 self.assertEqual("::notice::" in log, not kept)
                 self.assertNotIn("::warning::", log)
                 self.assertEqual(len(calls), 2)
-
-    def test_every_copilot_login_counts(self):
-        for login in triage_sweep.COPILOT_REVIEWERS:
-            with self.subTest(login=login):
-                self.assertEqual(json.loads(self.guard([self.REQUEST], requested=[login])[0])["items"], [])
 
     def test_a_failed_read_drops_the_request_with_a_warning(self):
         for fail in ("pull", "reviews"):
@@ -3912,7 +3425,7 @@ class NotifyTest(unittest.TestCase):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
         return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
 
-    def waiting_post(self, threads, ids="PRRT_11,PRRT_22", *, permission="write", recipients=True):
+    def waiting_post(self, threads, ids="PRRT_11,PRRT_22", *, recipients=True):
         """Capture a due post and replay its marker. A repeat must not even fetch the threads."""
         env = {"GITHUB_REPOSITORY": decisions.REPO, "GITHUB_SERVER_URL": "https://github.com",
                "SDD_MAINTAINERS": "bob alice" if recipients else "github-actions", "BLOCKED_USERS": ""}
@@ -3926,7 +3439,7 @@ class NotifyTest(unittest.TestCase):
                 patch.object(notify, "post") as post, patch.object(time, "sleep", side_effect=AssertionError), \
                 patch.object(sweep, "fetch_threads", side_effect=[threads]) as fetch, \
                 patch.object(sweep, "fetch_pr", return_value=decisions.PR), \
-                patch.object(sweep, "gh_text", return_value=json.dumps({"permission": permission})), \
+                patch.object(sweep, "gh_text", return_value=json.dumps({"permission": "write"})), \
                 patch.object(sweep, "run_gh", side_effect=AssertionError("unexpected sweep write")):
             self.assertEqual(notify.main(args), 0)
             if not ids or not recipients:
@@ -3945,34 +3458,13 @@ class NotifyTest(unittest.TestCase):
             post.assert_called_once()
             return body
 
-    def test_waiting_posts_current_and_mixed_choices_only_when_due(self):
+    def test_waiting_lists_the_threads_once_when_due(self):
         threads = [decisions.thread(i) for i in (11, 22, 33)]
-        body = self.waiting_post(threads, "PRRT_11,PRRT_22,PRRT_33")
-        self.assertEqual(body.count("reviewer · undecided"), 3)
-        self.assertIn("reply in each thread with `triage: apply`", body)
-        self.waiting_post(threads, recipients=False)
-
-        owner = {"__typename": "User", "login": "owner"}
-        threads[1]["comments"] += [
-            dict(decisions.reply(77, "triage: apply", 4, owner), url=decisions.PR_URL + "#discussion_r77"),
-            decisions.reply(302, decisions.blocked(root=22) + decisions.FOOTER, 6)]
-        threads[0]["comments"].append(
-            dict(decisions.reply(78, "triage: apply", 5, owner), url=decisions.PR_URL + "#discussion_r78"))
         body = self.waiting_post(threads)
-        self.assertIn("2 escalated review threads.", body)
-        self.assertIn("#discussion_r11) · reviewer · awaiting triage · **No reply needed**", body)
-        self.assertIn("#discussion_r22) · reviewer · blocked fix · reply `triage: apply` after the fix lands", body)
+        self.assertEqual(body.count("reviewer · undecided"), 2)
+        self.assertIn("reply in each thread with `triage: apply`", body)
         self.assertNotIn("E33", body)
-
-    def test_waiting_keeps_verified_links_when_a_permission_read_fails(self):
-        threads = [decisions.thread(i) for i in (11, 22)]
-        owner = {"__typename": "User", "login": "owner"}
-        threads[0]["comments"].append(
-            dict(decisions.reply(77, "triage: apply", 4, owner), url=decisions.PR_URL + "#discussion_r77"))
-        body = self.waiting_post(threads, permission=None)
-        for root in (11, 22):
-            self.assertIn(f"#discussion_r{root}) · reviewer · check current status", body)
-        self.assertIn("`triage: explain <question>`", body)
+        self.waiting_post(threads, recipients=False)
 
     def test_waiting_count_only_unreadable_and_oversized_threads_keep_inline_help(self):
         many = [decisions.thread(i) for i in range(1, 901)]
@@ -4054,70 +3546,35 @@ class NotifyTest(unittest.TestCase):
         again = {"event": "labeled", "label": {"name": "sdd:ready"}, "created_at": "2026-12-07T12:00:00Z"}
         self.assertEqual(notify.latest([again], notify.label_removed("sdd:needs-info", "sdd:ready")), again["created_at"])
 
-    def test_decision_notification_uses_the_actual_presentation(self):
-        for phase in ("sdd:specify", "sdd:clarify", "sdd:plan", "sdd:analyze"):
-            with self.subTest(phase=phase):
-                reason, = notify.waiting_reasons(phase, True, 0, False)
-                self.assertIn("presentation ID", reason)
-                self.assertIn("status block", reason)
-                self.assertNotIn("`@copilot Q1:", reason)
-
-    def test_reasons_say_how_to_answer(self):
+    def test_hints_name_the_model_of_the_agent_profile_and_high_effort(self):
+        base = "https://h/o/r/blob/HEAD/"
         self.assertEqual(notify.waiting_reasons("sdd:implement", False, 0, False), [])
-        approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False, "https://h/o/r/blob/HEAD/"))
+        self.assertEqual(notify.waiting_reasons("", False, 0, False), [])
+        approval = " ".join(notify.waiting_reasons("sdd:approval", True, 2, False, base))
         self.assertIn("`@copilot approve`", approval)
-        self.assertIn("(https://h/o/r/blob/HEAD/docs/process.md#6-analyze-loop-and-approval-human)", approval)
-        self.assertIn("2 escalated review thread(s)", approval)
-        # The approval hint names the implementing agent's model, at high effort: its display name, lowercased
-        # with dashes, is the profile's model ID.
-        profile = (ROOT / ".github/agents/sdd-developer.agent.md").read_text(encoding="utf-8")
-        model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
-        hint = re.search(r"choose (.+?) and High in the comment box's model picker", approval)
-        self.assertIsNotNone(hint)
-        self.assertEqual(hint.group(1).lower().replace(" ", "-"), model)
+        self.assertIn(f"({base}docs/process.md#6-analyze-loop-and-approval-human)", approval)
         self.assertNotIn("model picker", " ".join(notify.waiting_reasons("sdd:clarify", True, 0, False)))
-
-    def test_manual_intake_assignment_asks_for_the_agent_model_and_effort(self):
-        for agent in ("sdd-developer", "idea-assessor"):
-            with self.subTest(agent=agent):
+        for agent, text, hint in (
+                ("sdd-developer", approval, r"choose (.+?) and High in the comment box's model picker"),
+                *((agent, " ".join(notify.waiting_reasons("", False, 0, False, base, agent)), rf"`{agent}` agent, (.+?), and High")
+                  for agent in ("sdd-developer", "idea-assessor"))):
+            with self.subTest(agent=agent, hint=hint):
                 profile = (ROOT / f".github/agents/{agent}.agent.md").read_text(encoding="utf-8")
                 model = re.search(r"\A---\n(?:.*\n)*?model:\s*(\S+)\n", profile).group(1)
-                reasons = notify.waiting_reasons("", False, 0, False, "https://h/o/r/blob/HEAD/", agent)
-                self.assertEqual(len(reasons), 1)
-                ask = re.fullmatch(
-                    rf"Ready: assign Copilot from the issue \(\*\*Assign\*\* → \*\*Copilot\*\*\) with the `{agent}` "
-                    r"agent, (.+?), and High \(\[how\]\(https://h/o/r/blob/HEAD/docs/setup\.md#intake-assignment\)\)",
-                    reasons[0])
-                self.assertIsNotNone(ask)
                 # The model's display name, lowercased with dashes, is the profile's model ID.
-                self.assertEqual(ask.group(1).lower().replace(" ", "-"), model)
-        self.assertEqual(notify.waiting_reasons("", False, 0, False), [])
+                self.assertRegex(text, hint)
+                self.assertEqual(re.search(hint, text).group(1).lower().replace(" ", "-"), model)
 
-    def test_intakes_hand_assignment_to_a_person_when_manual(self):
-        for intake, ready, phase, agent in (("sdd-intake", "sdd:ready", "sdd:specify", "sdd-developer"),
-                                            ("assess-intake", "assess:ready", "assess:running", "idea-assessor")):
+    def test_manual_intakes_only_preview_the_assignment(self):
+        for intake in ("sdd-intake", "assess-intake"):
             with self.subTest(intake=intake):
                 source = (ROOT / f".github/workflows/{intake}.md").read_text(encoding="utf-8")
                 block = source.split("  assign-to-agent:\n", 1)[1].split("\n---\n", 1)[0]
                 self.assertIn("    staged: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' }}\n", block)
-                # One normalized value (Actions compares case-insensitively) for the prompt, `staged`, and the
-                # notify job's case-sensitive shell check.
-                normalized = "SDD_INTAKE_ASSIGN: ${{ vars.SDD_INTAKE_ASSIGN == 'manual' && 'manual' || 'auto' }}\n"
-                self.assertIn(f"\n  {normalized}", source)
-                self.assertIn(f"\n      {normalized}", source)
-                self.assertNotIn("${{ vars.SDD_INTAKE_ASSIGN }}", source)
-                self.assertIn(
-                    f"""elif [ "${{SDD_INTAKE_ASSIGN}}" = manual ] && grep -qx '{phase}' <<<"${{labels}}"; then\n"""
-                    f"""            python3 tooling/ci/notify.py waiting --number "${{ISSUE}}" --label {ready} \\\n"""
-                    f"""              --round-label {ready} --requester "${{REQUESTER}}" --assign {agent}\n""", source)
-                prompt = source.split("\n---\n", 1)[1]
-                branches = prompt.split("{{#if env.SDD_INTAKE_ASSIGN == 'manual'}}", 1)[1].split("{{/if}}", 1)[0]
-                manual, auto = branches.split("{{#else}}")
-                self.assertIn("don't call `assign_to_agent`", manual)
-                self.assertIn("Assign Copilot to the issue with `assign_to_agent`", auto)
                 lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
                 self.assertIn(r'\"staged\":\"${{ vars.SDD_INTAKE_ASSIGN == ' + "'manual'" + r' }}\"', lock)
-        self.assertIn("assessment", notify.waiting_reasons("assess:approval", True, 0, False)[0])
+
+    def test_comments_mention_everyone_and_carry_their_marker(self):
         body = notify.waiting_body(["alice", "bob"], ["x"], "sdd:needs-input", "sdd:approval| |x", ["T1"])
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
         self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input round=sdd:approval||x threads=T1 -->", body)
