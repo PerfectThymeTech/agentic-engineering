@@ -97,6 +97,9 @@ and how to upgrade a repository created from the template.
   replies (`triage: apply E12 E34 @code`). Reply `triage: <decision>` in each
   thread instead. A comment on a pull request no longer starts the sweep.
 - Removed the unused `triage_report.py` and the offline sweep replay tests.
+- Removed the unreleased scripts that reported workflow and delivery times
+  (`actions_latency.py`, `sdlc_duration.py`), and an unused checkpoint
+  prototype in the tests.
 - Retired the unreleased discovery runner benchmark and its CLI (#199, #209).
   The [one exploratory pair](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/50042407115)
   was excluded from the comparison. It doesn't establish which runner is
