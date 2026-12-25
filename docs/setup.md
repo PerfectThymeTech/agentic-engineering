@@ -446,10 +446,11 @@ private repository, the wait uses Actions minutes, usually 2 to 5 per review.
 
 ### Conflict scans and recovery
 
-**SDD conflicts** runs on every push. It asks once per head commit to resolve
-a merge conflict, because GitHub runs no pull request checks until that
-happens. After a push to the default branch, it also asks to update pull
-requests that still run an older copy of the review automation.
+**SDD conflicts** runs on supported branch pushes, excluding merge-queue refs
+(`gh-readonly-queue/**`). It asks once per head commit to resolve a merge
+conflict, because GitHub runs no pull request checks until that happens.
+After a push to the default branch, it also asks to update pull requests
+that still run an older copy of the review automation.
 
 If a scan failed or missed a pull request, choose **Actions → SDD conflicts →
 Run workflow** on the default branch. Repeating it posts nothing twice.
