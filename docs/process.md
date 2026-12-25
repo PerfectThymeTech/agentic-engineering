@@ -16,7 +16,7 @@ picture, open the [overview](diagrams/overview.md),
 | --- | --- | --- |
 | [0. Assess](#0-assess-an-idea-first-optional) (optional) | Accept `go` or `kill` | Research the idea |
 | [1. Capture](#1-capture-the-request) | Open an issue | — |
-| [2. Start](#2-start-the-agent) | Add `sdd:ready` | Check the issue, start Copilot |
+| [2. Start](#2-start-the-agent) | Add `sdd:ready` | Check the issue and handle assignment |
 | [3. Specify](#3-specify) | — | Write the spec, open a draft pull request |
 | [4. Clarify](#4-clarify-loop-human) | **Answer questions** | Ask until nothing is open |
 | [5. Plan and tasks](#5-plan-and-tasks) | — | Write the plan and the task list |
@@ -55,7 +55,7 @@ only if you have a preference.
 
 | From | How |
 | --- | --- |
-| Any device | Add `sdd:ready`. The **SDD intake** workflow checks the issue and assigns Copilot. If something is missing, it asks and adds `sdd:needs-info` |
+| Any device | Add `sdd:ready`. If something is missing, **SDD intake** asks and adds `sdd:needs-info`. Otherwise, it assigns Copilot or, in [manual mode](setup.md#intake-assignment), asks a maintainer to assign Copilot from the issue |
 | Web, to choose the model and effort | **Assign** → **Copilot**, with the `sdd-developer` agent, **Claude Opus 5.6**, and effort **High**. `sdd:ready` [can't set the effort](setup.md#intake-assignment) |
 | VS Code, the Copilot CLI, or the Copilot app | Run `/speckit-agentic-start 42` in a checkout |
 
