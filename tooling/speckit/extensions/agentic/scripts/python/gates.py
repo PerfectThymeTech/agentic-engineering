@@ -159,6 +159,7 @@ FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):\s*(.*?)\s*$")
 VERDICT_RE = re.compile(r"^\s*[-*]\s*\*\*Verdict\*\*\s*:\s*`?([a-z-]+)`?\s*$", re.MULTILINE)
 TASK_RE = re.compile(r"^\s*- \[([ xX])\] (T\d+)\b")
+TASK_LABELS_RE = re.compile(r"^(?:\s*\[(?:P|US\d+)\])+")
 TEST_ID_RE = re.compile(
     r"(?:^|[\s`(])"
     r"((?!specs/)(?:[\w-]+/)*[\w.-]+\.\w+::"
@@ -1146,7 +1147,9 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
     valid["expected outcome"] = _substantive(scope.get("expected"))
     source = scope.get("source")
     valid["requirement link"] = bool(source) and "Unverified requirement source" not in decision["problems"]
-    valid["tasks"] = bool(tasks) and all(_filled(line[TASK_RE.match(line).end():]) for line in tasks)
+    # Unlike an empty label, a task may end in a colon that introduces its indented details.
+    texts = [TASK_LABELS_RE.sub("", line[TASK_RE.match(line).end():]) for line in tasks]
+    valid["tasks"] = bool(tasks) and all(_substantive(text.strip(" \t*-`:")) for text in texts)
     if valid["requirement link"]:
         anchor = source["reference"].split("#")[1]
         test_ids = set(TEST_ID_RE.findall(first))
