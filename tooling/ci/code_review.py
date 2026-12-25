@@ -288,11 +288,11 @@ def evaluate(api: GitHub, number: int, before: str | None = None, after: str | N
     reviews = api.pages(f"pulls/{number}/reviews")
     if coverage(reviews, base, head).covered:
         return "covered", pr
-    if requirement_ended(reviews, timeline):
-        return "ended", pr
     outstanding = change_request(reviews)
     if outstanding is not None and not repaired(outstanding.get("commit_id"), base, head):
         return "blocked", pr
+    if requirement_ended(reviews, timeline):
+        return "ended", pr
     if attempted(reviews, timeline, head):
         return "attempted", pr
     return "request", pr

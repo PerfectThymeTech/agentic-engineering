@@ -388,6 +388,17 @@ class RequestTest(Repository):
         self.reviewed_then_pushed()
         self.request("ended")
 
+    def test_an_outstanding_change_request_before_repair_takes_precedence_over_the_limit(self):
+        self.hub.ready()
+        for _ in range(2):
+            self.reviewed_then_pushed()
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        self.request("blocked")
+        repaired = self.push()
+        self.request("ended")
+        self.assertEqual(code_review.coverage(self.hub.reviews, "main", repaired).reason,
+                         code_review.CHANGES_REQUESTED, "the limit never clears the change request")
+
     def test_replay_readiness_bookkeeping_and_one_repair_make_two_automatic_requests(self):
         self.hub.ready()
         self.hub.reviewed()
