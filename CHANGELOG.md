@@ -67,7 +67,7 @@ and how to upgrade a repository created from the template.
   The intakes and the dashboard run on `claude-opus-5.6?effort=high`;
   Copilot code review stays GitHub's choice. The assigning account (or
   `GH_AW_AGENT_TOKEN`) needs `claude-opus-5.6`, and the
-  `COPILOT_GITHUB_TOKEN` account that model and `gpt-6.2-sol`. Copilot
+  `COPILOT_GITHUB_TOKEN` account needs both that model and `gpt-6.2-sol`. Copilot
   Business and Enterprise administrators may have to
   [enable Claude Opus 5.6](docs/setup.md#models-per-agent) first.
 - `SDD gates` reads issue and waiting-round fields together and stops looking
