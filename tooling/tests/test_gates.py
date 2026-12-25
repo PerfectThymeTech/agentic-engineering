@@ -935,6 +935,9 @@ class SddGatesTest(unittest.TestCase):
         check(late, f"{required}a Copilot review requests changes")
         save(reviews, review(), second)
         check(late, outdated, PR_EVENTS=None)
+        for cycle in ((), (event("labeled", "09:00"),)):
+            save(events, *cycle)
+            check(late, stale, next_step)
         events.write_text("[]\n", encoding="utf-8")
         check(late, outdated)
         draft = event("convert_to_draft", "10:30")
