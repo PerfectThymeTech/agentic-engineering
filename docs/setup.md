@@ -220,17 +220,17 @@ no person can be named, the workflow comments instead and asks you to add
 
 The ruleset requests a Copilot review when a pull request becomes ready, not
 after later pushes (*Review new pushes*, `review_on_push`, is off). `SDD gates`
-needs a completed review of the final material revision, so review triage
-requests one after a repair: at most two automatic reviews each time the pull
-request becomes ready. After that, a person requests any further one.
+needs a completed review of the content, so review triage requests one after
+a repair. Once two reviews completed since the pull request became ready,
+neither happens anymore: the check lists the files that changed since the
+last review, and a person decides whether to request another.
 
 To review every push, turn *Review new pushes* on in the live ruleset
 (**Settings → Rules → Rulesets**) and in your copy of the checked-in one, or
 the next `setup-repo.sh` run turns it off again. The gate accepts any
 completed review.
 
-Review triage's `request_review` job requests the review and posts the budget
-notice. It runs the default branch's requester, never the pull request's copy.
+Review triage's `request_review` job requests the review. It runs the default branch's requester, never the pull request's copy.
 
 Where parts of the automation are missing:
 
@@ -368,7 +368,7 @@ other. A job that dispatched triage keeps its slot until GitHub lists the new
 run (up to 30 seconds), so the next one doesn't start it again. Privileged
 steps check out the default branch, never the pull request's head. The
 triage's own guards still apply: its roles check, pre-check, lock label and
-one-round limit.
+two-round limit.
 
 **A person's inline `triage:` reply doesn't need the sweep.** Its review event
 starts `SDD gates` and `SDD review triage` directly. That run uses the triage
@@ -387,8 +387,8 @@ triage (`triage_sweep.py --count-review-threads`, see
 - A legacy decision that no triage reply links also waits on a person. The
   step summary lists each such finding with a link and one action under
   **Review findings that need a person**.
-- An escalation resolved without such a decision still counts as unresolved
-  and escalated, because neither Copilot code review resolving its own
+- An escalation resolved without such a decision still counts, and the check
+  says that it's already resolved, because neither Copilot code review resolving its own
   thread nor a person's **Resolve** decides it.
 - A resolved thread with a decision that triage hasn't carried out yet also
   counts as unresolved, until a triage reply links it with its outcome

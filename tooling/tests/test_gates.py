@@ -562,8 +562,7 @@ class GatesLedgerTest(unittest.TestCase):
         run("set", *args, "converge=converged", "converge_passes=1")
         self.assertEqual(run("check", *args, "--require", "merge")[0], 0)
         (self.dir.parent.parent / "change.py").write_text("changed = True\n")
-        self.assertIn("current scope", run("check", *args, "--through", "implementation")[1])
-        self.assertIn("current scope", run("check", *args, "--through", "tasks")[1])
+        self.assertEqual(run("check", *args, "--require", "merge")[0], 0, "a review fix needs no new pass")
         run("set", *args, "converge=in-progress")
         self.assertEqual(run("check", *args, "--through", "tasks")[0], 0)
         self.assertIn("current scope", run("check", *args, "--through", "completion")[1])
@@ -822,10 +821,13 @@ class SddGatesTest(unittest.TestCase):
         blocked = sdd_gates.evaluate(docs_only, draft=False, exempt=True, unresolved=2, escalated=1)
         self.assertFalse(blocked["ok"])
         self.assertTrue(blocked["needs_input"])
+        self.assertNotIn("already resolved", blocked["messages"][0])
+        self.assertIn("1 of them already resolved on GitHub, but without a decision", sdd_gates.evaluate(
+            docs_only, draft=False, exempt=True, unresolved=2, escalated=1, resolved=1)["messages"][0])
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
 
-    def test_ready_pull_requests_need_a_review_of_the_final_material_revision(self):
+    def test_ready_pull_requests_need_a_covering_review_until_two_completed(self):
         def git(*args):
             return subprocess.run(["git", "-c", "core.autocrlf=false", *args], check=True, capture_output=True,
                                   text=True, encoding="utf-8").stdout.strip()
@@ -857,12 +859,13 @@ class SddGatesTest(unittest.TestCase):
         final_proof(self.feature)
         reviewed = commit("feature")
         Path("out").mkdir()
-        reviews = Path("out/reviews.jsonl")
+        reviews, events = Path("out/reviews.jsonl"), Path("out/events.jsonl")
         env = {"GITHUB_EVENT_NAME": "pull_request", "BASE_SHA": base, "BASE_REF": "main", "IS_DRAFT": "false", "EXEMPT": "false",
                "PR_BODY": "Closes #7", "UNRESOLVED_THREADS": "0", "TRIAGE_RUNNING": "false", "COPILOT_REVIEWS": str(reviews),
+               "PR_EVENTS": str(events),
                "GITHUB_STEP_SUMMARY": "", "GITHUB_OUTPUT": "", "CHANGED_FILES": "", "APPROVAL_HISTORY": ""}
 
-        def check(head, *problems, **changes):
+        def check(head, *problems, says="", **changes):
             values = {k: v for k, v in {**env, "HEAD_SHA": head, **changes}.items() if v is not None}
             with patch.dict(os.environ, values), redirect_stdout(StringIO()) as out:
                 for name in changes.keys() - values.keys():
@@ -871,8 +874,16 @@ class SddGatesTest(unittest.TestCase):
             for problem in problems:
                 self.assertIn(problem, out.getvalue())
             self.assertEqual(code, 1 if problems else 0, out.getvalue())
-            if not problems:
+            if says:
+                self.assertIn(says, out.getvalue())
+            elif not problems:
                 self.assertNotIn("Copilot", out.getvalue())
+
+        def save(path, *rows):
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+        def event(name, at):
+            return {"event": name, "created_at": f"2026-12-20T{at}:00Z"}
 
         def review(login="copilot-pull-request-reviewer[bot]", at="2026-12-20T10:00:00Z", **changes):
             return {"user": {"login": login, "type": "Bot"}, "state": "COMMENTED", "body": "", "commit_id": reviewed,
@@ -882,6 +893,8 @@ class SddGatesTest(unittest.TestCase):
         next_step = (". Re-request a review from Copilot unless one is already running; this check refreshes when it "
                      "finishes.")
         outdated = "Update the branch from the default branch."
+        ready = event("ready_for_review", "08:00")
+        save(events, ready)
         missing = f"{required}no completed Copilot review{next_step}"
         check(reviewed, outdated)
         check(reviewed, outdated, COPILOT_REVIEWS=None)
@@ -905,17 +918,31 @@ class SddGatesTest(unittest.TestCase):
         ledger("log", "round 1 answered")
         bookkeeping = commit("ledger")
         check(bookkeeping)
-        check(bookkeeping, "unresolved review thread", UNRESOLVED_THREADS="1")
+        check(bookkeeping, "1 review thread(s) still open or undecided", UNRESOLVED_THREADS="1")
         check(bookkeeping, "Review triage is in progress", TRIAGE_RUNNING="true")
 
         Path("src/app.py").write_text("two\n", encoding="utf-8")
-        commit("late edit")
-        final_proof(self.feature)
-        ledger("set", "converge_passes=2")
-        late = commit("late proof")
+        late = commit("late edit")
+        save(reviews, review())
         stale = f"{required}the last completed review covers `{reviewed[:7]}`, and "
         stale += "`specs/007-login/gates.md`, `src/app.py` changed since"
         check(late, stale, next_step)
+        second = review(at="2026-12-20T11:00:00Z")
+        save(reviews, review(), second)
+        check(late, says="No further Copilot code review is required: 2 completed since the pull request became ready. "
+                         f"Before merging, check what no review saw: {stale.removeprefix(required)}")
+        save(reviews, review(), second, review(at="2026-12-20T12:00:00Z", state="CHANGES_REQUESTED"))
+        check(late, f"{required}a Copilot review requests changes")
+        save(reviews, review(), second)
+        check(late, outdated, PR_EVENTS=None)
+        events.write_text("[]\n", encoding="utf-8")
+        check(late, outdated)
+        draft = event("convert_to_draft", "10:30")
+        for cycle in ((ready, draft), (ready, draft, event("ready_for_review", "10:45"))):
+            save(events, *cycle)
+            check(late, stale, next_step)
+        save(events, ready)
+        save(reviews, review())
         check(late, IS_DRAFT="true")
         check(late, EXEMPT="true")
         Path("out/files.txt").write_text("docs/process.md\n", encoding="utf-8")
@@ -939,19 +966,23 @@ class SddGatesTest(unittest.TestCase):
     def test_assessments_need_no_code_review(self):
         paths = [f"{self.make_assessment()}/decision.md"]
         result = sdd_gates.evaluate(paths, draft=False, exempt=False, references={42},
-                                    uncovered=lambda: self.fail("read the reviews of an assessment"))
+                                    review=lambda: self.fail("read the reviews of an assessment"))
         self.assertFalse(result["ok"], "its own ledger still counts")
 
-    def test_the_workflow_loads_every_review_for_the_coverage_check(self):
+    def test_the_workflow_loads_every_review_and_event_for_the_coverage_check(self):
         workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
         load_step, rest = workflow.split("        id: pr\n", 1)[1].split("      - name: Count review threads\n", 1)
         self.assertIn('gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr}/reviews?per_page=100" --jq \'.[]\'',
                       load_step)
         self.assertIn('> "${RUNNER_TEMP}/reviews.jsonl"', load_step)
+        self.assertIn('gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${pr}/events?per_page=100" --jq \'.[]\'',
+                      load_step)
+        self.assertIn('> "${RUNNER_TEMP}/events.jsonl"', load_step)
         evaluate = rest.split("        id: eval\n", 1)[1].split("      - name:", 1)[0]
         self.assertIn('COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"', evaluate)
         self.assertIn('BASE_REF="$(jq -r .base.ref "${pr}")"', evaluate)
-        self.assertRegex(evaluate, r"export .*\bBASE_REF\b.*\bCOPILOT_REVIEWS\b")
+        self.assertIn('PR_EVENTS="${RUNNER_TEMP}/events.jsonl"', evaluate)
+        self.assertRegex(evaluate, r"export .*\bBASE_REF\b.*\bCOPILOT_REVIEWS PR_EVENTS\b")
 
     def make_assessment(self, name="042-offline-sync"):
         target = Path(".specify/extensions/agentic/scripts/python/gates.py")
@@ -2007,7 +2038,10 @@ class TriageSweepTest(unittest.TestCase):
                    dict(self.thread(), id="T8")]
         calls, out = self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)
         self.assertEqual(calls, [])
-        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
+        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\nescalated_resolved=0\n", out)
+        threads[0]["isResolved"] = True
+        self.assertIn("escalated_ids=T9\nescalated_resolved=1\n",
+                      self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)[1])
 
     def test_writer_requires_a_single_canonical_pr_before_any_lookup(self):
         for value in ("", "#", " ", "0", "00", "-1", "1e2", "012", "#14", "14 ", "14,15", "14\n15", "１４"):
@@ -3394,18 +3428,18 @@ esac
                    "D": "triage: explain why?"}
         threads = [self.escalated(t, self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", body)) for t, body in replies.items()]
         threads.append(self.escalated("E"))
-        data = self.snapshot(threads, rounds=1)
-        self.assertEqual((data["completed_rounds"], data["round_limit_reached"]), (1, True))
+        data = self.snapshot(threads, rounds=2)
+        self.assertEqual((data["completed_rounds"], data["round_limit_reached"]), (2, True))
         decisions = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
         self.assertEqual(decisions, {"A": (True, "apply"), "B": (True, "reject"), "C": (True, "instructions"),
                                      "D": (True, "explain"), "E": (False, None)})
-        self.assertFalse(self.snapshot(threads, rounds=0)["round_limit_reached"])
+        self.assertFalse(self.snapshot(threads, rounds=1)["round_limit_reached"])
 
     def test_snapshot_counts_decisions_before_triage_replies_and_in_resolved_threads(self):
         copilot = self.comment(1, self.COPILOT, "2026-12-08T00:50:00Z", "Bug.")
         # #112: a decision posted before triage's first reply in the thread, at round 0 and at the round limit.
         early = self.thread("A", copilot, self.comment(3, self.OWNER, "2026-12-08T00:55:00Z", "triage: reject Not reachable."))
-        for rounds in (0, 1):
+        for rounds in (0, 2):
             with self.subTest(rounds=rounds):
                 data = self.snapshot([early, self.thread("B", copilot)], rounds=rounds)
                 flags = {t["thread_id"]: (t["needs_action"], t["decision"]) for t in data["unresolved_threads"]}
@@ -3447,7 +3481,7 @@ esac
         cases = [
             ("a person's `triage:` reply waits (1 thread)", [self.copilot("A"), decided], 0),
             ("a person's `triage:` reply waits (1 thread)", [asked], 0),
-            ("round limit reached (1 round)", [self.copilot("A")], 1),
+            ("a later round (1 round completed)", [self.copilot("A")], 1),
             ("not a Copilot code review thread (1 thread)",
              [self.thread("P", self.comment(1, self.OWNER, "2026-12-08T00:50:00Z", "Rename this."))], 0),
             ("not a Copilot code review thread (1 thread)",
@@ -4080,7 +4114,7 @@ esac
             self.assertIn(line, job)
         permissions = job.split("    permissions:\n", 1)[1].split("    env:\n", 1)[0]
         self.assertEqual(permissions.split(), ["#", "Only", "to", "dispatch", "the", "triage", "sweep.",
-                                               "actions:", "write", "contents:", "read", "issues:", "write",
+                                               "actions:", "write", "contents:", "read", "issues:", "read",
                                                "pull-requests:", "write"])
         self.assertNotIn("sparse-checkout", job)
         script = job.split("      - name: Request one Copilot review of this round's push\n", 1)[1]

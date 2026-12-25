@@ -18,8 +18,8 @@ and how to upgrade a repository created from the template.
   changed reviewable files, if the head still needs it. While a Copilot change
   request is outstanding, it re-requests only after a proven repair since the
   commit it reviewed. It doesn't repeat a request whose review of the same
-  commit failed. After two automatic reviews since the pull request became
-  ready, one 🔔 leaves the decision to the maintainers (#271).
+  commit failed, and stops once two reviews completed since the pull request
+  became ready (#271).
 
 ### Changed
 
@@ -29,17 +29,23 @@ and how to upgrade a repository created from the template.
   and lists them for you to confirm or overturn at approval (#243).
 - The ruleset no longer requests a Copilot review
   [on every push](docs/setup.md#copilot-review-only-at-checkpoints), only when
-  a pull request becomes ready. Review triage fixes one batch of findings on
+  a pull request becomes ready. Review triage fixes two batches of findings on
   its own instead of three. After that, it lists minor findings from agent
   reviewers as follow-ups, and a person decides the rest.
 - **Action needed:** ready SDD feature pull requests now need a completed
-  Copilot code review of their final material revision to pass `SDD gates`.
-  Merges of the base branch and ledger bookkeeping don't need another one. A
+  Copilot code review of their content to pass `SDD gates`, until two reviews
+  completed since the pull request became ready. After that, the check only
+  lists what changed since the last one. Merges of the base branch and ledger
+  bookkeeping don't need another review. A
   Copilot change request blocks until Copilot approves or a person dismisses
   it; a later error review keeps earlier coverage. The sweep refreshes the
   check after a completed review without findings and after a Copilot change
   request (also when the check had passed). See the
   [upgrade notes](docs/versioning.md#160-to-the-next-release) (#271).
+- A feature converges once. Fixes made afterwards in review no longer
+  invalidate the converge evidence; a changed design still does.
+- A person's `triage: reject` is final: triage never escalates that thread
+  again.
 - SDD now selects [evidence by scope](docs/process.md#evidence-by-scope).
   Proven internal repairs keep the requirement, plan, tasks and failing
   and passing test evidence without unrelated design documents. Status

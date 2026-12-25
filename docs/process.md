@@ -520,10 +520,10 @@ now. Recorded check results remain the agent's observations; hosted runs
 aren't re-queried. The logger binds the proof to the active approval, next
 pass number and checked code snapshot. Run
 `gates.py check --through completion` before declaring convergence.
-Every track needs that proof again at merge. A focused pass, an initial
-scope record or a result for older code cannot substitute. Changes outside
-the feature directory require fresh proof; the feature's own documents
-are checked separately to avoid a self-referential ledger commit.
+Every track needs that proof at merge. A focused pass or an initial scope
+record cannot substitute. You converge once: fixes made afterwards in review
+don't invalidate the proof. A changed spec, plan, task list, approval or
+constitution does, and so does a tested commit that left the history.
 
 The report starts with the pass type and reason, compared revisions and
 inputs, what was rechecked or omitted, resolved and open gaps with task IDs,
@@ -574,18 +574,18 @@ findings, queue validation and the human merge decision still apply.
    the ledger, or whose head someone else moved, requests nothing. While a
    Copilot change request is outstanding, it requests only after the head
    provably changed reviewable files since the commit it reviewed; that
-   request doesn't clear the change request. The workflow stops after two
-   automatic reviews since the pull request became ready, the first one
-   included. One 🔔 then asks the maintainers to re-request a review from
-   Copilot or leave the pull request unmerged. Apart from the first one, only
-   the workflow's own requests count. People can always request another
-   review.
+   request doesn't clear the change request. The workflow stops once two
+   Copilot reviews completed since the pull request became ready. People can
+   always request another review.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
    thread resolved, and no triage in progress. A feature pull request also
-   needs a completed Copilot code review of its final material revision;
-   merges of the base branch and the ledger's counters, date and new History
-   lines don't need another one. A Copilot review that requests changes
+   needs a completed Copilot code review that covers its content; merges of
+   the base branch and the ledger's counters, date and new History lines
+   don't need another one. The requirement ends when two reviews completed
+   since the pull request last became ready: the check then lists the files
+   that changed since the last one, and you decide whether to request another.
+   Returning the pull request to draft starts the count again. A Copilot review that requests changes
    blocks until Copilot approves or a person dismisses it; a later review that
    only reports an error doesn't count, and doesn't remove earlier coverage.
    `CI` runs the harness tests and your
@@ -623,7 +623,7 @@ rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-tr
 | --- | --- | --- |
 | ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
 | ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
-| 📌 **Follow up** | After triage's one batch of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
+| 📌 **Follow up** | After triage's two batches of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
 | 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
 
 The references are the constitution plus the feature's spec, plan, and
@@ -672,7 +672,9 @@ triage: <instructions>
 triage: explain <question>
 ```
 
-Triage carries out your decision when it can verify the result. Resolving
+Triage carries out your decision when it can verify the result. A
+`triage: reject` is final: triage may state a doubt in its reply, but it
+resolves the thread. Resolving
 the conversation yourself does not supply a decision or proof of a fix.
 
 `triage: explain <question>` isn't a decision: it asks for more detail first.
@@ -783,14 +785,14 @@ checks before adding `sdd:re-triage`. Cleanup removes the lock even when
 the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. After one round per PR, triage makes no more fixes on its
+nothing needs action. After two rounds per PR, triage makes no more fixes on its
 own. It records minor agent findings as follow-ups and escalates other threads
 nobody has decided yet. Your decisions still get
 carried out in full: `triage: apply` (it verifies and pushes the fix, or
 resolves the thread with evidence of an existing fix), `triage: reject`, and
-`triage: <instructions>`. It escalates a decided thread again only when it
-can't carry the decision out (for example a fix in `.github/workflows/`), and
-says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
+`triage: <instructions>`. A rejection is final. Triage escalates any other
+decided thread again only when it can't carry the decision out (for example a
+fix in `.github/workflows/`), and says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
 run another round by hand.
 
 An eligible inline `triage:` reply starts a triage run. A reply in a thread also submits
@@ -946,8 +948,8 @@ Rerun the failed jobs once. If the same build or test step fails again,
 comment `@copilot repair CI` with links to the failed jobs. The implementing
 agent reproduces the failure, adds a regression test and fixes the root
 cause without weakening checks. If the approved design must change, it stops
-for the affected human gates. The new head then needs fresh CI, and a new
-Copilot review if reviewable files changed.
+for the affected human gates. The new head then needs fresh CI, but no new
+converge pass.
 
 ## 9. Merge
 

@@ -62,7 +62,7 @@ class FeatureHistory(unittest.TestCase):
         paths = self.git("diff", "--name-only", self.source["revision"]).splitlines()
         with chdir(self.root), patch.object(sdd_gates, "GATES", self.gates_script):
             return sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2}, approval_history=history,
-                                      uncovered=lambda: "")
+                                      review=lambda: (False, ""))
 
     def commit(self, message):
         self.git("add", "specs")
@@ -87,7 +87,7 @@ class FeatureHistory(unittest.TestCase):
             paths = members[head]
             self.assertNotIn("unrelated.py", paths)
             result = sdd_gates.evaluate(paths, draft=draft, exempt=False, closes={2},
-                                         approval_history=head, queue_head=group, uncovered=lambda: "")
+                                         approval_history=head, queue_head=group, review=lambda: (False, ""))
             self.assertEqual(result["ok"], missing is None, result["messages"])
             if missing:
                 self.assertIn(missing, " ".join(result["messages"]))
@@ -653,14 +653,15 @@ class GenerationTest(ScopeHistory):
                 else:
                     self.assertIn("before each task", before.lower())
 
-    def test_converged_repairs_reenter_convergence_before_any_repair(self):
-        instruction = ("When the ledger says `converge=converged`, start a fresh convergence pass and set "
-                       "`converge=in-progress` before checking tasks or applying any repair.")
+    def test_a_converged_feature_starts_no_other_pass(self):
+        instruction = ("Converge once: when the ledger says `converge=converged` and `gates.py check --through "
+                       "completion` succeeds, report `Converged` and stop, unless a person explicitly asked for "
+                       "another pass.")
         source = (ROOT / "tooling/speckit/presets/agentic-sdd/commands/speckit.converge.wrap.md").read_text()
         installed = (ROOT / ".github/skills/speckit-converge/SKILL.md").read_text()
         for text in (source, installed):
             with self.subTest(source=text is source):
-                normalized = re.sub(r"\bwhen the ledger says\b", "When the ledger says", " ".join(text.split()))
+                normalized = " ".join(text.split())
                 self.assertIn(instruction, normalized)
                 self.assertLess(normalized.index(instruction), normalized.index("4. **Apply repairs.**"))
 
@@ -1057,12 +1058,23 @@ class StageTest(ScopeHistory):
         code = self.root / "count.py"
         code.write_text("count = 2\n")
         self.git("add", "count.py")
-        self.commit("Change after convergence")
-        self.check("--require", "merge", missing="current scope")
+        fixed = self.commit("Fix after convergence")
+        self.check("--require", "merge")
         for draft in (False, True):
-            result = self.ci(draft=draft)
-            self.assertFalse(result["ok"])
-            self.assertIn("current scope", " ".join(result["messages"]))
+            self.assertTrue(self.ci(draft=draft)["ok"])
+        self.check_group(fixed)
+        for name in ("spec", "plan", "tasks"):
+            with self.subTest(changed=name):
+                path = self.feature / f"{name}.md"
+                text = path.read_text()
+                path.write_text(text + "\nCount twice.\n")
+                self.check("--require", "merge", missing="current scope")
+                path.write_text(text)
+        self.git("reset", "-q", "--soft", self.git("rev-list", "--max-parents=0", "HEAD"))
+        self.commit("Replace the tested commit")
+        self.check("--require", "merge", missing="current scope")
+        self.git("reset", "-q", "--soft", fixed)
+        self.check("--require", "merge")
         self.gates("set", "converge=in-progress")
         self.check()
         # The earlier pass's request names older code and pass 1, so it can't prove pass 2.
@@ -1227,6 +1239,17 @@ class StageTest(ScopeHistory):
         ledger.write_text("".join(lines[:-3] + lines[-3:-1][::-1] + lines[-1:]))
         self.check(missing="passing regression")
         ledger.write_text(saved)
+        (self.root / "count.py").write_text("def count(batch): return len({*batch})\n")
+        self.git("add", "count.py")
+        fixed = green | {"revision": self.commit("Review fix")}
+        self.check("--require", "merge")
+        self.gates("log", "regression " + json.dumps(fixed))
+        self.check("--require", "merge")
+        ledger.write_text(saved)
+        self.gates("set", "converge=in-progress")
+        self.check(missing="passing regression")
+        self.gates("log", "regression " + json.dumps(fixed))
+        self.check()
         test.write_text("def test_once(): pass\n")
         self.check(missing="failed reproduction")
         test.write_text("class Counter:\n    def test_once(self): assert count(['a', 'a']) == 1\n")
