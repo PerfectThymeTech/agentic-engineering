@@ -823,8 +823,7 @@ instead of deciding itself.
 Every SDD check decides each review finding with one shared rule,
 `finding_state` in `tooling/ci/triage_sweep.py`, run from the trusted
 default-branch harness. `SDD gates`, the sweep, the triage pre-check, the
-locked snapshot and publication all call it and agree on each finding
-([contract](../specs/283-direct-review-decisions/contracts/decision-rule.md)):
+locked snapshot and publication all call it and agree on each finding:
 
 | State | Meaning | Who acts |
 | --- | --- | --- |
