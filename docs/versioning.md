@@ -137,6 +137,23 @@ Upgrading across several releases? Follow every section from your version on.
   On Copilot Business and Enterprise without zero data retention, an
   administrator must first enable Claude Opus 5.6. If you keep your own
   models, run `gh aw compile` after merging.
+  - **Switch back to Claude Opus 5.5** if 5.6 isn't available. First verify
+    `claude-opus-5.5` in both accounts' catalogs. Leave the GPT review and
+    triage model settings unchanged. Restore these settings:
+
+    | Setting | Previous value |
+    | --- | --- |
+    | `model:` in `.github/agents/sdd-developer.agent.md` and `.github/agents/idea-assessor.agent.md` | `claude-opus-5.5` |
+    | `assign-to-agent.model` in `.github/workflows/sdd-intake.md` and `.github/workflows/assess-intake.md` | `claude-opus-5.5`; leave `reasoning-effort: high` set |
+    | `engine.model` in both intake workflows and `.github/workflows/sdd-dashboard.md` | `claude-opus-5.5?effort=high`; threat detection follows the engine model |
+    | `AGENT_MODELS` and the `sdd:approval` hint in `tooling/ci/notify.py` | `Claude Opus 5.5`; keep High in the picker instructions |
+
+    Update the current model guidance in [setup.md](setup.md#models-per-agent)
+    and [process.md](process.md#2-start-the-agent). Select Claude Opus 5.5
+    and High when using a picker; follow-ups that join an existing task keep
+    that task's model and effort. Run `gh aw compile` with the pinned gh-aw
+    version and `python3 -m unittest discover -s tooling/tests`, then commit
+    all regenerated `*.lock.yml` files with the settings.
 
 ### 1.5.0 to 1.6.0
 
