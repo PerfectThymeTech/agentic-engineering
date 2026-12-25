@@ -281,8 +281,11 @@ dir=specs/042-photo-albums
    converged. Until then, `SDD gates` reports
    `missing evidence: current scope` on a ready pull request.
 
-`gates.py check --feature-dir <dir> --require any` shows what is still
-missing after each commit.
+After each commit, this shows what is still missing:
+
+```bash
+python3 .specify/extensions/agentic/scripts/python/gates.py check --feature-dir "$dir" --require any
+```
 
 ### 1.5.0 to 1.6.0
 

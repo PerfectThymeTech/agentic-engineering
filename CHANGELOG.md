@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- `docs/process.md` and `docs/setup.md` no longer link into the template's own
+  `specs/`, which your copy doesn't have. The last command for
+  [open feature pull requests](docs/versioning.md#open-feature-pull-requests)
+  now runs as written.
+
 ## [2.0.0] - 2026-12-25
 
 This major release needs action: read the
