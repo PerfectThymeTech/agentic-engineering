@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/setup.md` and `docs/process.md` are less than half as long. Setup
+  starts with one list of steps, and process follows one feature from issue to
+  merge. The upgrade guide now says to update your constitution in a second
+  pull request, after the upgrade (#308).
+
 ### Fixed
 
 - `docs/process.md` and `docs/setup.md` no longer link into the template's own

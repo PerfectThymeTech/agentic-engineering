@@ -84,11 +84,16 @@ changes in GitHub even if all workflow runs passed.
 4. **Apply new settings:** `tooling/repo/setup-repo.sh owner/repo` is safe to
    re-run and adds new labels, settings, and ruleset rules. Do any new manual
    steps it prints.
-5. **Open one pull request** with the `sdd:exempt` label, check that
+5. **Open the upgrade pull request** with the `sdd:exempt` label, check that
    `tooling/TEMPLATE_VERSION` names the new version, and merge it through the
    usual reviews. Agentic workflow prompts take effect after the merge, so
    trigger one cheap live event afterwards (for example, an incomplete test
    issue with `sdd:ready`), then delete it.
+6. **Then update your constitution** if the template's changed. It needs its
+   own pull request with the `constitution` label, right after the upgrade is
+   merged. Compare them with
+   `git diff "$from" "$to" -- .specify/memory/constitution.md`, take what you
+   need by hand, and keep your own principles.
 
 ## Upgrade notes
 
@@ -124,13 +129,10 @@ Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template).
 Take `.github/`, `tooling/`, `docs/` and `.specify/` in one pull request,
 because the workflows and scripts depend on each other. Then:
 
-1. **Update your constitution by hand.** See what changed with
-   `git diff "$from" "$to" -- .specify/memory/constitution.md`. Principle II
-   (agents settle small follow-ups) and V (follow-ups after two rounds of
-   fixes) are needed, because agents follow your constitution over the new
-   commands. VII adds the final `Refs #<issue>` line. If your principles have
-   other numbers, match them by title and correct the numbers in `REVIEW.md`
-   and `.github/agents/spec-reviewer.agent.md`.
+1. **Match the principles by title.** `REVIEW.md` and
+   `.github/agents/spec-reviewer.agent.md` name some of them by number. If
+   yours have other numbers, correct them there. Leave the constitution itself
+   for its own pull request, after the merge.
 2. **Keep your own settings in `sdd-review-triage.md`:** project commands,
    allowed hosts and setup steps. Add the new `mktemp:*` and `node:*`.
 3. **Take the template's `sdd-triage-sweep.yml`.** It no longer names your CI
@@ -146,13 +148,19 @@ because the workflows and scripts depend on each other. Then:
 
 **After the merge**
 
-1. Run `tooling/repo/setup-repo.sh owner/repo`. It turns off Copilot's review
+1. Update your constitution in a second pull request
+   ([step 6](#upgrade-a-repository-created-from-the-template)). Agents follow
+   it over the new commands, so you need the changes to two principles:
+   *Humans Own Intent and Decisions* (agents settle small follow-ups) and
+   *Separation of Duties* (follow-ups after two rounds of fixes). *Simplicity
+   and Traceability* adds the final `Refs #<issue>` line.
+2. Run `tooling/repo/setup-repo.sh owner/repo`. It turns off Copilot's review
    of every push. To keep that on, see
    [the setup guide](setup.md#copilot-review-only-at-checkpoints).
-2. Run **Spec Kit sync**, even though the CLI version is unchanged.
-3. Delete the label `sdd:ci-tracked`. If you used CI recovery, also delete the
+3. Run **Spec Kit sync**, even though the CLI version is unchanged.
+4. Delete the label `sdd:ci-tracked`. If you used CI recovery, also delete the
    `sdd-ci-recovery` environment with its secrets.
-4. Bring [open feature pull requests](#open-feature-pull-requests) up to date.
+5. Bring [open feature pull requests](#open-feature-pull-requests) up to date.
    Drafts and ready ones are both affected.
 
 **What people do differently**
