@@ -51,13 +51,22 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v1.6.0
-   git diff "$from" "$to" -- .github tooling docs .specify REVIEW.md \
-     ':(exclude).specify/assessments' | git apply --3way
+   to=refs/template/tags/v2.0.0
+   paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
+   # Changed and new files. Conflicts make this command fail; that's expected.
+   git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
+   # Files the template removed, even if you changed them.
+   git diff --no-renames --diff-filter=D --name-only -z "$from" "$to" -- "${paths[@]}" |
+     git rm -q --ignore-unmatch --pathspec-from-file=- --pathspec-file-nul
    ```
 
-   Resolve conflicts in the files you customized. Keep your own versions of
-   the constitution (`.specify/memory/constitution.md`), `.github/CODEOWNERS`,
+   Resolve conflicts in the files you customized. In `*.lock.yml` files and the
+   generated `.specify/` metadata (`.registry` files, `integrations/`), take the
+   template's side: step 3 regenerates them. Check the removed files for
+   changes of your own (`git diff --cached --diff-filter=D`).
+
+   Keep your own versions of the constitution
+   (`.specify/memory/constitution.md`), `.github/CODEOWNERS`,
    the URLs in `.github/ISSUE_TEMPLATE/config.yml`, and anything under
    `specs/`. The template's own features (`specs/NNN-*`) and assessments
    (`.specify/assessments/NNN-*`) are its history, not part of the harness:
@@ -75,8 +84,8 @@ changes in GitHub even if all workflow runs passed.
 4. **Apply new settings:** `tooling/repo/setup-repo.sh owner/repo` is safe to
    re-run and adds new labels, settings, and ruleset rules. Do any new manual
    steps it prints.
-5. **Open one pull request** with the `sdd:exempt` label, set
-   `tooling/TEMPLATE_VERSION` to the new version, and merge it through the
+5. **Open one pull request** with the `sdd:exempt` label, check that
+   `tooling/TEMPLATE_VERSION` names the new version, and merge it through the
    usual reviews. Agentic workflow prompts take effect after the merge, so
    trigger one cheap live event afterwards (for example, an incomplete test
    issue with `sdd:ready`), then delete it.
@@ -85,48 +94,158 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 1.6.0 to the next release
+### 1.6.0 to 2.0.0
 
-- **Ready SDD feature pull requests now need a covering Copilot review.**
-  `SDD gates` fails until a completed Copilot code review covers the content,
-  or two reviews completed since the pull request became ready. Merges of the
-  base branch and ledger bookkeeping don't need another review. Turn on Copilot code review before upgrading, or see
-  [what to do without it](setup.md#copilot-review-only-at-checkpoints). Drafts,
-  assessments and `sdd:exempt` pull requests are unaffected.
-- **Upgrade these together:** `sdd-gates.yml`, `sdd-triage-sweep.yml`,
-  `sdd-review-triage.md` with its lock file, and all of `tooling/ci/`, which
-  includes the new `code_review.py`. Then update open feature pull requests
-  from the default branch. On an older branch, `SDD gates` runs that a
-  workflow dispatches fail and say so.
-- **Copilot no longer reviews every push.** The checked-in ruleset turns
-  *Review new pushes* off, so the next `setup-repo.sh` run does too. To keep
-  it on, see [the setup guide](setup.md#copilot-review-only-at-checkpoints).
-- **Review triage fixes two batches on its own**, down from three rounds. After
-  that, it lists minor findings from agent reviewers as follow-ups, escalates
-  other threads nobody has decided, and carries out your decisions.
-- **The triage sweep does less.** It no longer runs on a schedule, recovers
-  failed CI or marks cloud drafts ready.
-  - Select **Ready for review** yourself when `SDD gates` posts its 🔔. If a
-    Copilot review takes longer than 10 minutes, add `sdd:re-triage` or
-    [run the sweep by hand](setup.md#copilot-code-reviews-and-the-triage-sweep).
-  - Delete `.github/sdd-readiness.json`, `.github/sdd-ci-recovery.json` if
-    you added one, and the `readiness*.py`, `ci_recovery*.py` and
-    `triage_report.py` scripts in `tooling/ci/` with their tests.
-  - If you had turned on CI recovery, delete the variable `SDD_AUTO_FIX_CI`
-    and the `sdd-ci-recovery` environment with its secrets.
-  - Delete the labels `sdd:hold-ready`, `sdd:ready-tracked` and
-    `sdd:ci-tracked`. Nothing reads them anymore.
-- **Convergence is checked once.** Fixes made in review no longer need another
-  converge pass. Sync the Spec Kit files with the rest of this release.
-- **Agents settle smaller clarify and analyze follow-ups themselves.** Bring
-  principle II of constitution 3.0.1 into your own constitution before the new
-  commands. See [what the agent decides itself](process.md#what-the-agent-decides-itself).
-- **Decide each escalation in its own thread.** The **Review decisions**
-  comment and its coded bulk replies are gone, and a PR comment no longer
-  starts the sweep. On pull requests that are still open, decide again in
-  the thread each finding that a bulk reply answered, even if the thread is
-  resolved: it blocks the merge until triage carries out the new decision.
-  Delete leftover **Review decisions** comments.
+Plan for a break in feature work: open pull requests need attention before
+or after the upgrade.
+
+**Before you upgrade**
+
+1. **Finish what is nearly done.** Merge open feature pull requests that are
+   already approved, if you can. After the upgrade they need their gates
+   reopened and a new approval. See
+   [open feature pull requests](#open-feature-pull-requests).
+2. **Turn on Copilot code review.** `SDD gates` now requires it on ready
+   feature pull requests. See
+   [what to do without it](setup.md#copilot-review-only-at-checkpoints).
+3. **Check the models.** Development, intakes and the dashboard run on Claude
+   Opus 5.6, reviews on GPT-6.2 Sol. The account that assigns Copilot needs
+   `claude-opus-5.6`. The `COPILOT_GITHUB_TOKEN` account needs both. On
+   Copilot Business or Enterprise, an administrator may have to enable the
+   model first. See [models per agent](setup.md#models-per-agent).
+4. **Turn off automatic CI recovery** if you use it: delete the variable
+   `SDD_AUTO_FIX_CI`.
+
+**During the upgrade**
+
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template).
+Take `.github/`, `tooling/`, `docs/` and `.specify/` in one pull request,
+because the workflows and scripts depend on each other. Then:
+
+1. **Update your constitution by hand.** See what changed with
+   `git diff "$from" "$to" -- .specify/memory/constitution.md`. Principle II
+   (agents settle small follow-ups) and V (follow-ups after two rounds of
+   fixes) are needed, because agents follow your constitution over the new
+   commands. VII adds the final `Refs #<issue>` line. If your principles have
+   other numbers, match them by title and correct the numbers in `REVIEW.md`
+   and `.github/agents/spec-reviewer.agent.md`.
+2. **Keep your own settings in `sdd-review-triage.md`:** project commands,
+   allowed hosts and setup steps. Add the new `mktemp:*` and `node:*`.
+3. **Take the template's `sdd-triage-sweep.yml`.** It no longer names your CI
+   workflow, so a custom name there isn't needed anymore.
+4. **Delete `.github/sdd-ci-recovery.json`** if you have it.
+
+**After the merge**
+
+1. Run `tooling/repo/setup-repo.sh owner/repo`. It turns off Copilot's review
+   of every push. To keep that on, see
+   [the setup guide](setup.md#copilot-review-only-at-checkpoints).
+2. Run **Spec Kit sync**, even though the CLI version is unchanged.
+3. Delete the label `sdd:ci-tracked`. If you used CI recovery, also delete the
+   `sdd-ci-recovery` environment with its secrets.
+4. Bring [open feature pull requests](#open-feature-pull-requests) up to date.
+   Drafts and ready ones are both affected.
+
+**What people do differently**
+
+- Answer the first clarify round and decide CRITICAL and HIGH findings. Check
+  the agent's [own decisions](process.md#what-the-agent-decides-itself) when
+  you approve.
+- Decide each escalation with `triage: <decision>` in its own thread. The
+  **Review decisions** comment is gone.
+- If a Copilot review takes longer than 10 minutes, add `sdd:re-triage`. The
+  sweep no longer runs on a schedule.
+
+#### Open feature pull requests
+
+Merge the upgraded default branch into each one, then look at its ledger
+(`gates.md`). Idea assessments, `sdd:exempt` pull requests and merged features
+need nothing.
+
+| State | What to do |
+| --- | --- |
+| Clarify hasn't passed | Comment `@copilot continue`. |
+| Clarify passed, never approved | Add the scope record and plan evidence (steps 3 and 5 below). No gate reopens. |
+| Approved, now or at any time before | Reopen the gates and approve once more (all steps below). Finished tasks stay ticked. |
+
+Copilot can do the steps. Comment
+`@copilot follow "Open feature pull requests" in docs/versioning.md, then continue`.
+You answer its questions and approve again.
+
+`gates.py` is
+`python3 .specify/extensions/agentic/scripts/python/gates.py`, and `<dir>` is
+`specs/<NNN>-<slug>`. Use a full clone (`git fetch --unshallow`).
+
+1. **List every earlier approval**, oldest first:
+
+   ```bash
+   dir=specs/<NNN>-<slug>; approved=
+   for commit in $(git log --reverse --format=%H -- "$dir/gates.md"); do
+     if git show "$commit:$dir/gates.md" | grep -q '^approval: approved'; then
+       [ -n "$approved" ] || echo "$commit"
+       approved=1
+     else
+       approved=
+     fi
+   done
+   ```
+
+2. **Record what each approval covered.** Compare the design approved in that
+   commit with the current work, then run this once for each commit, in that
+   order:
+
+   ```bash
+   gates.py log --feature-dir <dir> 'reassessment {"approval": "<commit>", "changes": "<what you compared>", "scope": <scope>}'
+   ```
+
+   `<scope>` is the JSON object from step 3. Skipping an approval makes the
+   gates ask for every kind of evidence, needed or not.
+3. **Add the scope record** to `spec.md`, one
+   [`sdd-scope` block](process.md#evidence-by-scope) with the true facts:
+
+   ````markdown
+   ```sdd-scope
+   {"repair": false, "expected": "<observable result>", "source": null,
+    "impact": {"internalOnly": {"value": "no", "fact": "<why>"}, ...}}
+   ```
+   ````
+
+   `impact` needs all eleven facts: `internalOnly`, `intentChanged`,
+   `interaction`, `interface`, `data`, `access`, `security`, `privacy`,
+   `breaking`, `destructive` and `irreversible`, each `yes`, `no` or
+   `unknown`.
+
+4. **Reopen the gates** and commit this together with steps 2 and 3:
+
+   ```bash
+   gates.py set --feature-dir <dir> clarify=pending plan=pending tasks=pending \
+     analyze=pending approval=pending approved_by= implement=pending converge=pending
+   ```
+
+5. **Add the evidence to `plan.md`.** Run
+   `gates.py status --feature-dir <dir> --format json` and copy `track`,
+   `reason` and `required` from its `evidence` object. Write the three labels
+   as plain text, not bold, and add whatever else the output lists as missing:
+
+   ```text
+   Evidence: {"track": "...", "reason": "...", "required": ["..."]}
+
+   Rationale: <why this design>
+
+   Checks: <the commands that prove it>
+   ```
+
+6. **Go through the gates again.** Scan the spec, set
+   `clarify=passed plan=done` and commit. Then check the tasks, analyze, set
+   `tasks=done analyze=passed` and commit separately: in one commit, the plan
+   change would reopen them.
+7. **Approve again** (a person), then continue with the open tasks. Before the
+   merge, the feature needs one new full converge pass, even if it had
+   converged. Until then, `SDD gates` reports
+   `missing evidence: current scope` on a ready pull request.
+
+`gates.py check --feature-dir <dir> --require any` shows what is still
+missing after each commit.
 
 ### 1.5.0 to 1.6.0
 
@@ -168,11 +287,11 @@ the upgrade, run `python3 -I tooling/repo/doctor.py` from your own copy.
   results in ledger history, `research.md` or the PR, even if the task
   asks for evidence in `tasks.md`.
 
-1.6.0 also added optional automatic CI recovery. The next release
-[removes it](#160-to-the-next-release), so don't turn it on. If you already
+1.6.0 also added optional automatic CI recovery. 2.0.0
+[removes it](#160-to-200), so don't turn it on. If you already
 use it, see its [1.6.0 notes](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/versioning.md#automatic-ci-recovery).
-### 1.4.0 to 1.5.0
 
+### 1.4.0 to 1.5.0
 
 This minor release changes the [models per agent](setup.md#models-per-agent)
 (#144) and fixes review triage's denial notice (#151). The implementing
