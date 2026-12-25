@@ -86,8 +86,8 @@ class AgentRulesTest(unittest.TestCase):
                 self.assertIn(f"**{title}** part of *{SECTION}* in `{RULES}`", flat(body))
                 self.assertTrue(part(agent))
 
-    def test_every_session_reads_the_human_gates(self):
-        """Other rules may be reworded freely. These keep a decision with a person, in the text that each agent gets."""
+    def test_every_session_reads_the_key_rules(self):
+        """The rules that keep a decision with a person or work from getting lost (docs/setup.md lists them)."""
         everyone = flat(read(RULES).split(f"\n## {SECTION}\n", 1)[0])
         developer, assessor = part("sdd-developer"), part("idea-assessor")
         for text, rule in (
@@ -98,11 +98,14 @@ class AgentRulesTest(unittest.TestCase):
             (developer, "Implement only after the ledger shows `approval: approved`"),
             (developer, "never answer for a person"),
             (developer, "Never mark ready, approve, merge or enqueue the PR as part of a repair"),
+            (developer, "Changing an approved design reopens its gates."),
+            (developer, "#### Finish every session with"),
             (assessor, "Humans answer every assessment question."),
             (assessor, "Wait for explicit human acceptance of the verdict"),
             # Without an explicit request, the platform asks a person before it writes new Markdown files (#120).
             (developer, "This repository explicitly requests the applicable artifacts"),
             (assessor, "This repository explicitly requests every assessment artifact, by path"),
+            *((flat(section()), rule) for rule in SOURCE_ONLY),
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
