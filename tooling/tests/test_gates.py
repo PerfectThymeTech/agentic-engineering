@@ -3198,6 +3198,26 @@ class TriageWorkflowTest(unittest.TestCase):
         # The finish job (status-only, it runs whatever detection found) doesn't read the agent's artifacts.
         self.assertNotIn("triage-denials", jobs.split("\n  finish:\n", 1)[1])
 
+    def test_missing_tools_do_not_open_issues_but_incomplete_rounds_and_failures_do(self):
+        safe_outputs = self.block("\nsafe-outputs:\n", "\njobs:\n", 0)
+        self.assertIn("  report-missing-tool:\n    report-as-failure: false\n", safe_outputs)
+        self.assertIn('  report-failure-as-issue: ["!code_push_failures"]\n', safe_outputs)
+
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        for step_id, settings in (
+            ("missing_tool", ('GH_AW_MISSING_TOOL_CREATE_ISSUE: "false"',)),
+            ("report_incomplete", ('GH_AW_REPORT_INCOMPLETE_CREATE_ISSUE: "true"',)),
+            ("handle_agent_failure", (
+                'GH_AW_MISSING_TOOL_REPORT_AS_FAILURE: "false"',
+                'GH_AW_FAILURE_REPORT_AS_ISSUE: "true"',
+                r'GH_AW_FAILURE_EXCLUDED_CATEGORIES_FILTER: "[\"code_push_failures\"]"',
+            )),
+        ):
+            with self.subTest(step=step_id):
+                step = lock.split(f"\n        id: {step_id}\n", 1)[1].split("\n      - ", 1)[0]
+                for setting in settings:
+                    self.assertIn(f"\n          {setting}\n", step)
+
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
         tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
