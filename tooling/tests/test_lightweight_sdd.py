@@ -25,6 +25,56 @@ REPAIR_TASKS = ("- [ ] T001 Reproduce FR-001 in test.py::once; expected failure:
                 "- [ ] T002 Fix FR-001. Count. Rerun test.py::once.\n")
 
 
+class InstalledSkillTest(unittest.TestCase):
+    def test_scope_evidence_and_human_gate_order(self):
+        for skill, start, end, rules in (
+                ("agentic-start", "**Use the shared evidence decision.**", "4. **Ingest pending answers.**",
+                 ("--format json", "evidence.required", "evidence.omitted", "Reassess scope on every resume",
+                  "approved design in PR history", "including uncommitted work", "clarify=pending plan=pending",
+                  "approval=pending approved_by= implement=pending converge=pending", "fresh human approval")),
+                ("specify", "", "## Pre-Execution Checks",
+                 ("sdd-scope", "gates.py init --feature-dir specs/<FEATURE_ID>", "gates.py status --format json",
+                  "evidence.required", "evidence.omitted")),
+                ("plan", "", "## Core plan procedure",
+                 ("check --through clarify", "status --format json", "evidence.required", "evidence.omitted",
+                  "lightweight", "do not create research", "do not delete authored work")),
+                ("plan", "## Agentic SDD: ledger update", "",
+                 ("check --through plan", "plan=done", "tasks=pending analyze=pending approval=pending approved_by=",
+                  "implement=pending converge=pending")),
+                ("clarify", "", "## Core clarify procedure",
+                 ("evidence.required", "evidence.omitted", "check --through clarify", "set clarify=passed")),
+                ("tasks", "", "## Core task generation procedure",
+                 ("--through plan", "evidence.required", "evidence.omitted")),
+                ("analyze", "", "## Core analyze procedure",
+                 ("status --format json", "evidence.required", "evidence.omitted", 'attributable `approve`',
+                  "set approval=approved approved_by=<login>")),
+                ("implement", "", "## Core implement procedure",
+                 ("analyze=passed", "approval=approved", "check `gates.py converge-limit`", "Reassess scope",
+                  "including uncommitted changes", "status --format json", "check --through tasks",
+                  "evidence.required", "evidence.omitted", "set implement=in-progress", "reassess scope",
+                  "check --through implementation", "set implement=done")),
+                ("converge", "", "## Core converge procedure",
+                 ("Reassess scope", "including uncommitted changes", "status --format json", "evidence.required",
+                  "evidence.omitted", "approval=approved", "Converge once:", "converge=converged",
+                  "check --through completion", "report `Converged` and stop", "set converge=in-progress",
+                  "Only `next=eligible`", "Reassess scope against the final diff", "check --through completion",
+                  "set converge=converged", "4. **Apply repairs.**", "Before handoff, reassess",
+                  "check --through tasks", "set implement=in-progress", "without a new human decision, stop")),
+        ):
+            with self.subTest(skill=skill, section=start or end):
+                text = (ROOT / f".github/skills/speckit-{skill}/SKILL.md").read_text(encoding="utf-8")
+                if start:
+                    _, text = text.split(start, 1)
+                if end:
+                    text, _ = text.split(end, 1)
+                text = " ".join(text.split())
+                offset = 0
+                for rule in rules:
+                    index = text.find(rule, offset)
+                    self.assertNotEqual(index, -1, f"Missing or out of order: {rule}")
+                    offset = index + len(rule)
+
+
 class FeatureHistory(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
