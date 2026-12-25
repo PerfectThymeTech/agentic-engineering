@@ -14,6 +14,12 @@ and how to upgrade a repository created from the template.
   `specs/`, which your copy doesn't have. The last command for
   [open feature pull requests](docs/versioning.md#open-feature-pull-requests)
   now runs as written.
+- Failed automation runs make less noise: review triage no longer opens an
+  issue for a failure it already reports on the pull request, and
+  `SDD conflicts` warns instead of failing when GitHub hasn't computed a pull
+  request's mergeability yet. `docs/setup.md` explains the
+  [daily AI credit budget](docs/setup.md#daily-ai-credit-budget) and how to
+  raise it (#306).
 
 ## [2.0.0] - 2026-12-25
 

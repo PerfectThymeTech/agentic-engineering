@@ -3241,7 +3241,8 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: ${{{{ needs.lock.outputs.model || '{tiers['strong']}' }}}}\n", lock)
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
 
-    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success"):
+    def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
+               lock="success"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3282,11 +3283,18 @@ esac
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
                        FAILED_RUN="1" if failed_run else "0",
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
-                       RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
+                       LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
+
+    def test_finish_comments_on_the_failures_that_open_no_issue(self):
+        for results, comments in (({}, 0), ({"safe_outputs": "failure"}, 1),
+                                  ({"lock": "failure", "safe_outputs": "skipped"}, 1)):
+            with self.subTest(**results):
+                calls = self.finish(current_head=None, **results)
+                self.assertEqual(sum(c.startswith("pr comment 14") for c in calls), comments)
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
         # A failed publication still releases the lock once and doesn't ask for another round.
