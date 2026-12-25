@@ -320,6 +320,11 @@ post-steps:
       overwrite: true
       retention-days: 1
 safe-outputs:
+  # The finish job comments on the pull request when the lock or the publishing
+  # job (which also pushes) fails, so those failures need no issue too. Other
+  # failures, such as an agent crash or a used-up daily budget, still open one.
+  report-failed-jobs: false
+  report-failure-as-issue: ["!code_push_failures"]
   steps:
     - name: Verify live decisions and handoffs before publication
       if: needs.lock.outputs.inline_guards != ''
@@ -1050,6 +1055,7 @@ jobs:
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
       # Whether triage pushed with GH_AW_AGENT_TOKEN, not the GITHUB_TOKEN fallback.
       AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
+      LOCK_RESULT: ${{ needs.lock.result }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -1061,7 +1067,8 @@ jobs:
           # A round whose safe outputs failed may have landed only part of its
           # work, often because someone pushed to the branch during the round,
           # and gh-aw rejected the push and the replies that depend on it.
-          if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
+          # After a failed lock job the agent never ran. No issue reports either.
+          if [ "${LOCK_RESULT}" = "failure" ] || [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
             gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})). Check the failed step and which replies were published. If review history was incomplete, verify access and refresh the check on a stable PR head." \
               || echo "::warning::Couldn't comment about the failed round."
           fi
