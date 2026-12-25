@@ -72,10 +72,10 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | Document | Contents |
 | --- | --- |
 | [Vision](docs/vision.md) | The vision for agent-driven engineering projects: the customer lifecycle and the development cycle as two connected loops that carry a project through four stages: Explore, Design, Prove, and Scale |
-| [Process](docs/process.md) | The end-to-end development cycle: roles, stages, answer formats, labels, ledger, troubleshooting |
+| [Process](docs/process.md) | One feature from issue to merge, answer formats, labels, the ledger, troubleshooting |
 | [Idea assessment](docs/assessment.md) | The optional step before a feature: assessing an idea to a human-accepted `go` or `kill` through issues and pull requests |
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
-| [Setup](docs/setup.md) | What is configured, manual steps, moving to a public organization repository, reusing the template, upgrading Spec Kit, changing the harness |
+| [Setup](docs/setup.md) | Setting up a new repository, manual steps, secrets, models, notifications, public repositories, upgrading Spec Kit, changing the harness |
 | [Versioning](docs/versioning.md) | What the template's version numbers mean and how to upgrade a repository created from it ([changelog](CHANGELOG.md)) |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
 | [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
