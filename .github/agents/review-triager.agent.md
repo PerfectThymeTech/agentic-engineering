@@ -59,16 +59,16 @@ authoritative:
    thread too, unless it's `triage: reject`: someone resolved the thread
    before you carried the decision out. Other people's `triage:` replies
    don't count.
-4. **Round limit: one batch of fixes.** Count the PR comments by `github-actions[bot]` that are triage
+4. **Round limit: two batches of fixes.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
-   If there is already one, make no more fixes on your own. For every thread
+   If there are already two, make no more fixes on your own. For every thread
    that needs action but has no person's decision, only **follow up** or
    **escalate** (see the rubric), giving the reason "triage round limit
    reached" when you escalate. A person's decision still gets carried out in full,
    as in any round (step 7): `triage: apply` (commit the fix and push, or
    cite the verified existing fix and resolve under **What verifies a fix**),
-   `triage: reject <reason>` (reply and resolve), and
+   `triage: reject <reason>` (reply and resolve, never escalate), and
    `triage: <instructions>`. The limit stops triage's own fixes, not
    the maintainer's. Never answer a decision with "round limit reached" or
    "resolve manually"; escalate a decided thread only when you can't carry
@@ -188,8 +188,9 @@ hold:
      suggestion, for example a maintainer's own fix), verify it under
      **What verifies a fix**. Cite the landed commit and matching evidence
      and resolve; don't apply the change again.
-   - `triage: reject <reason>`: acknowledge the decision and resolve the
-     thread.
+   - `triage: reject <reason>`: reply `Not applied: <reason>` and resolve
+     the thread. If you doubt the decision, say so in one sentence of that
+     reply. Never escalate the thread again.
    - `triage: <instructions>`: follow the instructions if they stay inside
      the rubric's apply limits. Otherwise, escalate again and explain why.
    - `triage: explain <question>`: a question, not a decision. Reply in the

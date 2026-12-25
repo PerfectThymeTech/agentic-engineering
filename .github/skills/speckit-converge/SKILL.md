@@ -89,19 +89,18 @@ expected outcome. Do not invent a command or waive other checks.
    - Spec or scope: `gates.py set clarify=pending plan=pending tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Plan or loss of an approved list-wide constraint: `gates.py set tasks=pending analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
    - Removed or reworded task (including indented checks): `gates.py set analyze=pending approval=pending approved_by= implement=pending converge=pending awaiting=agent`
-2. **Start each pass, including final.** Run `gates.py converge-limit` first.
+2. **Start each pass, including final.** Converge once: when the ledger says
+   `converge=converged` and `gates.py check --through completion` succeeds,
+   report `Converged` and stop, unless a person explicitly asked for another
+   pass. Fixes made afterwards in review or for CI don't undo it. Otherwise set
+   `converge=in-progress` before checking tasks or applying any repair.
+   Run `gates.py converge-limit` first.
    Exit 1 goes directly to step 5, any other error stops. For open tasks or
    `implement` other than `done`, return to `/speckit-implement`
    under the session limits in step 4; do not compare yet. Otherwise run
    `gates.py set converge=in-progress awaiting=agent`, then `gates.py budget`.
    On non-zero exit pause (step 6). A skipped pass changes neither counter.
    Use `gates.py get converge_passes` plus one as lifetime ordinal `<n>`.
-
-   **For review-driven repairs after convergence**, when the ledger says
-   `converge=converged`, start a fresh convergence pass and set
-   `converge=in-progress` before checking tasks or applying any repair. Never
-   repair first while the ledger still claims convergence is complete and its
-   final proof remains due.
 
    Run core prerequisites and steps 1–3. For each operation below send one
    JSON object on stdin to `python3 .specify/extensions/agentic/scripts/python/convergence.py`
@@ -198,7 +197,8 @@ expected outcome. Do not invent a command or waive other checks.
      repairs and every check `success`, for this feature, the active
      approval, the next pass number, the current spec, plan, tasks and
      constitution digests, every task and every defined FR and SC key, and a
-     `head` in this history whose code is the code checked now. The logger
+     `head` in this history whose code is the code checked now. Afterwards, only
+     the design and the history must still match, not later code. The logger
      then binds the approval, pass and checked code snapshot. Never record
      this for a focused or incomplete pass. Then run
      `gates.py check --through completion`. Missing, stale or

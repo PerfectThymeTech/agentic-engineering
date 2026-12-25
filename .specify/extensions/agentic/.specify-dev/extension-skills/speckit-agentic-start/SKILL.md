@@ -40,9 +40,9 @@ specify → [human] clarify loop → plan → tasks → [human] analyze loop + a
 - One issue, one feature directory (`specs/<NNN>-<slug>/`, where `NNN` is the
   zero-padded issue number), one branch, one pull request. Never touch another
   feature's directory.
-- Humans answer every clarify and analyze question. Never answer your own
-  question, never mark a gate `passed` or `approved` on the human's behalf,
-  and never treat silence as consent.
+- Settle a clarify or analyze choice yourself only where the shared policy's
+  *Agent decisions* allow it. Otherwise never answer your own question. Never
+  record `approved` on the human's behalf or treat silence as consent.
 - The gate ledger `specs/<feature>/gates.md` is the source of truth for
   progress. Update it with
   `python3 .specify/extensions/agentic/scripts/python/gates.py`

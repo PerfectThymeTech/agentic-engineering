@@ -391,12 +391,12 @@ jobs:
       needs_triage: ${{ steps.threads.outputs.needs_triage }}
   lock:
     # Marks the round as running: SDD gates fails while `sdd:review-triage` is
-    # present. Labels added with GITHUB_TOKEN don't trigger workflows, so this
-    # job also runs SDD gates and waits for it before the agent starts. Also
-    # consumes `sdd:re-triage`. Then it writes the round's thread snapshot and
-    # routes the round to a model tier. It runs before gh-aw's activation job,
-    # which needs the tier (the model), and gates it and the agent: they run
-    # only after verifying the opening run and finding a thread that needs action.
+    # present, also in the merge queue. It doesn't dispatch SDD gates, because
+    # the merge box ignores dispatched runs. Also consumes `sdd:re-triage`. Then
+    # it writes the round's thread snapshot and routes the round to a model
+    # tier. It runs before gh-aw's activation job, which needs the tier (the
+    # model), and gates it and the agent: they are skipped only when no thread
+    # needs action any more. Any other problem fails this job.
     needs: [pre_activation]
     # The pre-check's result, and gh-aw's own activation conditions: members
     # only, and in a stack of pull requests only the top one.
@@ -408,7 +408,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      actions: write
+      # Reads the checks' runs and logs.
+      actions: read
       # Reads the shared decision rule from the default branch.
       contents: read
       issues: write
@@ -533,135 +534,13 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               print("evidence=" + json.dumps({"head": head, "branch": branch["ref"], "checks": checks}), file=out)
           PY
-      - name: Add the triage lock label and fail SDD gates for the round
-        id: opening
-        env:
-          EVIDENCE: ${{ steps.checks.outputs.evidence }}
+      - name: Add the triage lock label
         run: |
           set -euo pipefail
-          repo="${GITHUB_REPOSITORY}"
-          gh pr edit "${PR}" --repo "${repo}" --add-label sdd:review-triage >/dev/null
-          gh pr edit "${PR}" --repo "${repo}" --remove-label sdd:re-triage >/dev/null 2>&1 || true
-          python3 -I - <<'PY'
-          import json, os, re, subprocess
-
-          repo, pr = os.environ["GITHUB_REPOSITORY"], int(os.environ["PR"])
-          base = f"repos/{repo}"
-
-          def require(condition):
-              if not condition:
-                  raise ValueError("Unverified opening run")
-
-          def unique(pairs):
-              obj = dict(pairs)
-              require(len(obj) == len(pairs))
-              return obj
-
-          def api(path, *args, payload=None):
-              result = subprocess.run(["gh", "api", f"{base}/{path}", *args], input=payload,
-                                      capture_output=True, encoding="utf-8", check=True, timeout=15)
-              return json.loads(result.stdout, object_pairs_hook=unique)
-
-          def check_target():
-              target = api(f"pulls/{pr}")
-              require(type(target["number"]) is int and target["number"] == pr)
-              require(target["state"] == "open" and target["draft"] is False)
-              head = target["head"]
-              require(head["repo"]["full_name"] == repo and head["ref"] == branch and head["sha"] == sha)
-
-          def check_identity(data, *, receipt=False):
-              require(isinstance(data, dict))
-              for key in ("id", "workflow_run_id"):
-                  if key in data:
-                      require(type(data[key]) is int and data[key] == run_id)
-              expected = {"id": run_id, "path": ".github/workflows/sdd-gates.yml",
-                          "event": "workflow_dispatch", "head_branch": branch, "head_sha": sha}
-              for key, value in expected.items():
-                  if not receipt or key in data:
-                      require(data[key] == value)
-              for key in ("repository", "head_repository"):
-                  if not receipt or key in data:
-                      require(data[key]["full_name"] == repo)
-              require(data.get("url", api_url) == api_url and data.get("run_url", api_url) == api_url)
-              require(data.get("html_url", html_url) == html_url)
-              if "run_attempt" in data:
-                  require(type(data["run_attempt"]) is int and data["run_attempt"] == 1)
-              if "inputs" in data:
-                  require(data["inputs"]["pr"] == str(pr))
-              # Associations can be empty on dispatch. They cannot replace the submitted input.
-              pulls = data.get("pull_requests")
-              if pulls is not None:
-                  require(isinstance(pulls, list))
-                  require(not pulls or any(type(p["number"]) is int and p["number"] == pr for p in pulls))
-
-          def run_link(attempt):
-              if attempt:
-                  return f"[SDD gates run {run_id} · attempt 1]({html_url}/attempts/1)"
-              return f"[SDD gates run {run_id}]({html_url})"
-
-          revision, link = "unknown", ""
-          reason = "Could not confirm the current PR head."
-          try:
-              evidence = json.loads(os.environ["EVIDENCE"], object_pairs_hook=unique)
-              sha, branch = evidence["head"], evidence["branch"]
-              require(pr > 0 and re.fullmatch("[0-9a-f]{40}", sha) and isinstance(branch, str) and branch)
-              revision = sha[:7]
-              check_target()
-
-              # Never repeat an uncertain POST or try to identify it from a list of nearby runs.
-              reason = "No valid dispatch receipt."
-              receipt = api("actions/workflows/sdd-gates.yml/dispatches", "--method", "POST",
-                            "-H", "X-GitHub-Api-Version: 2026-03-10", "--input", "-",
-                            payload=json.dumps({"ref": branch, "inputs": {"pr": str(pr)}}))
-              run_id = receipt["workflow_run_id"]
-              require(type(run_id) is int and run_id > 0)
-              api_url = f"{os.environ['GITHUB_API_URL']}/{base}/actions/runs/{run_id}"
-              html_url = receipt["html_url"]
-              require(receipt["run_url"] == api_url)
-              require(html_url == f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run_id}")
-              check_identity(receipt, receipt=True)
-
-              reason = "Could not verify the dispatched run."
-              path = f"actions/runs/{run_id}"
-              first = api(path)
-              check_identity(first)
-              attempt = first.get("run_attempt")
-              require("run_attempt" not in receipt or attempt == receipt["run_attempt"])
-              link = run_link(attempt)
-              reason = "Completion wait interrupted."
-              subprocess.run(["gh", "run", "watch", str(run_id), "--repo", repo],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=240)
-              reason = "Could not verify the final run or attempt."
-              final = api(path)
-              # An unavailable outcome leaves the original link intact; conflicting identity does not.
-              link = ""
-              check_identity(final)
-              require(not attempt or final.get("run_attempt") == attempt)
-              if first.get("status") == "completed":
-                  require(final["status"] == "completed" and first["conclusion"] == final["conclusion"])
-              link = run_link(final.get("run_attempt"))
-              reason = "Could not reconfirm the current PR head."
-              check_target()
-              reason = "No verified completion."
-              status, conclusion = final["status"], final["conclusion"]
-              if status in ("queued", "in_progress", "waiting", "pending", "requested"):
-                  reason = f"Run still {status}."
-              elif conclusion == "cancelled":
-                  reason = "Run cancelled."
-              require(status == "completed" and conclusion in ("success", "failure"))
-              # A lock can cause a failure, but the conclusion alone doesn't establish its cause.
-              detail = f"Completed: {conclusion}." + (" Cause not established." if conclusion == "failure" else "")
-              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                  print("verified=true", file=out)
-          except (KeyError, TypeError, ValueError, RecursionError, OSError, subprocess.SubprocessError):
-              detail = ("Unresolved. " if link else "") + reason + (
-                  " Agent skipped. Check active runs and current PR checks before requesting a new round with `sdd:re-triage`.")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
-              print(f"{link or '**Unresolved**'}\n\nPR #{pr} · `{revision}` · {detail}", file=out)
-          PY
+          gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --add-label sdd:review-triage >/dev/null
+          gh pr edit "${PR}" --repo "${GITHUB_REPOSITORY}" --remove-label sdd:re-triage >/dev/null 2>&1 || true
       - name: Write the review threads for the agent
         id: snapshot
-        if: steps.opening.outputs.verified == 'true'
         # The GitHub tools return review comments without their authors in public
         # repositories (integrity filtering), so the agent can't tell Copilot from
         # a stranger. This step writes the unresolved threads, and the resolved
@@ -727,7 +606,7 @@ jobs:
           FOOTER = re.compile(r"<!--\s*gh-aw-agentic-workflow:([^>]*?)-->")
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
           # Guard 4 in .github/agents/review-triager.agent.md.
-          ROUND_LIMIT = 1
+          ROUND_LIMIT = 2
           PAGE = "pageInfo { hasNextPage endCursor }"
           permissions = {}
 
@@ -1042,8 +921,8 @@ jobs:
                   n = sum(1 for t in acting if test(t))
                   if n:
                       strong.append(f"{why} ({count(n, 'thread')})")
-              if rounds >= ROUND_LIMIT:
-                  strong.append(f"round limit reached ({count(rounds, 'round')})")
+              if rounds:
+                  strong.append(f"a later round ({count(rounds, 'round')} completed)")
               if len(acting) > CHEAP_MAX_THREADS:
                   strong.append(f"{len(acting)} threads (the cheap tier takes at most {CHEAP_MAX_THREADS})")
               if strong:
@@ -1459,7 +1338,7 @@ jobs:
       # Only to dispatch the triage sweep.
       actions: write
       contents: read
-      issues: write
+      issues: read
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -1467,7 +1346,6 @@ jobs:
       # The commit this round pushed and the head it started from.
       PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}
       EVIDENCE: ${{ needs.lock.outputs.evidence }}
-      SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Check out the requester
@@ -1521,7 +1399,7 @@ How this workflow carries out your decisions:
   contains root IDs still pending outside this round. Do not act on them
   or start another run; the maintainer can add `sdd:re-triage`.
   `completed_rounds` is the guard 4 round count, and `round_limit_reached`
-  says whether it's 1 or more. Handle only threads with
+  says whether it's 2 or more. Handle only threads with
   `needs_action: true`. Carry out the comment with `pending_decision: true`:
   the workflow chose it by the shared decision rule, which links each
   finding to the decision that answers it, not by round times. A decision
@@ -1548,7 +1426,8 @@ How this workflow carries out your decisions:
   `instructions` (follow them within the rubric). Never answer a decision
   with "triage round limit reached" or "resolve manually". Escalate a decided
   thread only when you can't carry the decision out (for example a fix in
-  `.github/workflows/`), and say what blocks it. For threads without a
+  `.github/workflows/`), and say what blocks it. Never escalate a rejected
+  thread: the round fails if you do. For threads without a
   decision, follow up on minor agent findings as the rubric allows and
   escalate the rest, giving the reason "triage round limit reached".
 - A pending comment with `explain_request: true` is a

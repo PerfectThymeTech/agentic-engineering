@@ -2,7 +2,7 @@
 
 This guide describes how a feature moves from an idea to merged code in this
 repository. Agents do the specification, planning, implementation, and
-reviews. People make every decision: they answer the questions, approve the
+reviews. People make the key decisions: they answer the questions, approve the
 plan, and merge. You can do every human step from a laptop, the web, or
 GitHub Mobile.
 
@@ -157,8 +157,25 @@ one question about the structure, the layout, and what a reader should see
 at a glance, even when the issue describes them (it then asks you to confirm
 that reading). Fill in the optional *Expected visuals or UX* field on the
 feature form to give it a starting point. Each question comes
-with a recommended answer. The loop repeats with a fresh scan after every
-round, and ends only when a scan finds nothing left to ask.
+with a recommended answer. After your answers, the loop repeats with a fresh
+scan and ends only when a scan finds nothing left to settle.
+
+### What the agent decides itself
+
+You answer the whole first clarify round. After that, the agent settles new
+clarify questions, and fixes LOW and MEDIUM analyze findings, with its own
+recommendation. It still asks you when:
+
+- the choice would change the agreed scope or outcome, contradict one of your
+  answers, or weaken security or privacy;
+- it has no recommendation it can defend, or you haven't answered yet;
+- the choice is about the structure of visual output;
+- a finding is CRITICAL, HIGH or `SIZE`, or comes back after its fix; or
+- the way forward is to defer a question or accept a risk.
+
+The agent logs each decision in `gates.md`. The approval question lists them
+all with a one-line reason. Approving confirms them. To overturn one, describe
+the change instead, for example `@copilot Q9: use CSV instead`.
 
 ### One decision list for clarify and analyze
 
@@ -312,11 +329,12 @@ the agent compares the issue, authority and approved design with the full
 diff, including uncommitted work. It logs the comparison and why any gates
 reopen. `SDD gates` uses the PR's approval history even in the merge queue.
 The queue checks each member's proof against its own head and validates
-the combined checkout separately. It compares the live queue prefix with
-the event base and the exact file changes, including both names of a move.
-Unrelated entries preserve proof. An overlap, unexplained tree change or
-missing member blocks the check: refresh the branch and its evidence on
-the updated base rather than treating a queue squash as the approved head.
+the combined checkout separately. It repeats the merge of each entry in the
+live queue prefix onto the event base and requires exactly the same files.
+A branch behind its base passes if it merges cleanly, even when both changed
+the same file. A conflict, unexplained tree change or missing member blocks
+the check: refresh the branch and its evidence on the updated base rather
+than treating a queue squash as the approved head.
 An approval predating scope records needs a verified ledger reassessment,
 not edits to an unchanged design. It keeps at least standard evidence.
 If it was reset before reassessment, retain every plausible obligation
@@ -368,7 +386,7 @@ Recommended: Option A: add task T019 to implement the export endpoint in phase 3
 | A | Add task T019 ... | B | Drop FR-007 from scope ... | Short | Your own resolution |
 ```
 
-Your answer is applied where the problem originates: the spec, plan, or
+Each fix is applied where the problem originates: the spec, plan, or
 tasks. Analysis repeats until a fresh pass reports no unresolved findings.
 A citation never proves a fix worked. If a fix fails, the agent asks for
 a different resolution. CRITICAL
@@ -388,7 +406,8 @@ replacement or changed premise the agent retains the history and rechecks
 only affected choices and their dependents. A material spec change goes
 back through clarification before planning.
 
-The loop ends with a separate approval question for the exact clean design.
+The loop ends with a separate approval question for the exact clean design and
+the [agent's decisions](#what-the-agent-decides-itself).
 Answer `@copilot approve` (or choose that prompt's approval option using
 its actual ID) to start implementation, or describe the
 changes you want. On GitHub.com, choose **Claude Opus 5.5** and **High** in the
@@ -462,7 +481,7 @@ the manual instructions. It stops with a 🔔 at the cap, or when a session
 makes no progress. Large features take several sessions this way.
 
 If the sweep sees a recorded pause before Copilot finishes, **SDD
-continuation wait** can check that PR for up to five minutes without
+continuation wait** can check that PR for up to 20 minutes without
 blocking review. It asks the sweep to check again after completion, even
 when project CI has another name or fails. If the wait times out or
 verification fails, check the [recovery steps](setup.md#automatic-continuation)
@@ -501,10 +520,10 @@ now. Recorded check results remain the agent's observations; hosted runs
 aren't re-queried. The logger binds the proof to the active approval, next
 pass number and checked code snapshot. Run
 `gates.py check --through completion` before declaring convergence.
-Every track needs that proof again at merge. A focused pass, an initial
-scope record or a result for older code cannot substitute. Changes outside
-the feature directory require fresh proof; the feature's own documents
-are checked separately to avoid a self-referential ledger commit.
+Every track needs that proof at merge. A focused pass or an initial scope
+record cannot substitute. You converge once: fixes made afterwards in review
+don't invalidate the proof. A changed spec, plan, task list, approval or
+constitution does, and so does a tested commit that left the history.
 
 The report starts with the pass type and reason, compared revisions and
 inputs, what was rechecked or omitted, resolved and open gaps with task IDs,
@@ -555,18 +574,18 @@ findings, queue validation and the human merge decision still apply.
    the ledger, or whose head someone else moved, requests nothing. While a
    Copilot change request is outstanding, it requests only after the head
    provably changed reviewable files since the commit it reviewed; that
-   request doesn't clear the change request. The workflow stops after two
-   automatic reviews since the pull request became ready, the first one
-   included. One 🔔 then asks the maintainers to re-request a review from
-   Copilot or leave the pull request unmerged. Apart from the first one, only
-   the workflow's own requests count. People can always request another
-   review.
+   request doesn't clear the change request. The workflow stops once two
+   Copilot reviews completed since the pull request became ready. People can
+   always request another review.
 3. **Checks.** On a pull request that isn't a draft, `SDD gates` requires
    every gate passed, every task checked, no open questions, every review
    thread resolved, and no triage in progress. A feature pull request also
-   needs a completed Copilot code review of its final material revision;
-   merges of the base branch and the ledger's counters, date and new History
-   lines don't need another one. A Copilot review that requests changes
+   needs a completed Copilot code review that covers its content; merges of
+   the base branch and the ledger's counters, date and new History lines
+   don't need another one. The requirement ends when two reviews completed
+   since the pull request last became ready: the check then lists the files
+   that changed since the last one, and you decide whether to request another.
+   Returning the pull request to draft starts the count again. A Copilot review that requests changes
    blocks until Copilot approves or a person dismisses it; a later review that
    only reports an error doesn't count, and doesn't remove earlier coverage.
    `CI` runs the harness tests and your
@@ -604,7 +623,7 @@ rubric in [`.github/agents/review-triager.agent.md`](../.github/agents/review-tr
 | --- | --- | --- |
 | ✅ **Apply** | The comment names a concrete defect, and the fix stays inside the approved spec, plan, and constitution | Triage commits the fix to the PR branch, replies with the commit, and resolves the thread |
 | ❎ **Reject** | Agent reviewers only. The comment is outdated, misreads the code, contradicts the references, or is a style preference | Triage replies with evidence (file and line) and resolves the thread |
-| 📌 **Follow up** | After triage's one batch of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
+| 📌 **Follow up** | After triage's two batches of fixes, an agent reviewer's finding is minor: no wrong result (including a wrong merge or review decision), security hole, or broken main flow. If triage isn't sure, it escalates | Reply with a short reason, thread resolved; the round summary lists what remains |
 | 🙋 **Escalate** | Accepting would change requirements, scope, plan decisions, the constitution, or security posture; the comment is ambiguous; or a person wrote it and triage disagrees | The thread stays open with options and a recommendation; the PR gets `sdd:needs-input` |
 
 The references are the constitution plus the feature's spec, plan, and
@@ -653,7 +672,9 @@ triage: <instructions>
 triage: explain <question>
 ```
 
-Triage carries out your decision when it can verify the result. Resolving
+Triage carries out your decision when it can verify the result. A
+`triage: reject` is final: triage may state a doubt in its reply, but it
+resolves the thread. Resolving
 the conversation yourself does not supply a decision or proof of a fix.
 
 `triage: explain <question>` isn't a decision: it asks for more detail first.
@@ -755,23 +776,20 @@ findings. The run summary names pending overflow. Add `sdd:re-triage` to
 process the next batch; the limit never starts another round by itself.
 
 **Loop guards.** Triage never submits reviews. While a round runs, the
-workflow holds the `sdd:review-triage` label as a lock and waits for the
-specific `SDD gates` run it dispatched. A failure can be due to the lock;
-the result alone doesn't establish the cause. If triage can't verify the
-run and its completion on the current head, it skips the agent. Look for
-**Unresolved** in the run summary and check active runs and current PR
-checks before adding `sdd:re-triage`. Cleanup removes the lock even when
-the round fails. Rounds for the same PR queue instead of overlapping. Replies, labels,
+workflow holds the `sdd:review-triage` label as a lock, and `SDD gates`
+fails while it's set. A round that can't start its agent although a thread
+needs action fails. Cleanup removes the lock even then. Rounds for the same
+PR queue instead of overlapping. Replies, labels,
 and reviews made with `GITHUB_TOKEN` don't trigger workflows, so triage's own
 output never starts another round, and the pre-check skips the agent when
-nothing needs action. After one round per PR, triage makes no more fixes on its
+nothing needs action. After two rounds per PR, triage makes no more fixes on its
 own. It records minor agent findings as follow-ups and escalates other threads
 nobody has decided yet. Your decisions still get
 carried out in full: `triage: apply` (it verifies and pushes the fix, or
 resolves the thread with evidence of an existing fix), `triage: reject`, and
-`triage: <instructions>`. It escalates a decided thread again only when it
-can't carry the decision out (for example a fix in `.github/workflows/`), and
-says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
+`triage: <instructions>`. A rejection is final. Triage escalates any other
+decided thread again only when it can't carry the decision out (for example a
+fix in `.github/workflows/`), and says why. It also answers `triage: explain` questions. Add `sdd:re-triage` to
 run another round by hand.
 
 An eligible inline `triage:` reply starts a triage run. A reply in a thread also submits
@@ -927,8 +945,8 @@ Rerun the failed jobs once. If the same build or test step fails again,
 comment `@copilot repair CI` with links to the failed jobs. The implementing
 agent reproduces the failure, adds a regression test and fixes the root
 cause without weakening checks. If the approved design must change, it stops
-for the affected human gates. The new head then needs fresh CI, and a new
-Copilot review if reviewable files changed.
+for the affected human gates. The new head then needs fresh CI, but no new
+converge pass.
 
 ## 9. Merge
 
@@ -1002,8 +1020,8 @@ a new issue and a new feature directory.
 ## The gate ledger
 
 `specs/<feature>/gates.md` is the single source of truth for progress. Its
-front matter records each gate. A human answer moves a gate forward; agents
-update the ledger with `gates.py` and never on the human's behalf.
+front matter records each gate, and its history lists agent decisions. Agents
+update the ledger with `gates.py` and never approve on the human's behalf.
 
 | Key | Values | Set by |
 | --- | --- | --- |
@@ -1035,60 +1053,6 @@ Idea assessments have their own ledger with `kind: assess`
 | `/speckit-github-taskstoissues` | Convert existing tasks to GitHub issues separately from `SIZE` analysis |
 | `/speckit-constitution` | Amend the constitution (in its own PR with the `constitution` label) |
 | `/speckit-assess-intake`, `/speckit-assess-research`, `/speckit-assess-define`, `/speckit-assess-shape`, `/speckit-assess-decide` | The individual assessment stages from Spec Kit's `assess` extension; `/speckit-agentic-assess` runs them for you |
-
-### Report delivery time and waits
-
-To trace one SDD change, run this from the root of a trusted checkout with
-Python 3.10+ and the GitHub CLI (`gh`) already authenticated to GitHub.com.
-Replace the repository, issue and PR numbers with yours:
-
-```sh
-python3 -m tooling.repo.sdlc_duration --repo PerfectThymeTech/agentic-engineering --issue 192 --pr 195
-```
-
-The command prints Markdown to stdout. It uses your existing read access,
-doesn't change GitHub or SDD files, and doesn't print conversations or logs.
-The PR must close the issue and own its feature directory. If the link or
-PR revision can't be verified, you'll see a gap instead of a combined history.
-
-Read **Delivery** first: issue creation to actual merge, including pauses,
-nights and weekends. The remaining tables show stages, CI attempts and agent
-sessions in UTC. Use the event IDs, fields and revisions in **Evidence** to
-check each interval. **Overlap** marks concurrent intervals across tables.
-Don't add the rows: they measure elapsed time, not effort or savings.
-
-| Row | Start → end |
-| --- | --- |
-| Specification | Issue creation → first push publishing the feature's spec |
-| Clarify, analyze, approval | Published request or matching notice → last required human reply for that round. Approval is a separate decision. |
-| Implementation | First published `implement: in-progress` → final successful convergence with implementation done and all tasks checked. Includes pauses and reopened work. |
-| Review, triage | Request → matching submission, then submission → last required trusted triage outcome for that round |
-| Ready to merge | Start of the final period when all required checks and review conditions stayed satisfied through successful queue entry or direct merge → actual merge |
-| CI queue, execution | Each linked job's creation → start, then start → completion. Retries have separate rows. Queue time alone doesn't explain the delay. |
-| Agent session | Session creation → completion for a repository task directly linked to the PR. A branch name or nearby commit isn't evidence of a session. |
-
-**Worked example** (synthetic, same day UTC). An issue opens at 09:00 and
-merges at 12:00: **3 hours**. The spec appears at 09:12 (12 min). A request
-at 09:12 needs both the 09:13 and 09:16 replies (4 min). A second round
-runs 09:17–09:24 (7 min). Approval requested at 09:25 arrives at 09:30;
-implementation runs 09:40–10:30 (50 min). Reviews at 10:30–10:32 and
-10:40–10:42 have separate triage rounds ending at 10:35 and 10:46.
-Readiness is restored at 11:35 and holds through queue entry at 11:50.
-The 25 min to merge already include 10 min in the merge queue.
-
-During implementation, job `101` waits 10:00–10:08 (8 min) and runs
-10:08–10:10 (2 min). Its retry starts immediately at 10:11 and ends at
-10:14. A parallel job runs 10:08–10:09 and an agent session spans
-10:05–10:12 (7 min). Delivery is still **3 hours**.
-
-Only equal observed timestamps give `0 s`. A missing endpoint (no merge,
-final reply or job finish) is `incomplete`. An absent or unreadable source
-is `unavailable`: push events can expire, historical rules may be missing,
-and Actions or Agent tasks read access may be restricted. Today's green
-checks can't establish past readiness. Conflicting events or uncertain
-attribution are `ambiguous`. Exit `0` includes partial reports; `1` means
-the client or a target couldn't be read, and `2` means invalid arguments.
-To replay the examples offline, see the [verification steps](../specs/192-report-sdlc-duration/quickstart.md).
 
 ## Working in parallel
 

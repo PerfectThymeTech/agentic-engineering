@@ -15,7 +15,7 @@ metadata:
 
 The core analyze command produces a read-only report. In this repository,
 analyze runs as an **interactive remediation loop**: account for every finding,
-apply the human-directed remediation where the problem originates, and
+apply its remediation where the problem originates, and
 repeat until a fresh pass finds no unresolved findings. Where these
 rules differ from the core procedure at the end of this command, these rules
 take precedence:
@@ -26,13 +26,16 @@ take precedence:
   are for display only, never limits on detection, coverage or answers.
 - **Each pass is read-only.** The analysis itself (the core procedure) never
   edits files. Edits happen only between passes, and only to apply a
-  remediation the human chose. That answer is the explicit approval the core
-  procedure requires.
+  remediation the human chose or one of the shared policy's *Agent decisions*.
+  Both count as the explicit approval the core procedure requires.
+- **Every pass is complete.** Check all requirements, edge cases, the plan and
+  all tasks, not only what changed since the last pass. Report every finding at
+  once. Never stop at the first few.
 - **Every severity is in scope.** CRITICAL and HIGH findings must be fixed.
-  MEDIUM and LOW findings are fixed, or the human accepts them as a known risk
-  with a reason. The advisory `SIZE` uses the delivery choices below instead.
-  Constitution conflicts are always CRITICAL and can't be
-  accepted here; changing the constitution needs its own pull request.
+  You fix MEDIUM and LOW findings yourself where the shared policy allows it.
+  Only the human accepts one as a known risk, with a reason. The advisory
+  `SIZE` uses the delivery choices below instead. Constitution conflicts are
+  always CRITICAL and can't be accepted here; changing the constitution needs its own pull request.
 - **Core steps 7 and 8 are replaced.** Instead of offering a remediation plan,
   run the question loop below.
 - **Preconditions.** The ledger must show `clarify=passed`, `plan=done`, and
@@ -96,8 +99,8 @@ take precedence:
      justified `evidence.omitted` items are not findings. For repairs verify
      the first failing test, linked fix and planned matching ledger results.
      The observed results are not yet due before implementation. Never
-     require a research file to store them. Resolve gaps through this human
-     loop before requesting separate approval.
+     require a research file to store them. Resolve gaps through this loop
+     before requesting separate approval.
    - **Establish the evidence.** Read the constitution, feature design,
      relevant project instructions and the `Project checks` job in
      `.github/workflows/ci.yml` or its equivalent. Trace relevant local
@@ -216,7 +219,8 @@ take precedence:
    retain its disposition and citation separately from technical decisions.
 
 3. **Ask about each remaining finding.** If a verified decision directs a
-   fix, apply it in step 4 and rescan before asking; citation is not a fix.
+   fix, or the shared policy lets you decide one, apply it in step 4 and
+   rescan before asking; citation is not a fix.
    Only a fresh clean pass with no unresolved findings goes to step 6.
    Otherwise show one list per the shared policy, highest severity first.
    Ask once per unresolved choice with all covered IDs and links.
@@ -327,10 +331,14 @@ take precedence:
    On resumption with an existing approval prompt, skip
    publication and validate the prompt and reply below. For a new prompt,
    only when a fresh pass reports no unresolved findings, count the
-   unchecked items in every file under `<FEATURE_DIR>/checklists/`. Then ask:
+   unchecked items in every file under `<FEATURE_DIR>/checklists/` and
+   collect the agent decisions that have not been superseded. Then ask:
 
    ```markdown
    **Question:** Do you approve the spec, plan, and tasks for implementation?
+   <If there are current agent decisions: "Approving also confirms these agent
+   decisions: Q9: <choice> (<one-line reason>); Q12: ...". List all of them
+   in this paragraph, because the pull request shows only this field.>
 
    Why it matters: implementation starts automatically once you approve.
    <If any checklist has unchecked items: "Checklists with unchecked items:
@@ -340,7 +348,7 @@ take precedence:
    | Option | Description |
    | --- | --- |
    | A | Approve: start implementation |
-   | B | Request changes (describe them) |
+   | B | Request changes (describe them, or name an agent decision to overturn) |
    ```
 
    In both modes publish only `## Qn: Implementation approval` with a fresh
@@ -362,11 +370,22 @@ take precedence:
    `gates.py set approval=approved approved_by=<login> awaiting=agent` (the
    login without `@`) and `gates.py log "approved for implementation by @<login>"`.
    Use the login of the person who answered. Treat requested changes as
-   remediation answers: set `analyze=in-progress` and go back to step 4.
+   remediation answers only when they are attributable to a person and refer
+   to the current approval prompt. If the person names a listed agent decision,
+   obtain an unambiguous replacement. Before remediation, record the human
+   replacement under the same Q ID via `gates.py log`, with the author's login,
+   the direct human reply link and the prompted design revision. Retain the
+   original agent entry for audit and mark it superseded in the new entry.
+   Use the replacement, not the superseded choice, in the affected artifacts
+   and in later passes.
 
-7. **Report.** Show the final pass's report, the number of passes, the risks
-   that were accepted, and the next step: `/speckit-implement`, or
-   `/speckit-agentic-start` to continue automatically.
+   For a valid request for changes, mark the old approval prompt superseded,
+   set `analyze=in-progress approval=pending approved_by= awaiting=agent`,
+   and go back to step 4.
+
+7. **Report.** Show the final pass's report, the number of passes, the agent
+   decisions, the risks that were accepted, and the next step:
+   `/speckit-implement`, or `/speckit-agentic-start` to continue automatically.
 
 ---
 

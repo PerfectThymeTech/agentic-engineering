@@ -169,6 +169,9 @@ def check_inline_outputs(guards: list[dict], items: list[dict], *, url: str = ""
             if closures or not body.startswith(f"💬 **Explained** ([question]({guard['source']})):"):
                 raise ValueError(f"{key} needs an answer linked to the question, not a resolution.")
         elif action == "reject":
+            if body.startswith("🙋 **Escalated:**"):
+                raise ValueError(f"{key} was rejected by a person, which is final: reply `Not applied: <reason>` and "
+                                 "resolve the thread. Never escalate it again.")
             check_completion(key, action, guard["head"], answer, pushes, closures, guard["resolved"])
         elif body.startswith("🙋 **Escalated:**"):
             if closures:

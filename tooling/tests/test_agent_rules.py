@@ -163,7 +163,7 @@ class AgentRulesTest(unittest.TestCase):
         self.assertNotIn(title, part("idea-assessor"))
         for requirement in ("@copilot repair CI", "current head", "latest attempt", "approval: approved",
                             "untrusted", "root cause", "regression test", "never weaken",
-                            "human gates", "/speckit-converge", "Never mark ready"):
+                            "human gates", "don't run `/speckit-converge` again", "Never mark ready"):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, repair)
 

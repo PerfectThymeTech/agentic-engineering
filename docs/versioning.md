@@ -88,9 +88,9 @@ Upgrading across several releases? Follow every section from your version on.
 ### 1.6.0 to the next release
 
 - **Ready SDD feature pull requests now need a covering Copilot review.**
-  `SDD gates` fails until a completed Copilot code review covers the final
-  material revision. Merges of the base branch and ledger bookkeeping don't
-  need another review. Turn on Copilot code review before upgrading, or see
+  `SDD gates` fails until a completed Copilot code review covers the content,
+  or two reviews completed since the pull request became ready. Merges of the
+  base branch and ledger bookkeeping don't need another review. Turn on Copilot code review before upgrading, or see
   [what to do without it](setup.md#copilot-review-only-at-checkpoints). Drafts,
   assessments and `sdd:exempt` pull requests are unaffected.
 - **Upgrade these together:** `sdd-gates.yml`, `sdd-triage-sweep.yml`,
@@ -101,7 +101,7 @@ Upgrading across several releases? Follow every section from your version on.
 - **Copilot no longer reviews every push.** The checked-in ruleset turns
   *Review new pushes* off, so the next `setup-repo.sh` run does too. To keep
   it on, see [the setup guide](setup.md#copilot-review-only-at-checkpoints).
-- **Review triage fixes one batch on its own**, down from three rounds. After
+- **Review triage fixes two batches on its own**, down from three rounds. After
   that, it lists minor findings from agent reviewers as follow-ups, escalates
   other threads nobody has decided, and carries out your decisions.
 - **The triage sweep does less.** It no longer runs on a schedule, recovers
@@ -116,6 +116,11 @@ Upgrading across several releases? Follow every section from your version on.
     and the `sdd-ci-recovery` environment with its secrets.
   - Delete the labels `sdd:hold-ready`, `sdd:ready-tracked` and
     `sdd:ci-tracked`. Nothing reads them anymore.
+- **Convergence is checked once.** Fixes made in review no longer need another
+  converge pass. Sync the Spec Kit files with the rest of this release.
+- **Agents settle smaller clarify and analyze follow-ups themselves.** Bring
+  principle II of constitution 3.0.1 into your own constitution before the new
+  commands. See [what the agent decides itself](process.md#what-the-agent-decides-itself).
 - **Decide each escalation in its own thread.** The **Review decisions**
   comment and its coded bulk replies are gone, and a PR comment no longer
   starts the sweep. On pull requests that are still open, decide again in

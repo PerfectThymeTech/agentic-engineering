@@ -18,8 +18,9 @@ Rules:
     resolved and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
   * Ready feature pull requests need a completed Copilot code review that
-    covers their final material revision (code_review.py). In the merge queue
-    this is the pull request's own head, not the queue's commit.
+    covers their content, until two reviews completed since they last became
+    ready (code_review.py). In the merge queue this is the pull request's own
+    head, not the queue's commit.
   * An idea assessment pull request owns exactly one directory under
     .specify/assessments/ and contains evidence only: no feature specs and no
     behavior changes. An existing assessment can only be continued by a PR
@@ -31,9 +32,10 @@ Environment: BASE_SHA, HEAD_SHA, IS_DRAFT ("true"/"false"), EXEMPT
 TRIAGE_RUNNING ("true"/"false"), optional CHANGED_FILES (legacy path list).
 Merge groups also require QUEUE_ENTRIES, QUEUE_BASE_REF, QUEUE_PR and
 APPROVAL_HISTORY (the pull request's own head, set only in the merge queue)
-from the live queue and event. COPILOT_REVIEWS (a JSON Lines file with all
-reviews of the pull request) and BASE_REF (its base branch), optional
-GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+from the live queue and event. COPILOT_REVIEWS and PR_EVENTS (JSON Lines
+files with all reviews and events of the pull request) and BASE_REF (its base
+branch), optional RESOLVED_THREADS (the escalated threads that are resolved on
+GitHub), GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
 """
 
 from __future__ import annotations
@@ -104,14 +106,6 @@ def listed_files(path: str) -> list[str]:
     return [line.strip() for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def _changes(base: str, head: str) -> dict[str, str]:
-    # Compare both modes and blob IDs. No rename detection: a move touches both paths.
-    raw = subprocess.check_output(["git", "diff", "--raw", "-z", "--no-renames", "--no-abbrev",
-                                   "--no-ext-diff", base, head, "--"]).decode("utf-8")
-    fields = raw.split("\0")[:-1]
-    return dict(zip(fields[1::2], fields[::2], strict=True))
-
-
 def queue_members(entries: list, base: str, group: str, branch: str, number: int,
                   head: str) -> dict[str, list[str]]:
     """Bind the checked tree to the live queue prefix ending at this PR."""
@@ -125,29 +119,32 @@ def queue_members(entries: list, base: str, group: str, branch: str, number: int
         raise ValueError("unverified merge-group base, revision or checkout")
     members = {}
     numbers = set()
-    combined = {}
+    tree = base
     for position, entry in enumerate(entries, 1):
         pr = entry["pullRequest"]
         revision, owner = pr["headRefOid"], pr["number"]
-        if (entry["position"] != position or pr["baseRefName"] != branch or pr["baseRefOid"] != base
-                or not sha(revision) or revision in members or type(owner) is not int or owner in numbers):
+        if (entry["position"] != position or pr["baseRefName"] != branch or not sha(revision)
+                or revision in members or type(owner) is not int or owner in numbers):
             raise ValueError("ambiguous queue membership")
         numbers.add(owner)
         fork = (_git("merge-base", "--all", base, revision) or "").strip()
         if not sha(fork):
             raise ValueError("missing or ambiguous merge base")
-        changes = _changes(fork, revision)
-        if changes.keys() & combined.keys():
-            raise ValueError("queue changes overlap; refresh affected proof on the updated base")
-        combined.update(changes)
-        members[revision] = list(changes)
+        # Repeat the queue's own merge. GitHub reports a stale base for a PR behind its branch,
+        # and a file changed on both sides matches neither side.
+        tree = (_git("merge-tree", "--write-tree", f"--merge-base={fork}", tree, revision) or "").strip()
+        if not sha(tree):
+            raise ValueError("queue member doesn't merge cleanly")
+        # No rename detection: a move touches both paths.
+        members[revision] = subprocess.check_output(
+            ["git", "diff", "--name-only", "-z", "--no-renames", fork, revision, "--"]).decode("utf-8").split("\0")[:-1]
         if owner == number:
             if revision != head or entry["headCommit"]["oid"] != group:
                 raise ValueError("stale queue entry or PR head")
             break
     else:
         raise ValueError("missing queue entry")
-    if combined != _changes(base, group):
+    if _git("rev-parse", f"{group}^{{tree}}") != tree + "\n":
         raise ValueError("combined tree does not match the verified member changes")
     return members
 
@@ -315,7 +312,9 @@ def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     return "|".join(parts)
 
 
-def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool) -> list[str]:
+def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool,
+                    resolved: int = 0) -> list[str]:
+    """`resolved` of the `escalated` threads are resolved on GitHub without a decision."""
     if draft:
         return []
     problems = []
@@ -329,32 +328,46 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
         parts = []
         if escalated:
             parts.append(f"{escalated} escalated to a human: reply in the thread with "
-                         "`triage: apply` or `triage: reject <reason>`")
+                         "`triage: apply` or `triage: reject <reason>`"
+                         + (f". {resolved} of them already resolved on GitHub, but without a decision: "
+                            "open the resolved conversation and reply there" if resolved else ""))
         if waiting:
             parts.append(f"{waiting} waiting for triage: the SDD review triage handles them, or add `sdd:re-triage`")
-        problems.append(f"{unresolved} unresolved review thread(s) ({'; '.join(parts)}).")
+        problems.append(f"{unresolved} review thread(s) still open or undecided ({'; '.join(parts)}).")
     return problems
 
 
-REVIEWS_NOT_LOADED = ("Copilot code review required: this branch's workflow didn't load the pull request's reviews. "
-                      "Update the branch from the default branch.")
+REVIEWS_NOT_LOADED = ("Copilot code review required: this branch's workflow didn't load the pull request's reviews and "
+                      "events. Update the branch from the default branch.")
 
 
-def review_required(reviews_file: str, base_branch: str, head: str) -> str:
-    """Why the head still needs a Copilot code review, or an empty string."""
+def _json_lines(path: str) -> list[dict]:
+    rows = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines()]
+    if not all(isinstance(row, dict) for row in rows):
+        raise ValueError("not a list of objects")
+    return rows
+
+
+def review_required(reviews_file: str, events_file: str, base_branch: str, head: str) -> tuple[bool, str]:
+    """Whether the head still needs a Copilot code review, and what to tell people about it."""
     import code_review  # here: only the merge gate needs it
 
     try:
-        reviews = [json.loads(line) for line in Path(reviews_file).read_text(encoding="utf-8").splitlines()]
+        if not base_branch:
+            return True, REVIEWS_NOT_LOADED
+        reviews = _json_lines(reviews_file)
+        result = code_review.coverage(reviews, code_review.base_ref(base_branch), head)
+        if result.covered:
+            return False, ""
+        if not code_review.changes_requested(reviews) and code_review.requirement_ended(
+                reviews, _json_lines(events_file)):
+            return False, (f"No further Copilot code review is required: {code_review.LIMIT} completed since the pull "
+                           f"request became ready. Before merging, check what no review saw: {result.reason}. "
+                           "To have it reviewed, re-request a review from Copilot.")
     except (OSError, ValueError):
-        return REVIEWS_NOT_LOADED
-    if not base_branch or not all(isinstance(review, dict) for review in reviews):
-        return REVIEWS_NOT_LOADED
-    result = code_review.coverage(reviews, code_review.base_ref(base_branch), head)
-    if result.covered:
-        return ""
-    return (f"Copilot code review required: {result.reason}. Re-request a review from Copilot unless one is already "
-            "running; this check refreshes when it finishes.")
+        return True, REVIEWS_NOT_LOADED
+    return True, (f"Copilot code review required: {result.reason}. Re-request a review from Copilot unless one is "
+                  "already running; this check refreshes when it finishes.")
 
 
 def evaluate(paths: list[str], draft: bool, exempt: bool,
@@ -362,7 +375,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              existed_before: Optional[Callable[[str], bool]] = None,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
              references: Optional[set[int]] = None, approval_history: str = "HEAD", queue_head: str = "",
-             uncovered: Callable[[], str] = lambda: REVIEWS_NOT_LOADED) -> dict:
+             review: Callable[[], tuple[bool, str]] = lambda: (True, REVIEWS_NOT_LOADED),
+             resolved: int = 0) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -377,7 +391,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         result["ok"] = False
         result["messages"].append(message)
 
-    for problem in review_problems(draft, unresolved, escalated, triage_running):
+    for problem in review_problems(draft, unresolved, escalated, triage_running, resolved):
         fail(problem)
 
     if exempt:
@@ -412,8 +426,11 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         if len(dirs) > 1:
             fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ".")
         ledgers, kind, allowed = dirs, "feature", closes
-        if not draft and (problem := uncovered()):
-            fail(problem)
+        required, message = (False, "") if draft else review()
+        if required:
+            fail(message)
+        elif message:
+            result["messages"].append(message)
 
     require = "any" if draft else "merge"
     for d in ledgers:
@@ -510,8 +527,10 @@ def main() -> int:
                       triage_running=os.environ.get("TRIAGE_RUNNING", "false").lower() == "true",
                       references=referenced_issues(os.environ.get("PR_BODY", "")),
                       approval_history=history, queue_head=queue_head,
-                      uncovered=lambda: review_required(os.environ.get("COPILOT_REVIEWS", ""),
-                                                        os.environ.get("BASE_REF", ""), own_head or head))
+                      review=lambda: review_required(os.environ.get("COPILOT_REVIEWS", ""),
+                                                     os.environ.get("PR_EVENTS", ""),
+                                                     os.environ.get("BASE_REF", ""), own_head or head),
+                      resolved=int(os.environ.get("RESOLVED_THREADS") or 0))
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:

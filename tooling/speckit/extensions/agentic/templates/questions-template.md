@@ -41,9 +41,10 @@ technical rule that determines the answer without judgment. Even in other
 project documents, verify human approval of the exact rule as binding for
 the matching scope and revision, not just approval of the document.
 Recheck premises and consequences against the current artifacts. If sources
-disagree, recency does not decide. Show the discrepancy and ask. Escalate
-missing or stale evidence, novel or high-impact choices, unresolved intent,
-acceptance criteria, trade-offs, exceptions and constitutional conflicts.
+disagree, recency does not decide. Show the discrepancy and ask. Never reuse
+an answer when evidence is missing or stale, or for novel or high-impact
+choices, unresolved intent, acceptance criteria, trade-offs, exceptions and
+constitutional conflicts.
 
 Read questions.md (including answered or superseded rounds), linked spec
 clarifications and ledger history. Follow versioned references back to
@@ -53,6 +54,35 @@ by meaning, not wording, Q number or pass-local finding label: one answer
 must fully resolve every covered obligation. Keep the ID when reopened;
 allocate new IDs above the historical maximum. Disambiguate legacy numbers
 by revision and scope or ask. Never infer a replacement from a later reply.
+
+### Agent decisions
+
+Settle a ready choice with your own recommendation instead of asking when it is:
+
+- a clarify question, once a person has answered or deferred every question
+  of the first round (`clarify_rounds` is 1 or more and no first-round
+  question is still open), or
+- an analyze choice that covers only LOW or MEDIUM findings, except `SIZE`.
+
+Still ask, in any round, when:
+
+- the choice would change the agreed scope or outcome, contradict a human
+  answer, or weaken security or privacy;
+- you have no recommendation you can defend, or it is to defer the question
+  or accept a risk;
+- a person was already asked and hasn't answered;
+- it is the visual question or sets a `Visual decision` or `Diagram decision`
+  line; or
+- a finding comes back after its fix, including a fix you chose.
+
+Apply the choice, run
+`gates.py log "agent decision Q9 (F3, LOW): <choice> — <one-line reason>"` and
+rescan. A choice that changes the spec also gets a session bullet under
+`## Clarifications` that ends with `(agent decision Q9)`. The Q ID stays
+reserved. An agent decision is never human evidence: keep it out of
+`previous`, `evidence` and `prerequisites`, and name it in the `premises` of
+any choice that builds on it. The approval question lists every agent decision.
+If a person overturns one, their answer replaces it.
 
 ### Reconciliation protocol
 

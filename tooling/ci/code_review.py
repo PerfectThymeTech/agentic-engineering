@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Whether a completed Copilot code review covers a pull request's head, and one budgeted request when none does.
+"""Whether a pull request's head still needs a Copilot code review, and one request when it does.
 
     code_review.py request --number <PR> [--before <SHA> --after <SHA>]
 
@@ -8,14 +8,16 @@ equals the clean merge of the reviewed commit and the merge base, except for
 bookkeeping in the pull request's own feature ledger. Anything that can't be
 read or compared means that a review is required.
 
-`request` asks Copilot for at most one review with the workflow token, and at
-most LIMIT times since the pull request last became ready. After that, it tells
-the maintainers once and leaves the decision to them. While Copilot's change
-request is outstanding, it requests only after the head provably repaired
-something since the reviewed commit. An automatic review that failed with an
-error isn't requested again for the same head. It needs GH_TOKEN, GITHUB_REPOSITORY and
-the full Git history with file contents. A person's own request is never
-counted or blocked.
+The requirement ends once LIMIT reviews completed since the pull request last
+became ready: later changes are then for the person who merges, who can always
+request another review.
+
+`request` asks Copilot for at most one review with the workflow token, and for
+none once the requirement ended. While Copilot's change request is outstanding,
+it requests only after the head provably repaired something since the reviewed
+commit. An automatic review that failed with an error isn't requested again for
+the same head. It needs GH_TOKEN, GITHUB_REPOSITORY and the full Git history
+with file contents.
 """
 
 from __future__ import annotations
@@ -49,9 +51,8 @@ FRONT_MATTER = re.compile(r"---\n(.*?)\n---\n(.*)", re.DOTALL)
 HISTORY_ENTRY = re.compile(r"- \d{4}-\d{2}-\d{2} — (.+)")
 CHANGES_REQUESTED = ("a Copilot review requests changes; it blocks until Copilot approves or a person dismisses "
                      "it")
-SHOWN_PATHS = 3
+SHOWN_PATHS = 10
 LIMIT = 2
-BUDGET_NOTICE = "code-review-budget"
 REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
 # The REST API can't request a review from a bot.
 REQUEST = """mutation($pullRequest: ID!, $bots: [ID!]!) {
@@ -120,13 +121,20 @@ def _copilot(review: dict) -> bool:
             and bool(review.get("submitted_at")))
 
 
-def completed_review(reviews: list[dict]) -> dict | None:
-    """The latest review that Copilot completed and nobody dismissed."""
-    completed = [r for r in reviews
-                 if _copilot(r) and r.get("state") in ("COMMENTED", "APPROVED")
-                 and not REVIEW_ERROR.search(r.get("body") or "")
-                 and SHA.fullmatch(r.get("commit_id") or "")]
-    return max(completed, key=lambda r: r["submitted_at"], default=None)
+def completed_reviews(reviews: list[dict]) -> list[dict]:
+    """The reviews that Copilot completed and nobody dismissed, oldest first."""
+    return sorted((r for r in reviews
+                   if _copilot(r) and r.get("state") in ("COMMENTED", "APPROVED")
+                   and not REVIEW_ERROR.search(r.get("body") or "")
+                   and SHA.fullmatch(r.get("commit_id") or "")), key=lambda r: r["submitted_at"])
+
+
+def requirement_ended(reviews: list[dict], events: list[dict]) -> bool:
+    """Whether LIMIT reviews completed since the pull request last became ready. Reviews from before its latest
+    return to draft never count. One that opened as ready has neither event, so all its reviews count; an empty
+    history is no evidence, so the requirement stays."""
+    since = max(notify.ready_since({}, events), notify.latest(events, lambda e: e.get("event") == "convert_to_draft"))
+    return bool(events) and sum(r["submitted_at"] >= since for r in completed_reviews(reviews)) >= LIMIT
 
 
 def change_request(reviews: list[dict]) -> dict | None:
@@ -199,7 +207,7 @@ def _material_changes(reviewed: str, base: str, head: str) -> list[str]:
 
 def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
     """Whether the latest completed review covers `head`; `base` is the fetched tip of the base branch."""
-    review = completed_review(reviews)
+    review = next(reversed(completed_reviews(reviews)), None)
     if changes_requested(reviews):
         return Coverage(review["commit_id"] if review else "", CHANGES_REQUESTED)
     if review is None:
@@ -221,32 +229,6 @@ def coverage(reviews: list[dict], base: str, head: str) -> Coverage:
 def base_ref(branch: str) -> str:
     """The fetched tip of the pull request's base branch."""
     return f"refs/remotes/origin/{branch}"
-
-
-def automatic_requests(pr: dict, timeline: list[dict]) -> int:
-    """Automatic Copilot requests since the pull request last became ready: the workflow token's, and the
-    readiness request, which GitHub credits to a person. That one exists only the first time a pull request
-    becomes ready, so after a return to draft a person's request is that person's own."""
-    since = notify.ready_since(pr, timeline)
-    requesters = [(e.get("actor") or {}).get("login") for e in sorted(timeline, key=lambda e: e.get("created_at") or "")
-                  if e.get("event") == "review_requested" and (e.get("created_at") or "") >= since
-                  and (e.get("requested_reviewer") or {}).get("login") in sweep.COPILOT_REVIEWERS]
-    credited_to_person = (requesters[:1] not in ([], [notify.NOTIFIER])
-                          and not any(e.get("event") == "convert_to_draft" for e in timeline))
-    return requesters.count(notify.NOTIFIER) + credited_to_person
-
-
-def exhausted(api: GitHub, pr: dict, timeline: list[dict]) -> bool:
-    """Whether no automatic request is left. If so, tell the maintainers once per ready cycle."""
-    if automatic_requests(pr, timeline) < LIMIT:
-        return False
-    if not notify.earlier(timeline, BUDGET_NOTICE, notify.ready_since(pr, timeline)):
-        people = notify.mention_line(notify.load_maintainers()) or "Maintainers"
-        body = (f"🔔 {people}: Two automatic Copilot reviews ran since this pull request became ready, and the "
-                "current head still needs one. Decide: re-request a review from Copilot, or leave the pull request "
-                f"unmerged.\n\n{notify.marker(BUDGET_NOTICE)}")
-        api.request(["--method", "POST", f"repos/{api.repo}/issues/{pr['number']}/comments", "-f", f"body={body}"])
-    return True
 
 
 def pending(pr: dict, timeline: list[dict]) -> bool:
@@ -276,8 +258,8 @@ def repaired(reviewed: str | None, base: str, head: str) -> bool:
 
 
 def attempted(reviews: list[dict], timeline: list[dict], head: str) -> bool:
-    """Whether an automatic request already led to a failed review of `head`. A repeated delivery would only spend
-    the budget; a person can still request another review."""
+    """Whether an automatic request already led to a failed review of `head`. A repeated delivery would only repeat
+    it; a person can still request another review."""
     requests = sorted((e.get("created_at") or "", (e.get("actor") or {}).get("login") or "") for e in timeline
                       if e.get("event") == "review_requested"
                       and (e.get("requested_reviewer") or {}).get("login") in sweep.COPILOT_REVIEWERS)
@@ -286,50 +268,48 @@ def attempted(reviews: list[dict], timeline: list[dict], head: str) -> bool:
     return any([by for asked, by in requests if asked <= at][-1:] == [notify.NOTIFIER] for at in failed)
 
 
-def evaluate(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> tuple[str, dict, list[dict]]:
+def evaluate(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> tuple[str, dict]:
     """The outcome for the live pull request, or "request" when a request may follow."""
     pr = api.request([f"repos/{api.repo}/pulls/{number}"])
     timeline = api.pages(f"issues/{number}/timeline")
     head, base = pr["head"]["sha"], base_ref(pr["base"]["ref"])
     if after is not None:
         if head != after:
-            return "moved", pr, timeline
+            return "moved", pr
         if not SHA.fullmatch(before or ""):
-            return "unproven", pr, timeline
+            return "unproven", pr
     if pr["state"] != "open":
         raise Ineligible("the pull request isn't open")
     if pr["draft"]:
-        return "draft", pr, timeline
+        return "draft", pr
     if after is not None and not round_material(before, base, head):
-        return "bookkeeping", pr, timeline
+        return "bookkeeping", pr
     if pending(pr, timeline):
-        return "pending", pr, timeline
+        return "pending", pr
     reviews = api.pages(f"pulls/{number}/reviews")
     if coverage(reviews, base, head).covered:
-        return "covered", pr, timeline
+        return "covered", pr
     outstanding = change_request(reviews)
     if outstanding is not None and not repaired(outstanding.get("commit_id"), base, head):
-        return "blocked", pr, timeline
-    if automatic_requests(pr, timeline) >= LIMIT:
-        return "exhausted", pr, timeline
+        return "blocked", pr
+    if requirement_ended(reviews, timeline):
+        return "ended", pr
     if attempted(reviews, timeline, head):
-        return "attempted", pr, timeline
-    return "request", pr, timeline
+        return "attempted", pr
+    return "request", pr
 
 
 def request(api: GitHub, number: int, before: str | None = None, after: str | None = None) -> str:
     """Request one review if the live head needs it. With `after`, only for the triage round that started at
     `before` and pushed `after`. Returns the outcome; raises Ineligible when no request was made or confirmed.
     Never retry after that: the request may have arrived."""
-    outcome, pr, _ = evaluate(api, number, before, after)
-    if outcome not in ("exhausted", "request"):
+    outcome, pr = evaluate(api, number, before, after)
+    if outcome != "request":
         return outcome
     # Read everything again right before writing: another requester or a review may have acted since.
-    fresh, live, timeline = evaluate(api, number, before, after)
+    fresh, live = evaluate(api, number, before, after)
     if fresh != "moved" and live["head"]["sha"] != pr["head"]["sha"]:
         raise Ineligible("the pull request changed while checking; SDD gates checks its new state")
-    if fresh == "exhausted":
-        exhausted(api, live, timeline)
     if fresh != "request":
         return fresh
     result = api.graphql(REQUEST, pullRequest=pr["node_id"], **{"bots[]": api.request([REVIEWER])["node_id"]})
