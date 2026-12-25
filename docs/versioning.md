@@ -139,6 +139,10 @@ because the workflows and scripts depend on each other. Then:
 5. **Check the `github/gh-aw/actions/setup-cli` pin** in
    `.github/workflows/ci.yml`. If Dependabot raised it, take the template's
    line, which matches `GH_AW_VERSION`.
+6. **Use one development model everywhere.** If you changed models since
+   1.6.0, some model lines conflict and others merge silently. Take the
+   template's in every conflict, or
+   [set your own](#if-you-cant-use-claude-opus-56) in every place.
 
 **After the merge**
 
