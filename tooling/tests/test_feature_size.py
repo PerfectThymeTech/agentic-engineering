@@ -1,6 +1,7 @@
 """Read-only size analysis of generated task plans."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from tooling.speckit.extensions.agentic.scripts.python import decisions, size
+from tooling.tests.test_sdd_decisions import clarify
 from tooling.tests.test_validator_tasks import wrapper
 
 
@@ -195,6 +197,30 @@ def export_proposal():
                  {"criteria": ["AC4"], "action": "Compare both files", "result": "Row IDs match"}]},
         ],
     }
+
+
+class PipedInputTest(unittest.TestCase):
+    def test_scripts_read_utf8_whatever_the_system_encoding_is(self):
+        text = "Export café as “UTF-8” → CSV?"
+        choices = clarify()
+        choices["candidates"][0]["question"] = text
+        proposal = export_proposal()
+        proposal["slices"][0]["title"] = text
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "tasks.md").write_text("## Setup\n- [ ] T001 Work\n", encoding="utf-8")
+            for name, script, args, raw in (
+                ("choices", decisions.__file__, [], json.dumps(choices, ensure_ascii=False)),
+                ("proposal", SIZE, ["check-proposal"], json.dumps(proposal, ensure_ascii=False)),
+                # Limit names are ASCII, so only a byte order mark shows how these are read.
+                ("limits", SIZE, ["measure", "--feature-dir", directory, "--compare"], '\ufeff["total"]'),
+            ):
+                with self.subTest(name=name):
+                    result = subprocess.run([sys.executable, str(script), *args], input=raw.encode("utf-8"),
+                                            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+                                            capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    if name == "choices":
+                        self.assertEqual(json.loads(result.stdout)["ready"][0]["question"], text)
 
 
 class ProposalTest(unittest.TestCase):
