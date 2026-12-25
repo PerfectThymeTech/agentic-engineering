@@ -191,14 +191,17 @@ Copilot can do the steps. Comment
 `@copilot follow "Open feature pull requests" in docs/versioning.md, then continue`.
 You answer its questions and approve again.
 
-`gates.py` is
-`python3 .specify/extensions/agentic/scripts/python/gates.py`, and `<dir>` is
-`specs/<NNN>-<slug>`. Use a full clone (`git fetch --unshallow`).
+Use Bash at the repository root in a full clone (`git fetch --unshallow`).
+Set `dir` to your feature directory before running any of the steps below:
+
+```bash
+dir=specs/042-photo-albums
+```
 
 1. **List every earlier approval**, oldest first:
 
    ```bash
-   dir=specs/<NNN>-<slug>; approved=
+   approved=
    for commit in $(git log --reverse --format=%H -- "$dir/gates.md"); do
      if git show "$commit:$dir/gates.md" | grep -q '^approval: approved'; then
        [ -n "$approved" ] || echo "$commit"
@@ -214,7 +217,8 @@ You answer its questions and approve again.
    order:
 
    ```bash
-   gates.py log --feature-dir <dir> 'reassessment {"approval": "<commit>", "changes": "<what you compared>", "scope": <scope>}'
+   python3 .specify/extensions/agentic/scripts/python/gates.py log --feature-dir "$dir" \
+     'reassessment {"approval": "<commit>", "changes": "<what you compared>", "scope": <scope>}'
    ```
 
    `<scope>` is the JSON object from step 3. Skipping an approval makes the
@@ -237,14 +241,20 @@ You answer its questions and approve again.
 4. **Reopen the gates** and commit this together with steps 2 and 3:
 
    ```bash
-   gates.py set --feature-dir <dir> clarify=pending plan=pending tasks=pending \
-     analyze=pending approval=pending approved_by= implement=pending converge=pending
+   python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir "$dir" \
+     clarify=pending plan=pending tasks=pending analyze=pending approval=pending \
+     approved_by= implement=pending converge=pending
    ```
 
-5. **Add the evidence to `plan.md`.** Run
-   `gates.py status --feature-dir <dir> --format json` and copy `track`,
-   `reason` and `required` from its `evidence` object. Write the three labels
-   as plain text, not bold, and add whatever else the output lists as missing:
+5. **Add the evidence to `plan.md`.** Run:
+
+   ```bash
+   python3 .specify/extensions/agentic/scripts/python/gates.py status --feature-dir "$dir" --format json
+   ```
+
+   Copy `track`, `reason` and `required` from its `evidence` object. Write the
+   three labels as plain text, not bold, and add whatever else the output lists
+   as missing:
 
    ```text
    Evidence: {"track": "...", "reason": "...", "required": ["..."]}
@@ -254,10 +264,18 @@ You answer its questions and approve again.
    Checks: <the commands that prove it>
    ```
 
-6. **Go through the gates again.** Scan the spec, set
-   `clarify=passed plan=done` and commit. Then check the tasks, analyze, set
-   `tasks=done analyze=passed` and commit separately: in one commit, the plan
-   change would reopen them.
+6. **Go through the gates again.** Scan the spec, then run this and commit:
+
+   ```bash
+   python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir "$dir" clarify=passed plan=done
+   ```
+
+   Then check the tasks and analyze. Run this and commit separately: in one
+   commit, the plan change would reopen these gates.
+
+   ```bash
+   python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir "$dir" tasks=done analyze=passed
+   ```
 7. **Approve again** (a person), then continue with the open tasks. Before the
    merge, the feature needs one new full converge pass, even if it had
    converged. Until then, `SDD gates` reports
