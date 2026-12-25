@@ -1861,8 +1861,9 @@ class GatesRefreshTest(unittest.TestCase):
         others = [gates_run(4, "09:04:00", "success"), gates_run(5, "09:00:00", event="workflow_dispatch")]
 
         def runs(*rerun):
-            """Three blocking runs, of which `rerun` failed again after the first review."""
-            return [*others, *(gates_run(n, f"10:0{n}:00" if n in rerun else f"09:0{n}:00", "cancelled" if n == 2 else "failure")
+            """Three blocking runs, of which `rerun` failed again after the first review; a rerun keeps its creation time."""
+            return [*others, *(gates_run(n, f"10:0{n}:00" if n in rerun else f"09:0{n}:00", "cancelled" if n == 2 else "failure",
+                                         created_at=f"2026-12-20T09:0{n}:00Z")
                                for n in (3, 1, 2))]
 
         for label, timeline, listed, expected, options in (
@@ -2505,7 +2506,7 @@ class TriageWorkflowTest(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, args)
                 data = {"permission": permission if login == "owner" else "read"}
             elif path.startswith("repos/octo/repo/issues/14/timeline"):
-                data = [list(timeline)]
+                data = [] if timeline is None else [list(timeline)]
             elif "id" in fields:
                 data = {"data": {"node": {"comments": pages[fields["id"]][fields["after"]]}}}
             elif "reviewThreads" in fields.get("query", ""):
@@ -2591,6 +2592,7 @@ class TriageWorkflowTest(unittest.TestCase):
         cases = [
             ("PR head changed", None, {"moved": True}),
             ("partial review history response", None, {"partial": True}),
+            ("missing timeline page", None, {"timeline": None}),
             ("repeated timeline event", None, {"timeline": [event, event]}),
             ("invalid label history", None, {"timeline": [{"event": "labeled"}]}),
             ("invalid review thread", lambda threads, _: threads[0].update(id="T2"), {}),

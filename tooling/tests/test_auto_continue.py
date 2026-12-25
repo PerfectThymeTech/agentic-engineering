@@ -371,7 +371,7 @@ class SweepWiringTest(unittest.TestCase):
                 patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
                 patch.object(triage_sweep, "verified_review_history", return_value=([], [{"id": "T1", "comments": [{}]}])), \
                 patch.object(triage_sweep, "waiting_since", return_value="2026-12-20T10:00:00Z" if stale else ""), \
-                patch.object(triage_sweep, "refresh_gates"), \
+                patch.object(triage_sweep, "refresh_gates") as refresh, \
                 patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \
                 patch.object(triage_sweep, "gh_text", return_value="main\n"), \
                 patch.object(triage_sweep, "run_gh") as dispatch, \
@@ -379,7 +379,15 @@ class SweepWiringTest(unittest.TestCase):
                 patch.object(triage_sweep.auto_continue, "check_pr", return_value=result) as check, \
                 redirect_stdout(StringIO()) as out:
             self.assertEqual(triage_sweep.main(), 0)
+        self.refreshed = refresh.called
         return check, dispatch, out.getvalue()
+
+    def test_a_stop_refreshes_a_status_block_that_still_says_it_continues(self):
+        for result, body, refreshed in ((("stop", "cap"), auto_continue.CONTINUES_MARK, True), (("stop", "cap"), "stopped", False),
+                                        (("relay", "why"), auto_continue.CONTINUES_MARK, False)):
+            with self.subTest(result=result, body=body):
+                self.sweep(draft=True, result=result, body=body)
+                self.assertEqual(self.refreshed, refreshed)
 
     def test_the_sweep_runs_continuation_only_when_turned_on_even_for_drafts(self):
         for value, called in (("on", True), ("", False), ("off", False)):

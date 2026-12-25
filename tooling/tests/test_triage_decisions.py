@@ -526,6 +526,7 @@ class FindingStateTest(unittest.TestCase):
                 ("another question answered", [asked, explain, outcome(4, answer.replace("r3)", "r33)"), 4)], pending(3)),
                 ("answered question without an escalation", [explain, outcome(4, answer, 4)], done),
                 ("handed back", [asked, apply, outcome(4, blocked(1, "discussion_r3"), 4)], ("human", "handoff", None)),
+                ("handoff of another finding", [asked, apply, outcome(4, blocked(2, "discussion_r3"), 4)], ("human", "conflict", None)),
                 ("question answered after a handoff",
                  [asked, apply, outcome(4, blocked(1, "discussion_r3"), 4), decide(5, "triage: explain why", 5),
                   outcome(6, answer.replace("r3)", "r5)"), 6)], waits),
