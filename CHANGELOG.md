@@ -25,6 +25,8 @@ and how to upgrade a repository created from the template.
   proof instead of crashing. A Copilot change request now counts as one of the
   two reviews after which automatic requests end; it still blocks the merge
   (#310).
+- Review triage no longer opens an issue when a command is denied. It still
+  comments on the pull request (#313).
 
 ## [2.0.0] - 2026-12-25
 

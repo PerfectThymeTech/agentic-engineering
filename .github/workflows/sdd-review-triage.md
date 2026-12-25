@@ -325,6 +325,11 @@ safe-outputs:
   # failures, such as an agent crash or a used-up daily budget, still open one.
   report-failed-jobs: false
   report-failure-as-issue: ["!code_push_failures"]
+  # The denied job comments on the pull request with the denied commands, so a
+  # missing tool needs no issue. Don't exclude `missing_tool` above instead: an
+  # excluded category also hides a crash or timeout in the same round.
+  report-missing-tool:
+    report-as-failure: false
   steps:
     - name: Verify live decisions and handoffs before publication
       if: needs.lock.outputs.inline_guards != ''
