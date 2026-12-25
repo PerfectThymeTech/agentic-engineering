@@ -127,8 +127,12 @@ Upgrading across several releases? Follow every section from your version on.
   the thread each finding that a bulk reply answered, even if the thread is
   resolved: it blocks the merge until triage carries out the new decision.
   Delete leftover **Review decisions** comments.
-- **Development, intakes and the dashboard run on Claude Opus 5.6**, still at
-  High; reviews run on GPT-6.2 Sol. Check that
+- **Development, intakes and the dashboard run on Claude Opus 5.6**;
+  reviews run on GPT-6.2 Sol. The intake and dashboard workflows run at High.
+  For development, select High in the Assign dialog or pull request comment
+  model picker. With `SDD_INTAKE_ASSIGN=auto`, GitHub ignores the requested
+  High and the assigned session runs at the
+  [model's default effort](setup.md#cloud-agent-model-and-effort). Check that
   [both accounts can use them](setup.md#models-per-agent) before upgrading.
   On Copilot Business and Enterprise without zero data retention, an
   administrator must first enable Claude Opus 5.6. If you keep your own
