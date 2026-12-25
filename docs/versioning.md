@@ -111,8 +111,10 @@ or after the upgrade.
 3. **Check the models.** Development, intakes and the dashboard run on Claude
    Opus 5.6, reviews on GPT-6.2 Sol. The account that assigns Copilot needs
    `claude-opus-5.6`. The `COPILOT_GITHUB_TOKEN` account needs both. On
-   Copilot Business or Enterprise, an administrator may have to enable the
-   model first. See [models per agent](setup.md#models-per-agent).
+   Copilot Business or Enterprise without zero data retention, an
+   administrator must enable Claude Opus 5.6 first. See
+   [models per agent](setup.md#models-per-agent). If you can't use it, plan
+   for [another model](#if-you-cant-use-claude-opus-56).
 4. **Turn off automatic CI recovery** if you use it: delete the variable
    `SDD_AUTO_FIX_CI`.
 
@@ -134,6 +136,9 @@ because the workflows and scripts depend on each other. Then:
 3. **Take the template's `sdd-triage-sweep.yml`.** It no longer names your CI
    workflow, so a custom name there isn't needed anymore.
 4. **Delete `.github/sdd-ci-recovery.json`** if you have it.
+5. **Check the `github/gh-aw/actions/setup-cli` pin** in
+   `.github/workflows/ci.yml`. If Dependabot raised it, take the template's
+   line, which matches `GH_AW_VERSION`.
 
 **After the merge**
 
@@ -151,10 +156,20 @@ because the workflows and scripts depend on each other. Then:
 - Answer the first clarify round and decide CRITICAL and HIGH findings. Check
   the agent's [own decisions](process.md#what-the-agent-decides-itself) when
   you approve.
+- Pick Claude Opus 5.6 and High when you assign Copilot or approve on
+  GitHub.com. Automatic assignment (`SDD_INTAKE_ASSIGN=auto`) runs at the
+  [model's default effort](setup.md#cloud-agent-model-and-effort).
 - Decide each escalation with `triage: <decision>` in its own thread. The
   **Review decisions** comment is gone.
 - If a Copilot review takes longer than 10 minutes, add `sdd:re-triage`. The
   sweep no longer runs on a schedule.
+
+#### If you can't use Claude Opus 5.6
+
+Set another model your accounts can use, such as `claude-opus-5.5`, in the
+places listed under [models per agent](setup.md#models-per-agent) and in the
+hints in `tooling/ci/notify.py`. Then run `gh aw compile` and commit the lock
+files.
 
 #### Open feature pull requests
 

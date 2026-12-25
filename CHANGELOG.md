@@ -89,9 +89,8 @@ Merge approved feature pull requests first if you can. After the upgrade,
   or done (#271).
 - Review triage no longer ends green without running when it can't find the
   `SDD gates` run it started.
-- CI's `setup-cli` pin matches `GH_AW_VERSION` again, and Dependabot no longer
-  changes it on its own. See [Upgrade gh-aw](docs/setup.md#upgrade-gh-aw)
-  (#296).
+- Dependabot no longer raises CI's `setup-cli` pin on its own. It must match
+  `GH_AW_VERSION`. See [Upgrade gh-aw](docs/setup.md#upgrade-gh-aw) (#296).
 
 ## [1.6.0] - 2026-12-16
 
