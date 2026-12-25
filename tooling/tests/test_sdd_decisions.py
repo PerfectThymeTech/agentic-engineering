@@ -1501,7 +1501,9 @@ class LoopContractTest(unittest.TestCase):
         text = (self.extension / "templates/questions-template.md").read_text(encoding="utf-8")
         policy = " ".join(text.split("### Agent decisions", 1)[1].split("### Reconciliation protocol", 1)[0].split())
         allowed, still_asked = policy.split("Still ask, in any round, when:")
-        for term in ("`clarify_rounds` is 1 or more", "only LOW or MEDIUM findings, except `SIZE`"):
+        # A partial first reply also raises clarify_rounds, so the counter alone isn't enough.
+        for term in ("`clarify_rounds` is 1 or more and no first-round question is still open",
+                     "only LOW or MEDIUM findings, except `SIZE`"):
             self.assertIn(term, allowed)
         for term in ("agreed scope or outcome", "contradict a human answer", "weaken security or privacy",
                      "no recommendation you can defend", "accept a risk", "hasn't answered", "visual question",
