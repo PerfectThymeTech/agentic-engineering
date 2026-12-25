@@ -107,6 +107,11 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertIn("default branch", self.output)
         self.assertNotIn("no conflict", self.output)
 
+    def assert_only_warns(self, number):
+        self.assertEqual(self.code, 0)
+        self.assertIn(f"::warning::GitHub hasn't computed yet whether #{number} can be merged", self.output)
+        self.assertNotIn("Incomplete conflict scan", self.output)
+
     def test_branch_unions_all_pages_by_number_and_filters_exact_local_matches(self):
         first = pull(7, ref="release")
         second = pull(8, True, "clean", ref="release", base="stable")
@@ -263,7 +268,24 @@ class ConflictNoticeTest(unittest.TestCase):
             self.assertEqual(times[n], [0, 5, 10, 15, 20, 25])
         self.assertEqual(times[26], [0, 5])
         self.assertEqual([at for path, at, _ in self.calls if path == posted[0][0]], [0])
-        self.assert_incomplete("#24")
+        self.assert_only_warns(24)
+
+    def test_only_the_last_read_decides_whether_mergeability_is_still_unknown(self):
+        unknown = pull(7, None, "unknown")
+        for reads in ([{}, unknown], [pull(), unknown], [unknown] * 4 + [pull(), unknown]):
+            with self.subTest(reads=len(reads)):
+                self.assertEqual(self.run_conflict({7: reads}, argv=["--number", "7"])[0], [])
+                self.assert_only_warns(7)
+        keyless = {k: v for k, v in unknown.items() if k != "mergeable"}
+        for last in ({}, keyless):
+            with self.subTest(last=last):
+                self.run_conflict({7: [unknown, last]}, argv=["--number", "7"])
+                self.assert_incomplete("#7")
+        # One failed read among unknown ones still fails the scan, also when the time runs out.
+        for cost in (0, 200):
+            self.run_conflict({7: [unknown], 8: [pull(8)]}, cost=cost,
+                              responses={"repos/o/r/pulls/8": subprocess.CalledProcessError(1, "gh")})
+            self.assert_incomplete("#8")
 
     def test_one_deadline_bounds_all_calls_and_prevents_late_work(self):
         posted, _ = self.run_conflict({7: [pull()]}, cost=10)
@@ -277,7 +299,7 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertIn("#8", self.output)
         self.run_conflict({7: [pull(7, None, "unknown")]}, argv=["--number", "7"], cost=475)
         self.assertEqual(self.waits, [])
-        self.assert_incomplete("deadline")
+        self.assert_only_warns(7)
         self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": subprocess.TimeoutExpired("gh", 480)})
         self.assert_incomplete("deadline")
         self.assertIn("#7", self.output)
