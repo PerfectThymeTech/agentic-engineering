@@ -1020,6 +1020,23 @@ dialog offers the effort picker) per feature or idea, and High effort uses more
 AI credits per session (#81's first session: about 95 AIC). Keep `auto` for
 hands-off starts from any device.
 
+### Daily AI credit budget
+
+Each agentic workflow may use 5,000 AI credits (AIC) in a rolling 24 hours.
+Above that, gh-aw doesn't start its agent and opens an issue that ends in
+*exceeded daily AI credits budget*, with the total and the limit. The workflow
+runs again once enough of the usage is more than 24 hours old, but events it
+stopped aren't repeated: add the label again or rerun the workflow.
+
+On a busy day, review triage can reach the default: a round costs about
+60–110 AIC. This template's own repository uses 15,000. To change the limit
+for all agentic workflows, set a repository or organization variable; there's
+nothing to recompile:
+
+```bash
+gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 15000
+```
+
 ### Reasoning effort, measured
 
 These measurements predate #143 and name the model of each row. The
@@ -1122,10 +1139,11 @@ dispatch. A branch with no matching PR still creates a conflict job and makes
 two filtered list requests; it does not read individual PRs or scan every PR.
 GitHub may create a workflow run even when its jobs are skipped. Pushes made
 with `GITHUB_TOKEN`, a missed push, a queue overflow, or a reopened PR without
-a push can leave a gap. If a scan fails, incomplete reads, unknown
-mergeability, an unconfirmed comment, or the eight-minute deadline are not a
-clean result: inspect the failed step, correct access or configuration, then
-run full recovery above.
+a push can leave a gap. Incomplete reads, an unconfirmed comment, or the
+eight-minute deadline fail the scan and are not a clean result: inspect the
+failed step, correct access or configuration, then run full recovery above.
+If GitHub hasn't computed a pull request's mergeability in time, the run only
+warns: the next push to its head or base branch checks it again.
 
 **Modeled job costs and burst regressions.** The deterministic replay compares
 the `d071f5d` baseline with the direct, non-replacing route under identical
