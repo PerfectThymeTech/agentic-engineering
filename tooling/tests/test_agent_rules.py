@@ -97,7 +97,6 @@ class AgentRulesTest(unittest.TestCase):
             (everyone, "Never merge a pull request"),
             (developer, "Implement only after the ledger shows `approval: approved`"),
             (developer, "never answer for a person"),
-            (developer, "Never mark ready, approve, merge or enqueue the PR as part of a repair"),
             (developer, "Changing an approved design reopens its gates."),
             (developer, "#### Finish every session with"),
             (assessor, "Humans answer every assessment question."),
@@ -109,6 +108,19 @@ class AgentRulesTest(unittest.TestCase):
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
+
+    def test_post_convergence_ci_repair_keeps_its_guardrails(self):
+        title = "Post-convergence CI repair"
+        repair = flat(heading_block(heading_block(section(), "###", PARTS["sdd-developer"]), "####", title))
+        for rule in (
+            "authorized maintainer", "current head and tested revision", "latest attempt and linked job IDs",
+            "same configured build or test step failing again after retry", "`approval: approved`",
+            "no human gate and no competing repair or triage", "Stop on stale evidence", "regression test",
+            "never weaken checks or tests", "stop for the affected human gates", "don't run `/speckit-converge` again",
+            "Never mark ready, approve, merge or enqueue the PR as part of a repair",
+        ):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, repair)
 
     def test_no_second_copy_of_the_rules(self):
         others = [*sorted((ROOT / ".github/agents").glob("*.agent.md")),
