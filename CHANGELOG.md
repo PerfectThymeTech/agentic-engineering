@@ -90,6 +90,9 @@ and how to upgrade a repository created from the template.
   a pause, instead of five.
 - Review triage no longer skips its agent and ends green when it can't identify
   the `SDD gates` run it dispatched. It takes the lock label and starts.
+- CI's `setup-cli` pin matches `GH_AW_VERSION` (v1.4.8) again, and Dependabot
+  no longer bumps it on its own, often to a prerelease. See
+  [Upgrade gh-aw](docs/setup.md#upgrade-gh-aw).
 
 ### Removed
 

@@ -132,7 +132,7 @@ the `gh` context or the `owner/repo` argument.
 | Session context and budget | `.github/hooks/speckit.json` runs `speckit.agentic.context` at session start and `speckit.agentic.budget` after every tool call ([time budget](#session-time-limit-and-budget); cloud agent: default branch only) | Spec Kit runtime events |
 | Checks | `SDD gates`, `Harness checks`, `Dependency review`, `Project checks` | `.github/workflows/` |
 | Dependency review | The required `Dependency review` job in `ci.yml` runs GitHub's dependency review action on pull requests and fails when they add or update a dependency with a known high or critical vulnerability; the log and job summary name the package and the advisory. On merge-queue commits the job reports success without re-running the review, so the queue doesn't wait for it. It needs the dependency graph, which is on for public repositories. To resolve a finding, update to a fixed version or replace the dependency. If a maintainer confirms an advisory doesn't apply, document the exception by adding its GHSA ID to the action's `allow-ghsas` input; dismissing a pull-request review does not suppress this check | `.github/workflows/ci.yml` |
-| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments | `.github/dependabot.yml` |
+| Dependencies | Weekly grouped GitHub Actions updates, labeled `sdd:exempt`, at least 3 days after a release (`cooldown`). Dependabot bumps the pinned SHAs and their `# vX.Y.Z` comments, except [gh-aw's](#upgrade-gh-aw) | `.github/dependabot.yml` |
 | PowerShell lint | `Harness checks` runs PSScriptAnalyzer over the PowerShell scripts under `tooling/` and prints each finding with its rule name, file, and line. Errors fail the check, warnings are only reported. The generated copies under `.specify/` aren't linted: fix findings in their sources under `tooling/speckit/` or upstream. To silence a false positive, add `[Diagnostics.CodeAnalysis.SuppressMessageAttribute()]` with a reason to the script | `.github/workflows/ci.yml` |
 | Pinned actions | Every `uses:` points to a full commit SHA, including the compiled `*.lock.yml` files and the steps in agentic workflow sources. `Harness checks` runs `tooling/ci/check_action_pins.py` and rejects tags or branches; actionlint runs at a pinned commit. `Harness checks` also fails when a lock file doesn't match `gh aw compile --validate` | `.github/workflows/`, `.github/instructions/workflows.instructions.md` |
 | Code owners | `.github/`, `tooling/`, `.specify/`, and the constitution request the owner's review | `.github/CODEOWNERS` |
@@ -1574,14 +1574,15 @@ organization):
 The agentic workflows are compiled with gh-aw v1.4.8. The compiled
 `*.lock.yml` files pin every action, including gh-aw's own runtime actions,
 so Dependabot skips them (`exclude-paths` in `.github/dependabot.yml`).
-Dependabot still bumps the `github/gh-aw/actions/setup-cli` pin in
-`ci.yml`; treat that pull request as the signal to upgrade, and complete it
-with the steps below.
+It also ignores the `github/gh-aw/actions/setup-cli` pin in `ci.yml`, which
+must match `GH_AW_VERSION`: change both together with the steps below. To see
+the latest stable release, run
+`gh api repos/github/gh-aw/releases/latest --jq .tag_name`.
 
 1. Read the release notes from the current version up to the target, above
    all the *Breaking Changes* sections. gh-aw publishes most releases as
    prereleases (for example, v1.2.3 through v1.4.6 between the stable
-   v1.2.2 and v1.4.8), and Dependabot proposes them too.
+   v1.2.2 and v1.4.8); stay on stable releases.
 2. Install the version (`gh extension remove gh-aw`, then
    `gh extension install github/gh-aw --pin <tag>`), run
    `gh aw compile --validate`, and commit the regenerated `*.lock.yml` files
