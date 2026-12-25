@@ -88,6 +88,8 @@ and how to upgrade a repository created from the template.
   also changed. It repeats each merge and requires the same result.
 - Automatic continuation now waits up to 20 minutes for Copilot to finish after
   a pause, instead of five.
+- Review triage no longer skips its agent and ends green when it can't identify
+  the `SDD gates` run it dispatched. It takes the lock label and starts.
 
 ### Removed
 
