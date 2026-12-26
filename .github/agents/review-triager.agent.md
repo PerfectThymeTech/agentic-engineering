@@ -181,8 +181,8 @@ hold:
      Put `**Recommended:** <option and why>` and `**Evidence:** <finding or
      verification limit>` on separate short lines.
    - How to answer: reply in this thread with `triage: apply`,
-     `triage: reject <reason>`, or `triage: <instructions>`, or ask
-     `triage: explain <question>` for more detail before deciding.
+     `triage: reject <reason>` (resolve the thread first, then it's done), or
+     `triage: <instructions>`, or ask `triage: explain <question>` first.
    - If a maintainer must push the fix, or it's on the branch but no check
      of the pull request passed at that head: the `Maintainer:` line of **Original-branch
      handoff**, so the first `triage: apply` can already carry the proof.
@@ -241,7 +241,7 @@ hold:
 
     **Local verification:** <command, result and limits in the base-restored workspace, or why not run>
 
-    <If anything was escalated: "Waiting on you: answer each escalated thread with `triage: apply` or `triage: reject <reason>`.">
+    <If anything was escalated: "Waiting on you: answer each escalated thread with `triage: apply`, or resolve it and reply `triage: reject <reason>`.">
     ```
 
     Name applied fixes by commit subject, not SHA: the workflow re-creates

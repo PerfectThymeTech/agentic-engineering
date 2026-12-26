@@ -237,12 +237,13 @@ fixed, resolve the thread instead and rerun `SDD gates`.
 | Reply | Meaning |
 | --- | --- |
 | `triage: apply` | Make the recommended change, or check the fix that you pushed |
-| `triage: reject <reason>` | Don't change anything. This is final |
+| `triage: reject <reason>` | Don't change anything. This is final. Resolve the thread before you reply, and it's done without a triage round |
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
 
 [Who decided](../REVIEW.md#who-decided) says whose replies count, also when an
-agent posts your decision for you.
+agent posts your decisions for you. The agent first resolves every thread that
+you rejected, then posts all replies in one review.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch and wait until the pull request's
@@ -481,8 +482,8 @@ The first two run the individual stages (`/speckit-specify`,
 
 | Symptom | Fix |
 | --- | --- |
-| `SDD gates` counts a thread that is already resolved | Rerun the check first, because resolving a thread doesn't start it. If it still counts the thread, [a change is open there](#how-a-decision-reaches-its-finding): expand the thread and answer it |
+| `SDD gates` counts a thread that is already resolved | Rerun the check first: a reply starts it, but resolving a thread doesn't. If it still counts the thread, [a change is open there](#how-a-decision-reaches-its-finding): expand the thread and answer it |
 | *Copilot code review required* | Select 🔄 next to Copilot under **Reviewers**. If the review took longer than 10 minutes, or you dismissed one, rerun `SDD gates` afterwards |
-| An old failed or cancelled `SDD gates` run blocks the merge box | Open that run from the merge box and rerun it, one at a time |
+| A failed or cancelled `SDD gates` run blocks the merge box | Rerun the newest `pull_request` run, then the newest `pull_request_review` run. Older ones don't count |
 | *Changes requested* stays although every finding is resolved | Wait for the reviewer's approval, or dismiss the review as a maintainer |
 | The merge queue rejects a branch that conflicts or whose approval it can't verify | Merge `main` into the branch and queue it again |
