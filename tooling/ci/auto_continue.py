@@ -349,10 +349,21 @@ def ledger_dir(repo: str, pr: dict) -> str:
         return {Path(f["filename"]).parent.as_posix() for f in files if LEDGER_PATH_RE.match(f.get("filename") or "")}
 
     dirs = ledgers([f for page in gh_pages(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100") for f in page])
-    if len(dirs) > 1:
+    if dirs:
         # GitHub lists the files since the base it stored at the last push. Leave out what the base branch has by now.
-        path = f"repos/{repo}/compare/{quote(pr['base']['ref'])}...{pr['head']['sha']}?per_page=1"
-        dirs &= ledgers(json.loads(gh_text(["api", path]))["files"])
+        head = pr["head"]["sha"]
+        path = f"repos/{repo}/compare/{quote(pr['base']['ref'], safe='')}...{head}?per_page=1"
+        comparison = json.loads(gh_text(["api", path]))
+        files = comparison["files"]
+        changed = ledgers(files)
+        # per_page limits commits; the first page carries at most 300 files for the whole comparison.
+        if len(files) == 300:
+            merge_base = comparison["merge_base_commit"]["sha"]
+            for directory in sorted(dirs - changed):
+                ledger = f"{directory}/gates.md"
+                if read_file(repo, ledger, merge_base) != read_file(repo, ledger, head):
+                    changed.add(directory)
+        dirs &= changed
     return dirs.pop() if len(dirs) == 1 else ""
 
 

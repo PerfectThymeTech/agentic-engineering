@@ -208,13 +208,16 @@ class CheckPrTest(unittest.TestCase):
                 return json.dumps({"login": sender})
             path = args[1] if args[0] == "api" else ""
             if path == "repos/o/r/compare/main...abc?per_page=1":
-                return json.dumps({"files": [{"filename": f} for f in files if f not in landed]})
+                return json.dumps({"merge_base_commit": {"sha": "merged"},
+                                   "files": [{"filename": f} for f in files if f not in landed][:300]})
             if path == "repos/o/r/actions/runs/5":
                 return {".created_at": "2026-12-10T10:00:00Z\n",
                         ".run_started_at": "2026-12-10T11:40:00Z\n"}[args[-1]]
             if path == "repos/o/r/pulls/14":
                 self.assertIsNone(token, "the maintainer token is only for posting the relay")
                 return json.dumps(pr if live_pr is None else live_pr)
+            if path == "repos/o/r/contents/specs/042-x/gates.md?ref=merged" and "specs/042-x/gates.md" not in landed:
+                raise subprocess.CalledProcessError(1, args, stderr="gh: Not Found (HTTP 404)")
             if "/contents/specs/042-x/gates.md" in path:
                 return gates
             if "/contents/specs/042-x/tasks.md" in path:
@@ -318,6 +321,17 @@ class CheckPrTest(unittest.TestCase):
         self.assertEqual(self.check(pr=closed)[1], [])
         fork = dict(self.PR, head=dict(self.PR["head"], repo={"full_name": "fork/r"}))
         self.assertEqual(self.check(pr=fork)[0][0], "skip")
+
+    def test_skips_when_the_only_listed_ledger_has_landed(self):
+        result, posted, _ = self.check(landed=("specs/042-x/gates.md",))
+        self.assertEqual(result, ("skip", "no single feature ledger in the pull request"))
+        self.assertEqual(posted, [])
+
+    def test_checks_a_ledger_omitted_by_the_compare_file_limit(self):
+        ledger_file = "specs/042-x/gates.md"
+        files = (*(f"src/file-{i}.py" for i in range(300)), ledger_file)
+        self.assertEqual(self.check(files=files)[0][0], "relay", "the omitted ledger is still changed")
+        self.assertEqual(self.check(files=files, landed=(ledger_file,))[0][0], "skip", "the omitted ledger has landed")
 
     def test_counts_only_relays_from_people_with_write_access(self):
         body = auto_continue.relay_body(ledger(), {"after": "7", "session": 1})
