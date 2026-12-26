@@ -30,9 +30,6 @@ and how to upgrade a repository created from the template.
   conflict is resolved. If you changed `sdd-gates.yml`, `sdd-triage-sweep.yml`,
   `sdd-continuation-wait.yml`, `sdd-spec-review.md` or `sdd-review-triage.md`,
   take the template's versions together and keep your project commands (#340).
-
-### Fixed
-
 - A reply or push during a review triage round no longer discards the round. A
   thread that changed is left out until the next round, and everything else is
   published. If the branch moved, the round starts again by itself on the new

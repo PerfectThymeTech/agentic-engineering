@@ -19,7 +19,8 @@ flowchart LR
     T -- "escalate" --> ES["sdd:needs-input 🧑<br/>triage: apply / reject /<br/>instructions / explain"]
     ES --> T
     SR -. "dispatch" .-> T
-    AP -. "spec findings" .-> SR
+    G -. "code changed" .-> SR
+    G -. "code changed" .-> CR
     AP -. "dispatch" .-> G["SDD gates + CI<br/>0 open threads"]
     RJ --> G
     G --> H["Human: Merge when ready 🧑"]

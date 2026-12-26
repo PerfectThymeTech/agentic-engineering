@@ -158,7 +158,7 @@ def leave_out(guards: list[dict], changed: list[dict], items: list[dict], url: s
     if push and any(not answer(g) or answer(g).startswith("Applied in ") for g in changed):
         left = changed + [g for g in guards if g not in changed and answer(g).startswith("Applied in ")]
         note = " No fix of this round was pushed, because one was for a changed thread."
-        # The labels ask for a review of the fixes; SDD gates sets sdd:needs-input itself.
+        # SDD gates sets sdd:needs-input itself.
         items = [{k: v for k, v in i.items() if k != "depends-on" or v != push.get("output_id")} for i in items
                  if i is not push and i["type"] != "add_labels"]
     kept = [g for g in guards if g not in left]

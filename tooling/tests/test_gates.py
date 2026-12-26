@@ -3387,68 +3387,22 @@ esac
         self.assertIn("if: always() && steps.notifier.outcome == 'success' && env.PUSHED_SHA == ''", diverted)
         self.assertIn('run: python3 tooling/ci/notify.py diverted --number "${PR}"', diverted)
 
-    def test_a_round_that_pushed_requests_one_review_and_never_fails_for_it(self):
-        bash = shutil.which("bash")
-        if not bash:
-            self.skipTest("bash isn't installed")
-        finish = self.block("  finish:\n", "\n  request_review:\n", 0)
-        self.assertNotIn("code_review.py", finish)
-        self.assertNotIn("fetch-depth", finish, "only the requester needs full history")
-        job = self.block("  request_review:\n", "\n---\n", 0)
-        for line in ("needs: [lock, safe_outputs]",
-                     "if: always() && needs.lock.result != 'skipped' && needs.safe_outputs.outputs.push_commit_sha != ''",
-                     "group: sdd-code-review-pr-${{ github.event.pull_request.number || inputs.item_number }}",
-                     "cancel-in-progress: false", "queue: max", "fetch-depth: 0", "persist-credentials: false",
-                     "PUSHED_SHA: ${{ needs.safe_outputs.outputs.push_commit_sha }}",
-                     "EVIDENCE: ${{ needs.lock.outputs.evidence }}"):
-            self.assertIn(line, job)
-        permissions = job.split("    permissions:\n", 1)[1].split("    env:\n", 1)[0]
-        self.assertEqual(permissions.split(), ["#", "Only", "to", "dispatch", "the", "triage", "sweep.",
-                                               "actions:", "write", "contents:", "read", "issues:", "read",
-                                               "pull-requests:", "write"])
-        self.assertNotIn("sparse-checkout", job)
-        script = job.split("      - name: Request one Copilot review of this round's push\n", 1)[1]
-        script = script.split("        run: |\n", 1)[1]
-        self.assertNotIn("${{", script)
-        python = shutil.which("python3") or sys.executable
-        for evidence, before in (('{"head": "abc", "branch": "f", "checks": []}', "abc"), ("", ""), ("{}", "")):
-            for code in (0, 1):
-                with self.subTest(evidence=evidence, code=code):
-                    fake = (f'python3() {{ if [ "$1" = -c ]; then "{python}" "$@"; return; fi\n'
-                            f'  printf "call:"; printf " [%s]" "$@"; echo; return {code}; }}\nset -eo pipefail\n')
-                    result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
-                                            env=dict(os.environ, PR="14", PUSHED_SHA="def", EVIDENCE=evidence),
-                                            capture_output=True)
-                    out = result.stdout.decode("utf-8")
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("call: [tooling/ci/code_review.py] [request] [--number] [14] "
-                                  f"[--before] [{before}] [--after] [def]", out.splitlines())
-                    self.assertEqual("::warning::" in out, bool(code))
-        # The GITHUB_TOKEN's request starts no run, so only a request that was made starts the wait for its review.
-        for outcome, dispatched in (("requested", True), ("already_covered", False), ("pending", False), ("", False)):
-            with self.subTest(outcome=outcome):
-                fake = (f'python3() {{ if [ "$1" != -c ]; then echo "{outcome}"; fi; }}\n'
-                        'gh() { printf "gh:"; printf " [%s]" "$@"; echo; }\nset -eo pipefail\n')
-                result = subprocess.run([bash], input=(fake + dedent(script)).encode("utf-8"),
-                                        env=dict(os.environ, PR="14", PUSHED_SHA="def", EVIDENCE="{}",
-                                                 GITHUB_REPOSITORY="octo/repo", DEFAULT_BRANCH="main"),
-                                        capture_output=True)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual([line for line in result.stdout.decode("utf-8").splitlines() if line.startswith("gh:")],
-                                 ["gh: [workflow] [run] [sdd-triage-sweep.yml] [--repo] [octo/repo] [--ref] [main] "
-                                  "[-f] [pr=14] [-f] [wait=true]"] if dispatched else [])
-
-    def test_the_write_enabled_review_requester_runs_only_default_branch_code(self):
-        # The job can write, so it may not execute the pull request's copy of the requester.
-        lock = (ROOT / ".github" / "workflows" / "sdd-review-triage.lock.yml").read_text(encoding="utf-8")
-        compiled = lock.split("\n  request_review:\n", 1)[1].split("\n  safe_outputs:\n", 1)[0]
-        self.assertNotIn("contents: write", compiled)
-        checkout, run = compiled.split("- name: Check out the requester\n", 1)[1].split("\n      - name: ", 1)
-        self.assertIn("ref: ${{ github.event.repository.default_branch }}", checkout)
-        self.assertIn("fetch-depth: 0", checkout)
-        self.assertIn("persist-credentials: false", checkout)
-        self.assertEqual(compiled.count("uses: actions/checkout@"), 1)
-        self.assertIn("python3 tooling/ci/code_review.py request", run)
+    def test_a_triage_push_gets_its_next_review_from_the_gates_run_after_it(self):
+        source = (ROOT / ".github/workflows/sdd-review-triage.md").read_text(encoding="utf-8")
+        for requester in ("code_review.py", "sdd-spec-review.lock.yml", "allowed: [sdd:needs-input, sdd:re-review]"):
+            self.assertNotIn(requester, source, "one place decides on the next review")
+        # Also when the push started no runs, so the round dispatches the gates itself.
+        for token in ("true", "false"):
+            with self.subTest(token=token):
+                calls = self.finish(current_head=None, failed_run=False, pushed=True, agent_token=token)
+                self.assertLess(next(i for i, c in enumerate(calls) if "--remove-label sdd:review-triage" in c),
+                                calls.index("workflow run sdd-gates.yml --repo octo/repo --ref feature -f pr=14"))
+        gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        check = gates.split("- name: Check whether the triage sweep has something to do\n", 1)[1].split("        env:\n", 1)[0]
+        self.assertEqual(re.findall(r"github\.event_name [!=]= '\w+'", check), ["github.event_name != 'merge_group'"])
+        start = gates.split("\n  start:\n", 1)[1]
+        self.assertNotIn("github.event_name", start)
+        self.assertIn("PR: ${{ github.event.pull_request.number || inputs.pr }}\n", start)
 
     def test_count_uses_full_comment_ids_and_only_the_winning_writer(self):
         """A superseded author's access is never looked up, and comment IDs may exceed 32 bits."""
