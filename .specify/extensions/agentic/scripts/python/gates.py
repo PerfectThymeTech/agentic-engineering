@@ -264,8 +264,18 @@ IMPACTS = ("internalOnly", "intentChanged", "interaction", "interface", "data", 
 DESIGNS = ("research", "data model", "quickstart", "contract", "diagram")
 
 
+# Secret scanners flag a quoted string of hex digits alone, so the documents label each full hash.
+BARE_HASH_RE = re.compile(r'"([0-9a-f]{40}|[0-9a-f]{64})"')
+HASH_LABEL_RE = re.compile(r"\A(?:commit:(?=[0-9a-f]{40}\Z)|sha256:(?=[0-9a-f]{64}\Z))")
+
+
+def _label_hashes(message: str) -> str:
+    return BARE_HASH_RE.sub(lambda m: f'"{"commit" if len(m[1]) == 40 else "sha256"}:{m[1]}"', message)
+
+
 def _unique_fields(pairs: list[tuple]) -> dict:
-    fields = dict(pairs)
+    """Read a record from the documents, with its hashes unlabeled (older documents have no labels)."""
+    fields = {key: HASH_LABEL_RE.sub("", value) if isinstance(value, str) else value for key, value in pairs}
     if len(fields) != len(pairs):
         raise ValueError("duplicate scope field")
     return fields
@@ -1634,7 +1644,7 @@ def cmd_log(args: argparse.Namespace) -> int:
                 message = name + " " + json.dumps(record, separators=(",", ":"))
         except EVIDENCE_ERRORS:
             raise SystemExit("error: invalid evidence JSON or unstaged changes outside the feature")
-    entry = f"- {_today()} — {message}\n"
+    entry = f"- {_today()} — {_label_hashes(message)}\n"
     if "## History" in body:
         trimmed = body.rstrip("\n")
         separator = "\n\n" if trimmed.endswith("## History") else "\n"

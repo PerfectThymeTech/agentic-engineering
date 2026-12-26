@@ -196,8 +196,8 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 7. **Keep the pull request current.** After each phase, run
    `__SPECKIT_COMMAND_AGENTIC_PR__` so the pull request status block shows the
    ledger and any open questions. This is what people see on GitHub Mobile.
-   Don't skip it in a cloud agent session: there, it means writing the status
-   block into the pull request description with your progress report.
+   In a cloud agent session, only the first progress report writes the
+   description. Afterwards `SDD gates` refreshes the status block on each push.
 
 8. **Stop conditions.**
    - Human input needed (open questions or approval): stop after pushing and

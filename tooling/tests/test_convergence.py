@@ -157,6 +157,24 @@ class ConvergenceInputTest(unittest.TestCase):
             self.assertEqual(result.stderr, b"")
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
+    def test_cli_accepts_hashes_as_the_ledger_labels_them(self):
+        request = intermediate_request()
+        labeled = gates._label_hashes(json.dumps(request))
+        self.assertNotRegex(labeled, r'"[0-9a-f]{40}')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(json.loads(self.run_cli(labeled.encode(), tmp).stdout), convergence.select(request))
+
+    def test_cli_does_not_strip_labels_from_non_hash_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, suffix in (("commit", "abc123"), ("commit", "a" * 64), ("sha256", "b" * 40)):
+                with self.subTest(label=label, length=len(suffix)):
+                    request = intermediate_request()
+                    request["snapshot"]["feature"] = suffix
+                    request["history"][0]["snapshot"]["feature"] = f"{label}:{suffix}"
+                    result = self.run_cli(json.dumps(request).encode(), tmp)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["reason"], "unrelated baseline")
+
     def test_cli_rejects_invalid_input_without_echoing_it(self):
         valid = json.dumps(initial_request()).encode()
         with tempfile.TemporaryDirectory() as tmp:
