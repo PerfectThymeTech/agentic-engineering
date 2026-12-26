@@ -804,12 +804,29 @@ class ConflictScan:
         try:
             reply = post(self.repo, number, body, timeout=self.remaining())
             headers, _, response = reply.replace("\r\n", "\n").partition("\n\n")
-            if not re.match(r"HTTP/\S+ 201\b", headers) or not valid_comment_id(json.loads(response).get("id")):
+            posted = json.loads(response).get("id")
+            if not re.match(r"HTTP/\S+ 201\b", headers) or not valid_comment_id(posted):
                 raise ValueError
             print(f"#{number}: posted conflict notice.")
         except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
             self.incomplete("publication", number)
+            return True
+        self.withdraw_duplicate(number, conflict.head_sha, posted)
         return True
+
+    def withdraw_duplicate(self, number: str, head_sha: str, posted: int) -> None:
+        """Scans of other branches can run at the same time and announce the same commit. The first notice stays."""
+        try:
+            comments, complete = self.pages(f"repos/{self.repo}/issues/{number}/comments?per_page=100")
+            if not complete:
+                raise ValueError
+            if any(valid_comment_id(c.get("id")) and c["id"] < posted
+                   and any(p.get("head") == head_sha for p in earlier([c], "conflict", "")) for c in comments):
+                gh("api", "--method", "DELETE", f"repos/{self.repo}/issues/comments/{posted}",
+                   timeout=self.remaining())
+                print(f"#{number}: another scan was first; removed the duplicate notice.")
+        except (subprocess.SubprocessError, OSError, ValueError, TypeError, AttributeError):
+            print(f"::warning::Couldn't check #{number} for a duplicate conflict notice.")
 
     def run(self, number: str | None) -> int:
         try:
