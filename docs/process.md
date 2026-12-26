@@ -206,9 +206,10 @@ decides nothing, and neither does resolving the thread.
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
 
-Only people with write access can decide. When an agent posts your decision for
-you, the reply must say who decided it, for example "Decided by @octocat";
-otherwise triage may refuse it.
+Only people with write access can decide: the account that posts the reply
+counts. When an agent posts your decision for you, the reply must say so, for
+example "Decided by @octocat" or "under @octocat's standing instruction".
+Triage can't verify that person. An agent's own recommendation doesn't count.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch. Triage closes the thread only
