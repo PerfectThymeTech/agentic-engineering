@@ -13,10 +13,12 @@ and how to upgrade a repository created from the template.
 With this release you wait less and get fewer comments. Notices come only when
 something new needs you, review triage asks for fewer replies and pushes only
 fixes, CI skips `Project checks` when only specs changed, and the next Copilot
-session starts sooner with automatic continuation on. Most repositories need
-only the usual upgrade steps. The
-[upgrade notes from 2.0.1](docs/versioning.md#201-to-210) say what to do with
-open feature pull requests, your constitution and customized files.
+session starts sooner with automatic continuation on.
+
+Follow the usual upgrade steps. After the merge, add one new point to your
+constitution and merge the upgraded default branch into open feature pull
+requests. The [upgrade notes from 2.0.1](docs/versioning.md#201-to-210) have
+the details, also for customized files.
 
 ### Changed
 
