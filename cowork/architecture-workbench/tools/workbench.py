@@ -8026,7 +8026,8 @@ def cmd_question(args: argparse.Namespace) -> int:
                       or args.defer_owner or args.defer_until):
         raise WorkbenchError("--skip is a standalone response to a pending question", EXIT_USAGE)
     if args.action == "add":
-        return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file))
+        return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file,
+                                          mapping_evidence=args.mapping_evidence))
     if args.action == "next":
         emit(next_batch(project, args.limit, args.include_non_blocking))
         return EXIT_OK
@@ -9441,6 +9442,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("route", help="finding type → skill (§18.4), or the route plan for open findings")
     p.add_argument("--root")
+    p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
     p.add_argument("--type")
     p.set_defaults(func=cmd_route)
 

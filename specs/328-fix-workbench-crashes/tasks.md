@@ -11,8 +11,8 @@ results in the ledger history, not here.
 **Independent test**: Run both commands through the real command line with and
 without evidence.
 
-- [ ] T001 [US1] Add failing tests to `tests/test_research_saves.py` that call `route --root` and `question add` through the command line on a private record without evidence and on a shared record with and without evidence (FR-001, FR-002).
-- [ ] T002 [US1] Add `--mapping-evidence` to `route` and pass it on in `question add` in `tools/workbench.py` (FR-001, FR-002, FR-006).
+- [X] T001 [US1] Add failing tests to `tests/test_research_saves.py` that call `route --root` and `question add` through the command line on a private record without evidence and on a shared record with and without evidence (FR-001, FR-002).
+- [X] T002 [US1] Add `--mapping-evidence` to `route` and pass it on in `question add` in `tools/workbench.py` (FR-001, FR-002, FR-006).
 
 ## Phase 2: User Story 2 - Start a cycle where a folder can't be renamed (P1)
 

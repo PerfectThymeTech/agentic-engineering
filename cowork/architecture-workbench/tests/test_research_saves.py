@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import golden
 from support import ProjectCase, deliver_review, forward, review_and_pack, wb
 
 
@@ -529,6 +530,28 @@ class Destinations(ProjectCase):
         self.assertNotEqual(self.cli("lock", "release", "--record", str(mapping), "--user", "Second Operator",
                                      "--force", "--mapping-evidence", str(proof))[0], 0)
         self.assertEqual(wb.lock_status(wb.Project(mapping))["heldBy"], "Second Operator")
+
+    def test_route_and_question_add_run_from_the_command_line(self):
+        item = self.tmp / "question.json"
+        wb.write_json(item, {"topic": "TOP-business", "depthLevel": "L0", "title": "Who owns this?",
+                             "whyItMatters": "Test.", "forward": forward("A", "B", "C"),
+                             "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}})
+        commands = (("route",), ("question", "add", "--file", str(item)))
+        private = golden.build(self.golden_name, self.tmp / "private-record", self.stage)
+        mapping, proof = self.shortcut()
+        for command in commands:
+            with self.subTest(command=command[0], record="private"):
+                code, result = self.cli(*command, "--root", str(private))
+                self.assertEqual(code, 0, result)
+            with self.subTest(command=command[0], record="shared"):
+                code, result = self.cli(*command, "--root", str(mapping), "--mapping-evidence", str(proof))
+                self.assertEqual(code, 0, result)
+            with self.subTest(command=command[0], record="shared without evidence"):
+                before = wb._snapshot(wb.Project(mapping), "C000")
+                code, result = self.cli(*command, "--root", str(mapping))
+                self.assertNotEqual(code, 0)
+                self.assertIn("mapping", result["error"])
+                self.assertEqual(before, wb._snapshot(wb.Project(mapping), "C000"))
 
     def test_shortcut_rejects_stale_copied_foreign_and_unbound_evidence(self):
         mapping, proof = self.shortcut()

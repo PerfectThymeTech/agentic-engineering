@@ -1,7 +1,7 @@
 ---
 feature: 328-fix-workbench-crashes
 issue: 328
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -46,3 +46,4 @@ on the human's behalf.
 - 2026-12-26 — clarify scan: no open question; issue #328 and the assigned scope settle access, failure behavior and compatibility. No question was asked or answered for a person
 - 2026-12-26 — analyze pass 1: two coverage gaps in T003 (import refusal, brief Windows block), both added before any approval; pass 2 found none. Requirements FR-001 to FR-006 each have a test task
 - 2026-12-26 — analyze passed after 2 passes; waiting for approval by a named person
+- 2026-12-26 — approved for implementation by @marvinbuss (live session form, design in commit 04702ba)
