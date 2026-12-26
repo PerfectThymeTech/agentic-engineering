@@ -11,8 +11,8 @@ Commands:
   waiting --number N --label LABEL [--requester LOGIN] [--issue N] [--phase LABEL]
           [--awaiting-human --round KEY] [--threads ID,ID] [--needs-info]
       The questions, approval, or escalated review threads that wait on the
-      requester and the maintainers, or an intake's request for more
-      information. A new comment comes for a new question round (KEY identifies
+      requester and the maintainers, a review that only a person can request
+      now (REVIEW_STEP), or an intake's request for more information. A new comment comes for a new question round (KEY identifies
       it, for example the phase and the ledger's round counters) and when
       threads wait and none of them is in the notice yet, unless one of these
       people commented since the last push.
@@ -547,6 +547,8 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     escalated = len(threads) or args.escalated
     reasons = waiting_reasons(args.phase or "", args.awaiting_human, escalated, args.needs_info,
                               docs_base(repo), args.assign)
+    if review := os.environ.get("REVIEW_STEP"):  # From code_review.py, only while no review thread is open.
+        reasons.insert(0, review)
     on_issue = args.needs_info or bool(args.assign)  # An intake runs once per round.
     pr = {} if on_issue else gh_json(f"repos/{repo}/pulls/{args.number}")
     if not reasons:

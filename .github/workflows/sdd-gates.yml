@@ -318,7 +318,8 @@ jobs:
 
       - name: Check whether the triage sweep has something to do
         # On Copilot's branches: a finished session with work left, or a Copilot
-        # thread without a triage reply (tooling/ci/continuation_wait.py). Not in
+        # thread without a triage reply (tooling/ci/continuation_wait.py). On
+        # every branch: a review that is due (tooling/ci/code_review.py). Not in
         # a cancelled run: the newer one checks again.
         id: next
         if: ${{ !cancelled() && vars.AGENTIC_WORKFLOWS == 'on' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group' }}
@@ -335,7 +336,8 @@ jobs:
 
       - name: Notify the people this waits on
         # Mentions the requester and the maintainers when something new waits
-        # on them (a question round or an escalated thread), and requests
+        # on them (a question round, an escalated thread, or a review that no
+        # automation requests any more), and requests
         # reviews once the pull request is ready (tooling/ci/notify.py,
         # docs/setup.md#notifications). Both read the live state on every run,
         # so a run that a later event cancels loses nothing, and its state may
@@ -354,6 +356,7 @@ jobs:
           # The ready step reads PHASE and LEDGER_DIR from the environment
           # (not flags), so a branch that still has an older notify.py works.
           LEDGER_DIR: ${{ steps.eval.outputs.ledger_dir }}
+          REVIEW_STEP: ${{ steps.next.outputs.person }}
           SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}
           HARNESS: ${{ steps.harness.outputs.dir }}
         run: |
