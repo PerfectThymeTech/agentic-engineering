@@ -452,6 +452,9 @@ conflict, because GitHub runs no pull request checks until that happens.
 After a push to the default branch, it also asks to update pull requests
 that still run an older copy of the review automation.
 
+Each branch has its own queue. A newer push replaces that branch's waiting
+scan, which GitHub then shows as cancelled; you don't need to run it again.
+
 If a scan failed or missed a pull request, choose **Actions → SDD conflicts →
 Run workflow** on the default branch. Repeating it posts nothing twice.
 
