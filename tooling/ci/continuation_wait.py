@@ -1,9 +1,9 @@
-"""Start the triage sweep when it has something to do.
+"""Decide when the triage sweep has something to do, and wait for a paused Copilot session.
 
-`--from-gates` (a step of SDD gates) dispatches the sweep when Copilot's session finished with work left,
-when continuation must stop, or when a Copilot review thread waits for triage. While a paused session still
-runs, it dispatches this script's own workflow, which waits off the sweep lock and then dispatches the sweep.
-Only the sweep may relay.
+`--from-gates` (a read-only step of SDD gates) writes the output `sweep=true` when Copilot's session finished
+with work left, when continuation must stop, or when a Copilot review thread waits for triage. While a paused
+session still runs, it writes `handoff=<key>`. The `start` job of SDD gates then starts the sweep, or this
+script's own workflow, which waits off the sweep lock and then starts the sweep. Only the sweep may relay.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from urllib.parse import quote
 import auto_continue as continuation
 
 WORKFLOW = "sdd-continuation-wait.yml"
-SWEEP = "sdd-triage-sweep.yml"
 WAIT_SECONDS = 1200  # A session can run for minutes after its last push.
 POLL_SECONDS = 30
 RECOVERY = "run SDD triage sweep with this PR number or comment `@copilot continue`"
@@ -39,16 +38,22 @@ def waiter_ids(repo: str, pr: int, key: str, since: str, deadline: float | None 
     return [run["id"] for page in pages for run in page["workflow_runs"] if run["display_title"] == title]
 
 
-def dispatch(repo: str, workflow: str, pr: int, *inputs: str, deadline: float | None = None) -> None:
-    args = ["workflow", "run", workflow, "--repo", repo, "--ref", os.environ["DEFAULT_BRANCH"], "-f", f"pr={pr}", *inputs]
+def start_sweep(repo: str, pr: int, deadline: float) -> None:
+    args = ["workflow", "run", "sdd-triage-sweep.yml", "--repo", repo, "--ref", os.environ["DEFAULT_BRANCH"],
+            "-f", f"pr={pr}"]
     if os.environ.get("DRY_RUN") in ("1", "true"):
         print("DRY RUN: gh " + " ".join(args))
     else:
         continuation.gh_text(args, deadline=deadline)
 
 
+def write_output(line: str) -> None:
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+        output.write(line + "\n")
+
+
 def from_gates(repo: str, number: int) -> str:
-    """Start only the run that has something to do now, and say which."""
+    """Request only the run that has something to do now, and say why."""
     pr = json.loads(continuation.gh_text(["api", f"repos/{repo}/pulls/{number}"]))
     if pr["state"] != "open" or not pr["head"]["ref"].startswith("copilot/"):
         return "not an open Copilot pull request"
@@ -67,11 +72,11 @@ def from_gates(repo: str, number: int) -> str:
             if waiter_ids(repo, number, key, sessions[-1]["created_at"]):
                 reason = "this pause already has a continuation wait"
             else:
-                dispatch(repo, WORKFLOW, number, "-f", f"handoff={key}")
-                reason += "; started the continuation wait"
+                write_output(f"handoff={key}")
+                reason += "; starting the continuation wait"
     if sweep:
-        dispatch(repo, SWEEP, number)
-        return f"started the sweep: {sweep}"
+        write_output("sweep=true")
+        return f"starting the sweep: {sweep}"
     return reason or "nothing waits"
 
 
@@ -110,7 +115,7 @@ def wait(repo: str, number: int, key: str) -> str:
         if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
             return "the paused revision or session changed or is unavailable"
         if all(run["status"] == "completed" for run in sessions):
-            dispatch(repo, SWEEP, number, deadline=deadline)
+            start_sweep(repo, number, deadline)
             return "session completed; requested a fresh sweep"
         delay = min(started + POLL_SECONDS, deadline) - time.monotonic()
         if delay > 0:

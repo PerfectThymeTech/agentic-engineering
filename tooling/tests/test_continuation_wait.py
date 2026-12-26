@@ -4,7 +4,9 @@ import json
 import os
 import re
 import subprocess
+import shutil
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
@@ -42,6 +44,7 @@ class HandoffTest(unittest.TestCase):
                                                  "SDD_AUTO_CONTINUE": "on", "RELAY_TOKEN": "fake",
                                                  "UNTRIAGED": "0"}, clear=True))
         self.enterContext(patch.object(sys, "argv", ["triage_sweep.py"]))
+        self.real_run = subprocess.run
         self.enterContext(patch.object(subprocess, "run", side_effect=self.github))
         self.output = self.enterContext(redirect_stdout(StringIO()))
         self.enterContext(patch.object(continuation_wait.time, "monotonic", side_effect=lambda: self.seconds))
@@ -56,8 +59,21 @@ class HandoffTest(unittest.TestCase):
         return next(arg.split("=", 1)[1] for arg in self.waits[0] if arg.startswith("handoff="))
 
     def gates(self):
-        with patch.object(sys, "argv", ["continuation_wait.py", "--from-gates"]):
-            self.assertEqual(continuation_wait.main(), 0)
+        """The check in SDD gates, then what its `start` job runs for the outputs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            output.touch()
+            started = len(self.waits), len(self.rechecks)
+            with patch.object(sys, "argv", ["continuation_wait.py", "--from-gates"]), \
+                    patch.dict(os.environ, {"GITHUB_OUTPUT": str(output)}):
+                self.assertEqual(continuation_wait.main(), 0)
+            self.assertEqual((len(self.waits), len(self.rechecks)), started, "the gates job can only read")
+            for line in output.read_text(encoding="utf-8").splitlines():
+                if line == "sweep=true":
+                    self.rechecks.append(["--ref", "main", "pr=14"])
+                else:
+                    self.assertRegex(line, r"^handoff=[0-9a-f]{64}$")
+                    self.waits.append(["--ref", "main", "pr=14", line])
 
     def wait(self, run_id="90"):
         with patch.dict(os.environ, {"HANDOFF": self.handoff(), "GITHUB_RUN_ID": run_id}):
@@ -73,10 +89,7 @@ class HandoffTest(unittest.TestCase):
     def github(self, cmd, **kwargs):
         self.assertEqual(cmd[0], "gh")
         path = next((s for s in cmd if s.startswith("repos/")), "")
-        if cmd[1:4] == ["workflow", "run", "sdd-continuation-wait.yml"]:
-            self.waits.append(cmd)
-            data = ""
-        elif cmd[1:4] == ["workflow", "run", "sdd-triage-sweep.yml"]:
+        if cmd[1:4] == ["workflow", "run", "sdd-triage-sweep.yml"]:
             self.rechecks.append(cmd)
             data = ""
         elif cmd[1:4] == ["api", "--method", "POST"]:
@@ -384,10 +397,39 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(queue, "      group: sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number }}\n"
                                 "      cancel-in-progress: false\n")
         gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
-        self.assertIn("  actions: write\n", gates.split("\nconcurrency:", 1)[0])
-        before, step = gates.split("      - name: Start the triage sweep if it has something to do\n", 1)
+        self.assertIn("  actions: read\n", gates.split("\nconcurrency:", 1)[0])
+        before, step = gates.split("      - name: Check whether the triage sweep has something to do\n", 1)
         step = step.split("\n      - name:", 1)[0]
         self.assertIn("- name: Sync phase and needs-input labels", before, "it reads the labels of this run")
         self.assertIn("UNTRIAGED: ${{ steps.threads.outputs.untriaged }}", step)
         self.assertIn('continuation_wait.py" --from-gates', step)
         self.assertIn("steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'", step)
+
+    def test_only_the_start_job_can_start_workflows_and_it_runs_nothing_from_the_pull_request(self):
+        gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        checks, job = gates.split("\n  start:\n", 1)
+        self.assertNotIn("actions: write", checks)
+        self.assertIn("    needs: gates\n    if: ${{ !cancelled() && (needs.gates.outputs.sweep != '' || "
+                      "needs.gates.outputs.handoff != '') }}\n", job)
+        self.assertIn("    permissions:\n      actions: write\n    steps:\n", job)
+        for forbidden in ("uses:", "python", "HARNESS"):
+            self.assertNotIn(forbidden, job)
+        bash = shutil.which("bash")
+        if not bash or os.name == "nt":
+            self.skipTest("needs a Unix shell")
+        script = "\n".join(line[10:] for line in job.split("        run: |\n", 1)[1].splitlines())
+        key = "a" * 64
+        wait, sweep = f"run sdd-continuation-wait.yml pr=14 handoff={key}", "run sdd-triage-sweep.yml pr=14"
+        for pr, start, handoff, expected in (("14", "true", "", [sweep]), ("14", "", key, [wait]),
+                                             ("14", "true", key, [wait, sweep]), ("14", "", key + "\nx", None),
+                                             ("14", "true", "bad", None), ("14 -f x=y", "true", "", None)):
+            with self.subTest(pr=pr, start=start, handoff=handoff), tempfile.TemporaryDirectory() as tmp:
+                gh = Path(tmp) / "gh"
+                gh.write_text("#!/bin/sh\necho run $3 $9 ${11}\n", encoding="utf-8")
+                gh.chmod(0o755)
+                result = self.real_run([bash, "-c", script], capture_output=True, text=True, env={
+                    "PATH": f"{tmp}:/usr/bin:/bin", "PR": pr, "SWEEP": start, "HANDOFF": handoff,
+                    "GITHUB_REPOSITORY": "o/r", "DEFAULT_BRANCH": "main"})
+                self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
+                self.assertEqual([line.strip() for line in result.stdout.splitlines() if line.startswith("run ")],
+                                 expected or [])
