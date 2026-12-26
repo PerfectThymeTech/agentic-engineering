@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- In a pull request, CI skips `Project checks` when only files under `specs/`
+  differ from the base or from the last green commit. The merge queue and
+  `main` still run everything. If you customized `ci.yml`, see the
+  [upgrade note](docs/versioning.md#201-to-the-next-release) (#342).
+
 ### Fixed
 
 - `SDD conflicts` scans no longer wait behind the scans of every other branch,
