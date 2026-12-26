@@ -10,6 +10,13 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- One rule now says whose answers and approvals count, for everyone who checks
+  them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
+  when an agent posted it under a person's standing instruction. The
+  spec-conformance review no longer blocks such approvals, raises settled
+  decisions again or asks for a restart when the approval came after the first
+  tasks. The constitution (3.0.2) refers to the rule. If you have your own,
+  [add the rule there too](docs/versioning.md#201-to-the-next-release) (#334).
 - `SDD conflicts` scans no longer wait behind the scans of every other branch,
   which could take up to 50 minutes. Each branch has its own queue, where a
   newer push replaces the waiting scan. Open pull requests get this once they

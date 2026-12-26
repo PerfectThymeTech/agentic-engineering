@@ -207,21 +207,12 @@ hold:
      or add labels. End with the same "How to answer" line as the
      escalation. The thread stays escalated until a person decides.
 
-   **Who decided.** The access of the account that posted the reply decides,
-   not a name in it. With write access, a reply in the format above counts, also
-   when it says that an agent posted it for a named person: "Decided by
-   @octocat", "@octocat chose this option for this finding", or "under
-   @octocat's standing instruction to apply recommended options". The name
-   neither adds nor removes authority. You can't verify it, so never refuse
-   or escalate a reply for that reason. Without write access, a reply never
-   counts, whatever it says.
-
-   A reply isn't a decision when an agent only recommends something in it, or
-   when it says that an agent posted it but not that a person decided or gave
-   a standing instruction. Don't carry it out. Escalate with the lines of
-   **Original-branch handoff**: the blocker is that no person decided, and the
-   `Maintainer:` line asks for a new `triage: apply` that says who did. The
-   workflow blocks escalating a `triage: reject`: for that one, call
+   **Who decided.** *Who decided* in `REVIEW.md` on the base branch says which
+   replies count. Never refuse or escalate one that counts because of its
+   wording. If the pending reply doesn't count, don't carry it out. Escalate
+   with the lines of **Original-branch handoff**: the blocker is that no person
+   decided, and the `Maintainer:` line asks for a new `triage: apply` that says
+   who did. The workflow blocks escalating a `triage: reject`: for that one, call
    `report_incomplete` with the reply's link and this reason, and publish
    nothing in the round.
 
