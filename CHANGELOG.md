@@ -17,6 +17,11 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- Review triage counts only rounds that pushed a fix towards its limit of two,
+  and starts again after a person's decision or someone else's push. An open
+  approval question no longer holds back unrelated fixes. Triage no longer
+  writes its rounds to `gates.md`, so a round without a fix pushes nothing. The
+  counter `review_rounds` is gone; existing ledgers may keep it (#336).
 - Resolved review threads no longer need a reply each. A thread that its own
   reviewer or a person with write access resolved is handled, unless a
   `triage: apply` or `triage: <instructions>` in it is still open. A passing

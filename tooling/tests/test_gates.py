@@ -2480,7 +2480,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn("run rerun 111 --repo octo/repo", calls)
 
     def github(self, threads, *, pages=None, timeline=({"id": 1, "event": "subscribed"},), permission="admin",
-               moved=False, partial=False, pr=None, comments=(), head="a" * 40, comments_head=None):
+               moved=False, partial=False, pr=None, head="a" * 40):
         """A fake `gh` for PR #14, shared by every reader of its review threads; any write fails the test. `moved`
         changes the head after the threads were read; `pages` holds later comment pages by thread and cursor."""
         live = {"number": 14, "state": "open", "draft": False, "labels": [],
@@ -2511,9 +2511,6 @@ class TriageWorkflowTest(unittest.TestCase):
                 threads_read.append(True)
                 data = {"data": {"repository": {"pullRequest": {
                     "headRefOid": head, "reviewThreads": {"nodes": list(threads), "pageInfo": whole}}}}}
-            elif "comments(first" in fields.get("query", ""):
-                data = {"data": {"repository": {"pullRequest": {
-                    "headRefOid": comments_head or head, "comments": {"nodes": list(comments), "pageInfo": whole}}}}}
             else:
                 raise AssertionError(f"unexpected call: {args}")
             if partial and "graphql" in args:
@@ -2543,11 +2540,30 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual(code, 0, log)
         return re.search(r"^needs_triage=(.*)$", log, re.M)[1]
 
-    def snapshot(self, threads, rounds=0, evidence=None, *, unrelated=(), revision="b" * 40, **github):
+    def rounds(self, *steps):
+        """A PR timeline of steps, a minute apart: a commit by its committer, or a round (the list of its commits)."""
+        clock, events = itertools.count(), [{"id": 1, "event": "subscribed"}]
+
+        def add(event, **fields):
+            at = f"2026-12-07T{(n := next(clock)) // 60:02d}:{n % 60:02d}:00Z"
+            events.append({"event": event, "id": 100 + n, "created_at": at, **fields})
+
+        lock = {"label": {"name": triage_sweep.LOCK_LABEL}}
+        for step in steps:
+            if isinstance(step, list):
+                add("labeled", **lock)
+            for committer in (step if isinstance(step, list) else [step]):
+                add("committed")
+                events[-1]["committer"] = {"name": committer, "date": events[-1].pop("created_at")}
+            if isinstance(step, list):
+                add("unlabeled", **lock)
+        return events
+
+    def snapshot(self, threads, rounds=0, evidence=None, *, revision="b" * 40, **github):
         """Runs the thread snapshot step and returns threads.json; its outputs are in self.outputs."""
         # The lock job always captures the PR head first.
         evidence = evidence or {"head": "a" * 40, "branch": "branch"}
-        summary = {"body": "### Review triage: round 1" + self.FOOTER, "author": self.TRIAGE}
+        github.setdefault("timeline", self.rounds(*[[]] * rounds))
         script = self.block("      - name: Write the review threads for the agent\n",
                             "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
         with tempfile.TemporaryDirectory() as tmp:
@@ -2560,7 +2576,7 @@ class TriageWorkflowTest(unittest.TestCase):
                    "HARNESS_DIR": str(TRIAGE_SWEEP_PATH.parent)}
             self.snapshot_log = StringIO()
             with patch.dict(os.environ, env), redirect_stdout(self.snapshot_log), \
-                    self.github(threads, head=evidence["head"], comments=[summary] * rounds + list(unrelated), **github):
+                    self.github(threads, head=evidence["head"], **github):
                 try:
                     exec(compile(script, "snapshot", "exec"), {"__name__": "__main__"})
                 except SystemExit:
@@ -2633,9 +2649,6 @@ class TriageWorkflowTest(unittest.TestCase):
                     report, = [json.loads(line.split(": ", 1)[1]) for line in log.splitlines()
                                if line.startswith("Review history: ")]
                     self.assertEqual((report["reader"], report["reason"], report["coverage"]), (reader, reason, "incomplete"))
-        threads, later = history()
-        with self.assertRaisesRegex(SystemExit, "PR head changed"):
-            self.snapshot(threads, pages={"T2": {"next": later}}, comments_head="c" * 40)
 
         # Controls: the same history is complete, also for a denied writer and a root time with an offset.
         for change, options in [(None, {}), (None, {"permission": "read"}), (None, {"permission": "triage"}),
@@ -2733,13 +2746,41 @@ class TriageWorkflowTest(unittest.TestCase):
                                      else decisions.choices.none_line(1))
                     self.assertEqual(bool(row["handoff"]), name == "handed back, blocked")
 
-    def test_the_snapshot_counts_rounds_and_a_decision_makes_a_run_a_round(self):
-        quote = {"author": None, "body": "Quoted marker:" + self.FOOTER}
+    def test_only_fix_rounds_in_a_row_count_towards_the_limit(self):
+        """#336: rounds that pushed nothing don't count, and a person's decision or another push starts again."""
+        fix, idle, person, sync = ["GitHub"], [], "Mona", "github-actions[bot]"
+        for name, steps, limited in [
+                ("nothing pushed", [idle] * 5, False),
+                ("two fix rounds", [fix, fix], True),
+                ("two fix rounds between others", [idle, fix, idle, fix, idle], True),
+                ("several commits in one round", [["GitHub"] * 3], False),
+                ("a push that GitHub didn't sign", [fix, ["github-actions[bot]"]], True),
+                ("another push in between", [fix, person, fix], False),
+                ("another push after both", [fix, fix, person], False),
+                ("a session's push through GitHub", [fix, fix, "GitHub"], False),
+                ("a person commits during a round", [fix, [person], fix], False),
+                ("a sync that a fix started", [fix, sync, fix, sync], True)]:
+            with self.subTest(name):
+                data = self.snapshot([self.escalated("A")], timeline=self.rounds(*steps))
+                self.assertEqual(data["round_limit_reached"], limited)
+                self.assertEqual(data["completed_rounds"], sum(isinstance(step, list) for step in steps))
+        for name, author, body, limited in [
+                ("decision", self.OWNER, "triage: reject No.", False), ("question", self.OWNER, "triage: explain why?", True),
+                ("a stranger's decision", self.STRANGER, "triage: apply", True), ("comment", self.OWNER, "Looks fine.", True)]:
+            with self.subTest(name):
+                reply = self.comment(3, author, "2026-12-08T01:10:00Z", body)
+                data = self.snapshot([self.escalated("A", reply)], timeline=self.rounds(fix, fix))
+                self.assertEqual(data["round_limit_reached"], limited)
+        # A decision before the fixes doesn't start again.
+        early = self.thread("A", self.comment(1, self.COPILOT, "2026-12-06T00:00:00Z", "Bug."),
+                            self.comment(2, self.OWNER, "2026-12-06T00:01:00Z", "triage: apply"))
+        self.assertTrue(self.snapshot([early], timeline=self.rounds(fix, fix))["round_limit_reached"])
+
+    def test_a_decision_makes_a_run_a_round(self):
         asked, decided = [self.escalated(tid, self.comment(3, self.OWNER, "2026-12-08T01:10:00Z", body))
                           for tid, body in (("A", "triage: explain why?"), ("B", "triage: apply"))]
-        data = self.snapshot([asked, decided], rounds=1, unrelated=[quote])
-        self.assertEqual((data["completed_rounds"], data["round_limit_reached"], data["explain_only"]), (1, False, False))
-        self.assertTrue(self.snapshot([asked, decided], rounds=2)["round_limit_reached"])
+        self.assertFalse(self.snapshot([asked, decided])["explain_only"])
+        self.assertTrue(self.snapshot([asked])["explain_only"])
 
     def test_reply_budget_reserves_the_oldest_human_requests_before_other_findings(self):
         evidence = {"head": "a" * 40, "branch": "feature"}
