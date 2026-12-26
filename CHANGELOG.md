@@ -34,6 +34,8 @@ and how to upgrade a repository created from the template.
   (#310).
 - Review triage no longer opens an issue when a command is denied. It still
   comments on the pull request (#313).
+- `/speckit-clarify` and `/speckit-analyze` no longer reject or garble curly
+  quotes, accents and other non-ASCII text on Windows (#316).
 - When a review triage round stops before it publishes anything, its pull
   request comment now names the cause and the next step: the agent reported the
   round as incomplete, the branch moved, a review thread changed, or a required
