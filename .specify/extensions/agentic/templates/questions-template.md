@@ -72,8 +72,8 @@ Still ask, in any round, when:
 - you have no recommendation you can defend, or it is to defer the question
   or accept a risk;
 - a person was already asked and hasn't answered;
-- it is the visual question or sets a `Visual decision` or `Diagram decision`
-  line; or
+- it is a visual question, which clarify asks only without a clear
+  recommendation; or
 - a finding comes back after its fix, including a fix you chose.
 
 Apply the choice, run

@@ -438,6 +438,9 @@ def _impact_values(impact: object, problems: list[str]) -> dict[str, str]:
     return values
 
 
+NO_SCOPE = "Missing, malformed or duplicate sdd-scope"
+
+
 def classify_scope(feature_dir: Path) -> dict:
     """Select cumulative evidence by stage without advancing gates or trusting a requested track."""
     try:
@@ -448,7 +451,7 @@ def classify_scope(feature_dir: Path) -> dict:
 
 
 def _diagram_waived(feature_dir: Path, at: str = "") -> bool:
-    """Only one human `Diagram decision: not required` line waives the diagram (Q12)."""
+    """Only one `Diagram decision: not required` line waives the diagram (Q12)."""
     try:
         if at:
             text = _historical_document(feature_dir.parent.parent, at, f"specs/{feature_dir.name}/spec.md")
@@ -463,7 +466,7 @@ def _diagram_waived(feature_dir: Path, at: str = "") -> bool:
 def _classify(feature_dir: Path, scope: dict, *, prior: bool = False,
               approved_impacts: set[str] | None = None, approved_repair: bool = False, at: str = "",
               approved_diagram: bool = False) -> dict:
-    problems = [] if scope else ["Missing, malformed or duplicate sdd-scope"]
+    problems = [] if scope else [NO_SCOPE]
 
     repair = scope.get("repair")
     if scope and (not isinstance(repair, bool) or not _substantive(scope["expected"])):
@@ -1222,6 +1225,15 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
     due = STAGES if stage >= STAGES.index("implementation") + 1 else STAGES[:stage]
     decision["missing"] = [item for key in due for item in decision["due"].get(key, [])
                            if not valid.get(item)]
+    # Without the block every impact counts as unknown, so the rest of the list says nothing yet.
+    if NO_SCOPE in decision["problems"] and "scope" in decision["missing"]:
+        try:
+            _scope_record(feature)
+        except EVIDENCE_ERRORS:
+            decision["missing"] = [item for item in decision["missing"] if item in ("spec", "scope")]
+            decision["problems"][decision["problems"].index(NO_SCOPE)] = (
+                "spec.md needs exactly one valid `sdd-scope` block, as step 6 of `/speckit-specify` describes. "
+                "The other evidence is checked after that")
     decision["links"] = [f"specs/{feature.name}/{name}" for name in files]
     return decision
 

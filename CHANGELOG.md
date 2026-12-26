@@ -22,12 +22,18 @@ and how to upgrade a repository created from the template.
   [two automatic reviews](docs/process.md#the-next-review-after-fixes) of a
   kind, a 🔔 asks you instead. A person's requests don't count for
   spec-conformance reviews and are never blocked (#340).
-- To reject an escalated finding, resolve its thread
-  first and then reply `triage: reject <reason>`: it's done without a triage
-  round. After a round, only the newest `SDD gates` run of each event is rerun,
-  because the merge box ignores older ones, and a passed review run reruns a red
-  `pull_request` run itself. If you keep your own `copilot-instructions.md`, take
-  over its new sentence on escalated threads (#343).
+- Clarify no longer asks about layouts and diagrams when it has a clear
+  recommendation. It picks the visual itself and names it, and your approval
+  confirms it. If you have your own `REVIEW.md`, see the
+  [upgrade note](docs/versioning.md#210-to-the-next-release) (#346).
+- An outdated copy of the review automation is a line in a pull request's open
+  notice. It no longer posts a comment of its own or notifies you (#346).
+- To reject an escalated finding, resolve its thread first and then reply
+  `triage: reject <reason>`. No triage round is needed then. After a round, only
+  the newest `SDD gates` run of each event is rerun, because the merge box
+  ignores older ones, and a passed review run reruns a red `pull_request` run
+  itself. If you have your own `copilot-instructions.md`, take over its new
+  sentence on escalated threads (#343).
 
 ### Fixed
 
@@ -36,6 +42,16 @@ and how to upgrade a repository created from the template.
   conflict is resolved. If you changed `sdd-gates.yml`, `sdd-triage-sweep.yml`,
   `sdd-continuation-wait.yml`, `sdd-spec-review.md` or `sdd-review-triage.md`,
   take the template's versions together and keep your project commands (#340).
+- Small fixes from the review of a real project (#346):
+  - `SDD gates` names a missing `sdd-scope` block and how to add it, instead of
+    about 25 pieces of missing evidence.
+  - A valid finding that Copilot closed as "won't fix" waits for a person, also
+    when nobody answered it.
+  - Review triage may use `jq`, and says that something blocks the merge only
+    when a check does.
+  - The setup guide no longer tells a `Project checks` that collects other jobs
+    to skip itself, and
+    [shows the right condition](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed).
 - A reply or push during a review triage round no longer discards the round. A
   thread that changed is left out until the next round, and everything else is
   published. If the branch moved, the round starts again by itself on the new

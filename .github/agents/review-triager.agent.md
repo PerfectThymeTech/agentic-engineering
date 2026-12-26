@@ -160,7 +160,10 @@ hold:
      for harness changes `python3 -m unittest discover -s tooling/tests`.
      Follow **What verifies a fix** below. If the CLI denies a command,
      never work around it (for example through `python3`). Name the command
-     and leave allowing it to a maintainer.
+     and leave allowing it to a maintainer. `rm` is always denied, with the
+     whole command line it is in. Keep temporary files outside the checkout
+     (`mktemp`), where they need no cleanup, and undo changes in it with
+     `git restore -- <path>` or `git clean -fd -- <path>`.
    - Commit each fix locally with a Conventional Commit message such as
      `fix(scope): <summary>`, followed by `Refs #<issue>` when the PR closes
      or references an issue. The workflow pushes your commits to the head
@@ -243,6 +246,9 @@ hold:
 
     <If anything was escalated: "Waiting on you: answer each escalated thread with `triage: apply`, or resolve it and reply `triage: reject <reason>`.">
     ```
+
+    Say that something blocks the merge only when a gate or a required check
+    does, such as an open or escalated thread. A late approval doesn't.
 
     Name applied fixes by commit subject, not SHA: the workflow re-creates
     your commits as signed commits when it pushes them, so local SHAs never

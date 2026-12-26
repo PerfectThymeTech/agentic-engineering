@@ -179,7 +179,7 @@ class SetupRepoTest(unittest.TestCase):
     def test_sha_pinning_keeps_the_existing_actions_policy(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "calls.txt"
-            for allowed in ("selected", "all"):
+            for allowed in ("selected", "local_only", "all"):
                 with self.subTest(allowed=allowed):
                     log.write_text("")
                     self.run_setup(MOCK_ACTIONS_POLICY=f"true {allowed}", MOCK_LOG=str(log))
