@@ -64,8 +64,7 @@ jobs:
   gates:
     name: SDD gates
     runs-on: ubuntu-latest
-    # Includes the time a new notice waits for Copilot's session to end.
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -349,10 +348,5 @@ jobs:
           if [ -n "${ISSUE}" ]; then who+=(--issue "${ISSUE}"); fi
           waiting=(--phase "${PHASE}" --round "${WAITING_ROUND}" --threads "${ESCALATED_IDS}")
           if [ "${AWAITING_HUMAN}" = "true" ]; then waiting+=(--awaiting-human); fi
-          # A session can work for minutes after its last push, and nothing
-          # starts this check when it ends. A new push cancels the wait. Once
-          # ready, review triage waits six minutes at most for this check.
-          SDD_NOTICE_DEADLINE="$(jq 'now + (if .draft then 720 else 240 end) | floor' "${RUNNER_TEMP}/pr.json")"
-          export SDD_NOTICE_DEADLINE
           python3 "${HARNESS}/notify.py" waiting --number "${PR}" --label sdd:needs-input "${waiting[@]}" "${who[@]}"
           python3 "${HARNESS}/notify.py" ready --number "${PR}" "${who[@]}"

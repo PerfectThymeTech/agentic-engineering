@@ -513,8 +513,7 @@ class RecordedNoticesTest(unittest.TestCase):
         self.pr = {**pull(mergeable=True, state="blocked", body=""), "draft": True}
         self.pushed = "2026-12-26T03:29:01Z"
         self.comments, self.writes, self.ids = [], [], iter(range(100, 200))
-        self.sessions = iter(())  # One list of runs per check; none once exhausted.
-        self.now = 0
+        self.sessions, self.threads_read = [], ValueError
 
     def comment(self, login, body, at):
         self.comments.append({"id": next(self.ids), "user": {"login": login}, "body": body, "created_at": at})
@@ -536,7 +535,7 @@ class RecordedNoticesTest(unittest.TestCase):
         if path.startswith("repos/o/r/issues/7/comments"):
             return json.dumps([self.comments])
         if path.startswith("repos/o/r/actions/runs?branch=copilot%2Fx&"):
-            return json.dumps({"workflow_runs": next(self.sessions, [])})
+            return json.dumps({"workflow_runs": self.sessions})
         return json.dumps({"repos/o/r/pulls/7": self.pr,
                            f"repos/o/r/commits/{self.pr['head']['sha']}": {"commit": {"committer": {"date": self.pushed}}},
                            }[path])
@@ -544,16 +543,9 @@ class RecordedNoticesTest(unittest.TestCase):
     def gates(self, round_key="", threads=(), phase="sdd:approval"):
         """One SDD gates run: returns the notices on the pull request and the writes that led there."""
         self.writes, waiting = [], ["--phase", phase, "--round", round_key, "--threads", ",".join(threads)]
-
-        def sleep(seconds):
-            self.now += seconds
-
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice", "PHASE": phase,
-                                     "SDD_NOTICE_DEADLINE": str(self.now + 720)}), \
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice", "PHASE": phase}), \
                 patch.object(notify, "gh", side_effect=self.gh), redirect_stdout(StringIO()) as output, \
-                patch("triage_sweep.fetch_threads", side_effect=ValueError), \
-                patch.object(notify.time, "sleep", side_effect=sleep), \
-                patch.object(notify.time, "time", side_effect=lambda: self.now):
+                patch("triage_sweep.fetch_threads", side_effect=self.threads_read):
             notify.main(["waiting", "--number", "7", "--label", "sdd:needs-input", "--requester", "alice", *waiting,
                          *(["--awaiting-human"] if round_key else [])])
             notify.main(["ready", "--number", "7", "--requester", "alice"])
@@ -583,30 +575,22 @@ class RecordedNoticesTest(unittest.TestCase):
         # allegro#341, #339 and #182: the ledger waited on a person, but no question was open.
         self.assertEqual(self.gates(phase="sdd:implement"), ([], []))
 
-    def test_waits_for_the_session_that_asks(self):
+    def test_a_question_doesnt_wait_for_the_session_to_end(self):
         # allegro#345: asked at 06:16:03, and the session ended at 06:17:22 without another push.
-        self.sessions = iter([[session("in_progress")]] * 3)
+        self.sessions = [session("in_progress")]
         self.assertEqual(self.gates("sdd:clarify|1|3")[1], ["POST"])
-        self.assertEqual(self.now, 90)
-        self.sessions = iter([[session("in_progress")]] * 100)
-        self.assertEqual(self.gates("sdd:clarify|1|4")[1], [])
-        self.assertEqual(self.now, 90 + 720)
 
-    def test_a_wait_ends_without_a_notice_on_a_closed_pull_request(self):
-        with patch.object(notify, "held_back", side_effect=lambda *_: self.pr.update(state="closed") or ""):
-            self.assertEqual(self.gates("sdd:clarify|1|3")[1], [])
-
-    def test_a_conflict_scan_during_the_wait_keeps_the_new_question(self):
+    def test_a_conflict_scan_during_the_reads_keeps_the_new_question(self):
         self.gates("sdd:clarify|1")
 
         def scan(*_):
             self.pr["mergeable"] = False
             old = self.comments.pop()["body"]
             self.comment(BOT["login"], notify.conflict_body(["alice"], "main", "a" * 40) + "\n\n" + old, self.pushed)
-            return ""
+            raise ValueError
 
-        with patch.object(notify, "held_back", side_effect=scan):
-            notice, = self.gates("sdd:approval|1")[0]
+        with patch.object(self, "threads_read", scan):
+            notice, = self.gates("sdd:approval|1", ["T1"])[0]
         self.assertIn("The approval question", notice)
         self.assertIn("conflicts with `main`", notice)
 
@@ -816,8 +800,6 @@ class DivertedNoticeTest(NoticeTestCase):
         body, = self.run_ready()
         self.assertIn("**Ready for review**", body)
         self.assertEqual(self.run_ready(comments=[self.announced(body)]), [])
-        self.sessions = [session("queued")]
-        self.assertEqual(self.run_ready(), [], "Copilot still works")
 
     def test_only_announces_copilots_unchanged_draft_that_may_merge(self):
         for blocked in ({"phase": "sdd:implement"}, {"ref": "feature"}, {"ready": False},

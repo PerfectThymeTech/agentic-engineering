@@ -3534,8 +3534,8 @@ class NotifyTest(unittest.TestCase):
         comments = []
         with patch.dict(os.environ, env), redirect_stdout(StringIO()), \
                 patch.object(notify, "gh_list", side_effect=lambda *a, **k: list(comments)), \
-                patch.object(notify, "gh_json", return_value={"number": 14, "state": "open"}), \
-                patch.object(notify, "held_back", return_value=""), \
+                patch.object(notify, "gh_json", return_value={"number": 14}), \
+                patch.object(notify, "answered", return_value=False), \
                 patch.object(notify, "post", return_value='HTTP/2.0 201 Created\n\n{"id":5}') as post, patch.object(time, "sleep", side_effect=AssertionError), \
                 patch.object(sweep, "fetch_threads", side_effect=[threads]) as fetch, \
                 patch.object(sweep, "fetch_pr", return_value=decisions.PR), \
@@ -3584,8 +3584,8 @@ class NotifyTest(unittest.TestCase):
         failure = subprocess.CalledProcessError(1, ["gh"])
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), redirect_stdout(StringIO()), \
                 patch.object(notify, "gh_list", side_effect=[failure, [], []]), \
-                patch.object(notify, "gh_json", return_value={"number": 14, "state": "open"}), \
-                patch.object(notify, "held_back", return_value=""), \
+                patch.object(notify, "gh_json", return_value={"number": 14}), \
+                patch.object(notify, "answered", return_value=False), \
                 patch.object(decisions.sweep, "fetch_threads", side_effect=failure) as fetch, \
                 patch.object(notify, "post", side_effect=failure) as post:
             with self.assertRaises(subprocess.CalledProcessError):
@@ -3611,8 +3611,8 @@ class NotifyTest(unittest.TestCase):
             with self.subTest(seconds=seconds), patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), \
                     redirect_stdout(StringIO()), patch.object(notify, "ENRICH_SECONDS", seconds), \
                     patch.object(notify, "gh_list", return_value=[]), \
-                    patch.object(notify, "gh_json", return_value={"number": 14, "state": "open"}), \
-                    patch.object(notify, "held_back", return_value=""), \
+                    patch.object(notify, "gh_json", return_value={"number": 14}), \
+                    patch.object(notify, "answered", return_value=False), \
                     patch.object(subprocess, "run", side_effect=stall), \
                     patch.object(notify, "post", return_value='HTTP/2.0 201 Created\n\n{"id":5}') as post:
                 self.assertEqual(notify.main(args), 0)

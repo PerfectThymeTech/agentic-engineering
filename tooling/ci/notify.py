@@ -5,7 +5,7 @@ A pull request has one notice comment with a section for each open item:
 questions, an approval, escalated threads, a merge conflict, or a review.
 GitHub notifies people only about new comments, so something new replaces the
 comment, and every other change edits it. When nothing is open, the comment is
-deleted. No new notice goes out while a Copilot session runs on the branch.
+deleted.
 
 Commands:
   waiting --number N --label LABEL [--requester LOGIN] [--issue N] [--phase LABEL]
@@ -83,10 +83,8 @@ Commands:
 Maintainers come from the SDD_MAINTAINERS variable (logins separated by
 spaces or commas), or else from the people in .github/CODEOWNERS. Only
 comments by github-actions[bot] that carry a marker count as notices.
-Environment: GH_TOKEN, GITHUB_REPOSITORY, SDD_MAINTAINERS, for `ready` the
-optional PHASE and LEDGER_DIR, and for `waiting` and `ready` the optional
-SDD_NOTICE_DEADLINE (Unix time): how long a new notice waits for a running
-Copilot session, whose last push often started this check.
+Environment: GH_TOKEN, GITHUB_REPOSITORY, SDD_MAINTAINERS, and for `ready` the
+optional PHASE and LEDGER_DIR.
 """
 
 from __future__ import annotations
@@ -108,7 +106,7 @@ CODEOWNERS = Path(".github/CODEOWNERS")
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 NOTIFIER = "github-actions[bot]"
 COMMENT_LIMIT = 60000  # GitHub allows 65536; the rest is for the notice's other sections.
-# Review enrichment must not hold up the waiting post itself.
+# SDD gates' job has five minutes; review enrichment must leave time for the waiting post itself.
 ENRICH_SECONDS = 60
 REVIEW_READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError)
 AGENT_PATH = "dynamic/copilot-swe-agent/copilot"  # Copilot cloud agent's Actions runs, as in auto_continue.py
@@ -470,17 +468,6 @@ def answered(repo: str, pr: dict, people: list[str]) -> bool:
             and last["created_at"] > gh_json(f"repos/{repo}/commits/{pr['head']['sha']}")["commit"]["committer"]["date"])
 
 
-def held_back(repo: str, pr: dict, people: list[str] = ()) -> str:
-    """Why a new notice shouldn't go out ('' when it should), after waiting for a running session to end."""
-    while not (people and answered(repo, pr, people)):
-        if not copilot_running(repo, pr["head"]["ref"]):
-            return ""
-        if time.time() >= float(os.environ.get("SDD_NOTICE_DEADLINE") or 0):
-            return "a Copilot session is still running"
-        time.sleep(30)
-    return "a person already answered"
-
-
 TOKEN_RE = re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|(?i:bearer|token)\s+[A-Za-z0-9_.-]{20,}")
 # Response headers worth naming: which token permissions the endpoint accepts, and the ID for GitHub support.
 FAILURE_HEADERS = ("x-accepted-github-permissions", "x-github-request-id")
@@ -588,8 +575,8 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
         print("::warning::No one to notify: set the SDD_MAINTAINERS variable or list people in .github/CODEOWNERS.")
         return 0
     new = not notice or on_issue or (args.awaiting_human and not asked) or bool(waiting) and not waiting & known
-    if new and not on_issue and (reason := held_back(repo, pr, people)):
-        print(f"No new notice: {reason}.")
+    if new and not on_issue and answered(repo, pr, people):
+        print("No new notice: a person already answered.")
         return 0
     body = waiting_body(people, reasons, args.label, args.round, threads)
     if threads:
@@ -607,11 +594,8 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
                 body = enriched
         except REVIEW_READ_ERRORS:
             print("::warning::Review details unavailable; sending inline guidance.")
-    if not on_issue:  # Both can have changed during the wait and the reads.
+        # A conflict scan can have replaced the notice during these reads.
         comments, pr = gh_list(path), gh_json(f"repos/{repo}/pulls/{args.number}")
-        if pr.get("state") != "open":
-            print("The pull request isn't open.")
-            return 0
     publish(repo, args.number, comments, {"waiting": body, **conflict_resolved(pr)}, new)
     print(f"Notified {', '.join(people)}." if new else "Updated the notice.")
     return 0
@@ -651,22 +635,18 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
                 print(f"::warning::Couldn't request reviews from {', '.join(reviewers)}: {err.stderr.strip()}")
         if copilot:
             kind = "ready"
-    path = f"repos/{repo}/issues/{args.number}/comments?per_page=100"
-    comments, text, new = gh_list(path), "", False
+    comments, text, new = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "", False
     args.requester = args.requester or author
     if kind and (people := [p for p in unique_people([requester_of(repo, args), *team]) if p.lower() not in handled]):
         text = read_notice(comments)[1].get(kind, "")
         if not text:
-            reason, draft = held_back(repo, pr), pr.get("draft")
-            comments, pr = gh_list(path), gh_json(f"repos/{repo}/pulls/{args.number}")
-            if not reason and (pr.get("state") != "open" or pr.get("draft") != draft or kind == "done" and
-                               pr["head"]["sha"] != subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
-                                                                            text=True, encoding="utf-8").strip()):
-                reason = "the pull request changed"
-            new = not reason
+            live = gh_json(f"repos/{repo}/pulls/{args.number}")
+            new = (live.get("state"), live.get("draft")) == ("open", kind == "done") and (
+                kind == "ready" or live["head"]["sha"] == subprocess.check_output(
+                    ["git", "rev-parse", "--verify", "HEAD"], text=True, encoding="utf-8").strip())
             if new:
                 text = (done_body if kind == "done" else ready_body)(people)
-            print(f"Notified {', '.join(people)}." if new else f"No new notice: {reason}.")
+            print(f"Notified {', '.join(people)}." if new else "No new notice: the pull request changed.")
     publish(repo, args.number, comments, {"done": None, "ready": None, **conflict_resolved(pr), kind: text}, new)
     return 0
 

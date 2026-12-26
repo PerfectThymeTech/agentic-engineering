@@ -256,9 +256,9 @@ request, review request or conflict replaces the comment, and everything else
 edits it. More escalated threads don't notify you again while earlier ones
 wait. Once nothing is open on an open pull request, its comment disappears.
 
-No notice comes while a Copilot session runs on the branch: `SDD gates` waits
-up to 12 minutes (4 after the draft stage) for the session to end. None comes
-for a question that you answered in a comment after the last push.
+No notice comes for a question that you answered in a comment after the last
+push, or for a conflict or outdated branch while a Copilot session runs there:
+the session merges the default branch itself.
 
 Problems with the automation itself get their own 🔔, once each: a branch that
 runs an older copy of the review automation, a command or URL that
