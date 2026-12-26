@@ -952,7 +952,8 @@ def harness_updated(repo: str, pr: dict, section: str) -> dict[str, None]:
     changes = named["attrs"].partition("sha=")[2].split(",")
     try:
         current = all(compare_status(repo, sha, pr["head"]["sha"]) in ("ahead", "identical") for sha in changes)
-    except subprocess.CalledProcessError:
+    except REVIEW_READ_ERRORS:
+        print("::warning::Review automation comparison unavailable; keeping the existing hint.")
         return {}
     return {"harness": None} if current else {}
 

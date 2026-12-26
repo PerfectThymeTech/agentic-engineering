@@ -516,7 +516,8 @@ class RecordedNoticesTest(unittest.TestCase):
         self.pr = {**pull(mergeable=True, state="blocked", body=""), "draft": True}
         self.pushed = "2026-12-26T03:29:01Z"
         self.comments, self.writes, self.ids = [], [], iter(range(100, 200))
-        self.sessions, self.threads_read, self.compared = [], ValueError, "diverged"
+        self.sessions, self.threads_read = [], ValueError
+        self.compare_response = '{"status": "diverged"}'
 
     def comment(self, login, body, at):
         self.comments.append({"id": next(self.ids), "user": {"login": login}, "body": body, "created_at": at})
@@ -540,7 +541,7 @@ class RecordedNoticesTest(unittest.TestCase):
         if path.startswith("repos/o/r/actions/runs?branch=copilot%2Fx&"):
             return json.dumps({"workflow_runs": self.sessions})
         if path.startswith("repos/o/r/compare/"):
-            return json.dumps({"status": self.compared})
+            return self.compare_response
         return json.dumps({"repos/o/r/pulls/7": self.pr,
                            f"repos/o/r/commits/{self.pr['head']['sha']}": {"commit": {"committer": {"date": self.pushed}}},
                            }[path])
@@ -648,12 +649,26 @@ class RecordedNoticesTest(unittest.TestCase):
         hint = "\n\n" + notify.harness_text("main", ["c" * 40, "d" * 40])
         self.comments[-1]["body"] += hint
         self.assertEqual(self.gates(threads=["T1"])[1], [], "the branch still lacks them")
-        self.compared = "ahead"
+        self.compare_response = '{"status": "ahead"}'
         notices, writes = self.gates(threads=["T1"])
         self.assertEqual((writes, "older copy" in notices[0]), (["PATCH"], False))
-        self.compared = "diverged"
+        self.compare_response = '{"status": "diverged"}'
         self.comments[-1]["body"] += hint
         self.assertEqual(self.gates(), ([], ["DELETE"]), "nothing else is open")
+
+    def test_a_malformed_comparison_keeps_the_hint_and_updates_the_notice(self):
+        self.gates(threads=["T1"])
+        hint = notify.harness_text("main", ["c" * 40])
+        self.comments[-1]["body"] += "\n\n" + hint
+        for count, response in enumerate(("not JSON", "{}", "null"), start=2):
+            with self.subTest(response=response):
+                self.compare_response = response
+                notices, writes = self.gates(threads=[f"T{n}" for n in range(1, count + 1)])
+                self.assertEqual(writes, ["PATCH"])
+                notice, = notices
+                self.assertIn(hint, notice)
+                self.assertIn(f"{count} escalated review thread(s)", notice)
+                self.assertIn("Review automation comparison unavailable", self.output)
 
     def test_older_versions_notices_become_one(self):
         for round_key in ("sdd:clarify|1", "sdd:clarify|2"):
