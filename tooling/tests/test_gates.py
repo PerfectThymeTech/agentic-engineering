@@ -1595,15 +1595,14 @@ class TriageSweepTest(unittest.TestCase):
                 self.assertEqual(calls, [])
                 self.assertIn("an SDD gates run is already going", out)
 
-    def test_sweep_prefers_rerunning_the_oldest_failed_or_cancelled_pr_run(self):
+    def test_sweep_prefers_rerunning_a_failed_or_cancelled_pr_run(self):
         def run(run_id, event, conclusion, timestamp):
             return {"id": run_id, "event": event, "status": "completed", "conclusion": conclusion,
                     "created_at": f"2026-12-05T20:{timestamp}:00Z", "run_started_at": f"2026-12-05T20:{timestamp}:00Z"}
 
         for conclusion, event in (("failure", "pull_request"), ("cancelled", "pull_request_review")):
             with self.subTest(conclusion=conclusion, event=event):
-                pages = [{"workflow_runs": [run(4, "pull_request", "failure", "10"),
-                                           run(3, "workflow_dispatch", "cancelled", "01"),
+                pages = [{"workflow_runs": [run(3, "workflow_dispatch", "cancelled", "10"),
                                            run(2, event, conclusion, "05"),
                                            run(1, "pull_request_review", "success", "00")]}]
                 threads = [self.resolved_escalation()]
@@ -1861,26 +1860,28 @@ class GatesRefreshTest(unittest.TestCase):
             self.assertEqual(triage_sweep.main(), 0)
         return writes
 
-    def test_a_review_without_findings_reruns_each_older_blocking_gates_run_once(self):
+    def test_a_review_without_findings_reruns_the_newest_blocking_gates_run_of_each_event_once(self):
         first, newer = copilot_review("10:00:00"), copilot_review("11:00:00")
-        others = [gates_run(4, "09:04:00", "success"), gates_run(5, "09:00:00", event="workflow_dispatch")]
+        others = [gates_run(4, "09:00:00", "failure"), gates_run(5, "09:01:00", "success"),
+                  gates_run(6, "09:09:00", event="workflow_dispatch"),
+                  gates_run(7, "09:09:00", "failure", event="pull_request_review", actor={"login": "Copilot"})]
 
         def runs(*rerun):
-            """Three blocking runs, of which `rerun` failed again after the first review; a rerun keeps its creation time."""
-            return [*others, *(gates_run(n, f"10:0{n}:00" if n in rerun else f"09:0{n}:00", "cancelled" if n == 2 else "failure",
+            """The newest run of each event blocks; `rerun` failed again after the first review, which keeps its
+            creation time."""
+            return [*others, *(gates_run(n, f"10:0{n}:00" if n in rerun else f"09:0{n}:00", conclusion, event=event,
                                          created_at=f"2026-12-20T09:0{n}:00Z")
-                               for n in (3, 1, 2))]
+                               for n, event, conclusion in ((3, "pull_request_review", "cancelled"), (2, "pull_request", "failure")))]
 
         for label, timeline, listed, expected, options in (
                 ("no review yet", [], runs(), None, {}),
-                ("oldest first", [first], runs(), 1, {}),
-                ("next sweep", [first], runs(1), 2, {}),
-                ("last one", [first], runs(1, 2), 3, {}),
-                ("a repeated failure waits for a new review", [first], runs(1, 2, 3), None, {}),
-                ("new review", [first, newer], runs(1, 2, 3), 1, {}),
+                ("the review run first", [first], runs(), 3, {}),
+                ("next sweep", [first], runs(3), 2, {}),
+                ("a repeated failure waits for a new review", [first], runs(2, 3), None, {}),
+                ("new review", [first, newer], runs(2, 3), 3, {}),
                 ("draft", [first], runs(), None, {"draft": True}),
                 ("moved head", [first], runs(), None, {"live": "b" * 40}),
-                ("gates still run", [first], [*runs(), gates_run(6, "10:00:01", None, status="in_progress")], None, {}),
+                ("gates still run", [first], [*runs(), gates_run(8, "10:00:01", None, status="in_progress")], None, {}),
                 ("held", [first], [gates_run(1, "09:01:00", "action_required")], None, {}),
                 ("nothing blocks", [first], others, None, {}),
                 ("no runs", [first], [], None, {})):
@@ -3202,7 +3203,7 @@ class TriageWorkflowTest(unittest.TestCase):
 
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
                lock="success", annotations="fail", overflow="0", actor="owner", agent="success", state="OPEN", started="",
-               limited="false", told=""):
+               limited="false", told="", gates=""):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3230,7 +3231,9 @@ case "$*" in
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&status=action_required "*) ;;
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&event=pull_request&per_page=100 "*) echo "$PR_RUNS" ;;
   "api repos/octo/repo/actions/runs?head_sha=$OLD_HEAD&per_page=100")
-    if [ "$FAILED_RUN" = 1 ]; then
+    if [ -n "$GATES" ]; then
+      echo "$GATES"
+    elif [ "$FAILED_RUN" = 1 ]; then
       echo '{"workflow_runs":[{"id":111,"name":"SDD gates","event":"pull_request","status":"completed","conclusion":"failure","created_at":"2026-12-08T01:00:00Z"}]}'
     else
       echo '{"workflow_runs":[]}'
@@ -3247,7 +3250,7 @@ esac
             log = Path(tmp, "gh.log")
             env = dict(os.environ, PATH=os.pathsep.join([str(bin_dir), os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
-                       FAILED_RUN="1" if failed_run else "0",
+                       FAILED_RUN="1" if failed_run else "0", GATES=gates,
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", ANNOTATIONS=annotations,
                        LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
@@ -3354,6 +3357,23 @@ esac
         self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False)))
         self.assertFalse(any("ci.yml" in c for c in self.finish(current_head=None, failed_run=False, pushed=True)))
 
+    def test_finish_reruns_only_the_newest_gates_run_of_each_event(self):
+        def reruns(*runs):
+            listed = [{"id": n, "name": "SDD gates", "event": event, "status": "completed", "conclusion": conclusion,
+                       "created_at": f"2026-12-26T17:19:0{n}Z", "actor": {"login": actor}}
+                      for n, (event, conclusion, actor) in enumerate(runs, 1)]
+            calls = self.finish(current_head=None, gates=json.dumps({"workflow_runs": listed[::-1]}))
+            return [int(c.split()[2]) for c in calls if c.startswith("run rerun")]
+
+        pr, review, person = "pull_request", "pull_request_review", "owner"
+        # Six replies at once: every run but the last was cancelled.
+        self.assertEqual(reruns((pr, "cancelled", person), (pr, "success", person), (review, "cancelled", person),
+                                (review, "cancelled", person), (review, "failure", person)), [5])
+        # A green run of one event doesn't replace a red one of the other, and Copilot's runs have no job.
+        self.assertEqual(reruns((pr, "failure", person), (pr, "failure", person), (review, "cancelled", person),
+                                (pr, "success", person), (review, "failure", "Copilot")), [3])
+        self.assertEqual(reruns((review, "failure", person), (pr, "cancelled", person)), [2, 1])
+
     def test_finish_dispatches_ci_when_a_github_token_push_started_no_runs(self):
         # #112: without GH_AW_AGENT_TOKEN, a GITHUB_TOKEN push in a private repository starts no runs at all.
         ci = "workflow run ci.yml --repo octo/repo --ref feature"
@@ -3401,7 +3421,6 @@ esac
         check = gates.split("- name: Check whether the triage sweep has something to do\n", 1)[1].split("        env:\n", 1)[0]
         self.assertEqual(re.findall(r"github\.event_name [!=]= '\w+'", check), ["github.event_name != 'merge_group'"])
         start = gates.split("\n  start:\n", 1)[1]
-        self.assertNotIn("github.event_name", start)
         self.assertIn("PR: ${{ github.event.pull_request.number || inputs.pr }}\n", start)
 
     def test_count_uses_full_comment_ids_and_only_the_winning_writer(self):

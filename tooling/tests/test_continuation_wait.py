@@ -392,15 +392,15 @@ class HandoffTest(unittest.TestCase):
         gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
         checks, job = gates.split("\n  start:\n", 1)
         self.assertNotIn("actions: write", checks)
-        self.assertIn("    needs: gates\n    if: ${{ !cancelled() && (needs.gates.outputs.sweep != '' || "
-                      "needs.gates.outputs.handoff != '') }}\n", job)
-        self.assertIn("    permissions:\n      actions: write\n    steps:\n", job)
+        self.assertIn("${{ !cancelled() && (needs.gates.outputs.sweep != '' || needs.gates.outputs.handoff != '' ||\n", job)
+        self.assertIn("    permissions:\n      actions: write\n      pull-requests: read\n    steps:\n", job)
         for forbidden in ("uses:", "python", "HARNESS"):
             self.assertNotIn(forbidden, job)
         bash = shutil.which("bash")
         if not bash or os.name == "nt":
             self.skipTest("needs a Unix shell")
-        script = "\n".join(line[10:] for line in job.split("        run: |\n", 1)[1].splitlines())
+        start_step, rerun_step = (("\n".join(line[10:] for line in part.split("\n      - name:")[0].splitlines()))
+                                  for part in job.split("        run: |\n")[1:])
         key = "a" * 64
         wait, sweep = f"run sdd-continuation-wait.yml pr=14 handoff={key}", "run sdd-triage-sweep.yml pr=14"
         for pr, start, handoff, expected in (("14", "true", "", [sweep]), ("14", "", key, [wait]),
@@ -410,9 +410,33 @@ class HandoffTest(unittest.TestCase):
                 gh = Path(tmp) / "gh"
                 gh.write_text("#!/bin/sh\necho run $3 $9 ${11}\n", encoding="utf-8")
                 gh.chmod(0o755)
-                result = self.real_run([bash, "-c", script], capture_output=True, text=True, env={
+                result = self.real_run([bash, "-c", start_step], capture_output=True, text=True, env={
                     "PATH": f"{tmp}:/usr/bin:/bin", "PR": pr, "SWEEP": start, "HANDOFF": handoff,
                     "GITHUB_REPOSITORY": "o/r", "DEFAULT_BRANCH": "main"})
                 self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
                 self.assertEqual([line.strip() for line in result.stdout.splitlines() if line.startswith("run ")],
                                  expected or [])
+        # A passed review run doesn't replace a red `pull_request` run in the merge box. This has to stay the last
+        # step: the rerun cancels its own workflow run.
+        self.assertIn("if: github.event_name == 'pull_request_review' && needs.gates.result == 'success'\n", job)
+        jq = shutil.which("jq")
+        if not jq:
+            self.skipTest("jq isn't installed")
+        for why, runs, head, expected in (
+                ("the newest is red", ["success", "failure"], "aaa", ["rerun 2"]),
+                ("the newest was cancelled", ["cancelled"], "aaa", ["rerun 1"]),
+                ("the newest is green", ["failure", "success"], "aaa", []), ("no run", [], "aaa", []),
+                ("someone pushed", ["failure"], "bbb", [])):
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                listed = json.dumps({"workflow_runs": [{"id": n, "conclusion": conclusion, "created_at": f"2026-12-26T10:0{n}:00Z"}
+                                                       for n, conclusion in enumerate(runs, 1)][::-1]})
+                gh = Path(tmp) / "gh"
+                gh.write_text('#!/bin/sh\ncase "$*" in\n'
+                              '  "api repos/o/r/actions/workflows/sdd-gates.yml/runs?event=pull_request&head_sha=aaa&"*)'
+                              f" echo '{listed}' | {jq} -r \"$4\" ;;\n"
+                              f'  "api repos/o/r/pulls/14 --jq .head.sha") echo {head} ;;\n'
+                              '  "run rerun "*) echo "rerun $3" ;;\n  *) exit 1 ;;\nesac\n', encoding="utf-8")
+                gh.chmod(0o755)
+                result = self.real_run([bash, "-c", rerun_step], capture_output=True, text=True, env={
+                    "PATH": f"{tmp}:/usr/bin:/bin", "PR": "14", "HEAD_SHA": "aaa", "GITHUB_REPOSITORY": "o/r"})
+                self.assertEqual((result.returncode, result.stdout.splitlines()), (0, expected), result.stderr)

@@ -22,6 +22,12 @@ and how to upgrade a repository created from the template.
   [two automatic reviews](docs/process.md#the-next-review-after-fixes) of a
   kind, a 🔔 asks you instead. A person's requests don't count for
   spec-conformance reviews and are never blocked (#340).
+- To reject an escalated finding, resolve its thread
+  first and then reply `triage: reject <reason>`: it's done without a triage
+  round. After a round, only the newest `SDD gates` run of each event is rerun,
+  because the merge box ignores older ones, and a passed review run reruns a red
+  `pull_request` run itself. If you keep your own `copilot-instructions.md`, take
+  over its new sentence on escalated threads (#343).
 
 ### Fixed
 
