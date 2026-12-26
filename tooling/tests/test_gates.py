@@ -749,9 +749,6 @@ class SddGatesTest(unittest.TestCase):
         blocked = sdd_gates.evaluate(docs_only, draft=False, exempt=True, unresolved=2, escalated=1)
         self.assertFalse(blocked["ok"])
         self.assertTrue(blocked["needs_input"])
-        self.assertNotIn("already resolved", blocked["messages"][0])
-        self.assertIn("1 of them already resolved on GitHub, but without a decision", sdd_gates.evaluate(
-            docs_only, draft=False, exempt=True, unresolved=2, escalated=1, resolved=1)["messages"][0])
         self.assertFalse(sdd_gates.evaluate(docs_only, draft=False, exempt=True, triage_running=True)["ok"])
         self.assertTrue(sdd_gates.evaluate(docs_only, draft=False, exempt=True)["ok"])
 
@@ -1648,9 +1645,9 @@ class TriageSweepTest(unittest.TestCase):
                    dict(self.thread(), id="T8")]
         calls, out = self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)
         self.assertEqual(calls, [])
-        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\nescalated_resolved=0\n", out)
-        threads[0]["isResolved"] = True
-        self.assertIn("escalated_ids=T9\nescalated_resolved=1\n",
+        self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
+        threads[0].update(isResolved=True, resolvedBy={"login": "maintainer", "databaseId": 1})
+        self.assertIn("unresolved=1\nescalated=0\nescalated_ids=\n",
                       self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)[1])
 
     def test_writer_requires_a_single_canonical_pr_before_any_lookup(self):
@@ -2371,16 +2368,11 @@ class TriageWorkflowTest(unittest.TestCase):
                            self.comment(2, self.TRIAGE, "2026-12-08T01:05:00Z", "🙋 **Escalated:** pick one." + self.FOOTER),
                            *replies)
 
-    def evidence(self, runs, jobs, logs):
+    def evidence(self, runs, jobs):
         script = self.block("      - name: Capture checks before the lock changes SDD gates\n",
                             "\n          PY\n", 10).split("python3 -I - <<'PY'\n", 1)[1]
 
         def gh(args, **kwargs):
-            if args[1:3] == ["run", "view"]:
-                value = logs.get(int(args[args.index("--job") + 1]))
-                if value is None:
-                    raise subprocess.CalledProcessError(1, args)
-                return subprocess.CompletedProcess(args, 0, stdout=value)
             path = args[2]
             if path.endswith("/pulls/14"):
                 data = {"head": {"sha": "a" * 40, "ref": "branch"}}
@@ -2402,8 +2394,8 @@ class TriageWorkflowTest(unittest.TestCase):
                 exec(compile(script, "evidence", "exec"), {"__name__": "__main__"})
             return json.loads(out.read_text(encoding="utf-8").strip().removeprefix("evidence="))
 
-    def test_evidence_distinguishes_merge_checkout_from_head_and_later_dependency(self):
-        head, merge = "a" * 40, "b" * 40
+    def test_a_check_of_the_pull_request_for_its_head_is_evidence(self):
+        head = "a" * 40
         run = {"head_sha": head, "head_repository": {"full_name": "octo/repo"}, "head_branch": "branch",
                "event": "pull_request", "id": 71, "run_attempt": 2, "status": "completed",
                "path": ".github/workflows/ci.yml", "run_started_at": "2026-12-14T19:01:01Z"}
@@ -2413,53 +2405,35 @@ class TriageWorkflowTest(unittest.TestCase):
                    "head_sha": head, "run_attempt": 2, "run_id": 71}
         jobs = {"71/attempts/2": [harness, dict(harness, id=11, name="Project checks")],
                 "72/attempts/2": [dict(harness, id=12, name="SDD gates", run_id=72, conclusion="failure")]}
-
-        def checkout(ref, sha, repo="octo/repo"):
-            lines = ["##[group]Run actions/checkout@" + "c" * 40, f"Syncing repository: {repo}",
-                     "[command]/usr/bin/git checkout --progress --force " + ref,
-                     "[command]/usr/bin/git log -1 --format=%H", sha]
-            return "".join(f"job\tUNKNOWN STEP\t2026-12-14T19:01:29.1000000Z {line}\n" for line in lines)
-
-        logs = {10: checkout("refs/remotes/pull/14/merge", merge) + checkout(head, head, "other/repo"),
-                11: checkout("refs/remotes/pull/99/merge", merge), 12: checkout(head, head)}
-        evidence = self.evidence(runs, jobs, logs)
-        self.assertEqual(evidence["head"], head)
-        self.assertEqual(evidence["branch"], "branch")
-        checks = evidence["checks"]
-        self.assertEqual([(c["name"], c["result"], c["checkout"], c["tested"]) for c in checks],
-                         [("Harness checks", "success", "merge", merge), ("Project checks", "success", "unknown", ""),
-                          ("SDD gates", "failure", "head", head)])
-        self.assertEqual(checks[0]["url"], "https://github.com/octo/repo/actions/runs/71/job/10")
-        self.assertEqual(checks[0]["attempt"], 2)
-        self.assertNotIn("Syncing repository", json.dumps(evidence))
+        evidence = self.evidence(runs, jobs)
+        url = "https://github.com/octo/repo/actions/runs"
+        self.assertEqual(evidence, {"head": head, "branch": "branch", "checks": [
+            {"name": "Harness checks", "result": "success", "url": f"{url}/71/job/10", "attempt": 2},
+            {"name": "Project checks", "result": "success", "url": f"{url}/71/job/11", "attempt": 2},
+            {"name": "SDD gates", "result": "failure", "url": f"{url}/72/job/12", "attempt": 2}]})
         self.assertEqual(self.snapshot([self.escalated("A")], evidence=evidence)["evidence"], evidence)
-        # The checkout of a run started on a branch (PerfectThymeTech/allegro run 50018217715).
-        runs["ci.yml"] = [dict(run, event="workflow_dispatch")]
-        for ref, sha, expected in (("branch", head, ("head", head)), ("branch", merge, ("unknown", "")),
-                                   ("other/branch", head, ("unknown", ""))):
-            with self.subTest(ref=ref, sha=sha):
-                logs[10] = checkout(f"-B {ref} refs/remotes/origin/{ref}", sha)
-                row = self.evidence(runs, jobs, logs)["checks"][0]
-                self.assertEqual((row["result"], row["checkout"], row["tested"]), ("success", *expected))
+        # CI skips the project checks when only specs/ changed since the last green commit; a cancelled run skips them too.
+        jobs["71/attempts/2"][1]["conclusion"] = "skipped"
+        for conclusion, result in (("success", "skipped"), ("cancelled", "unavailable")):
+            runs["ci.yml"][1]["conclusion"] = conclusion
+            self.assertEqual(self.evidence(runs, jobs)["checks"][1]["result"], result)
         jobs["71/attempts/2"].append(dict(harness, id=13))
-        ambiguous = self.evidence(runs, jobs, {})["checks"]
-        self.assertEqual(ambiguous[0]["result"], "unavailable")
-        self.assertEqual((ambiguous[2]["result"], ambiguous[2]["checkout"]), ("failure", "unknown"))
+        self.assertEqual(self.evidence(runs, jobs)["checks"][0]["result"], "unavailable")
 
     def test_evidence_never_falls_back_to_an_earlier_green_attempt(self):
         run = {"id": 71, "head_sha": "a" * 40, "head_branch": "branch", "event": "pull_request",
                "head_repository": {"full_name": "octo/repo"}, "path": ".github/workflows/ci.yml",
                "run_attempt": 3, "status": "queued"}
         runs = {"ci.yml": [dict(run, run_attempt=2, status="completed"), run]}
-        checks = self.evidence(runs, {"71/attempts/3": []}, {})["checks"]
+        checks = self.evidence(runs, {"71/attempts/3": []})["checks"]
         self.assertEqual([c["result"] for c in checks], ["pending", "pending", "unavailable"])
         runs["ci.yml"] = [dict(run, status="completed")]
         job = {"name": "Harness checks", "id": 10, "run_id": 71, "run_attempt": 3,
                "status": "completed", "conclusion": "success", "head_sha": "b" * 40}
-        checks = self.evidence(runs, {"71/attempts/3": [job]}, {})["checks"]
+        checks = self.evidence(runs, {"71/attempts/3": [job]})["checks"]
         self.assertEqual([c["result"] for c in checks], ["stale", "unavailable", "unavailable"])
         runs["ci.yml"] = [dict(run, head_branch="another"), dict(run, pull_requests=[{"number": 15}])]
-        self.assertEqual({c["result"] for c in self.evidence(runs, {}, {})["checks"]}, {"unavailable"})
+        self.assertEqual({c["result"] for c in self.evidence(runs, {})["checks"]}, {"unavailable"})
 
     def test_newer_execution_of_an_older_run_takes_precedence_over_green(self):
         passed = {"id": 71, "head_sha": "a" * 40, "head_branch": "branch", "event": "pull_request",
@@ -2470,12 +2444,12 @@ class TriageWorkflowTest(unittest.TestCase):
                "conclusion": "success", "head_sha": "a" * 40}
         jobs = {"71/attempts/1": [job], "70/attempts/2": []}
         for started in (None, passed["run_started_at"]):
-            rows = self.evidence({"ci.yml": [passed, dict(retry, run_started_at=started)]}, jobs, {})
+            rows = self.evidence({"ci.yml": [passed, dict(retry, run_started_at=started)]}, jobs)
             self.assertEqual(rows["checks"][0]["result"], "unavailable")
-        rows = self.evidence({"ci.yml": [passed, dict(retry, status="queued")]}, jobs, {})
+        rows = self.evidence({"ci.yml": [passed, dict(retry, status="queued")]}, jobs)
         self.assertEqual(rows["checks"][0]["result"], "pending")
         jobs["70/attempts/2"] = [dict(job, id=11, run_id=70, run_attempt=2, conclusion="failure")]
-        row = self.evidence({"ci.yml": [retry, passed]}, jobs, {})["checks"][0]
+        row = self.evidence({"ci.yml": [retry, passed]}, jobs)["checks"][0]
         self.assertEqual((row["result"], row["attempt"]), ("failure", 2))
         self.assertTrue(row["url"].endswith("/runs/70/job/11"))
 
@@ -2786,10 +2760,11 @@ class TriageWorkflowTest(unittest.TestCase):
                 items.append({"type": "resolve_pull_request_review_thread", "thread_id": guard["thread"],
                               "depends-on": output})
         triage_sweep.triage_decisions.check_inline_outputs(guards, items)
-        self.assertIn("sdd:re-triage", self.outputs["route"])
+        self.assertEqual(self.outputs["overflow"], "2")
         self.assertIn("E31", self.outputs["route"])
         data = self.snapshot(threads[:3], evidence=evidence)
         self.assertFalse(data["overflow"])
+        self.assertEqual(self.outputs["overflow"], "0")
         self.assertEqual(len(data["unresolved_threads"]), 3)
         self.assertEqual({g["root"]: g["action"] for g in json.loads(self.outputs["inline_guards"])},
                          {99: "review", 31: "apply", 30: "apply"})
@@ -3076,21 +3051,15 @@ class TriageWorkflowTest(unittest.TestCase):
         local = "Local verification: 11 failures with trusted base files restored; two unexplained."
         summary = {"id": 5, "user": {"login": "github-actions[bot]"},
                    "body": "### Review triage: round 9\n\n" + local + footer}
-        head, merge = "a" * 40, "b" * 40
-        harness = {"name": "Harness checks", "url": "https://g/job/1", "checkout": "merge",
-                   "tested": merge, "result": "success", "attempt": 2}
+        head = "a" * 40
+        harness = {"name": "Harness checks", "url": "https://g/job/1", "result": "success", "attempt": 2}
         evidence = {"head": head, "checks": [
-            harness, dict(harness, name="Project checks", url="https://g/job/2", checkout="unknown", tested=""),
-            dict(harness, name="SDD gates", url="https://g/job/3", checkout="head", tested=head, result="failure")]}
+            harness, dict(harness, name="SDD gates", url="https://g/job/3", result="failure")]}
         body = self.name_tier([summary], evidence=evidence, pushed="c" * 40)[0][1]
         self.assertIn(local, body)
         self.assertIn("Starting head `aaaaaaa`", body)
         self.assertIn("[Harness checks](https://g/job/1): success", body)
-        self.assertIn("merge `bbbbbbb`", body)
-        self.assertIn("[Project checks](https://g/job/2): success", body)
-        self.assertIn("checkout unknown", body)
         self.assertIn("[SDD gates](https://g/job/3): failure", body)
-        self.assertIn("head `aaaaaaa`", body)
         self.assertIn("pre-fix", body)
         self.assertIn("`ccccccc` is unverified", body)
         self.assertTrue(body.endswith(footer))
@@ -3098,8 +3067,7 @@ class TriageWorkflowTest(unittest.TestCase):
         unchanged = self.name_tier([summary], evidence=evidence)[0][1]
         self.assertNotIn("pre-fix", unchanged)
         self.assertIn("stale", self.name_tier([summary], evidence=evidence, current="d" * 40)[0][1])
-        missing = {"head": head, "checks": [dict(harness, url="", tested="", checkout="unknown",
-                                                  result="unavailable", attempt=None)]}
+        missing = {"head": head, "checks": [dict(harness, url="", result="unavailable", attempt=None)]}
         self.assertIn("Harness checks: unavailable", self.name_tier([summary], evidence=missing)[0][1])
 
     def test_finish_names_the_tier_in_this_runs_round_summary(self):
@@ -3272,7 +3240,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
 
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
-               lock="success", annotations="fail"):
+               lock="success", annotations="fail", overflow="0", actor="owner"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3320,7 +3288,7 @@ esac
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", ANNOTATIONS=annotations,
                        LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
-                       DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
+                       DEFAULT_BRANCH="main", EVENT_ACTOR=actor, AW_CONTEXT="", OVERFLOW=overflow)
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
@@ -3331,6 +3299,23 @@ esac
             with self.subTest(**results):
                 calls = self.finish(current_head=None, **results)
                 self.assertEqual(sum(c.startswith("pr comment 14") for c in calls), comments)
+
+    def test_finish_starts_the_next_batch_only_after_a_published_round(self):
+        def batches(**options):
+            calls = self.finish(current_head=None, **options)
+            return [c for c in calls if c.startswith("workflow run sdd-review-triage") or "sdd:re-triage` label" in c]
+
+        started, = batches(overflow="12")
+        self.assertTrue(started.startswith("workflow run sdd-review-triage.lock.yml --repo octo/repo --ref main "
+                                           "-f item_number=14 -f aw_context={"))
+        self.assertEqual(json.loads(started.split("aw_context=")[1]),
+                         {"item_type": "pull_request", "item_number": "14", "repo": "octo/repo", "pr_head_sha": "a" * 40,
+                          "trigger_label": "sdd:re-triage", "actor": "owner"})
+        for options in ({}, {"overflow": ""}, {"overflow": "12", "safe_outputs": "failure"}):
+            with self.subTest(options):
+                self.assertEqual(batches(**options), [])
+        asked, = batches(overflow="12", actor="Copilot")
+        self.assertIn("pr comment 14 --repo octo/repo --body Review triage has 12 more thread(s)", asked)
 
     def test_finish_comment_names_what_stopped_the_round(self):
         other = {"title": None, "message": "Process completed with exit code 1."}

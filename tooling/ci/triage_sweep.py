@@ -110,8 +110,8 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     headRefOid
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id path line originalLine isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } } } }"""
+      nodes { id path line originalLine isResolved isOutdated resolvedBy { login databaseId } resolutionReason comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename ... on Bot { databaseId } ... on User { databaseId } } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } }"""
@@ -303,7 +303,7 @@ def _kind(comment: dict) -> str:
     return word if word in ("apply", "reject", "explain") else "instructions"
 
 
-# --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md) ---
+# --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md, changed by #335) ---
 
 PR_URL = re.compile(r"https://[^#\s]+/pull/[1-9][0-9]*")
 
@@ -335,9 +335,22 @@ def _evidence(body: str, action: str) -> bool:
     return False
 
 
+def _settled(thread: dict, decides: Callable[[str], bool]) -> bool:
+    """Whether the finding's own reviewer or a person with write access resolved the thread. Accounts are compared
+    by ID: Copilot's reviewer and its coding agent share the login `Copilot`. The workflows' account never counts,
+    because triage resolves with it, nor does a reviewer that only gives up on a valid finding (WONT_FIX)."""
+    by, reviewer = thread.get("resolvedBy") or {}, thread["comments"][0].get("author") or {}
+    login = _login(by)
+    if not thread["isResolved"] or not login:
+        return False
+    if by.get("databaseId") and by["databaseId"] == reviewer.get("databaseId"):
+        return _login(reviewer) not in TRIAGE_AUTHORS and thread.get("resolutionReason") != "WONT_FIX"
+    return login not in COPILOT_REVIEWERS and not login.endswith("[bot]") and decides(login)
+
+
 def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
-    """The one rule every reader uses. It reads no labels and no lock times. A thread resolution, a label
-    or a marker is never a decision or a receipt."""
+    """The one rule every reader uses. It reads no labels and no lock times. A thread that its reviewer or a person
+    with write access resolved is handled, unless a change that a person asked for is still open (#109, #335)."""
     comments = thread.get("comments")
     if not isinstance(comments, list) or not comments or not isinstance(thread.get("isResolved"), bool):
         raise HistoryIncomplete("missing review comments")
@@ -369,7 +382,8 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
 
     # 2. Keep a linked decision in the ordering even if the edit removed its command. The edit check
     # below will invalidate it rather than revive the outcome of an older decision (FR-007).
-    newest = None
+    settled = _settled(thread, decides)
+    newest = change = None
     for i, c in reversed([*enumerate(comments)][1:]):
         if c.get("isMinimized") or not (DECISION.search(c["body"]) or edited_after_link(i, c)):
             continue
@@ -377,13 +391,26 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
         if not author.get("__typename") or not _login(author):
             raise HistoryIncomplete("missing decision author")
         # A superseded decision's access is never looked up: a former collaborator can't stop the read.
-        if newest or author["__typename"] != "User" or not decides(_login(author)):
+        # Only a settled thread looks past a question for the decision before it.
+        if change or (newest and not settled) or author["__typename"] != "User" or not decides(_login(author)):
             continue
         cid = c.get("databaseId")
         if type(cid) is not int or cid <= 0 or c.get("url") != f"{pr_url}#discussion_r{cid}":
             raise HistoryIncomplete("invalid review comment")
-        newest = i, Decision(c["url"], _kind(c), _login(author), c["createdAt"], c.get("lastEditedAt") or "")
+        found = i, Decision(c["url"], _kind(c), _login(author), c["createdAt"], c.get("lastEditedAt") or "")
+        newest = newest or found
+        if found[1].action != "explain":
+            change = found
     escalations = [i for i, c in trusted if ESCALATION.match(c["body"])]
+
+    def carried_out(position: int, decision: Decision) -> bool:
+        """Triage reported the outcome after the decision's last edit. Replies from before 2.0 have no link line."""
+        outcomes = ("Applied in ", "Not applied: ") if decision.action == "instructions" else ("Applied in ",)
+        return any(i > position and c["createdAt"] >= decision.edited and c["body"].startswith(outcomes)
+                   and ((found := links(c)) is None or found.decisions == {decision.url}) for i, c in trusted)
+
+    if settled and (not change or change[1].action == "reject" or carried_out(*change)):
+        return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
 
     if newest:
         position, decision = newest
@@ -708,19 +735,9 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     triage_decisions.check_inline_outputs(guards, items, url=url)
 
 
-def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
-    """Resolved threads that still wait on a person (waiting_since): Copilot code review resolves its own
-    threads when a re-review finds them addressed, outdated or not, and a person can select Resolve; neither
-    decides.
-    (The workflows' GITHUB_TOKEN can't unresolve a thread someone else resolved, so they're flagged
-    instead: SDD gates keeps counting them.)"""
-    return [t for t in threads if t.get("isResolved") and waiting_since(t, decides)]
-
-
 def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:
     """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
-    Every open thread blocks, and so does a resolved one that isn't handled: resolving neither decides a
-    finding nor proves that its decision was carried out (#109)."""
+    Every open thread blocks, and so does a resolved one that finding_state doesn't count as handled."""
     blocking = [t for t in threads if finding_state(t, decides).state != "handled" or not t["isResolved"]]
     return len(blocking), sorted(t["id"] for t in blocking if waiting_since(t, decides))
 
@@ -734,7 +751,7 @@ def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list
             continue
         state = finding_state(thread, decides)
         why = f" ({state.reason})" if state.reason else ""
-        resolved = ", already resolved on GitHub but undecided" if thread["isResolved"] else ""
+        resolved = ", already resolved on GitHub" if thread["isResolved"] else ""
         lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human"
                       f"{why}{resolved}: reply `triage: <decision>` in the thread."))
     for thread in threads:
@@ -1263,7 +1280,6 @@ def _main() -> int:
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
-        write_output(f"escalated_resolved={len(undecided_resolutions(checked, has_write))}")
         if (summary := os.environ.get("GITHUB_STEP_SUMMARY")) and (actions := finding_actions(checked, has_write)):
             with open(summary, "a", encoding="utf-8") as fh:
                 fh.write("### Review findings that need a person\n\n" + "\n".join(actions) + "\n")

@@ -118,6 +118,12 @@ Upgrading across several releases? Follow every section from your version on.
   when ...") to your *Humans Own Intent and Decisions* principle, in
   [its own pull request](#upgrade-a-repository-created-from-the-template)
   (step 6), and raise its version.
+- **Your own triage files.** `sdd-review-triage.md` and
+  `review-triager.agent.md` changed. Keep your project commands and allowed
+  hosts, then run `gh aw compile`.
+- **Open pull requests with escalated threads.** Rerun `SDD gates` on them.
+  Threads that Copilot or a maintainer resolved no longer need a reply. If one
+  that triage closed before 2.0 still blocks, reopen and resolve it yourself.
 
 ### 2.0.0 to 2.0.1
 

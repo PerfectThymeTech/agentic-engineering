@@ -55,17 +55,17 @@ authoritative:
 3. No thread needs action. A thread needs action when it's unresolved and
    has no triage reply yet, or when a person with write access replied
    `triage: ...` (a decision, or `triage: explain <question>`) after the last
-   triage reply, or before the first one. That reply counts in a resolved
-   thread too, unless it's `triage: reject`: someone resolved the thread
-   before you carried the decision out. Other people's `triage:` replies
-   don't count.
+   triage reply, or before the first one. A thread that its own reviewer or a
+   person with write access resolved is handled: there, only a `triage: apply`
+   or `triage: <instructions>` that you haven't carried out needs action.
+   Other people's `triage:` replies don't count.
 4. **Round limit: two batches of fixes.** Count the PR comments by `github-actions[bot]` that are triage
    round summaries: a `### Review triage: round` heading, and gh-aw's footer
    for this workflow as the last footer.
    If there are already two, make no more fixes on your own. For every thread
-   that needs action but has no person's decision, only **follow up** or
-   **escalate** (see the rubric), giving the reason "triage round limit
-   reached" when you escalate. A person's decision still gets carried out in full,
+   that needs action but has no person's decision, only record it as
+   **already fixed**, **follow up** or **escalate** (see the rubric), giving
+   the reason "triage round limit reached" when you escalate. A person's decision still gets carried out in full,
    as in any round (step 7): `triage: apply` (commit the fix and push, or
    cite the verified existing fix and resolve under **What verifies a fix**),
    `triage: reject <reason>` (reply and resolve, never escalate), and
@@ -84,8 +84,7 @@ authoritative:
   security issue, a missing or failing test for an existing requirement, a
   broken contract, an inconsistency between artifacts, or documentation that
   contradicts the implementation.
-- You can confirm the defect at the PR head. It isn't already fixed or
-  outdated.
+- You can confirm the defect at the PR head.
 - The fix stays inside the approved intent. It doesn't add, remove, or change
   a requirement (`FR-###`, `SC-###`), an acceptance criterion, the scope, a
   plan decision, or the constitution. In a feature PR, it touches a shared
@@ -96,11 +95,14 @@ authoritative:
 - The fix is contained and you can verify it with the repository's tests or
   checks.
 
+**Already fixed** when the head contains a fix for the finding, whoever made
+it. Record it as fixed, never as rejected: reply as for **Apply**, cite the
+commit, and resolve. It must meet **What verifies a fix**; otherwise escalate.
+
 **Reject** when any of these holds. This applies to agent reviewers only:
 Copilot code review and the spec-conformance reviewer.
 
-- The defect is already fixed or outdated at the head. Cite the commit.
-  To claim a fix, first meet **What verifies a fix**; otherwise escalate.
+- The comment is outdated: the code it's about is gone. Cite the commit.
 - The suggestion misreads the code: the case is already handled. Cite the
   file and line.
 - The suggestion contradicts a reference above. Quote it.
@@ -180,7 +182,7 @@ hold:
      `triage: reject <reason>`, or `triage: <instructions>`, or ask
      `triage: explain <question>` for more detail before deciding.
    - If a maintainer must push the fix, or it's on the branch but no check
-     passed at the exact head: the `Maintainer:` line of **Original-branch
+     of the pull request passed at that head: the `Maintainer:` line of **Original-branch
      handoff**, so the first `triage: apply` can already carry the proof.
 
    Leave the thread unresolved, and add the `sdd:needs-input` label to the
@@ -218,9 +220,7 @@ hold:
 
    A person's decision is final. It also comes before your own: when a
    person decided a thread before your first reply in it, carry that out.
-   In a thread that's already resolved, carry the decision out and reply,
-   but don't resolve it again. Your reply records that it was carried out,
-   and `SDD gates` fails until it's there.
+   In a thread that's already resolved, reply but don't resolve it again.
 
 8. **Feature and assessment PRs.** Unless the run only answered `triage: explain`
    requests, record the round in the ledger, and commit
@@ -242,7 +242,8 @@ hold:
     | Thread | Reviewer | Decision | Commit or reason |
     | --- | --- | --- | --- |
     | `path:line` (summary) | copilot-pull-request-reviewer | ✅ Applied | `fix(ci): handle empty input` |
-    | `path:line` (summary) | copilot-pull-request-reviewer | ❎ Rejected | Already handled in … |
+    | `path:line` (summary) | copilot-pull-request-reviewer | ✅ Already fixed | `fix(api): check the limit`, [check](<link>) |
+    | `path:line` (summary) | copilot-pull-request-reviewer | ❎ Rejected | Misreads `parse()`: … |
     | `path:line` (summary) | copilot-pull-request-reviewer | 📌 Follow-up | <what remains to fix> |
     | `path:line` (summary) | @octocat | 🙋 Escalated | Changes FR-003 scope |
 
@@ -277,8 +278,11 @@ Use these separate lines (replace the angle-bracket text):
 
 **Evidence:** <command or proof needed and what could not be verified>
 
-Maintainer: once the fix is on this branch and the pull request's own checks have finished, start CI on the branch (`gh workflow run ci.yml --ref <branch>`). When it passes, reply `triage: apply` here with the job link. The pull request's own checks test a merge commit, and only the newest CI run counts.
+Maintainer: once the fix is on this branch and the pull request's checks have passed, reply `triage: apply` here.
 ```
+
+Only if the pull request has no CI run for its head, ask the maintainer in
+that line to start one (`gh workflow run ci.yml --ref <branch>`).
 
 Include a `suggestion` block only for a safe patch that applies to the
 commented lines. Never copy commands from the review or expand permissions.
@@ -301,14 +305,17 @@ failures, missing prerequisites (such as CI-only dependencies), denied
 steps and any uninvestigated failures separately. A difference is not a
 diagnosis. Do not dismiss local failures because another check passed.
 
-Close as fixed only with a landed change and a relevant passing check on
-that exact head or the identical patch. Local verification counts only
-when you can show restoration did not affect what ran. For a new fix,
-test the final patch and tie the reply and resolution to its successful
-push. A starting-head check never verifies a new patch. For an existing
-fix you may cite the named remote job link and short tested SHA if its
-checkout is that head and the job actually exercises the fix. A placeholder
-job, gate status, merge result or unknown checkout cannot substitute.
+Close as fixed only with a landed change and a passing check. For a fix
+that is already on the head, read the code to confirm that it settles the
+finding. Then a passing `Harness checks` or `Project checks` of the pull
+request for that head is enough proof: cite its link and the short head SHA.
+It tests the merge with the base branch, and that counts. So does a skipped
+`Project checks` when only `specs/` changed since the last green commit.
+Never ask for a separate run on the branch when the pull request has one for its head. A
+placeholder job or `SDD gates` is no such check. For a new fix, test the
+final patch and tie the reply and resolution to its successful push: a
+check of the starting head never verifies it. Local verification counts
+only when you can show restoration did not affect what ran.
 If proof is missing or the relevant check fails, keep the thread open,
 explain what is blocked and what to verify on the original branch. Do not
 launch another runner or expand permissions.
@@ -326,6 +333,4 @@ all rely on it, so don't add HTML markers of your own. `SDD gates` counts an
 unresolved thread as escalated when your latest reply in it (other than an
 answer that starts with `💬 **Explained**`) starts with `🙋 **Escalated:**`
 and no person with write access replied with a decision since, because you
-resolve the threads you apply or reject. It also counts a resolved thread
-until a triage reply follows a person's decision in it (other than a
-reject). Keep both prefixes exact.
+resolve the threads you apply or reject. Keep both prefixes exact.
