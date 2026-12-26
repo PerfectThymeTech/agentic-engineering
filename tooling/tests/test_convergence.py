@@ -157,6 +157,13 @@ class ConvergenceInputTest(unittest.TestCase):
             self.assertEqual(result.stderr, b"")
             self.assertEqual(list(Path(tmp).iterdir()), [])
 
+    def test_cli_accepts_hashes_as_the_ledger_labels_them(self):
+        request = intermediate_request()
+        labeled = gates._label_hashes(json.dumps(request))
+        self.assertNotRegex(labeled, r'"[0-9a-f]{40}')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(json.loads(self.run_cli(labeled.encode(), tmp).stdout), convergence.select(request))
+
     def test_cli_rejects_invalid_input_without_echoing_it(self):
         valid = json.dumps(initial_request()).encode()
         with tempfile.TemporaryDirectory() as tmp:

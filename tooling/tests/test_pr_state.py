@@ -1228,7 +1228,7 @@ and record lower-severity findings as risks.
                 self.assertEqual(body.count("**Stage"), 1)
                 self.assertIn("| **Tasks** | 1/2 |", body)
 
-    def test_legacy_title_gets_a_preview_only_and_unsafe_footers_are_skipped(self):
+    def test_legacy_title_gets_a_preview_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
             legacy = {"title": "[#3] Spec", "body": f"Closes #3\n{status_block.START}\nold\n{status_block.END}\nTail"}
@@ -1240,10 +1240,27 @@ and record lower-severity findings as risks.
             self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
             self.assertTrue(proposal["body"].endswith(status_block.END + "\nTail"))
             self.assertNotIn("<!-- sdd-refs -->", proposal["body"])
-            footer = "<!-- sdd-refs -->\nRefs #3"
-            for bad in (footer + "\n" + footer, "<!-- sdd-refs -->", footer + "1", "inline " + footer):
-                with self.subTest(bad=bad):
-                    self.assertEqual(self.refresh(d, first={"body": legacy["body"] + "\n" + bad}), [])
+
+    def test_issue_references_never_stop_the_refresh_and_only_managed_duplicates_go(self):
+        footer = "<!-- sdd-refs -->\nRefs #3"
+        block = f"{status_block.START}\nold\n{status_block.END}"
+        notes = "## Summary\n\nMy notes: Refs #3.\n\n"
+        copilot = "\n\n<!-- START COPILOT CODING AGENT SUFFIX -->\n\n- Fixes #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            for prefix, tail, expected in (
+                    ("Closes #3\n\n", f"\n\n{footer}\n{footer}", f"\n\n{footer}"),
+                    ("Closes #3\n\n", f"\n\n{footer}{copilot}\n\n{footer}", f"{copilot}\n\n{footer}"),
+                    # Copilot dropped the first line, and its suffix closes the issue.
+                    ("", f"{copilot}\n\n{footer}", f"{copilot}\n\n{footer}"),
+                    *(("Closes #3\n\n", f"\n\n{odd}", f"\n\n{odd}")
+                      for odd in ("<!-- sdd-refs -->", footer + "1", "inline " + footer))):
+                with self.subTest(tail=tail):
+                    updated, = self.refresh(d, first={"body": prefix + notes + block + tail})
+                    self.assertTrue(updated.startswith(prefix + notes + status_block.START))
+                    self.assertTrue(updated.endswith(status_block.END + expected))
+                    self.assertIn("| Field | Status |", updated)
+                    self.assertEqual(self.refresh(d, first={"body": updated}), [])
 
     def test_no_patch_on_conflict_or_wrong_pr(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -277,7 +277,7 @@ class ScopeTest(ScopeHistory):
                 (self.root / "specs/001-count/gates.md").write_text(f"---\n{ledger}---\n")
                 self.git("add", "specs/001-count")
                 self.git("commit", "-q", "--allow-empty", "-m", "Cited requirement")
-                self.source.update(revision=self.git("rev-parse", "HEAD"),
+                self.source.update(revision="commit:" + self.git("rev-parse", "HEAD"),
                                    reference=f"specs/001-count/spec.md#{anchor}")
                 self.assertEqual(self.classify(self.scope("internalOnly"))["track"] == "lightweight", proven)
 
@@ -671,6 +671,10 @@ class StageTest(ScopeHistory):
                 path.write_text(text)
         ledger = self.feature / "gates.md"
         text = ledger.read_text()
+        # Secret scanners flag bare hashes in quotes. Ledgers from before the labels stay valid.
+        self.assertNotRegex(text, r'"[0-9a-f]{40}')
+        ledger.write_text(re.sub(r'"(?:commit|sha256):', '"', text))
+        self.check("--require", "merge")
         tested = json.loads(text.rsplit("final-reassessment ", 1)[1].splitlines()[0])
         digest = tested["request"]["current"]["inputs"]["constitution"]
         ledger.write_text(text.replace(digest, "0" * 64))

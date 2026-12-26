@@ -71,7 +71,8 @@ title looks like `feat(photo-albums): Share an album`.
 The status block in the description shows where the feature stands: the
 **Stage**, the **Tasks** done, what comes **Next** and who does it, and which
 **Evidence** is missing at this stage. Automation keeps it current, so put
-your own notes outside the block.
+your own notes outside the block. The summary above it describes the finished
+feature, so it doesn't need an update at each stage.
 
 ## 4. Clarify loop (human)
 

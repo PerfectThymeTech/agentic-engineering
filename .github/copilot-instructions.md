@@ -231,9 +231,10 @@ a repair.
   requests use `type(scope): description` (`feat` for features, `fix` for
   bugs; scope from the feature slug). Put `Closes #<issue>` first and
   `<!-- sdd-refs -->` followed by `Refs #<issue>` last, after any Copilot
-  suffix. Keep the authored summary stage-neutral. Use `/speckit-agentic-pr`
-  to refresh owned content only. Preserve custom titles and author edits;
-  older status-only PRs get a preview, not a rename or a new footer.
+  suffix. The summary describes the finished feature, never the stage, and
+  you never ask a person to edit it. Use `/speckit-agentic-pr` to refresh
+  owned content only. Preserve custom titles and author edits; older
+  status-only PRs get a preview, not a rename or a new footer.
   Find the PR by branch or closing issue, not title.
 - Push after every logical step: one Conventional Commit per task, with the
   task ticked `[X]` in `tasks.md` in the same commit, and one per round of

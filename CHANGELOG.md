@@ -28,6 +28,14 @@ and how to upgrade a repository created from the template.
   `setup-repo.sh` sets the limit to 15,000 credits if you have none, which
   [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's 5,000,
   and never changes an existing value (#350).
+- The summary of a feature pull request describes the finished feature, not the
+  stage in which it was written, and sessions no longer ask you to edit it. A
+  duplicate or incomplete issue reference in the description no longer stops
+  the status block from updating (#344).
+- Secret scanners such as `detect-secrets` no longer flag the hashes that the
+  framework writes. Full hashes in specs and ledgers now start with `commit:`
+  or `sha256:`, so your project needs no exception for them. Existing files
+  stay valid, but a scanner can still flag the hashes in them (#345).
 
 ## [2.1.0] - 2026-12-26
 
