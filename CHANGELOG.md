@@ -8,12 +8,21 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-26
+
+With this release you wait less and get fewer comments. Notices come only when
+something new needs you, review triage asks for fewer replies and pushes only
+fixes, and CI skips `Project checks` when only specs changed. Most repositories
+need only the usual upgrade steps. The
+[upgrade notes from 2.0.1](docs/versioning.md#201-to-210) say what to do with
+open feature pull requests, your constitution and customized files.
+
 ### Changed
 
 - In a pull request, CI skips `Project checks` when only files under `specs/`
   differ from the base or from the last green commit. The merge queue and
   `main` still run everything. If you customized `ci.yml`, see the
-  [upgrade note](docs/versioning.md#201-to-the-next-release) (#342).
+  [upgrade note](docs/versioning.md#201-to-210) (#342).
 
 ### Fixed
 
@@ -28,14 +37,14 @@ and how to upgrade a repository created from the template.
   check of the pull request now proves that a finding is fixed, triage records
   it as fixed instead of rejected, and with more than 30 threads the next round
   starts by itself. If you customized the triage files, see the
-  [upgrade notes](docs/versioning.md#201-to-the-next-release) (#335).
+  [upgrade notes](docs/versioning.md#201-to-210) (#335).
 - One rule now says whose answers and approvals count, for everyone who checks
   them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
   when an agent posted it under a person's standing instruction. The
   spec-conformance review no longer blocks such approvals, raises settled
   decisions again or asks for a restart when the approval came after the first
   tasks. The constitution (3.0.2) refers to the rule. If you have your own,
-  [add the rule there too](docs/versioning.md#201-to-the-next-release) (#334).
+  [add the rule there too](docs/versioning.md#201-to-210) (#334).
 - `SDD conflicts` scans no longer wait behind the scans of every other branch,
   which could take up to 50 minutes. Each branch has its own queue, where a
   newer push replaces the waiting scan. Open pull requests get this once they
@@ -798,7 +807,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...v1.6.0
