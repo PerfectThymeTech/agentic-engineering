@@ -1049,6 +1049,24 @@ def _digest(path: Path) -> str:
 SPEC_KEYS = {"requirements": re.compile(r"\*\*(FR-\d+)\*\*"), "success": re.compile(r"\*\*(SC-\d+)\*\*")}
 
 
+def _branch_changed_constitution(root: Path, tested: str, history: str, name: str) -> bool:
+    base = os.environ.get("BASE_SHA", "")
+    if base and not re.fullmatch("[0-9a-f]{40}", base):
+        raise ValueError("Invalid base revision")
+    if not base:
+        for ref in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main"):
+            try:
+                base = _local_git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").strip()
+                break
+            except subprocess.CalledProcessError:
+                continue
+    # Walk all PR-owned parents: inherited edits are seen at their origin, while combined diffs detect
+    # edits made by the merge itself. Only the verified base history is excluded.
+    exclude = [f"^{base}^{{commit}}"] if base else []
+    return bool(_local_git(root, "log", "--full-history", "--diff-merges=combined", "--no-renames",
+                           "--name-only", "--format=", f"{tested}..{history}", *exclude, "--", name).strip())
+
+
 def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str = "") -> bool:
     """Recompute the pass from its assess request and bind it to this feature, approval and design, and to the
     `code` it was recorded for: by default the code checked now."""
@@ -1066,7 +1084,8 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
             return False
         # The tested commit is in this history and its code (outside the feature's evidence) is the expected code.
         head = snapshot["head"]
-        _local_git(root, "merge-base", "--is-ancestor", head, _history())
+        history = _history()
+        _local_git(root, "merge-base", "--is-ancestor", head, history)
         _local_git(root, "rev-parse", "--verify", "--quiet", snapshot["base"] + "^{commit}")
         if (_local_git(root, "rev-parse", "--verify", "--quiet", head + "^{tree}").strip() != snapshot["tree"]
                 or _snapshot(feature, head) != (code or _snapshot(feature))):
@@ -1076,8 +1095,7 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
         name = ".specify/memory/constitution.md"
         constitution = _historical_document(root, head, name).encode()
         if (snapshot["inputs"]["constitution"] != hashlib.sha256(constitution).hexdigest()
-                or _local_git(root, "log", "--first-parent", "-c", "--name-only", "--format=",
-                              f"{head}..{_history()}", "--", name).strip()):
+                or _branch_changed_constitution(root, head, history, name)):
             return False
         spec = _document(feature / "spec.md")
         tasks = {TASK_RE.match(line)[2] for line in _document(feature / "tasks.md").splitlines()
