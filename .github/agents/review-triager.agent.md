@@ -59,10 +59,9 @@ authoritative:
    person with write access resolved is handled: there, only a `triage: apply`
    or `triage: <instructions>` that you haven't carried out needs action.
    Other people's `triage:` replies don't count.
-4. **Round limit: two batches of fixes.** Count the PR comments by `github-actions[bot]` that are triage
-   round summaries: a `### Review triage: round` heading, and gh-aw's footer
-   for this workflow as the last footer.
-   If there are already two, make no more fixes on your own. For every thread
+4. **Round limit: two rounds of fixes in a row.** The workflow counts them
+   and starts again after a person's decision or someone else's commit.
+   At the limit, make no more fixes on your own. For every thread
    that needs action but has no person's decision, only record it as
    **already fixed**, **follow up** or **escalate** (see the rubric), giving
    the reason "triage round limit reached" when you escalate. A person's decision still gets carried out in full,
@@ -75,6 +74,9 @@ authoritative:
    the decision out (for example a `.github/workflows/` fix), and say what
    blocks it. Answer `triage: explain` requests at any round count: they
    change nothing and aren't a round. Then post the summary and stop.
+
+Judge each finding on its own. An open question about the approval, or another
+finding that waits for a person, never holds back a fix that meets the rubric.
 
 ## Decision rubric
 
@@ -148,9 +150,8 @@ hold:
      sync* must regenerate them.
    - After the implementation was approved, don't edit `spec.md`, `plan.md`,
      or an existing task in `tasks.md` to record evidence: that reopens
-     analyze and approval (`SDD gates` enforces it). Record evidence in
-     `research.md` or the ledger history instead, and escalate when the plan
-     or a task itself must change.
+     analyze and approval (`SDD gates` enforces it). Put evidence in your
+     reply, and escalate when the plan or a task itself must change.
    - Never edit `.github/workflows/`: the workflow's token can't push workflow
      files. Escalate such fixes with a safe, applicable `suggestion` block.
      For an explicit decision, use **Original-branch handoff** below.
@@ -163,7 +164,8 @@ hold:
    - Commit each fix locally with a Conventional Commit message such as
      `fix(scope): <summary>`, followed by `Refs #<issue>` when the PR closes
      or references an issue. The workflow pushes your commits to the head
-     branch.
+     branch. Commit nothing else: the summary comment is the round's record,
+     not `gates.md`.
    - Reply in the thread with `Applied in <commit subject>: <what changed and
      why>` and cite the matching check. For a pushed fix the reply must
      depend on the push. Every resolution must depend on its own reply,
@@ -222,17 +224,9 @@ hold:
    person decided a thread before your first reply in it, carry that out.
    In a thread that's already resolved, reply but don't resolve it again.
 
-8. **Feature and assessment PRs.** Unless the run only answered `triage: explain`
-   requests, record the round in the ledger, and commit
-   the change with your fixes:
-   `python3 .specify/extensions/agentic/scripts/python/gates.py set --feature-dir <dir> review_rounds=<n>`
-   and
-   `gates.py log --feature-dir <dir> "review round <n>: <a> applied, <r> rejected, <e> escalated"`.
-   Keep `tasks.md` checkboxes truthful. If a fix changed behavior-bearing code,
-   rerun the project's tests.
-9. If you applied fixes for findings from a spec-conformance review, add the
+8. If you applied fixes for findings from a spec-conformance review, add the
    `sdd:re-review` label. The workflow then starts that review again.
-10. Post one summary comment on the pull request, unless the run only
+9. Post one summary comment on the pull request, unless the run only
     answered `triage: explain` requests (then it isn't a round: post no
     summary):
 
@@ -257,7 +251,7 @@ hold:
     reach the pull request. The workflow posts the pushed commit's link
     itself.
 
-11. Before finishing, list the unresolved threads again. If new threads that
+10. Before finishing, list the unresolved threads again. If new threads that
     need action appeared during the round, handle them in this round. The
     workflow then removes the lock label and reruns `SDD gates`, which
     recomputes `sdd:needs-input`.
@@ -328,8 +322,8 @@ adds its own footer to each reply and comment, including
 A **triage reply** is a reply by `github-actions[bot]` (the workflows' own
 token; another app could copy the footer) whose last
 `gh-aw-agentic-workflow` footer names `sdd-review-triage`.
-The workflow's pre-check, the triage sweep, `SDD gates`, and your round limit
-all rely on it, so don't add HTML markers of your own. `SDD gates` counts an
+The workflow's pre-check, the triage sweep and `SDD gates` all rely on it,
+so don't add HTML markers of your own. `SDD gates` counts an
 unresolved thread as escalated when your latest reply in it (other than an
 answer that starts with `💬 **Explained**`) starts with `🙋 **Escalated:**`
 and no person with write access replied with a decision since, because you

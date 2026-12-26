@@ -122,7 +122,7 @@ The **SDD review triage** Automation processes every unresolved review thread
 - **Rejected**: the comment is outdated, misreads the code, contradicts the
   references, or is a style preference. This applies to agent reviewers only.
   Triage replies with evidence and resolves the thread.
-- **Follow-up**: after triage's two batches of fixes, a minor finding from an
+- **Follow-up**: after two rounds of fixes in a row, a minor finding from an
   agent reviewer. Triage lists it in the round summary and resolves the
   thread. Wrong results, security holes, and broken main flows are escalated.
 - **Escalated**: the comment would change requirements, scope, the plan, or
