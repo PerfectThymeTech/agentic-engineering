@@ -334,7 +334,8 @@ def run_started(repo: str) -> datetime:
     run_id = os.environ.get("GITHUB_RUN_ID")
     if not run_id:
         return datetime.now(timezone.utc)
-    return _stamp(gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".created_at"]).strip())
+    # GitHub sets this when the attempt is triggered, before a runner takes it. `created_at` stays at the first attempt.
+    return _stamp(gh_text(["api", f"repos/{repo}/actions/runs/{run_id}", "--jq", ".run_started_at"]).strip())
 
 
 def pr_comments(repo: str, number: int) -> list[dict]:

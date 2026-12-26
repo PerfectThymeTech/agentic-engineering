@@ -205,8 +205,8 @@ class CheckPrTest(unittest.TestCase):
                 return json.dumps({"login": sender})
             path = args[1] if args[0] == "api" else ""
             if path == "repos/o/r/actions/runs/5":
-                return {".created_at": "2026-12-10T11:40:00Z\n",
-                        ".run_started_at": "2026-12-10T12:00:00Z\n"}[args[-1]]
+                return {".created_at": "2026-12-10T10:00:00Z\n",
+                        ".run_started_at": "2026-12-10T11:40:00Z\n"}[args[-1]]
             if path == "repos/o/r/pulls/14":
                 self.assertIsNone(token, "the maintainer token is only for posting the relay")
                 return json.dumps(pr if live_pr is None else live_pr)
@@ -281,7 +281,7 @@ class CheckPrTest(unittest.TestCase):
                   "user": {"login": "owner", "type": "User"}}
         for at, action in (("2026-12-10T11:30:00Z", "skip"), ("2026-12-10T11:15:00Z", "stop")):
             with self.subTest(at=at), patch.dict(os.environ, {"GITHUB_RUN_ID": "5"}):
-                # The run was triggered at 11:40, but its job only started at noon.
+                # SDD gates ran at 10:00 and was rerun at 11:40. It's noon now: the job waited for a runner.
                 self.assertEqual(self.check(comments=[posted | {"created_at": at}], now=None)[0][0], action)
 
     def test_does_not_post_while_a_person_or_a_triage_round_holds_the_pull_request(self):
