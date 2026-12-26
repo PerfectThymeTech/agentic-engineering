@@ -122,8 +122,10 @@ new secret, variable, label or setting. You can skip `setup-repo.sh`, and
    `REVIEW.md`, so a stricter sentence there still blocks approvals that an
    agent posts for you.
 2. **Open feature pull requests.** Merge the upgraded default branch into them.
-   Until then, their agents and conflict scans use the old version. No gate
-   reopens, and approvals and finished converge passes stay valid.
+   Until then, their agents and conflict scans use the old version, and
+   automatic continuation doesn't start Copilot's next session: comment
+   `@copilot continue` yourself. No gate reopens, and approvals and finished
+   converge passes stay valid.
 3. **Open pull requests with escalated threads.** Rerun `SDD gates` on them.
    Threads that Copilot or a maintainer resolved no longer need a reply. If one
    that triage closed before 2.0 still blocks, reopen and resolve it yourself.
@@ -137,6 +139,9 @@ new secret, variable, label or setting. You can skip `setup-repo.sh`, and
   [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
   especially if `Project checks` collects the results of other jobs or your
   tests read `specs/`.
+- **`sdd-gates.yml` or `sdd-triage-sweep.yml`.** Take both, with
+  `sdd-continuation-wait.yml` and `tooling/ci/`. `SDD gates` now starts the
+  sweep, in its own `start` job.
 - **`REVIEW.md`.** Add the new section *Who decided*. The spec-conformance
   review, review triage and the agents all refer to it. Leave out any older
   copy of the rule in your triage instructions.

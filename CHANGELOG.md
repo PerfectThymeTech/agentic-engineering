@@ -12,8 +12,9 @@ and how to upgrade a repository created from the template.
 
 With this release you wait less and get fewer comments. Notices come only when
 something new needs you, review triage asks for fewer replies and pushes only
-fixes, and CI skips `Project checks` when only specs changed. Most repositories
-need only the usual upgrade steps. The
+fixes, CI skips `Project checks` when only specs changed, and the next Copilot
+session starts sooner with automatic continuation on. Most repositories need
+only the usual upgrade steps. The
 [upgrade notes from 2.0.1](docs/versioning.md#201-to-210) say what to do with
 open feature pull requests, your constitution and customized files.
 
@@ -26,6 +27,9 @@ open feature pull requests, your constitution and customized files.
 
 ### Fixed
 
+- `SDD intake` and `Assess intake` take a runner only for their own label
+  (`sdd:ready`, `assess:ready`). Until now, every label on an issue started two
+  jobs that did nothing and delayed the real intake (#346).
 - Review triage counts only rounds that pushed a fix towards its limit of two,
   and starts again after a person's decision or someone else's push. An open
   approval question no longer holds back unrelated fixes. Triage no longer
@@ -38,6 +42,12 @@ open feature pull requests, your constitution and customized files.
   it as fixed instead of rejected, and with more than 30 threads the next round
   starts by itself. If you customized the triage files, see the
   [upgrade notes](docs/versioning.md#201-to-210) (#335).
+- The next Copilot session no longer starts late or twice. `SDD gates` starts
+  the triage sweep only when it has something to do, and at most one sweep per
+  pull request waits. `@copilot+<model> continue` counts as your own
+  continuation, and the automatic comment keeps the model you last named. With
+  automatic continuation on, see the
+  [upgrade note](docs/versioning.md#201-to-210) for open pull requests (#338).
 - One rule now says whose answers and approvals count, for everyone who checks
   them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
   when an agent posted it under a person's standing instruction. The

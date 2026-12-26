@@ -963,7 +963,7 @@ class GateScriptsSourceTest(unittest.TestCase):
         for call in calls:
             with self.subTest(call=call):
                 self.assertTrue(call.startswith('"${HARNESS}/'), call)
-        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 4)
+        self.assertEqual(self.WORKFLOW.count("HARNESS: ${{ steps.harness.outputs.dir }}"), 5)
 
     def pick(self, event="pull_request", change_ci=False, has_base=True, from_merge=True):
         """Runs the step in a temporary repository: main changed gate.py after the feature branched; the
@@ -1580,10 +1580,6 @@ class TriageSweepTest(unittest.TestCase):
             self.assertTrue(triage_sweep.wait_until_dispatched(lambda: next(polls)(), 14, since, set(), sleeps.append))
         self.assertEqual(sleeps, [5, 5])
 
-    def test_waiting_and_dispatched_runs_never_start_another_wait(self):
-        workflow = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
-        self.assertIn("      START_WAITER: ${{ github.event_name == 'workflow_run' }}\n", workflow)
-
     def test_sweep_defers_gates_refresh_if_any_page_has_an_active_run(self):
         failed = {"event": "pull_request", "status": "completed", "conclusion": "failure", "id": 1}
         for event, status in (("pull_request", "in_progress"), ("pull_request_review", "queued"),
@@ -1652,6 +1648,7 @@ class TriageSweepTest(unittest.TestCase):
                    dict(self.thread(), id="T8")]
         calls, out = self.run_reopen(["--count-review-threads"], threads, live_head="a" * 40)
         self.assertEqual(calls, [])
+        self.assertIn("untriaged=1\n", out)
         self.assertIn("unresolved=2\nescalated=1\nescalated_ids=T9\n", out)
         threads[0].update(isResolved=True, resolvedBy={"login": "maintainer", "databaseId": 1})
         self.assertIn("unresolved=1\nescalated=0\nescalated_ids=\n",
@@ -3676,6 +3673,18 @@ class NotifyTest(unittest.TestCase):
                 # The model's display name, lowercased with dashes, is the profile's model ID.
                 self.assertRegex(text, hint)
                 self.assertEqual(re.search(hint, text).group(1).lower().replace(" ", "-"), model)
+
+    def test_other_labels_take_no_runner_and_the_intakes_keep_their_checks(self):
+        for intake, label in (("sdd-intake", "sdd:ready"), ("assess-intake", "assess:ready")):
+            with self.subTest(intake=intake):
+                lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
+                pre, activation = (lock.split(f"\n  {job}:\n", 1)[1].split("\n    runs-on:", 1)[0]
+                                   for job in ("pre_activation", "activation"))
+                self.assertIn(f"\n    if: github.event.label == null || github.event.label.name == '{label}'", pre)
+                self.assertIn("    needs: pre_activation\n", activation)
+                for output in ("activated", "author_allowed"):
+                    self.assertIn(f"needs.pre_activation.outputs.{output} == 'true'", activation)
+                self.assertNotIn("always()", activation)
 
     def test_manual_intakes_only_preview_the_assignment(self):
         for intake in ("sdd-intake", "assess-intake"):
