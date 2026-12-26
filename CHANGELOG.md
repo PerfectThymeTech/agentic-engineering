@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-26
+
+This patch release needs no action beyond the usual upgrade steps. The
+[upgrade notes from 2.0.0](docs/versioning.md#200-to-201) say what to check if
+you customized the guides or workflows, and how open feature pull requests get
+the fixes.
+
 ### Changed
 
 - `docs/setup.md` and `docs/process.md` are less than half as long. Setup
@@ -43,6 +50,11 @@ and how to upgrade a repository created from the template.
   no longer claims that a fix is missing (#318).
 - Code that only lives in another file or has another name than `plan.md` says
   no longer needs a new approval: the reason in `gates.md` is enough (#320).
+- A finished converge pass stays valid when the constitution changes on `main`
+  afterwards. A pull request that changes the constitution itself after its
+  pass still needs a new one (#319).
+- `SDD gates` no longer rejects an unchanged plan right after its approval.
+  This affected repairs that cite a contract or a manual source (#323).
 - Review triage accepts a CI run started on the pull request's branch as proof
   of a fix, if the run checked out exactly the head commit. Escalations that
   wait for your fix now say how to start one (#324).
@@ -746,7 +758,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...v1.5.0

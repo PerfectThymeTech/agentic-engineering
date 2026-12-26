@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.0.0
+   to=refs/template/tags/v2.0.1
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -98,6 +98,24 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.0.0 to 2.0.1
+
+A patch release with fixes and shorter guides. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template). There's no
+new secret, variable, label or setting, and the constitution is unchanged. You
+can skip `setup-repo.sh`, and **Spec Kit sync** starts by itself when you push
+the upgrade branch. Check these three things:
+
+- **Your own changes to the guides.** `docs/setup.md` and `docs/process.md`
+  are rewritten. If you edited them, take the template's version and add your
+  changes again. Some sections moved or are gone, so check your links to them.
+- **Your own changes to the workflows.** `sdd-review-triage.md` and
+  `sdd-spec-review.md` changed. Keep your project commands and allowed hosts,
+  then run `gh aw compile`.
+- **Open feature pull requests.** Merge the upgraded default branch into them.
+  Until then, they keep the old gate checks. No gate reopens, and approvals
+  and finished converge passes stay valid.
 
 ### 1.6.0 to 2.0.0
 
