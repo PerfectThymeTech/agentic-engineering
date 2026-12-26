@@ -432,6 +432,10 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
         # Edited or minimized triage output is no reply: the open finding still needs triage (step 2).
         if not trusted and not thread["isResolved"]:
             return FindingState(entry, "follow")
+        # Copilot gave up on its own valid finding, and nobody answered it: accepting that is a person's decision.
+        if not trusted and not settled and thread.get("resolutionReason") == "WONT_FIX" \
+                and _login(thread.get("resolvedBy") or {}) in COPILOT_REVIEWERS:
+            return FindingState(entry, "human", "escalated")
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
 
     # 3. The root, the latest escalation or the escalation D answered, edited after D, makes D stale. An

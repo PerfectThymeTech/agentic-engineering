@@ -141,11 +141,11 @@ tools:
   # only: "pwsh:*" allows any pwsh command, and a rule can't be narrowed to
   # one script (that grants no more than "python3:*" already does in the
   # sandbox). Add the command names your project checks run (the `Project
-  # checks` job in ci.yml), for example "npm:*" or "pwsh:*", and the
+  # checks` job in ci.yml) and your linter, for example "npm:*" or "ruff:*", and the
   # ecosystem for their packages to `network` above, then run
   # `gh aw compile`. After a round, a 🔔 on the pull request names any
   # command or URL triage was denied.
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*"]
   # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
