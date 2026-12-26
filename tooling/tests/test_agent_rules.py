@@ -120,6 +120,19 @@ class AgentRulesTest(unittest.TestCase):
                 self.assertIn("*Who decided* in `REVIEW.md`", flat(text))
                 self.assertNotIn("standing instruction", flat(text))
 
+    def test_ledger_guidance_uses_the_canonical_approval_rule(self):
+        for path in (
+            ".github/instructions/assessments.instructions.md",
+            ".github/instructions/specs.instructions.md",
+            "tooling/speckit/extensions/agentic/templates/gates-template.md",
+            "tooling/speckit/extensions/agentic/templates/assess-gates-template.md",
+        ):
+            with self.subTest(path=path):
+                text = flat(read(path))
+                self.assertIn("*Who decided* in `REVIEW.md`", text)
+                self.assertNotIn("standing instruction", text)
+                self.assertNotIn("on the human's behalf", text)
+
     def test_post_convergence_ci_repair_keeps_its_guardrails(self):
         title = "Post-convergence CI repair"
         repair = flat(heading_block(heading_block(section(), "###", PARTS["sdd-developer"]), "####", title))
