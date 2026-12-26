@@ -1230,7 +1230,7 @@ def evidence(feature: Path, data: dict, body: str, through: str = "") -> dict:
         try:
             _scope_record(feature)
         except EVIDENCE_ERRORS:
-            decision["missing"] = ["scope"]
+            decision["missing"] = [item for item in decision["missing"] if item in ("spec", "scope")]
             decision["problems"][decision["problems"].index(NO_SCOPE)] = (
                 "spec.md needs exactly one valid `sdd-scope` block, as step 6 of `/speckit-specify` describes. "
                 "The other evidence is checked after that")
