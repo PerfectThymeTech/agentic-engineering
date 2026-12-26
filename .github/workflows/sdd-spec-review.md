@@ -236,8 +236,10 @@ jobs:
               repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
                 reviewThreads(first: 100, after: $endCursor) {
                   pageInfo { hasNextPage endCursor }
-                  nodes { isResolved comments(first: 100) { nodes { databaseId } } } } } } }' \
-            --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "r\(.comments.nodes[].databaseId)"')"
+                  nodes { isResolved comments(first: 1) { nodes { databaseId } } } } } } }' \
+            --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | "r\(.comments.nodes[0].databaseId)"')"
+          comments="$(gh api --paginate "${pull}/comments?per_page=100" --jq '.[] | "r\(.in_reply_to_id // .id) r\(.id)"')"
+          open="$(awk 'NR == FNR { open[$1]; next } $1 in open { print $2 }' <(echo "${open}") - <<<"${comments}")"
           body="$(jq -r --arg open "${open}" '
             ($open | split("\n") | map(select(. != ""))) as $open
             | [.body | split("\n### ")[] | select(startswith("Findings")) | splits("\n(?=[0-9]+\\. )")][1:] as $findings

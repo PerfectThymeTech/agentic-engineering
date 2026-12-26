@@ -2232,9 +2232,8 @@ if [ "${*: -2:1}" = "--jq" ]; then filter="${!#}"; fi
 case "$*" in
   "api --paginate repos/octo/repo/pulls/14/reviews?per_page=100"*) jq -c "$filter" reviews.json ;;
   "api repos/octo/repo/pulls/14/reviews/5/comments"*) jq -r "$filter" inline.json ;;
-  "api graphql --paginate "*)
-    read="$(grep -o 'comments(first: [0-9]*' <<<"$*" | grep -o '[0-9]*$')"
-    jq --argjson read "$read" '(.. | .comments? | .nodes?) |= .[:$read]' threads.json | jq -r "$filter" ;;
+  "api graphql --paginate "*) jq -r "$filter" threads.json ;;
+  "api --paginate repos/octo/repo/pulls/14/comments?per_page=100"*) jq -r "$filter" comments.json ;;
   "api --method POST repos/octo/repo/pulls/14/comments --input -"*) jq -c . >> posted.json ;;
   "pr view 14 --repo octo/repo --json "*) jq -r "$filter" pull.json ;;
   "workflow run sdd-review-triage.lock.yml "*) ;;
@@ -2242,11 +2241,13 @@ case "$*" in
 esac
 '''
         pull = {"headRefOid": "a" * 40, "files": [{"path": "code/a file.py"}, {"path": "b.py"}]}
-        nodes = [{"isResolved": resolved, "comments": {"nodes": [{"databaseId": n} for n in ids]}}
-                 for *ids, resolved in threads]
+        nodes = [{"isResolved": resolved, "comments": {"nodes": [{"databaseId": root}]}}
+                 for root, *_, resolved in threads]
+        comments = [{"id": root} for root, *_ in threads]
+        comments += [{"id": n, "in_reply_to_id": root} for root, *replies, _ in threads for n in replies]
         found = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}}
         with tempfile.TemporaryDirectory() as tmp:
-            files = {"gh": fake, "threads.json": json.dumps(found), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
+            files = {"gh": fake, "threads.json": json.dumps(found), "comments.json": json.dumps(comments), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
                      "pull.json": json.dumps(pull), "posted.json": "", "gh.log": "",
                      **{f"step{i}.sh": script for i, script in enumerate(scripts)}}
             for name, text in files.items():
