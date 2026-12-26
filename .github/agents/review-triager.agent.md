@@ -179,6 +179,9 @@ hold:
    - How to answer: reply in this thread with `triage: apply`,
      `triage: reject <reason>`, or `triage: <instructions>`, or ask
      `triage: explain <question>` for more detail before deciding.
+   - If a maintainer must push the fix, or it's on the branch but no check
+     passed at the exact head: the `Maintainer:` line of **Original-branch
+     handoff**, so the first `triage: apply` can already carry the proof.
 
    Leave the thread unresolved, and add the `sdd:needs-input` label to the
    pull request.
@@ -265,7 +268,7 @@ Use these separate lines (replace the angle-bracket text):
 
 **Evidence:** <command or proof needed and what could not be verified>
 
-Maintainer: after the fix lands on this branch, reply `triage: apply` here to recheck.
+Maintainer: once the fix is on this branch, start CI on it (`gh workflow run ci.yml --ref <branch>`). When it passes, reply `triage: apply` here with the job link. Checks from the pull request itself test a merge commit, so they don't count.
 ```
 
 Include a `suggestion` block only for a safe patch that applies to the

@@ -41,6 +41,14 @@ and how to upgrade a repository created from the template.
   round as incomplete, the branch moved, a review thread changed, or a required
   reply is missing. The notice about a decision that triage couldn't carry out
   no longer claims that a fix is missing (#318).
+- Code that only lives in another file or has another name than `plan.md` says
+  no longer needs a new approval: the reason in `gates.md` is enough (#320).
+- Review triage accepts a CI run started on the pull request's branch as proof
+  of a fix, if the run checked out exactly the head commit. Escalations that
+  wait for your fix now say how to start one (#324).
+- A repeat spec review no longer opens a second thread for a finding that links
+  a later comment of an open thread, and doesn't report a finding again that a
+  maintainer rejected while the code is unchanged (#325).
 
 ## [2.0.0] - 2026-12-25
 
