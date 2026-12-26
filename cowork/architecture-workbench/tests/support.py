@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import errno
 import importlib.util
 import json
 import shutil
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 
 import golden
 
@@ -186,6 +189,30 @@ def disposition_card(work, fid, by, choice, *, source="human", text=None):
     wb.mark_asked(work, qid)
     wb.apply_answer(work, qid, choice, text, by, "direct" if text else None, response_source=source)
     return work.item(qid)
+
+
+@contextmanager
+def refused_renames(folder: Path, refusals: int | None = None, error: OSError | None = None, *,
+                    to: Path | None = None, unless: str = ""):
+    """Refuse to rename directories below one folder, as some Cowork session folders do. `to` refuses only
+    that target, and `unless` allows sources whose name starts with it."""
+    rename, left = Path.rename, [refusals]
+
+    def refuse(path, target):
+        chosen = (to is None or Path(target) == to) and not (unless and path.name.startswith(unless))
+        if chosen and path.is_dir() and path.resolve().is_relative_to(folder.resolve()) and left[0] != 0:
+            if left[0] is not None:
+                left[0] -= 1
+            raise error or OSError(errno.EIO, "Input/output error", str(path), None, str(target))
+        return rename(path, target)
+
+    with patch.object(Path, "rename", refuse):
+        yield
+
+
+def tree(folder: Path) -> dict[str, bytes | None]:
+    """Every file with its content and every folder, to prove that nothing changed."""
+    return {p.relative_to(folder).as_posix(): p.read_bytes() if p.is_file() else None for p in folder.rglob("*")}
 
 
 class ProjectCase(unittest.TestCase):

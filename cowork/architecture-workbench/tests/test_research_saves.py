@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
-from support import ProjectCase, deliver_review, forward, review_and_pack, wb
+import golden
+from support import ProjectCase, deliver_review, forward, refused_renames, review_and_pack, tree, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
@@ -404,6 +405,25 @@ class ReviewedHandoff(ProjectCase):
         return self.cli("cycle", "handoff", "--record", str(self.root), "--work", str(self.work.root),
                         "--draft", str(target or self.output), "--user", self.operator, *extra)
 
+    def test_handoff_and_import_stop_cleanly_when_a_folder_refuses_renames(self):
+        review_and_pack(self.work)
+        session, safe = self.tmp / "session", self.tmp / "safe"
+        safe.mkdir()
+        before = tree(self.tmp)
+        with refused_renames(session), patch.object(wb.tempfile, "gettempdir", return_value=str(safe)):
+            code, result = self.export(session / "transfer")
+            self.assertNotEqual(code, 0)
+            for text in ("nothing was handed off", "--draft", str(safe.resolve())):
+                self.assertIn(text, result["error"])
+            self.assertEqual(before, tree(self.tmp))
+            self.assertEqual(self.export()[0], 0)
+            before = tree(self.tmp)
+            code, result = self.cli("cycle", "import", "--record", str(self.root), "--draft", str(self.output),
+                                    "--work", str(session / "work"), "--user", self.operator)
+            self.assertNotEqual(code, 0)
+            self.assertIn("--work", result["error"])
+            self.assertEqual(before, tree(self.tmp))
+
     def test_one_reviewed_folder_passes_real_preflight_and_import_not_confirmation(self):
         review_and_pack(self.work)
         before = wb._snapshot(self.project, "C000")
@@ -529,6 +549,28 @@ class Destinations(ProjectCase):
         self.assertNotEqual(self.cli("lock", "release", "--record", str(mapping), "--user", "Second Operator",
                                      "--force", "--mapping-evidence", str(proof))[0], 0)
         self.assertEqual(wb.lock_status(wb.Project(mapping))["heldBy"], "Second Operator")
+
+    def test_route_and_question_add_run_from_the_command_line(self):
+        item = self.tmp / "question.json"
+        wb.write_json(item, {"topic": "TOP-business", "depthLevel": "L0", "title": "Who owns this?",
+                             "whyItMatters": "Test.", "forward": forward("A", "B", "C"),
+                             "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}})
+        commands = (("route",), ("question", "add", "--file", str(item)))
+        private = golden.build(self.golden_name, self.tmp / "private-record", self.stage)
+        mapping, proof = self.shortcut()
+        for command in commands:
+            with self.subTest(command=command[0], record="private"):
+                code, result = self.cli(*command, "--root", str(private))
+                self.assertEqual(code, 0, result)
+            with self.subTest(command=command[0], record="shared"):
+                code, result = self.cli(*command, "--root", str(mapping), "--mapping-evidence", str(proof))
+                self.assertEqual(code, 0, result)
+            with self.subTest(command=command[0], record="shared without evidence"):
+                before = wb._snapshot(wb.Project(mapping), "C000")
+                code, result = self.cli(*command, "--root", str(mapping))
+                self.assertNotEqual(code, 0)
+                self.assertIn("mapping", result["error"])
+                self.assertEqual(before, wb._snapshot(wb.Project(mapping), "C000"))
 
     def test_shortcut_rejects_stale_copied_foreign_and_unbound_evidence(self):
         mapping, proof = self.shortcut()

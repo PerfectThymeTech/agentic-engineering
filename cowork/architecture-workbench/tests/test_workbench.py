@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -13,7 +14,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review, forward, load_tool, review_and_pack, wb
+from support import (ProjectCase, deliver_review, forward, load_tool, refused_renames, review_and_pack,
+                     tree, wb)
 
 
 class SchemaValidator(unittest.TestCase):
@@ -361,6 +363,88 @@ class LockAndCycle(ProjectCase):
         self.assertEqual(discarded["discarded"], "C001")
         self.assertFalse(work.root.exists())
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
+
+    def test_a_folder_that_refuses_renames_is_named_with_one_that_works(self):
+        session, safe = self.tmp / "session", self.tmp / "safe"
+        session.mkdir()
+        safe.mkdir()
+        start = ["cycle", "start", "--record", str(self.root), "--user", "Marvin Buss", "--work"]
+        before = tree(self.tmp)
+        with refused_renames(session), patch.object(wb.tempfile, "gettempdir", return_value=str(safe)):
+            code, result = self.cli(*start, str(session / "work-C001" / "Architecture"))
+            self.assertEqual(code, wb.EXIT_USAGE, result)
+            for text in (str(session), "nothing was started", "--work", str(safe.resolve())):
+                self.assertIn(text, result["error"])
+            self.assertEqual(before, tree(self.tmp))
+            code, result = self.cli(*start, str(safe / "work-C001"))
+            self.assertEqual(code, 0, result)
+        self.assertEqual(wb.Project(safe / "work-C001").open_cycle(), "C001")
+
+    def finished_work(self):
+        work = self.start_cycle()
+        review_and_pack(work)
+        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        work.path("notes.md").write_text("keep", encoding="utf-8")
+        return work.root
+
+    def restart(self, work):
+        return self.cli("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", "Marvin Buss")
+
+    def test_a_refused_rename_keeps_the_earlier_working_copy(self):
+        work = self.finished_work()
+        before = tree(self.tmp)
+        for name, only in (("every rename", {}), ("only the final one", {"to": work, "unless": "previous-"})):
+            with self.subTest(name), refused_renames(self.tmp, **only):
+                code, result = self.restart(work)
+                self.assertEqual(code, wb.EXIT_USAGE, result)
+                self.assertNotIn("previous-", result["error"])
+                self.assertEqual(before, tree(self.tmp))
+
+    def test_an_earlier_copy_that_cannot_get_its_name_back_is_kept_and_named(self):
+        work = self.finished_work()
+        earlier, record = tree(work), tree(self.root)
+        with refused_renames(self.tmp, to=work):
+            code, result = self.restart(work)
+        self.assertEqual(code, wb.EXIT_USAGE, result)
+        kept = list(work.parent.glob("previous-*"))
+        self.assertEqual(([tree(p) for p in kept], tree(self.root)), ([earlier], record))
+        self.assertIn(str(kept[0]), result["error"])
+        self.assertFalse(work.exists())
+
+    def test_a_cycle_still_starts_when_the_earlier_copy_cannot_be_deleted(self):
+        work = self.finished_work()
+        remove = shutil.rmtree
+
+        def refuse(path, *args, **kwargs):
+            if Path(path).name.startswith("previous-"):
+                raise OSError(5, "Input/output error", str(path))
+            return remove(path, *args, **kwargs)
+
+        errors = io.StringIO()
+        with patch.object(wb.shutil, "rmtree", refuse), patch("sys.stderr", errors):
+            wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+        self.assertEqual(wb.Project(work).open_cycle(), "C002")
+        self.assertIn(str(next(work.parent.glob("previous-*"))), errors.getvalue())
+
+    def test_only_a_checked_folder_outside_sync_is_suggested(self):
+        session, safe = self.tmp / "session", self.tmp / "safe"
+        safe.mkdir()
+        inside = safe / "inside"
+        cases = (("refuses renames", self.tmp, session, {}), ("target already there", inside, inside, {}),
+                 ("synced", session, session, {"OneDrive": str(safe)}))
+        for name, refused, target, env in cases:
+            with (self.subTest(name), refused_renames(refused), patch.dict(os.environ, env),
+                  patch.object(wb.tempfile, "gettempdir", return_value=str(safe))):
+                code, result = self.cli("cycle", "start", "--record", str(self.root), "--work",
+                                        str(target / "work"), "--user", "Marvin Buss")
+                self.assertEqual(code, wb.EXIT_USAGE, result)
+                self.assertIn("outside sync", result["error"])
+                self.assertNotIn(f"under {safe.resolve()}", result["error"])
+
+    @unittest.skipUnless(os.name == "nt", "only Windows briefly holds a new folder open")
+    def test_a_briefly_blocked_rename_is_retried(self):
+        with refused_renames(self.tmp, refusals=2, error=PermissionError(13, "Access is denied")):
+            self.assertEqual(self.start_cycle().open_cycle(), "C001")
 
     def test_summary_lists_new_ids_and_status_changes(self):
         work = self.start_cycle()

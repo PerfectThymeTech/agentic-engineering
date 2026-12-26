@@ -64,7 +64,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -6007,6 +6007,83 @@ def _check_staging_path(destination: Path, *inputs: Path) -> Path:
 
 
 @contextmanager
+def _staging_folder(parent: Path):
+    """A temporary folder beside the result. A failure also removes the parent folders created for it."""
+    created = [p for p in (parent, *parent.parents) if not p.exists()]
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
+            yield temp
+    except BaseException:
+        for folder in created:
+            with suppress(OSError):
+                folder.rmdir()
+        raise
+
+
+def _folder_that_renames(chosen: Path) -> Path | None:
+    """The system temporary folder, if it is outside sync and the chosen folder, and renaming works there."""
+    folder = Path(tempfile.gettempdir()).resolve()
+    if _short_form(chosen.resolve()).is_relative_to(_short_form(folder)) or _in_sync_folder(folder):
+        return None
+    try:
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            probe = Path(temp) / "probe"
+            probe.mkdir()
+            (probe / "file").write_bytes(b"")
+            probe.rename(Path(temp) / "renamed")
+    except OSError:
+        return None
+    return folder
+
+
+def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome: str) -> None:
+    """Rename a finished folder, or explain which folder to choose instead of `chosen`."""
+    for attempt in range(MAX_WRITE_ATTEMPTS):
+        try:
+            source.rename(target)
+            return
+        except OSError as exc:
+            # Windows can briefly hold a newly copied directory open.
+            if os.name == "nt" and isinstance(exc, PermissionError) and attempt < MAX_WRITE_ATTEMPTS - 1:
+                time.sleep(0.1 * (attempt + 1))
+                continue
+            folder = _folder_that_renames(chosen)
+            where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
+                     "before it ends" if folder else
+                     "a new private local folder outside sync, on a drive that can rename folders")
+            raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
+                                 f"the record is unchanged. Repeat the command with {option} set to {where}",
+                                 EXIT_USAGE) from exc
+
+
+def _replace_folder(source: Path, target: Path, previous: Path) -> None:
+    """Publish a finished working copy. An earlier one stays in `previous`."""
+    outcome = "nothing was started"
+    if target.exists():
+        _move_folder(target, previous, target, "--work", outcome)
+    try:
+        _move_folder(source, target, target, "--work", outcome)
+    except BaseException as exc:
+        if previous.exists():
+            try:
+                _move_folder(previous, target, target, "--work", outcome)
+            except WorkbenchError:
+                raise WorkbenchError(f"{exc}. The earlier working copy is complete in {previous}: rename it back to "
+                                     f"{target.name} if you still need it", EXIT_USAGE) from exc
+        raise
+
+
+def _delete_previous(previous: Path) -> None:
+    if previous.exists():
+        try:
+            shutil.rmtree(previous)
+        except OSError as exc:
+            print(f"The new working copy is ready, but the earlier one in {previous} could not be deleted "
+                  f"({exc.strerror or exc}): delete that folder.", file=sys.stderr)
+
+
+@contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
            preview: bool = False, draft: Path | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
@@ -6015,10 +6092,7 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
     work_id = uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
-    if not preview:
-        work.root.parent.mkdir(parents=True, exist_ok=True)
-        parent = work.root.parent
-    with tempfile.TemporaryDirectory(dir=parent) as temp:
+    with _staging_folder(parent if preview else work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
             _acquire_lock(record, user, take_over, cycle, work_id)
@@ -6032,17 +6106,11 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             yield staged
             if preview:
                 return
-            _remove_work(record, work)
-            # Windows can briefly hold a newly copied directory open.
-            for attempt in range(MAX_WRITE_ATTEMPTS):
-                try:
-                    staged.root.rename(work.root)
-                    break
-                except PermissionError:
-                    if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
-                        raise
-                    time.sleep(0.1 * (attempt + 1))
+            _require_removable(record, work)
+            previous = work.root.with_name(f"previous-{work_id[:8]}")
+            _replace_folder(staged.root, work.root, previous)
             published = True
+            _delete_previous(previous)
         finally:
             if not published and not isolated and not preview:
                 current = record.require_manifest()
@@ -6324,8 +6392,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             raise WorkbenchError("never transfer publication or confirmation state")
         original = _snapshot(work, cycle)
         _preflight(record, work, cycle)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        with _staging_folder(destination.parent) as temp:
             output = Project(Path(temp) / "handoff")
             files = {}
             tops = {folder.split("/")[0] for folder in FOLDERS}
@@ -6349,7 +6416,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
-            output.root.rename(destination)
+            _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
     return {**checked, "draft": str(destination), "cloudVerified": False,
@@ -8026,7 +8093,8 @@ def cmd_question(args: argparse.Namespace) -> int:
                       or args.defer_owner or args.defer_until):
         raise WorkbenchError("--skip is a standalone response to a pending question", EXIT_USAGE)
     if args.action == "add":
-        return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file))
+        return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file,
+                                          mapping_evidence=args.mapping_evidence))
     if args.action == "next":
         emit(next_batch(project, args.limit, args.include_non_blocking))
         return EXIT_OK
@@ -9441,6 +9509,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("route", help="finding type → skill (§18.4), or the route plan for open findings")
     p.add_argument("--root")
+    p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
     p.add_argument("--type")
     p.set_defaults(func=cmd_route)
 
