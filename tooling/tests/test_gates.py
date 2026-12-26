@@ -815,8 +815,8 @@ class SddGatesTest(unittest.TestCase):
                     "submitted_at": at, **changes}
 
         required = "Copilot code review required: "
-        next_step = (". Re-request a review from Copilot unless one is already running; this check refreshes when it "
-                     "finishes.")
+        next_step = (". One is requested automatically once every finding is closed and Copilot isn't working. If that "
+                     "doesn't happen, re-request a review from Copilot; this check refreshes when it finishes.")
         outdated = "Update the branch from the default branch."
         ready = event("ready_for_review", "08:00")
         save(events, ready)
@@ -869,6 +869,13 @@ class SddGatesTest(unittest.TestCase):
             save(events, *cycle)
             check(late, stale, next_step)
         save(events, ready)
+        footer = ("**Verdict:** Changes requested\n<!-- gh-aw-agentic-workflow: SDD spec-conformance review, "
+                  "workflow_id: sdd-spec-review, run: u -->")
+        spec = [review("github-actions[bot]", f"2026-12-20T09:0{n}:00Z", body=footer) for n in range(2)]
+        save(reviews, *spec, review(commit_id=late))
+        check(late, says="Both automatic spec-conformance reviews are used, and code changed since")
+        save(reviews, spec[0], review(commit_id=late))
+        check(late)
         save(reviews, review())
         check(late, IS_DRAFT="true")
         check(late, EXEMPT="true")
@@ -3527,6 +3534,24 @@ class NotifyTest(unittest.TestCase):
             self.assertEqual(notify.main(args), 0)
             post.assert_called_once()
             return body
+
+    def test_waiting_names_the_review_that_only_a_person_can_request_once(self):
+        comments = []
+        args = ["waiting", "--number", "14", "--label", "sdd:needs-input", "--phase", "sdd:review", "--round", "r",
+                "--requester", "alice", "--threads", ""]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "bob",
+                                     "REVIEW_STEP": "Add `sdd:re-review` for another review"}), \
+                redirect_stdout(StringIO()), patch.object(notify, "gh_list", side_effect=lambda *a, **k: list(comments)), \
+                patch.object(notify, "gh_json", return_value={"number": 14}), \
+                patch.object(notify, "answered", return_value=False), \
+                patch.object(notify, "post", return_value='HTTP/2.0 201 Created\n\n{"id":5}') as post:
+            for _ in range(2):
+                self.assertEqual(notify.main(args), 0)
+                post.assert_called_once()
+                body = post.call_args.args[2]
+                self.assertTrue(body.startswith("🔔 @alice @bob: this is waiting on you.\n"
+                                                "- Add `sdd:re-review` for another review.\n"), body)
+                comments[:] = [{"id": 5, "user": self.BOT, "created_at": decisions.at(12), "body": body}]
 
     def test_waiting_lists_the_threads_once_when_due(self):
         threads = [decisions.thread(i) for i in (11, 22, 33)]
