@@ -337,8 +337,8 @@ differ from the base, or from the newest commit with a green CI run that
 included it. A skipped job counts as passed. In every other case it runs. The
 merge queue, pushes to `main` and manually started runs always run it.
 
-To skip your own expensive jobs too, add the same two lines to each of them in
-`.github/workflows/ci.yml`:
+To skip your own expensive jobs too, make each one in `.github/workflows/ci.yml`
+depend on `changes` and add the skip condition. For a job with no dependencies:
 
 ```yaml
   e2e:
@@ -346,13 +346,24 @@ To skip your own expensive jobs too, add the same two lines to each of them in
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
 ```
 
+If the job already has `needs`, append `changes` to the existing list rather
+than adding a second `needs` key. Keep any existing `if` logic. Because
+`!cancelled()` replaces the implicit `success()` check, explicitly require
+success for prerequisites that must pass. For example:
+
+```yaml
+  e2e:
+    needs: [build, changes]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.code != 'false' }}
+```
+
 - Keep `!cancelled()`. Without it, the job is skipped in the merge queue, and
   that counts as passed.
-- If `Project checks` only collects the results of other jobs, give it the
-  same `if` and add `changes` to its `needs`. Don't require `changes` to
-  succeed: outside pull requests it is skipped.
-- If your build or tests read `specs/`, delete the `changes` job and those two
-  lines.
+- If `Project checks` only collects the results of other jobs, add `changes`
+  to its `needs` and combine the skip condition with its existing `if` logic.
+  Don't require `changes` to succeed: outside pull requests it is skipped.
+- If your build or tests read `specs/`, remove the `changes` job, its entries
+  in `needs`, and the skip logic, keeping your original conditions.
 - A push still cancels the running CI. If a commit's CI didn't finish, the
   next push runs everything, even if it changes only `specs/`.
 - Without a merge queue, bring the branch up to date with `main` before you
