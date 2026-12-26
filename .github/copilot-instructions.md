@@ -231,8 +231,10 @@ a repair.
   requests use `type(scope): description` (`feat` for features, `fix` for
   bugs; scope from the feature slug). Put `Closes #<issue>` first and
   `<!-- sdd-refs -->` followed by `Refs #<issue>` last, after any Copilot
-  suffix. The summary describes the finished feature, never the stage, and
-  you never ask a person to edit it. Use `/speckit-agentic-pr` to refresh
+  suffix. The summary describes the finished feature, never the stage or what
+  is missing so far, also when Copilot asks for the title and description at
+  the end of a session. In later sessions, answer with the current ones. Never
+  ask a person to edit the summary. Use `/speckit-agentic-pr` to refresh
   owned content only. Preserve custom titles and author edits; older
   status-only PRs get a preview, not a rename or a new footer.
   Find the PR by branch or closing issue, not title.
