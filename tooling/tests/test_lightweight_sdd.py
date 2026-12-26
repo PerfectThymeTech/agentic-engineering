@@ -639,6 +639,55 @@ class StageTest(ScopeHistory):
         self.gates("set", "converge_passes=3")
         self.check(missing="current scope")
 
+    def test_final_proof_survives_a_constitution_change_on_main_only(self):
+        self.private_count()
+        self.gates("log", proof_entry(self.feature, "Verified the private count implementation."))
+        self.gates("set", "converge=converged", "converge_passes=1")
+        finished = self.commit("Converge")
+        constitution = self.root / ".specify/memory/constitution.md"
+
+        def amend(text):
+            constitution.write_text(constitution.read_text() + text + "\n", newline="\n")
+            self.git("commit", "-qm", "Amend the constitution", "--", constitution)
+            return self.git("rev-parse", "HEAD")
+
+        self.git("checkout", "-q", "--detach", self.source["revision"])
+        main = amend("Prefer small changes.")
+        self.git("merge", "-q", "--squash", finished)
+        self.commit("Queue tree")
+        with patch.dict(os.environ, APPROVAL_HISTORY=finished):
+            self.check("--require", "merge")
+
+        self.git("checkout", "-q", "--detach", finished)
+        self.git("merge", "-q", "--no-edit", main)
+        self.check("--require", "merge")
+        for name in ("spec", "plan", "tasks"):
+            with self.subTest(changed=name):
+                path = self.feature / f"{name}.md"
+                text = path.read_text()
+                path.write_text(text + "\nCount twice.\n")
+                self.check("--require", "merge", missing="current scope")
+                path.write_text(text)
+        ledger = self.feature / "gates.md"
+        text = ledger.read_text()
+        tested = json.loads(text.rsplit("final-reassessment ", 1)[1].splitlines()[0])
+        digest = tested["request"]["current"]["inputs"]["constitution"]
+        ledger.write_text(text.replace(digest, "0" * 64))
+        self.check("--require", "merge", missing="current scope")
+        ledger.write_text(text)
+
+        merged = self.git("rev-parse", "HEAD")
+        amend("The branch adds its own rule.")
+        self.check("--require", "merge", missing="current scope")
+        self.git("reset", "-q", "--hard", finished)
+        self.git("merge", "-q", "--no-commit", "--no-ff", main)
+        constitution.write_text(constitution.read_text() + "The merge adds its own rule.\n", newline="\n")
+        self.git("add", constitution)
+        self.git("commit", "-qm", "Merge main with another rule")
+        self.check("--require", "merge", missing="current scope")
+        self.git("reset", "-q", "--hard", merged)
+        self.check("--require", "merge")
+
     def test_final_proof_requires_the_eligible_full_pass_result(self):
         self.private_count("- **FR-001**: Count privately.\n- **SC-001**: No shared counts.\n")
         older = assess_request(self.feature)
@@ -849,6 +898,43 @@ class StageTest(ScopeHistory):
                 plan.write_text(valid)
                 self.check(missing="approval history")
                 self.git("reset", "--soft", "HEAD^")
+
+    def test_an_unchanged_plan_stays_valid_after_its_approval(self):
+        plan, tasks = self.feature / "plan.md", self.feature / "tasks.md"
+        start = self.git("rev-parse", "HEAD")
+        for kind in ("contract", "manual"):
+            with self.subTest(kind=kind):
+                self.git("reset", "-q", "--hard", start)
+                self.gates("init")
+                for name in ("research", "data-model", "quickstart"):
+                    (self.feature / f"{name}.md").write_text("Count each ID once per batch.\n")
+                source = self.root / f"{kind}.md"
+                source.write_text("## FR-001\nCount an ID once per batch.\n")
+                self.git("add", source.name)
+                self.source.update(kind=kind, reference=f"{source.name}#fr-001", authority=f"Published {kind}",
+                                   revision=self.commit(kind))
+                self.plan(self.classify(self.scope("internalOnly")))
+                tasks.write_text(REPAIR_TASKS)
+                self.gates("set", *PASSED[:4])
+                self.check()
+                self.grant("Approve the repair")
+                self.check()
+                tasks.write_text(REPAIR_TASKS.replace("Count.", "Count carefully."))
+                self.reset_from("analyze")
+                self.check()
+                self.grant("Approve the reworded task with the same plan")
+                self.check()
+
+                approved = plan.read_text()
+                prefix, raw = approved.split("Evidence: ")
+                for key, value in (("track", "lightweight"), ("reason", "No impact"), ("required", [])):
+                    plan.write_text(prefix + "Evidence: " + json.dumps(json.loads(raw) | {key: value}))
+                    self.check(missing="missing evidence: plan")
+                plan.write_text(approved)
+                self.classify(self.scope("internalOnly") | {"expected": "Count another way"})
+                self.check(missing="missing evidence: plan")
+                self.classify(self.scope("data"))
+                self.check(missing="missing evidence: plan")
 
     def test_invalid_plan_can_recover_only_after_full_reset_with_original_impacts(self):
         self.check_plan_recovery("Evidence: {malformed\n")

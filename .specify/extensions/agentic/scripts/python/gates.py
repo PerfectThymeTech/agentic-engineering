@@ -773,6 +773,7 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     previous, resets = None, []
     outstanding = ""
     invalid_metadata = ""
+    approved_plan = None
 
     def design_at(revision: str) -> dict:
         # Only a successful tree lookup proving absence can enter plan recovery.
@@ -787,6 +788,11 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
             pending = _advance_reset(pending, before, interim, row)
             before = interim
         return _advance_reset(pending, before, after, fields)
+
+    def keep_reason(result: dict, plan: str, scope: dict) -> None:
+        # An approval changes the reason the classifier gives, not the one in the plan it approved.
+        if approved_plan and approved_plan[:2] == (plan, scope):
+            result["reason"] = approved_plan[2]
 
     for grant in grants:
         revision = grant["revision"]
@@ -818,7 +824,10 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
                                  approved_repair=repair, at=revision, approved_diagram=diagram)
             diagram |= "diagram" in approved["required"]
             full = approved["track"] != "lightweight"
-            if not _plan_matches(design["plan"], approved):
+            keep_reason(approved, design["plan"], original)
+            matches = _plan_matches(design["plan"], approved)
+            approved_plan = (design["plan"], original, approved["reason"]) if matches else None
+            if not matches:
                 # Keep the obligations derived from the actual approved scope.
                 # A later full reset can repair the metadata, not erase that scope.
                 outstanding = "clarify"
@@ -861,6 +870,8 @@ def _approved_evidence(feature: Path, data: dict, body: str) -> tuple[dict, dict
     scope = prior["scope"] if prior else _scope_record(feature)
     decision = _classify(feature, scope, prior=full, approved_impacts=impacts,
                          approved_repair=repair, approved_diagram=diagram)
+    if previous:
+        keep_reason(decision, current["plan"], scope)
     for revision in unresolved:
         decision["problems"].append(f"Unverified historical scope for {revision}")
     if outstanding:
@@ -1049,8 +1060,7 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
             return False
         selection = request["selection"]
         snapshot, sources = selection["snapshot"], selection["sources"]
-        files = {"spec": feature / "spec.md", "plan": feature / "plan.md", "tasks": feature / "tasks.md",
-                 "constitution": root / ".specify/memory/constitution.md"}
+        files = {"spec": feature / "spec.md", "plan": feature / "plan.md", "tasks": feature / "tasks.md"}
         if (snapshot["feature"] != feature.name or snapshot["approval"] != approval
                 or any(snapshot["inputs"][key] != _digest(path) for key, path in files.items())):
             return False
@@ -1060,6 +1070,14 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
         _local_git(root, "rev-parse", "--verify", "--quiet", snapshot["base"] + "^{commit}")
         if (_local_git(root, "rev-parse", "--verify", "--quiet", head + "^{tree}").strip() != snapshot["tree"]
                 or _snapshot(feature, head) != (code or _snapshot(feature))):
+            return False
+        # The pass used the tested commit's constitution. Later changes from the default branch don't undo it;
+        # the pull request's own changes do.
+        name = ".specify/memory/constitution.md"
+        constitution = _historical_document(root, head, name).encode()
+        if (snapshot["inputs"]["constitution"] != hashlib.sha256(constitution).hexdigest()
+                or _local_git(root, "log", "--first-parent", "-c", "--name-only", "--format=",
+                              f"{head}..{_history()}", "--", name).strip()):
             return False
         spec = _document(feature / "spec.md")
         tasks = {TASK_RE.match(line)[2] for line in _document(feature / "tasks.md").splitlines()
