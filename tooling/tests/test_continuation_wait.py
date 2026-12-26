@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -133,8 +134,16 @@ class HandoffTest(unittest.TestCase):
                 self.recheck()
                 self.assertEqual(len(self.posts), 1)
 
+    def test_session_that_ends_well_after_its_last_push_still_continues(self):
+        self.seconds = -900
+        triage_sweep.main()
+        self.assertEqual(self.wait(), 0)
+        self.assertEqual(len(self.rechecks), 1)
+        workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
+        self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", workflow)[1]) * 60, continuation_wait.WAIT_SECONDS)
+
     def test_timeout_duplicate_and_rerun_do_not_extend_the_wait(self):
-        self.seconds = -600
+        self.seconds = -1500
         triage_sweep.main()
         self.assertEqual(self.wait(), 0)
         self.assertIn("timed out", self.output.getvalue())
@@ -146,6 +155,45 @@ class HandoffTest(unittest.TestCase):
         triage_sweep.main()
         self.assertEqual(self.seconds, -300)
         self.assertEqual((len(self.waits), self.rechecks, self.posts), (1, [], []))
+
+    def test_completion_during_comment_read_needs_no_extra_poll(self):
+        triage_sweep.main()
+        self.seconds = -1
+
+        def slow_read(cmd, **kwargs):
+            if any(arg.startswith("repos/o/r/issues/14/comments") for arg in cmd):
+                self.advance(2)
+            return self.github(cmd, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=slow_read), \
+                patch.object(continuation_wait.time, "sleep", side_effect=AssertionError("stale final sleep")):
+            self.assertEqual(self.wait(), 0)
+        self.assertEqual((self.seconds, len(self.rechecks), self.posts), (1, 1, []))
+        self.recheck()
+        self.assertEqual(len(self.posts), 1)
+
+    def test_session_replaced_during_verification_cannot_request_a_recheck(self):
+        triage_sweep.main()
+        self.seconds = 0
+
+        def replace_session(cmd, **kwargs):
+            if any(arg.startswith("repos/o/r/issues/14/comments") for arg in cmd):
+                self.run_info["id"] = 89
+            return self.github(cmd, **kwargs)
+
+        with patch.object(subprocess, "run", side_effect=replace_session):
+            self.assertEqual(self.wait(), 0)
+        self.assertEqual((self.rechecks, self.posts), ([], []))
+        self.assertIn("session changed", self.output.getvalue())
+
+    def test_wait_job_admits_only_first_attempt_with_continuation_enabled(self):
+        workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
+        guard = " ".join(workflow.split("    if:", 1)[1].split("    runs-on:", 1)[0].split())
+        self.assertIn("vars.AGENTIC_WORKFLOWS == 'on' && github.run_attempt == '1' &&", guard)
+        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", guard)
+        values = re.search(r"contains\(fromJSON\('(\[[^']+\])'\), vars.SDD_AUTO_CONTINUE\)", guard)
+        self.assertIsNotNone(values)
+        self.assertEqual(set(json.loads(values[1])), auto_continue.ENABLED_VALUES)
 
     def test_no_wait_on_progress_terminal_work_or_human_gates(self):
         for before, after in (("paused", "resumed"), ("awaiting: agent", "awaiting: human"),
@@ -281,7 +329,7 @@ class HandoffTest(unittest.TestCase):
         self.assertNotIn("secrets.", waiter)
         self.assertNotIn("pull-requests: write", waiter)
         self.assertNotIn("sdd-triage-sweep-pr-", waiter)
-        self.assertIn("sdd-triage-sweep-pr-${{ matrix.pr }}", sweep)
+        self.assertIn("sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number ||", sweep)
         self.assertIn("SDD continuation: PR #${{ inputs.pr }} ${{ inputs.handoff }}", waiter)
         for workflow in (waiter, sweep):
             self.assertIn("HANDOFF: ${{ inputs.handoff }}", workflow)
@@ -289,11 +337,21 @@ class HandoffTest(unittest.TestCase):
 
     def test_bad_or_unscoped_dispatch_cannot_expand_to_all_prs(self):
         for pr, key in (("", "a" * 64), ("0", "a" * 64), ("14", "bad")):
-            with self.subTest(pr=pr), patch.dict(os.environ, {"PR": pr, "HANDOFF": key}), \
-                    patch.object(sys, "argv", ["triage_sweep.py", "--resolve"]):
+            with self.subTest(pr=pr), patch.dict(os.environ, {"PR": pr, "HANDOFF": key}):
                 self.assertNotEqual(triage_sweep.main(), 0)
                 self.assertNotEqual(continuation_wait.main(), 0)
         self.seconds = 1
         with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
             self.assertEqual(triage_sweep.main(), 0)
         self.assertEqual(self.posts, [])
+
+    def test_direct_handoff_keeps_its_identity_and_cannot_start_a_second_wait(self):
+        triage_sweep.main()
+        self.seconds = 1
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "START_WAITER": "false"}):
+            with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
+                self.assertEqual(triage_sweep.main(), 0)
+                self.assertEqual(self.posts, [])
+            self.recheck()
+            self.recheck()
+        self.assertEqual((len(self.waits), len(self.posts)), (1, 1))

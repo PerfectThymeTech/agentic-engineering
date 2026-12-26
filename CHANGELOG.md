@@ -8,37 +8,216 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- SDD pull requests now show the stage, task progress, next action and
-  changed paths above the full gate table (#155). The [mobile summary](docs/process.md#3-specify)
-  links checks for the exact revision instead of copying results, flags
-  missing or partial evidence and skips detected concurrent edits.
-- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight):
-  check local tools, workflow locks, agent settings, hooks and project
-  checks, with opt-in disposable compilation and GitHub metadata checks.
-- Optional automatic CI recovery for converged SDD pull requests (#165),
-  off by default. After the triage sweep, a protected default-branch job
-  retries failed required checks within configured limits, then asks the
-  implementing agent for a bounded repair and verifies fresh CI and
-  independent reviews before reporting recovery. It
-  adds the `sdd:ci-tracked` label, an `sdd-ci-recovery` environment and a
-  separate Variables-read-only `SDD_CI_VARIABLES_TOKEN` for that environment.
-  The shared relay needs no new permissions. See
-  [setup](docs/setup.md#automatic-ci-recovery) and the
-  [upgrade notes](docs/versioning.md#automatic-ci-recovery).
+- In a pull request, CI skips `Project checks` when only files under `specs/`
+  differ from the base or from the last green commit. The merge queue and
+  `main` still run everything. If you customized `ci.yml`, see the
+  [upgrade note](docs/versioning.md#201-to-the-next-release) (#342).
+
+### Fixed
+
+- One rule now says whose answers and approvals count, for everyone who checks
+  them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
+  when an agent posted it under a person's standing instruction. The
+  spec-conformance review no longer blocks such approvals, raises settled
+  decisions again or asks for a restart when the approval came after the first
+  tasks. The constitution (3.0.2) refers to the rule. If you have your own,
+  [add the rule there too](docs/versioning.md#201-to-the-next-release) (#334).
+- `SDD conflicts` scans no longer wait behind the scans of every other branch,
+  which could take up to 50 minutes. Each branch has its own queue, where a
+  newer push replaces the waiting scan. Open pull requests get this once they
+  merge the default branch (#332).
+
+## [2.0.1] - 2026-12-26
+
+This patch release needs no action beyond the usual upgrade steps. The
+[upgrade notes from 2.0.0](docs/versioning.md#200-to-201) say what to check if
+you customized the guides, workflows or review rules, or let agents post triage
+decisions, and how open feature pull requests get the fixes.
 
 ### Changed
 
+- `docs/setup.md` and `docs/process.md` are less than half as long. Setup
+  starts with one list of steps, and process follows one feature from issue to
+  merge. The upgrade guide now says to update your constitution in a second
+  pull request, after the upgrade (#308).
+
+### Fixed
+
+- `docs/process.md` and `docs/setup.md` no longer link into the template's own
+  `specs/`, which your copy doesn't have. The last command for
+  [open feature pull requests](docs/versioning.md#open-feature-pull-requests)
+  now runs as written.
+- Failed automation runs make less noise: review triage no longer opens an
+  issue for a failure it already reports on the pull request, and
+  `SDD conflicts` warns instead of failing when GitHub hasn't computed a pull
+  request's mergeability yet. `docs/setup.md` explains the
+  [daily AI credit budget](docs/setup.md#daily-ai-credit-budget) and how to
+  raise it (#306).
+- `SDD gates` keeps the result of a finished converge pass when a review fix
+  repeats a repair's test, and reports a malformed final result as missing
+  proof instead of crashing. A Copilot change request now counts as one of the
+  two reviews after which automatic requests end; it still blocks the merge
+  (#310).
+- Review triage no longer opens an issue when a command is denied. It still
+  comments on the pull request (#313).
+- `/speckit-clarify` and `/speckit-analyze` no longer reject or garble curly
+  quotes, accents and other non-ASCII text on Windows (#316).
+- When a review triage round stops before it publishes anything, its pull
+  request comment now names the cause and the next step: the agent reported the
+  round as incomplete, the branch moved, a review thread changed, or a required
+  reply is missing. The notice about a decision that triage couldn't carry out
+  no longer claims that a fix is missing (#318).
+- Code that only lives in another file or has another name than `plan.md` says
+  no longer needs a new approval: the reason in `gates.md` is enough (#320).
+- A finished converge pass stays valid when the constitution changes on `main`
+  afterwards. A pull request that changes the constitution itself after its
+  pass still needs a new one (#319).
+- `SDD gates` no longer rejects an unchanged plan right after its approval.
+  This affected repairs that cite a contract or a manual source (#323).
+- Review triage accepts a CI run started on the pull request's branch as proof
+  of a fix, if the run checked out exactly the head commit. Escalations that
+  wait for your fix now say how to start one (#324).
+- A repeat spec review no longer opens a second thread for a finding that links
+  a later comment of an open thread, and doesn't report a finding again that a
+  maintainer rejected while the code is unchanged (#325).
+- Review triage always accepts a decision that an agent posts for a named
+  person from an account with write access (#321).
+
+## [2.0.0] - 2026-12-25
+
+This major release needs action: read the
+[upgrade notes from 1.6.0](docs/versioning.md#160-to-200) before you start.
+Merge approved feature pull requests first if you can. After the upgrade,
+[open ones need another approval](docs/versioning.md#open-feature-pull-requests).
+
+### Changed
+
+- **Action needed:** ready feature pull requests need a completed Copilot code
+  review of their content to pass `SDD gates`. After two reviews, the check
+  only lists what changed since the last one. A Copilot change request blocks
+  until Copilot approves or a person dismisses it (#271).
+- **Action needed:** the agent records what a change affects, and that
+  decides [which evidence it needs](docs/process.md#evidence-by-scope). A
+  small internal repair needs less, a risky change more. Open feature pull
+  requests need this record too (#173).
+- **Action needed:** development, the intakes and the dashboard run on Claude
+  Opus 5.6, and reviews on GPT-6.2 Sol. The accounts behind them need
+  [access to these models](docs/setup.md#models-per-agent).
+- **Action needed:** you answer the first clarify round and decide CRITICAL
+  and HIGH analyze findings. The agent
+  [settles smaller follow-ups itself](docs/process.md#what-the-agent-decides-itself)
+  and lists them when it asks for approval. Constitution 3.0.1 allows this
+  (#294, #297).
+- Copilot reviews a pull request
+  [when it becomes ready](docs/setup.md#copilot-review-only-at-checkpoints),
+  no longer after every push. Review triage requests another review after its
+  own fixes, up to two in total (#271).
+- Review triage fixes two batches of findings on its own, down from three. It
+  then lists minor findings from agent reviewers as follow-ups and leaves the
+  rest to a person (#299).
+- A decision counts once triage's reply
+  [links to it](docs/process.md#how-a-decision-reaches-its-finding). A
+  `triage: reject` is final. Resolving a thread doesn't answer an escalation
+  (#272, #284).
+- A feature converges once: focused passes for the gaps, then one full pass.
+  Fixes made later in review don't undo it, a changed design does (#235, #299).
+- Clarify and analyze show all open questions in one list. Answer with the ID
+  shown there, for example `@copilot P42 Q1: B` (#222).
+- The pull request status shows the **Gate details** and the evidence without
+  a click (#190).
+- [SDD conflicts](docs/setup.md#conflict-scans-and-recovery) checks only
+  affected pull requests after a push to another branch (#202).
+
+### Removed
+
+- **Action needed:** automatic CI recovery, with its label `sdd:ci-tracked`,
+  its settings and its scripts.
+- **Action needed:** the **Review decisions** comment and coded bulk replies
+  (`triage: apply E12 E34 @code`). Reply `triage: <decision>` in each thread.
+- The [triage sweep](docs/setup.md#copilot-code-reviews-and-the-triage-sweep)
+  no longer runs every 15 minutes, scans all open pull requests or reacts to
+  pull request comments. It starts triage after a Copilot review, refreshes
+  `SDD gates` and continues paused sessions.
+- The offline sweep replay tests, and the Python aliases `ALLOWED`, `DEFAULTS`
+  and `PHASE_LABELS`. Use `SCHEMAS["sdd"]` instead.
+
+### Added
+
+- Analyze proposes separate issues when a plan is too large for one review:
+  more than 40 tasks, four story phases or 15 tasks in a phase. You choose
+  between a split, checkpoints and a smaller scope (#103).
+- The preflight's `--github` option compares the
+  [required checks](docs/setup.md#compare-required-ruleset-checks) in your
+  live ruleset with the checked-in one (#196).
+- Review triage may run `mktemp` and `node`, so it can verify more of its
+  fixes.
+
+### Fixed
+
+- `SDD gates` no longer rejects a pull request in the merge queue because it is
+  behind its base or changes the same file as an earlier entry (#295).
+- Automatic continuation waits up to 20 minutes for Copilot to finish after a
+  pause, instead of five (#295).
+- A spec review that requests changes without an inline comment opens a review
+  thread. Before, `SDD gates` could pass with nothing for triage to do (#175).
+- The spec review doesn't request a Copilot review that is already requested
+  or done (#271).
+- Review triage no longer ends green without running when it can't find the
+  `SDD gates` run it started.
+- Dependabot no longer raises CI's `setup-cli` pin on its own. It must match
+  `GH_AW_VERSION`. See [Upgrade gh-aw](docs/setup.md#upgrade-gh-aw) (#296).
+
+## [1.6.0] - 2026-12-16
+
+See the [upgrade notes from 1.5.0](docs/versioning.md#150-to-160).
+Existing tasks, approvals and PRs need no migration. Automatic CI recovery
+is separate from automatic continuation and stays off unless you enable it.
+
+### Added
+
+- The [mobile summary](docs/process.md#3-specify) on SDD pull requests
+  links checks for the exact revision instead of copying results, flags
+  missing or partial evidence and skips detected concurrent edits (#155, #159).
+- A compact two-column **Field** and **Status** table shows **Stage**,
+  **Tasks**, **Next** and **Changes** at a glance (#186, #187). Expand
+  **Gate details** below the links and questions to read the full ledger.
+- Optional [read-only setup and upgrade preflight](docs/setup.md#read-only-setup-and-upgrade-preflight)
+  (#158). Run `python3 -I tooling/repo/doctor.py` offline to check local
+  tools, workflow locks, agent settings, hooks and project checks. Disposable
+  compilation and GitHub metadata checks are opt-in.
+- Optional automatic CI recovery for converged SDD pull requests (#165, #167),
+  off by default. After the triage sweep, a protected default-branch job
+  retries failed required checks within configured limits, then asks the
+  implementing agent for a bounded repair and verifies fresh CI and
+  independent reviews before reporting recovery. Opting in requires a
+  reviewed check policy, the `sdd:ci-tracked` label and a branch-restricted
+  `sdd-ci-recovery` environment with `SDD_CI_STATE_KEY` and a separate
+  Variables-read-only `SDD_CI_VARIABLES_TOKEN`.
+  The shared relay needs no new permissions. See
+  [setup](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#automatic-ci-recovery) and the
+  [upgrade notes](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/versioning.md#automatic-ci-recovery).
+
+### Changed
+
+- [SDD triage sweeps](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#reading-sweep-results) group repeated
+  activity before allocating runners, exclude synthetic merge-queue completions
+  and skip discovery for known PRs. Recovery waits no longer replace native
+  review waits. A verified early review ends the wait, and continuation
+  checks again whether Copilot has finished after reading comments (#170, #172).
+  [Upgrade the workflows, helpers and lint configuration together](docs/setup.md#automatic-continuation).
+  The [offline replay](https://github.com/PerfectThymeTech/agentic-engineering/blob/v1.6.0/docs/setup.md#offline-sweep-replay) used 36 instead
+  of 55 jobs but created 47 instead of 48 runs; live queue latency wasn't measured.
 - `/speckit-tasks` uses project checks to group dependent edits in one
   push and describe how to verify it. Tests go first within that task
   unless a bug reproducer or an explicit requirement calls for a separate
   failing step. `/speckit-analyze` checks each planned push for missing
   dependencies and verification gaps without running discovered commands.
-  Existing task lists need no migration (#156).
+  Existing task lists need no migration (#156, #157).
 - Review triage separates local results in the base-restored workspace
   from linked Harness, Project and SDD gates results for the starting
-  revision (#154). Summaries distinguish a head checkout from a merge or
+  revision (#154, #161). Summaries distinguish a head checkout from a merge or
   unknown checkout and mark pre-fix results after a push. One refreshed
   **Review decisions** comment lets maintainers name escalations with a
   single-use code. Triage links each decision to its original thread.
@@ -49,12 +228,12 @@ and how to upgrade a repository created from the template.
 
 - An early sweep now arranges a [bounded recheck](docs/setup.md#automatic-continuation)
   for an eligible paused Copilot session instead of relying on the next CI
-  result or scheduled sweep (#164). Upgrade both workflows and the three
-  continuation and sweep helpers together on the default branch.
-
+  result or scheduled sweep (#164, #166). Upgrade both workflows and the matching
+  `tooling/ci/` helpers together on the default branch, including
+  `triage_decisions.py` for grouped review decisions.
 - New SDD PRs use `feat(scope): description` or `fix(scope): description`,
   start with `Closes #N` and keep a marked `Refs #N` after any Copilot
-  suffix (#142). Refresh preserves custom titles, notes and checklists.
+  suffix (#142, #159). Refresh preserves custom titles, notes and checklists.
   Older status-only PRs get a preview, not a migration. GitHub can still
   append [squash commit trailers](docs/process.md#9-merge); no merge
   settings or requirements change.
@@ -62,7 +241,7 @@ and how to upgrade a repository created from the template.
   evidence outside `tasks.md`. `/speckit-analyze` flags instructions such
   as “record the result beside this task” before approval. For previously
   approved tasks, `/speckit-implement` and the shared Copilot instructions
-  redirect evidence without changing the approved wording (#160).
+  redirect evidence without changing the approved wording (#160, #162).
 
 ## [1.5.0] - 2026-12-14
 
@@ -602,7 +781,10 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1
+[2.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...v2.0.0
+[1.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.2.1...v1.3.0

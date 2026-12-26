@@ -23,8 +23,9 @@ updated:
 
 This file records the human-gated loops for this feature. Agents update the
 front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
-the `SDD gates` CI check reads it before merge. Don't mark a gate as passed
-on the human's behalf.
+the `SDD gates` CI check reads it before merge. Mark a gate as passed only
+after its requirements are met. *Who decided* in `REVIEW.md` says what counts
+as a person's answer or approval.
 
 | Key | Meaning |
 | --- | --- |

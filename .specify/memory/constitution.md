@@ -1,14 +1,3 @@
-<!--
-Sync Impact Report
-- Version: 1.0.0 → 1.1.0 (MINOR: adds the optional idea-assessment track)
-- Modified principles: II. Humans Own Intent and Decisions (assessment verdicts
-  need human acceptance); IV. One Issue, One Feature, One Branch, One Pull
-  Request (assessment directories are owned per issue inside `.specify/`)
-- Added sections: none (Development Workflow gains an optional step 0)
-- Templates: no changes required; `/speckit-plan` and `/speckit-analyze` read
-  this file at runtime
-- Follow-up TODOs: none
--->
 # Agentic Engineering Constitution
 
 This constitution governs every feature built in this repository, whether a
@@ -34,13 +23,29 @@ the pull request.
 People decide what gets built and whether it ships. Agents propose; people
 answer. In particular:
 
-- Every clarify question and every analyze finding is answered by a human.
-  Agents never answer their own questions or treat silence as consent.
+- A person answers every question in the first clarify round. A person also
+  decides every CRITICAL and HIGH analyze finding, and how to deliver a plan
+  that is too large for one review.
+- After the first round, an agent may settle a remaining clarify question or
+  fix any other LOW or MEDIUM finding with its own recommendation. It records
+  each one as an agent decision. It asks a person instead when:
+  - the choice would change the agreed scope or outcome, contradict a person's
+    answer, or weaken security or privacy;
+  - it has no recommendation it can defend; or
+  - a finding comes back after its fix.
+- Apart from these agent decisions, agents never answer their own questions.
+  They never treat silence as consent.
+- An answer or approval counts as a person's when that person's account with
+  write access posted it, also when an agent chose or posted it under that
+  person's instruction. `REVIEW.md` (*Who decided*) has the full rule.
 - The clarify loop repeats until a fresh scan finds no remaining questions.
   The analyze loop repeats until a pass finds no unresolved findings.
-  CRITICAL and HIGH findings are fixed, never accepted.
+  CRITICAL and HIGH findings are fixed, never accepted. Only a person accepts
+  a LOW or MEDIUM risk, with a reason.
 - Implementation starts only after explicit human approval, recorded in
-  `gates.md`. A human merges every pull request.
+  `gates.md`. The approval request lists every agent decision. Approving
+  confirms them, and the person can overturn any of them instead. A human
+  merges every pull request.
 - An idea assessment's verdict (`go`, `kill`, or parked) takes effect only
   after a person accepts it, as recorded in the assessment's `gates.md`.
   Agents never open feature work from an unaccepted verdict.
@@ -84,6 +89,12 @@ The agent that implements a change never reviews it. Every pull request gets:
 Reviewer findings are fixed, or a human explicitly dismisses them with a
 reason.
 
+One exception: after its second batch of fixes, review triage may record an
+agent reviewer's finding as a follow-up. The pull request must list that
+finding, so the person who merges sees it. The exception never covers a
+person's comment, or a finding that reports a wrong result (including a wrong
+merge or review decision), a security hole, or a broken main flow.
+
 ### VI. Secure by Default
 
 Never commit secrets. Use Agents secrets and variables for agent sessions
@@ -99,6 +110,10 @@ Choose the simplest design that meets the spec. Record each rejected
 alternative in `plan.md` together with the reason it was rejected. Commits use
 Conventional Commit messages that end with `Refs #<issue>`, so the history
 maps code to intent.
+
+The final line of a managed SDD pull request body must be `Refs #<issue>`.
+On an SDD squash commit that lands on the default branch, only GitHub-generated
+co-author attribution and its separator may follow that line.
 
 ## Technology Constraints
 
@@ -146,4 +161,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-03
+**Version**: 3.0.2 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-26

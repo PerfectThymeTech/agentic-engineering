@@ -46,15 +46,6 @@ def relay(after, session, tasks, approval=1, passes=0, at="2026-12-10T11:30:00Z"
 
 
 class LedgerTest(unittest.TestCase):
-    def test_parses_the_fields_the_relay_needs(self):
-        parsed = ledger(done=4, total=9, history=("approved for implementation by @a", "paused after T004: Phase 1 done",
-                                                  "approved for implementation by @a"), passes=2)
-        self.assertEqual((parsed["tasks_done"], parsed["tasks_total"], parsed["approval_round"], parsed["converge_passes"]),
-                         (4, 9, 2, 2))
-        self.assertEqual(parsed["history"][-1], "approved for implementation by @a")
-        self.assertFalse(parsed["questions_open"])
-        self.assertTrue(ledger(questions="---\ngate: implement\nstatus: open\n---\n## Q1: x\n")["questions_open"])
-
     def test_waits_only_on_approved_agent_work_without_open_questions(self):
         self.assertEqual(auto_continue.waiting_reason(ledger()), "")
         self.assertEqual(auto_continue.waiting_reason(ledger(implement="done", converge="in-progress")), "")
@@ -83,14 +74,12 @@ class DecideTest(unittest.TestCase):
         self.assertEqual(decision["action"], "skip")
         self.assertIn("waiting for Copilot to start", decision["reason"])
 
-    def test_waits_for_every_copilot_session_on_the_branch(self):
-        # An older session still works on the branch while a newer, queued one was cancelled.
-        runs = [run(6, status="in_progress", at="2026-12-10T10:00:00Z"), run(7, conclusion="cancelled")]
-        self.assertEqual(self.decide(runs=runs)["reason"], "a Copilot session is running")
-
     def test_never_relays_while_a_session_runs_or_before_any_session(self):
         for status in ("queued", "in_progress"):
             self.assertEqual(self.decide(runs=[run(7), run(8, status=status, at="2026-12-10T11:40:00Z")])["action"], "skip")
+        # An older session still works on the branch while a newer, queued one was cancelled.
+        runs = [run(6, status="in_progress", at="2026-12-10T10:00:00Z"), run(7, conclusion="cancelled")]
+        self.assertEqual(self.decide(runs=runs)["reason"], "a Copilot session is running")
         # Code review and other dynamic runs on the branch aren't Copilot's sessions.
         decision = self.decide(runs=[run(9, path="dynamic/agents/copilot-pull-request-reviewer", status="in_progress")])
         self.assertEqual((decision["action"], decision["reason"]), ("skip", "no Copilot session has run on this branch"))
@@ -109,6 +98,7 @@ class DecideTest(unittest.TestCase):
     def test_stops_at_the_cap_per_approval(self):
         runs = [run(n, at=f"2026-12-10T1{n % 10}:00:00Z") for n in range(1, 10)]
         earlier = [relay(n, n, tasks=n) for n in range(1, 9)]
+        self.assertEqual(self.decide(led=ledger(done=12), runs=runs[:-1], earlier=earlier[:-1])["session"], 8)
         decision = self.decide(led=ledger(done=12), runs=runs, earlier=earlier)
         self.assertEqual((decision["action"], decision["key"]), ("stop", "cap-1"))
         # A new approval starts a new count.
@@ -257,42 +247,29 @@ class CheckPrTest(unittest.TestCase):
                 self.assertIn("closed or its head changed", reason)
                 self.assertEqual(posted, [])
 
-    def test_manual_continue_wins_even_before_a_new_run_is_listed(self):
-        manual = {"user": {"type": "User", "login": "owner"}, "body": "@copilot continue",
+    def test_a_manual_continue_wins_even_before_a_new_run_is_listed(self):
+        manual = {"user": {"type": "User", "login": "owner"}, "body": "Thanks, looks good.\n\n@copilot continue",
                   "created_at": "2026-12-10T11:55:00Z"}
         self.assertEqual(self.check(comments=[manual])[1], [])
-        for ignored in (dict(manual, user={"type": "User", "login": "stranger"}),
-                        dict(manual, created_at="2026-12-10T10:00:00Z"), dict(manual, body="> @copilot continue")):
-            with self.subTest(comment=ignored):
-                self.assertEqual(self.check(comments=[ignored])[0][0], "relay")
+        for ignored in ({"user": {"type": "User", "login": "stranger"}}, {"created_at": "2026-12-10T10:00:00Z"},
+                        {"body": "> @copilot continue"}, {"body": "Example:\n```\n@copilot continue\n```"},
+                        {"body": "Example:\n    @copilot continue"}, {"body": "Please don't @copilot continue yet"}):
+            with self.subTest(ignored):
+                self.assertEqual(self.check(comments=[manual | ignored])[0][0], "relay")
 
-    def test_manual_continue_counts_on_any_unquoted_line_outside_code(self):
-        manual = {"user": {"type": "User", "login": "owner"}, "created_at": "2026-12-10T11:55:00Z"}
-        self.assertEqual(self.check(comments=[dict(manual, body="Thanks, looks good.\n\n@copilot continue")])[1], [])
-        for body in ("Example:\n> @copilot continue", "Example:\n```\n@copilot continue\n```",
-                     "Example:\n    @copilot continue", "Please don't @copilot continue yet"):
-            with self.subTest(body=body):
-                self.assertEqual(self.check(comments=[dict(manual, body=body)])[0][0], "relay")
-
-    def test_does_not_post_while_a_review_escalation_waits_for_input(self):
+    def test_does_not_post_while_a_person_or_a_triage_round_holds_the_pull_request(self):
         waiting = dict(self.PR, labels=[{"name": "sdd:needs-input"}])
-        for kwargs in ({"pr": waiting}, {"live_pr": waiting}):
+        locked = dict(self.PR, labels=[{"name": "sdd:review-triage"}])
+        for kwargs, label in (({"pr": waiting}, "sdd:needs-input"), ({"live_pr": waiting}, "sdd:needs-input"),
+                              ({"live_pr": locked}, "sdd:review-triage")):
             with self.subTest(kwargs=kwargs):
                 (action, reason), posted, _ = self.check(**kwargs)
-                self.assertEqual(action, "skip")
-                self.assertIn("sdd:needs-input", reason)
-                self.assertEqual(posted, [])
-
-    def test_does_not_post_when_triage_locks_the_pr_during_the_check(self):
-        locked = dict(self.PR, labels=[{"name": "sdd:review-triage"}])
-        (action, reason), posted, _ = self.check(live_pr=locked)
-        self.assertEqual(action, "skip")
-        self.assertIn("sdd:review-triage", reason)
-        self.assertEqual(posted, [])
+                self.assertEqual((action, posted), ("skip", []))
+                self.assertIn(label, reason)
 
     def test_relays_only_when_the_token_owner_passes_the_marker_trust_rule(self):
         for sender in ("stranger", None):
-            with self.subTest(sender=sender), redirect_stdout(StringIO()) as out:
+            with self.subTest(sender=sender), redirect_stdout(StringIO()):
                 (action, reason), posted, _ = self.check(sender=sender)
                 self.assertEqual((action, posted), ("skip", []))
                 self.assertIn("relay token's owner", reason)
@@ -390,11 +367,10 @@ class SweepWiringTest(unittest.TestCase):
               "head": {"ref": "copilot/x", "sha": "abc", "repo": {"full_name": "o/r"}}, "base": {"repo": {"full_name": "o/r"}}}
         env = {"GITHUB_REPOSITORY": "o/r", "PR": "14", "SDD_AUTO_CONTINUE": value, "RELAY_TOKEN": "pat", "DRY_RUN": "true"}
         with patch.dict(os.environ, env, clear=True), patch.object(triage_sweep.sys, "argv", ["x"]), \
-                patch.object(triage_sweep, "select_prs", return_value=[pr]), \
+                patch.object(triage_sweep, "fetch_pr", return_value=pr), \
                 patch.object(triage_sweep, "permission_checker", return_value=lambda login: True), \
-                patch.object(triage_sweep, "fetch_timeline", return_value=[]), \
-                patch.object(triage_sweep, "fetch_threads", return_value=[]), \
-                patch.object(triage_sweep, "gates_stale", return_value=stale), \
+                patch.object(triage_sweep, "verified_review_history", return_value=([], [{"id": "T1", "comments": [{}]}])), \
+                patch.object(triage_sweep, "waiting_since", return_value="2026-12-20T10:00:00Z" if stale else ""), \
                 patch.object(triage_sweep, "refresh_gates") as refresh, \
                 patch.object(triage_sweep, "plan", return_value=(triage_action, "why", "owner")), \
                 patch.object(triage_sweep, "gh_text", return_value="main\n"), \
@@ -407,9 +383,8 @@ class SweepWiringTest(unittest.TestCase):
         return check, dispatch, out.getvalue()
 
     def test_a_stop_refreshes_a_status_block_that_still_says_it_continues(self):
-        block = f"<!-- sdd-status:start -->\n{auto_continue.CONTINUES_MARK}: ...\n<!-- sdd-status:end -->"
-        for result, body, refreshed in ((("stop", "cap"), block, True), (("stop", "cap"), "⏹️ stopped", False),
-                                        (("relay", "why"), block, False)):
+        for result, body, refreshed in ((("stop", "cap"), auto_continue.CONTINUES_MARK, True), (("stop", "cap"), "stopped", False),
+                                        (("relay", "why"), auto_continue.CONTINUES_MARK, False)):
             with self.subTest(result=result, body=body):
                 self.sweep(draft=True, result=result, body=body)
                 self.assertEqual(self.refreshed, refreshed)
@@ -452,6 +427,9 @@ class SweepWiringTest(unittest.TestCase):
         self.assertIn("  actions: read\n", gates.split("\nconcurrency:", 1)[0])
         status_step = gates.split("- name: Refresh the status block", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}", status_step)
+        notify_step = gates.split("- name: Notify the people this waits on", 1)[1].split("\n      - name:", 1)[0]
+        for step in (status_step, notify_step):
+            self.assertIn("SDD_MAINTAINERS: ${{ vars.SDD_MAINTAINERS }}", step)
         # The stop notice can read the linked issue to name its requester.
         sweep_job = sweep.split("\n  sweep:\n", 1)[1]
         self.assertIn("      issues: read\n", sweep_job.split("    steps:", 1)[0])

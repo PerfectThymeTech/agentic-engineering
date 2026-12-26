@@ -2,7 +2,7 @@
 
 Thanks for your interest. This repository is a baseline for agent-driven
 development: GitHub Copilot agents specify, build, and review features through
-[Spec-Driven Development](docs/process.md), and people make every decision
+[Spec-Driven Development](docs/process.md), and people make the key decisions
 along the way. Agents read issues and comments as their instructions, so how
 you contribute depends on whether you're a maintainer.
 
@@ -62,6 +62,9 @@ python3 -m unittest discover -s tooling/tests
 python3 tooling/ci/check_action_pins.py
 gh aw compile --validate --no-check-update   # gh-aw version: GH_AW_VERSION in .github/workflows/ci.yml
 ```
+
+On Windows, put Git Bash first on `PATH` and set `PYTHONUTF8=1`; four tests
+also need Developer Mode to create symlinks. CI on Linux decides.
 
 ## Security
 

@@ -1,7 +1,7 @@
 ---
 name: spec-reviewer
 description: Independent, read-only reviewer that checks a pull request against its Spec Kit artifacts (spec, plan, tasks, gate ledger) and the constitution, then reports conformance findings. Never edits code. Use on SDD pull requests that are ready for review.
-model: claude-opus-5.5
+model: gpt-6.2-sol
 ---
 
 # Spec-conformance reviewer
@@ -45,7 +45,7 @@ replace the checks table below with these:
 | Evidence quality | Claims in `research.md` are cited or tagged `ASSUMPTION`; *Evidence Against the Idea* is present; human answers are cited. |
 | Verdict rules | `decision.md` follows the decide rules: `go` needs problem validity and evidence strength of at least `adequate` plus a recommended concept; `kill` states the decisive reason. A human override is recorded under `## Human decision`. |
 | Consistency | `decision.md`'s `**Verdict**:` line matches `verdict:` in `gates.md`; the scorecard matches the artifacts; for `go`, the handoff names the problem, approach, scope, and success metrics. |
-| Ledger | `approval: approved` and `approved_by` match a person's answer on the PR. |
+| Ledger | `approval: approved` and `approved_by` match a person's answer on the PR (*Who decided* in `REVIEW.md`). |
 
 Use the same output format, with a *Claim → Evidence → Status* table in place
 of the requirement table, and title the review "Assessment review".
@@ -57,8 +57,8 @@ of the requirement table, and title the review "Assessment review".
 | Requirement coverage | Each `FR-###` and buildable `SC-###` has implementing code **and** a test that would fail without it. |
 | Scope | No behavior outside the spec. No edits to other features' directories or, as a side effect, to shared assets. |
 | Tasks | Every checked `T###` has matching changes. No unchecked tasks remain. Convergence tasks are done. |
-| Plan | The stack, structure, data model, and contracts match `plan.md`, or the plan was updated with a reason. |
-| Gate ledger | `clarify`, `analyze`, and `approval` match recorded human answers (`## Clarifications`, accepted risks, `approved_by`). `converge: converged`. |
+| Plan | The stack, structure, data model, and contracts match `plan.md`, or the plan was updated with a reason. For code that only lives elsewhere or has another name, a reason in `gates.md` is enough (`REVIEW.md`). |
+| Gate ledger | `clarify`, `analyze`, and `approval` match recorded human answers (`## Clarifications`, accepted risks, `approved_by`) and logged agent decisions. *Who decided* in `REVIEW.md` says which answers and approvals count, and when they're settled. Any other agent decision is a violation only if the constitution (principle II) required a human answer. `converge: converged`; later review fixes don't make its evidence stale. |
 | Constitution | No principle is violated. Any violation is BLOCKING. |
 | Acceptance | The acceptance scenarios in `spec.md` are covered by tests, or by documented manual verification. |
 
