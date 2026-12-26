@@ -653,9 +653,10 @@ class StageTest(ScopeHistory):
 
         self.git("checkout", "-q", "--detach", self.source["revision"])
         main = amend("Prefer small changes.")
+        self.git("update-ref", "refs/remotes/origin/main", main)
         self.git("merge", "-q", "--squash", finished)
         self.commit("Queue tree")
-        with patch.dict(os.environ, APPROVAL_HISTORY=finished):
+        with patch.dict(os.environ, APPROVAL_HISTORY=finished, BASE_SHA=main):
             self.check("--require", "merge")
 
         self.git("checkout", "-q", "--detach", finished)
@@ -687,6 +688,24 @@ class StageTest(ScopeHistory):
         self.check("--require", "merge", missing="current scope")
         self.git("reset", "-q", "--hard", merged)
         self.check("--require", "merge")
+
+    def test_final_proof_rejects_a_constitution_change_in_a_merged_side_branch(self):
+        self.private_count()
+        self.gates("log", proof_entry(self.feature, "Verified the private count implementation."))
+        self.gates("set", "converge=converged", "converge_passes=1")
+        finished = self.commit("Converge")
+        self.check("--require", "merge")
+
+        base = self.source["revision"]
+        self.git("update-ref", "refs/remotes/origin/main", base)
+        self.git("checkout", "-q", "--detach", base)
+        constitution = self.root / ".specify/memory/constitution.md"
+        constitution.write_text(constitution.read_text() + "The side branch adds its own rule.\n", newline="\n")
+        self.git("commit", "-qm", "Amend the constitution on the side branch", "--", constitution)
+        side = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", finished)
+        self.git("merge", "-q", "--no-edit", side)
+        self.check("--require", "merge", missing="current scope")
 
     def test_final_proof_requires_the_eligible_full_pass_result(self):
         self.private_count("- **FR-001**: Count privately.\n- **SC-001**: No shared counts.\n")
