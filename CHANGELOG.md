@@ -12,8 +12,8 @@ and how to upgrade a repository created from the template.
 
 This patch release needs no action beyond the usual upgrade steps. The
 [upgrade notes from 2.0.0](docs/versioning.md#200-to-201) say what to check if
-you customized the guides or workflows, and how open feature pull requests get
-the fixes.
+you customized the guides, workflows or review rules, and how open feature pull
+requests get the fixes.
 
 ### Changed
 

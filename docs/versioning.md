@@ -105,7 +105,7 @@ A patch release with fixes and shorter guides. Follow the
 [upgrade steps](#upgrade-a-repository-created-from-the-template). There's no
 new secret, variable, label or setting, and the constitution is unchanged. You
 can skip `setup-repo.sh`, and **Spec Kit sync** starts by itself when you push
-the upgrade branch. Check these three things:
+the upgrade branch. Check these points:
 
 - **Your own changes to the guides.** `docs/setup.md` and `docs/process.md`
   are rewritten. If you edited them, take the template's version and add your
@@ -113,6 +113,9 @@ the upgrade branch. Check these three things:
 - **Your own changes to the workflows.** `sdd-review-triage.md` and
   `sdd-spec-review.md` changed. Keep your project commands and allowed hosts,
   then run `gh aw compile`.
+- **Your own changes to the review rules.** `REVIEW.md` and
+  `spec-reviewer.agent.md` now allow code in another place or with another
+  name than planned. Add that to your version.
 - **Open feature pull requests.** Merge the upgraded default branch into them.
   Until then, they keep the old gate checks. No gate reopens, and approvals
   and finished converge passes stay valid.
