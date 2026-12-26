@@ -334,8 +334,9 @@ line to add. Add it only if it's really one of your checks.
 
 In a pull request, `Project checks` is skipped if only files under `specs/`
 differ from the base, or from the newest commit with a green CI run that
-included it. A skipped job counts as passed. In every other case it runs. The
-merge queue, pushes to `main` and manually started runs always run it.
+included it, among the pull request's last 100 commits. A skipped job counts as
+passed. In every other case it runs. The merge queue, pushes to `main` and
+manually started runs always run it.
 
 To skip your own expensive jobs too, make each one in `.github/workflows/ci.yml`
 depend on `changes` and add the skip condition. For a job with no dependencies:

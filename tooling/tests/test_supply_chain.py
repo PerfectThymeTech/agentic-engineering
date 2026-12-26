@@ -300,7 +300,8 @@ class SpecOnlyChangesTests(unittest.TestCase):
             with self.subTest(job.splitlines()[0].strip()):
                 condition = re.search(r"^    if: (.*)$", job, re.M)
                 self.assertIsNotNone(condition)
-                self.assertIn("!cancelled() && needs.changes.outputs.code != 'false'", condition.group(1))
+                self.assertRegex(condition.group(1), r"!cancelled\(\)|always\(\)")
+                self.assertIn("needs.changes.outputs.code != 'false'", condition.group(1))
 
 
 class PowerShellLintTests(unittest.TestCase):

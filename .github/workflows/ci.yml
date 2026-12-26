@@ -183,11 +183,14 @@ jobs:
           only_specs() {
             git diff --quiet --ignore-submodules=none "$1" "$2" -- . ':(exclude,glob)specs/**'
           }
+          # Bounded: 100 commits is GitHub's page size, and the query costs 21 of
+          # the 1,000 GraphQL points an hour that GITHUB_TOKEN has.
           last_green() {
+            # shellcheck disable=SC2016 # the $names are GraphQL variables
             gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F pr="${PR}" -f query='
               query($owner: String!, $name: String!, $pr: Int!) {
                 repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-                  commits(last: 30) { nodes { commit { oid checkSuites(first: 50) { nodes {
+                  commits(last: 100) { nodes { commit { oid checkSuites(first: 20) { nodes {
                     conclusion
                     checkRuns(first: 1, filterBy: {checkName: "Project checks", checkType: LATEST}) { nodes { conclusion } }
                   } } } } }
