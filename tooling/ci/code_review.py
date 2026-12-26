@@ -62,10 +62,11 @@ SPEC_LABEL = "sdd:spec-changes-requested"
 SPEC_REQUEST = "sdd:re-review"
 SPEC_FOOTER = re.compile(r"workflow_id:\s*sdd-spec-review[\s,]")
 SPEC_CHANGES = re.compile(r"(?:^|\n)\W*Verdict\W+Changes requested", re.I)
-SPEC_ENDED = (f"Both automatic spec-conformance reviews are used, and code changed since the last one requested changes. "
+SPEC_ENDED = ("Both automatic spec-conformance reviews are used, and code changed since the last one requested changes. "
               f"Add `{SPEC_REQUEST}` for another review, or check these changes yourself before merging")
-COPILOT_ENDED = ("Copilot's code review blocks this pull request, and no automatic one follows. Re-request a review from "
-                 "Copilot under **Reviewers**, or dismiss its change request")
+SPEC_FAILED = f"The automatic spec-conformance review ended without a result. Add `{SPEC_REQUEST}` to start it again"
+COPILOT_ENDED = ("`SDD gates` still needs a Copilot review, and no automatic one follows. Re-request one from Copilot under "
+                 "**Reviewers**, or dismiss Copilot's change request if there is one")
 REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
 # The REST API can't request a review from a bot.
 REQUEST = """mutation($pullRequest: ID!, $bots: [ID!]!) {
@@ -393,12 +394,11 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
     if all(run["status"] == "completed" for run in runs):
         done = spec_reviews(reviews, ready)
         follow_up = spec_follow_up(reviews, timeline, base, head["sha"]) if all_closed else ""
-        # One that ended without a review isn't repeated: a person can add SPEC_REQUEST.
-        if not any(run["created_at"] >= (done[-1]["submitted_at"] if done else ready) for run in runs) and (
-                follow_up == "review" or (ready and not done)):
+        started = any(run["created_at"] >= (done[-1]["submitted_at"] if done else ready) for run in runs)
+        if not started and (follow_up == "review" or (ready and not done)):
             steps.append("spec")
-        if follow_up == "ended":
-            person.append(SPEC_ENDED)
+        elif follow_up:
+            person.append(SPEC_ENDED if follow_up == "ended" else SPEC_FAILED)
         if SPEC_LABEL in labels and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
             steps.append("label")
     if all_closed:

@@ -554,7 +554,8 @@ class NextReviewTest(LivePullRequest):
         self.assertEqual((self.hub.pr["labels"], len(self.hub.mutations)), ([], 1))
         self.assertEqual(self.steps(), ([], ""), "at most one review per head")
         self.runs[-1]["status"] = "completed"
-        self.assertEqual(self.steps(), ([], ""), "a run without a review isn't repeated")
+        self.hub.reviewed()
+        self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED), "a run without a review isn't repeated")
 
     def test_unchanged_code_gets_no_new_review(self):
         self.ready_and_reviewed()
