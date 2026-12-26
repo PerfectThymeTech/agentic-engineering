@@ -65,6 +65,8 @@ SPEC_CHANGES = re.compile(r"(?:^|\n)\W*Verdict\W+Changes requested", re.I)
 SPEC_ENDED = ("Both automatic spec-conformance reviews are used, and code changed since the last one requested changes. "
               f"Add `{SPEC_REQUEST}` for another review, or check these changes yourself before merging")
 SPEC_FAILED = f"The automatic spec-conformance review ended without a result. Add `{SPEC_REQUEST}` to start it again"
+SPEC_NOBODY = ("A spec-conformance review is due, but nobody it could start for has write access. "
+               f"Add `{SPEC_REQUEST}` to start it")
 COPILOT_ENDED = ("`SDD gates` still needs a Copilot review, and no automatic one follows. Re-request one from Copilot under "
                  "**Reviewers**, or dismiss Copilot's change request if there is one")
 REVIEWER = "users/copilot-pull-request-reviewer%5Bbot%5D"
@@ -394,15 +396,19 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
     if all(run["status"] == "completed" for run in runs):
         done = spec_reviews(reviews, ready)
         follow_up = spec_follow_up(reviews, timeline, base, head["sha"]) if all_closed else ""
+        # The review skips a commit that it already reviewed, for example before a return to draft.
+        first = ready and not done and all(r["commit_id"] != head["sha"] for r in spec_reviews(reviews, ""))
         started = any(run["created_at"] >= (done[-1]["submitted_at"] if done else ready) for run in runs)
         if follow_up == "ended":
             person.append(SPEC_ENDED)
-        elif follow_up == "review" or (ready and not done):
+        elif follow_up == "review" or first:
             if started:
                 person.append(SPEC_FAILED)
-            else:
+            elif any(map(decides, sweep.candidates(pr, timeline))):
                 steps.append("spec")
-        if SPEC_LABEL in labels and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
+            else:
+                person.append(SPEC_NOBODY)
+        if SPEC_LABEL in labels and SPEC_NOBODY not in person and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
             steps.append("label")
     if all_closed:
         required = "sdd:exempt" not in labels and bool(auto_continue.ledger_dir(api.repo, number))
@@ -425,23 +431,16 @@ def next_review(repo: str, number: int) -> str:
            auto_continue.agent_sessions(auto_continue.branch_runs(repo, pr["head"]["ref"]))):
         return "a Copilot session is still running"
     done = []
-    spec_dispatched = "spec" not in steps
     if "spec" in steps:
-        has_write = sweep.decision_checker(repo)
-        actor = next((login for login in sweep.candidates(pr, timeline) if has_write(login)), "")
-        if actor:
-            since = (datetime.now(timezone.utc) - sweep.DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
-            known = {run["id"] for run in spec_runs(repo, pr, since)}
-            sweep.gh_text(sweep.dispatch_command(repo, os.environ["DEFAULT_BRANCH"], number, pr["head"]["sha"], actor,
-                                                 SPEC_WORKFLOW, SPEC_REQUEST))
-            # Until the run is listed, the next sweep would start another one.
-            sweep.wait_until_dispatched(lambda: spec_runs(repo, pr, since), number, since, known, time.sleep)
-            done.append(f"started a spec-conformance review for @{actor}")
-            spec_dispatched = True
-        else:
-            print(f"::warning::PR #{number}: nobody with write access to start the spec-conformance review for. "
-                  f"Add the `{SPEC_REQUEST}` label.")
-    if "label" in steps and spec_dispatched:
+        actor = next(filter(sweep.decision_checker(repo), sweep.candidates(pr, timeline)))
+        since = (datetime.now(timezone.utc) - sweep.DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
+        known = {run["id"] for run in spec_runs(repo, pr, since)}
+        sweep.gh_text(sweep.dispatch_command(repo, os.environ["DEFAULT_BRANCH"], number, pr["head"]["sha"], actor,
+                                             SPEC_WORKFLOW, SPEC_REQUEST))
+        # Until the run is listed, the next sweep would start another one.
+        sweep.wait_until_dispatched(lambda: spec_runs(repo, pr, since), number, since, known, time.sleep)
+        done.append(f"started a spec-conformance review for @{actor}")
+    if "label" in steps:
         sweep.gh_text(["pr", "edit", str(number), "--repo", repo, "--remove-label", SPEC_LABEL])
         done.append(f"removed `{SPEC_LABEL}`")
     if "copilot" in steps:

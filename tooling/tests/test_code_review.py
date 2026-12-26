@@ -561,8 +561,8 @@ class NextReviewTest(LivePullRequest):
         self.ready_and_reviewed()
         self.close_threads()
         self.push()
-        self.assertEqual(self.steps(), (["spec", "label", "copilot"], ""))
         with mock.patch.object(code_review.sweep, "decision_checker", return_value=lambda login: False):
+            self.assertEqual(self.steps(), (["copilot"], code_review.SPEC_NOBODY), "a person hears about it")
             self.assertEqual(self.next(), ["sdd-triage-sweep.yml"], "Copilot can still review")
         self.assertEqual(self.hub.pr["labels"], [{"name": code_review.SPEC_LABEL}])
 
@@ -622,6 +622,15 @@ class NextReviewTest(LivePullRequest):
                 self.runs.clear()
                 self.started(title=title)
                 self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED))
+
+    def test_becoming_ready_again_on_a_reviewed_commit_is_no_failed_review(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.hub.pr["labels"] = []
+        self.hub.draft()
+        self.hub.ready()
+        self.started()
+        self.assertEqual(self.steps(), ([], ""))
 
     def test_nothing_starts_while_copilot_or_triage_works_or_for_a_draft(self):
         self.ready_and_reviewed()
