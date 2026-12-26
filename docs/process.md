@@ -194,13 +194,14 @@ and decides, following its [rubric](../.github/agents/review-triager.agent.md):
 | ✅ **Apply** | A real defect whose fix stays inside the approved design | Triage pushes the fix and resolves the thread |
 | ✅ **Already fixed** | The fix is on the branch, and a check of the pull request passed | Triage cites both and resolves the thread |
 | ❎ **Reject** | An agent's comment is wrong, outdated, or only about style | Triage replies with evidence and resolves the thread |
-| 📌 **Follow up** | An agent's finding is minor, and triage already pushed two batches of fixes | Triage lists it in the round summary and resolves the thread |
+| 📌 **Follow up** | An agent's finding is minor, and triage already pushed two rounds of fixes in a row | Triage lists it in the round summary and resolves the thread |
 | 🙋 **Escalate** | The fix would change the design, the scope, or security; the comment is unclear; or triage disagrees with a person | The thread stays open for you, with options and a recommendation |
 
-After two rounds, triage makes no more fixes on its own; it still carries out
-your decisions. It never submits reviews and never rejects a person's comment
-by itself. A round answers at most 30 threads. If more are left, the next one
-starts by itself.
+After two rounds of fixes in a row, triage makes no more on its own until you
+decide a finding or someone else pushes. It still carries out your decisions.
+It never submits reviews and never rejects a person's comment by itself. A
+round answers at most 30 threads. If more are left, the next one starts by
+itself.
 
 **Answer an escalation** in its own thread. A comment on the pull request
 decides nothing. If nothing is left to do, for example because the finding is
@@ -398,7 +399,7 @@ and never approve on their own. Idea assessments have
 | `approval`, `approved_by` | `pending` or `approved`, and the approver's login |
 | `implement` | `pending`, `in-progress`, `done` |
 | `converge` | `pending`, `in-progress`, `converged` |
-| `clarify_rounds`, `analyze_passes`, `converge_passes`, `review_rounds`, `accepted_risks` | Counts |
+| `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | Counts |
 | `converge_gap_passes` | Passes that found gaps since your last decision about them |
 
 ### Commands

@@ -1265,7 +1265,7 @@ and record lower-severity findings as risks.
             d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "clarify") +
                             "\n**Question:** Keep [link](https://bad.invalid) @all Closes #23 <b>?\n")
             subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
-                            "clarify=in-progress", "clarify_rounds=1", "review_rounds=2"],
+                            "clarify=in-progress", "clarify_rounds=1"],
                            check=True, capture_output=True)
             (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n- [ ] Not a task\n", encoding="utf-8")
             body, = self.refresh(d, paths=["specs/003-x/spec.md"])

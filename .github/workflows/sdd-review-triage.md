@@ -590,7 +590,6 @@ jobs:
           TRIAGE = re.compile(r"workflow_id:\s*sdd-review-triage[\s,]")
           # Guard 4 in .github/agents/review-triager.agent.md.
           ROUND_LIMIT = 2
-          PAGE = "pageInfo { hasNextPage endCursor }"
           permissions = {}
 
           def revision(value):
@@ -609,22 +608,6 @@ jobs:
               log_history(reason)
               raise SystemExit(f"::error::Review history incomplete: {reason}. Check timeline, review and permission access "
                                "and refresh the check on a stable PR head.")
-
-          def read(args):
-              try:
-                  return json.loads(subprocess.run(args, check=True, capture_output=True, text=True).stdout)
-              except (subprocess.SubprocessError, OSError, ValueError):
-                  incomplete()
-
-          def gql(query, **variables):
-              args = ["gh", "api", "graphql", "-f", f"query={query}"]
-              for key, value in variables.items():
-                  if value is not None:
-                      args += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
-              response = read(args)
-              if not isinstance(response, dict) or response.get("errors") or not response.get("data"):
-                  incomplete()
-              return response["data"]
 
           def login(c):
               return (c.get("author") or {}).get("login") or "ghost"
@@ -669,38 +652,6 @@ jobs:
                   incomplete("missing triage reply author")
               return is_bot(c) and login(c) == "github-actions"
 
-          issue_q = f"""query($owner: String!, $name: String!, $pr: Int!, $after: String) {{
-            repository(owner: $owner, name: $name) {{ pullRequest(number: $pr) {{
-              headRefOid comments(first: 100, after: $after) {{ {PAGE} nodes {{ databaseId: fullDatabaseId body author {{ __typename login }} }} }} }} }} }}"""
-
-          def pages(load):
-              after, seen = None, set()
-              while True:
-                  try:
-                      page = load(after)
-                      nodes, info = page["nodes"], page["pageInfo"]
-                      cursor, more = info.get("endCursor"), info["hasNextPage"]
-                      if (not isinstance(nodes, list) or not all(isinstance(n, dict) for n in nodes)
-                              or not isinstance(more, bool) or cursor in seen or (not nodes and (after or more))
-                              or (more and (not isinstance(cursor, str) or not cursor))):
-                          incomplete("invalid review history page")
-                  except (KeyError, TypeError, AttributeError):
-                      incomplete("invalid review history page")
-                  yield nodes
-                  if not more:
-                      return
-                  seen.add(cursor)
-                  after = cursor
-
-          def connection(query, field, after):
-              pull = gql(query, owner=owner, name=name, pr=pr, after=after)["repository"]["pullRequest"]
-              if report["head"] == "unknown":
-                  report["head"] = revision(pull["headRefOid"])
-              if (report["head"] == "unknown" or pull["headRefOid"] != report["head"]
-                      or (evidence and evidence["head"] != report["head"])):
-                  incomplete("PR head changed")
-              return pull[field]
-
           def stamp(value):
               try:
                   if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(Z|[+-]\d\d:\d\d)", value):
@@ -713,9 +664,9 @@ jobs:
           # agent sees, so the wording, the decision links and the publication guards can't come from different reads.
           decides = triage_sweep.decision_checker(f"{owner}/{name}")
           try:
-              _, shared = triage_sweep.verified_review_history(f"{owner}/{name}", pr, decides, reader="snapshot",
-                                                               head=evidence["head"] if evidence else None,
-                                                               report=report)
+              timeline, shared = triage_sweep.verified_review_history(f"{owner}/{name}", pr, decides, reader="snapshot",
+                                                                      head=evidence["head"] if evidence else None,
+                                                                      report=report)
               states = {t["id"]: triage_sweep.finding_state(t, decides) for t in shared}
           except triage_sweep.HistoryIncomplete as err:
               incomplete(str(err))
@@ -818,9 +769,27 @@ jobs:
           if seen_threads != set(states):
               incomplete("review history changed")
 
-          rounds = 0
-          for page in pages(lambda after: connection(issue_q, "comments", after)):
-              rounds += sum(1 for c in page if "### Review triage: round" in (c.get("body") or "") and by_triage(c))
+          # The limit counts the rounds in a row that pushed a fix, since a person last decided a finding or
+          # someone else last pushed. The lock label marks a round, and GitHub signs what triage pushes. The
+          # workflows' own commits outside a round (Spec Kit sync) only follow from a fix.
+          events = [(c["createdAt"], "decision", "") for t in shared for c in t["comments"][1:]
+                    if triage_sweep.DECISION.search(c["body"]) and triage_sweep._kind(c) != "explain" and writer(c)]
+          for e in timeline:
+              if e["event"] == "committed":
+                  events.append((e["committer"]["date"], "commit", e["committer"]["name"]))
+              elif e["event"] in ("labeled", "unlabeled") and e["label"]["name"] == triage_sweep.LOCK_LABEL:
+                  events.append((e["created_at"], e["event"], ""))
+          rounds = fixes = 0
+          running = pushed = False
+          for _, what, committer in sorted(events):
+              if what in ("labeled", "unlabeled"):
+                  running, pushed = what == "labeled", False
+                  rounds += not running
+              elif running and committer in ("GitHub", "github-actions[bot]"):
+                  fixes += not pushed
+                  pushed = True
+              elif committer != "github-actions[bot]":
+                  fixes = 0
           log_history()
 
           def priority(t):
@@ -918,12 +887,12 @@ jobs:
               ids = ", ".join(f"E{root}" for root in overflow[:30])
               line += f" Still pending ({len(overflow)}): {ids}. The next batch starts after this one."
           with open(os.environ.get("THREADS_JSON", "/tmp/gh-aw/pr/threads.json"), "w", encoding="utf-8") as f:
-              json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": rounds >= ROUND_LIMIT,
+              json.dump({"pull_request": pr, "completed_rounds": rounds, "round_limit_reached": fixes >= ROUND_LIMIT,
                          "evidence": evidence, "overflow": overflow,
                          "explain_only": explain_only, "unresolved_threads": threads, "resolved_threads": resolved},
                         f, indent=2)
           status = (f"{len(threads)} unresolved thread(s), {len(resolved)} resolved thread(s) with a decision to carry out, "
-                    f"{len(acting)} need action, {rounds} completed round(s)"
+                    f"{len(acting)} need action, {rounds} completed round(s), {fixes} in a row with a fix"
                     + (", only explain requests." if explain_only else "."))
           print(status)
           print(line if run_agent else "Nothing needs action any more: the agent doesn't run.")
@@ -1410,8 +1379,8 @@ How this workflow carries out your decisions:
   30-reply limit. `overflow`
   contains root IDs still pending outside this round. Do not act on them
   or start another run: the workflow starts the next batch.
-  `completed_rounds` is the guard 4 round count, and `round_limit_reached`
-  says whether it's 2 or more. Handle only threads with
+  `completed_rounds` counts all rounds (yours is the next number), and
+  `round_limit_reached` is the guard 4 result. Handle only threads with
   `needs_action: true`. Carry out the comment with `pending_decision: true`:
   the workflow chose it by the shared decision rule, which links each
   finding to the decision that answers it, not by round times. It checks the
@@ -1450,11 +1419,11 @@ How this workflow carries out your decisions:
   `explain_only` is true, this run only answers questions and isn't a round:
   reply in each of those threads and stop. Don't change or commit files,
   don't call `push_to_pull_request_branch`, `resolve_pull_request_review_thread`,
-  or `add_labels`, don't post a round summary, and don't record a ledger
-  round. Answer explain requests also after the round limit. Use
+  or `add_labels`, and don't post a round summary. Answer explain requests
+  also after the round limit. Use
   the GitHub tools for labels and
   the pull request itself. The file is a snapshot from the start of the
-  round: skip procedure step 11, because the next round handles threads
+  round: skip procedure step 10, because the next round handles threads
   that appear later.
 - A comment with `readable: false` comes from someone who isn't an owner,
   member, collaborator, or trusted bot; its body is withheld. Never act on
@@ -1484,7 +1453,8 @@ How this workflow carries out your decisions:
   separately and cite relevant evidence in the thread.
 - Make fixes in the workspace and
   commit each one locally (`git add` and `git commit`). When every fix is
-  committed, call `push_to_pull_request_branch` **once**. Commits are pushed
+  committed, call `push_to_pull_request_branch` **once**, and never without a
+  fix. Commits are pushed
   to the pull request's head branch when the run finishes.
 - **Proof for every inline `triage: apply`, handoff recheck and finding that
   is already fixed:** when verifying an existing fix without a push, include a separate line starting
