@@ -3681,7 +3681,7 @@ class NotifyTest(unittest.TestCase):
 
         def run(team="alice bob", ref="copilot/x", draft=False, events=(), reviews=(), comments=()):
             made.clear()
-            pr = {"number": 7, "draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+            pr = {"number": 7, "mergeable": True, "draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
                   "created_at": "2026-12-07T08:00:00Z"}
             lists = {"/events": events, "/reviews": reviews, "/comments": comments}
 

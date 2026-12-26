@@ -413,16 +413,19 @@ def post(repo: str, number: str, body: str, *, timeout: float | None = None) -> 
               input_text=body, timeout=timeout)
 
 
-def publish(repo: str, number: str, comments: list[dict], updates: dict[str, str | None], new: bool = False,
+def publish(repo: str, number: str, updates: dict[str, str | None], new: bool = False,
             timeout: Callable[[], float | None] = lambda: None) -> None:
     """Set or remove (None) sections of the one notice comment. Something `new` gets a new comment, which
-    notifies people, in place of the old one."""
-    ids, before = read_notice(comments)
+    notifies people, in place of every older one."""
+    path = f"repos/{repo}/issues/{number}/comments?per_page=100"
+    ids, before = read_notice(gh_list(path, timeout=timeout()))
     after = {**updates, **before, **updates} if new else {**before, **updates}
     after = {kind: text for kind, text in after.items() if text}
-    if after == before and not new:
+    # Conflict scans of different branches can overlap and announce the same conflict. The first notice stays.
+    scan = bool(updates.get("conflict"))
+    if scan and "conflict" in before or after == before and len(ids) < 2 and not new:
         return
-    body, stale, posted = "\n\n".join(after.values()), ids, 0
+    body, stale = "\n\n".join(after.values()), ids
     if after and (new or not ids):
         reply = post(repo, number, body, timeout=timeout())
         posted = json.loads(reply.replace("\r\n", "\n").partition("\n\n")[2])["id"]
@@ -433,10 +436,8 @@ def publish(repo: str, number: str, comments: list[dict], updates: dict[str, str
            input_text=body, timeout=timeout())
         stale = ids[:-1]
     try:
-        # Conflict scans of different branches can overlap and announce the same conflict. The first notice stays.
-        if posted and updates.get("conflict") and any(
-                c["id"] < posted and c["id"] not in ids and "conflict" in read_notice([c])[1]
-                for c in gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100", timeout=timeout())):
+        if scan and any(c["id"] < posted and c["id"] not in ids and "conflict" in read_notice([c])[1]
+                        for c in gh_list(path, timeout=timeout())):
             stale = [posted]
             print(f"#{number}: another scan was first; removing the duplicate notice.")
         for comment in stale:
@@ -554,20 +555,19 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     escalated = len(threads) or args.escalated
     reasons = waiting_reasons(args.phase or "", args.awaiting_human, escalated, args.needs_info,
                               docs_base(repo), args.assign)
-    path = f"repos/{repo}/issues/{args.number}/comments?per_page=100"
-    comments = gh_list(path)
     on_issue = args.needs_info or bool(args.assign)  # An intake runs once per round.
     pr = {} if on_issue else gh_json(f"repos/{repo}/pulls/{args.number}")
     if not reasons:
-        publish(repo, args.number, comments, {"waiting": None, **conflict_resolved(pr)})
+        publish(repo, args.number, {"waiting": None, **conflict_resolved(pr)})
         print("Nothing is waiting on a person.")
         return 0
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
     notice = MARKER_RE.search(read_notice(comments)[1].get("waiting", ""))
     prior = dict(pair.split("=", 1) for pair in notice["attrs"].split()) if notice else {}
     waiting, known = {clean(t) for t in threads}, set(filter(None, prior.get("threads", "").split(",")))
     asked = clean(args.round) == prior.get("round", "")
     if notice and not on_issue and asked and waiting == known:
-        publish(repo, args.number, comments, conflict_resolved(pr))
+        publish(repo, args.number, conflict_resolved(pr))
         print("The notice already says so.")
         return 0
     people = unique_people([requester_of(repo, args), *load_maintainers()])
@@ -594,9 +594,8 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
                 body = enriched
         except REVIEW_READ_ERRORS:
             print("::warning::Review details unavailable; sending inline guidance.")
-        # A conflict scan can have replaced the notice during these reads.
-        comments, pr = gh_list(path), gh_json(f"repos/{repo}/pulls/{args.number}")
-    publish(repo, args.number, comments, {"waiting": body, **conflict_resolved(pr)}, new)
+        pr = gh_json(f"repos/{repo}/pulls/{args.number}")  # A conflict can have appeared during these reads.
+    publish(repo, args.number, {"waiting": body, **conflict_resolved(pr)}, new)
     print(f"Notified {', '.join(people)}." if new else "Updated the notice.")
     return 0
 
@@ -643,11 +642,12 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
             live = gh_json(f"repos/{repo}/pulls/{args.number}")
             new = (live.get("state"), live.get("draft")) == ("open", kind == "done") and (
                 kind == "ready" or live["head"]["sha"] == subprocess.check_output(
-                    ["git", "rev-parse", "--verify", "HEAD"], text=True, encoding="utf-8").strip())
+                    ["git", "rev-parse", "--verify", "HEAD"], text=True, encoding="utf-8").strip()
+            ) and not answered(repo, pr, people)
             if new:
                 text = (done_body if kind == "done" else ready_body)(people)
-            print(f"Notified {', '.join(people)}." if new else "No new notice: the pull request changed.")
-    publish(repo, args.number, comments, {"done": None, "ready": None, **conflict_resolved(pr), kind: text}, new)
+            print(f"Notified {', '.join(people)}." if new else "No new notice: the pull request changed or a person answered.")
+    publish(repo, args.number, {"done": None, "ready": None, **conflict_resolved(pr), kind: text}, new)
     return 0
 
 
@@ -859,7 +859,7 @@ class ConflictScan:
             return True
 
         try:
-            publish(self.repo, number, comments, {"conflict": body}, new=True, timeout=self.remaining)
+            publish(self.repo, number, {"conflict": body}, new=True, timeout=self.remaining)
             print(f"#{number}: posted conflict notice.")
         except (subprocess.CalledProcessError, OSError, ValueError, LookupError, TypeError, AttributeError):
             self.incomplete("publication", number)

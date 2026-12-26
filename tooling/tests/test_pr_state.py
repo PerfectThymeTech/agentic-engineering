@@ -179,7 +179,7 @@ class ConflictNoticeTest(unittest.TestCase):
                 responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
                 posted, listed = self.run_conflict({7: [pr]}, argv=["--branch=release"], responses=responses)
                 self.assert_incomplete("discovery")
-                self.assertCountEqual(listed, [failed, failed, other] + ["repos/o/r/issues/7/comments?per_page=100"] * 2)
+                self.assertCountEqual(listed, [failed, failed, other] + ["repos/o/r/issues/7/comments?per_page=100"] * 3)
                 self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
 
     def test_invalid_branch_selectors_never_fall_back_to_full_discovery(self):
@@ -201,7 +201,7 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
         posted, listed = self.run_conflict(pulls, argv=["--number", "8"])
         self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/8/comments"])
-        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"] * 2)
+        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"] * 3)
 
     def test_only_a_complete_empty_page_is_an_empty_scan(self):
         self.assertEqual(self.run_conflict({}), ([], [self.discovery]))
@@ -348,7 +348,7 @@ class ConflictNoticeTest(unittest.TestCase):
                 posted, listed = self.run_conflict({7: [first, changed]}, team="bob")
                 self.assertEqual(self.code, 0)
                 self.assertEqual(self.waits, [5])
-                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 3)
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 4)
                 self.assertEqual(len(posted), 1)
                 self.assertIn(expected, posted[0][1])
 
@@ -594,6 +594,15 @@ class RecordedNoticesTest(unittest.TestCase):
         self.assertIn("The approval question", notice)
         self.assertIn("conflicts with `main`", notice)
 
+    def test_the_next_change_removes_what_an_overlap_left(self):
+        # SDD gates and a conflict scan both read no notice, and both posted one.
+        for body in (notify.ready_body(["alice"]), notify.conflict_body(["alice"], "main", "a" * 40)):
+            self.comment(BOT["login"], body, self.pushed)
+        self.pr["mergeable"] = False
+        notices, writes = self.gates("sdd:approval|1")
+        self.assertEqual((len(notices), writes[:3]), (1, ["POST", "DELETE", "DELETE"]))
+        self.assertIn("conflicts with `main`", notices[0])
+
     def test_more_threads_edit_the_one_notice(self):
         # allegro#290 got the full list six times, with 27 to 38 threads.
         threads = [f"T{n}" for n in range(38)]
@@ -625,9 +634,8 @@ class RecordedNoticesTest(unittest.TestCase):
         for round_key in ("sdd:clarify|1", "sdd:clarify|2"):
             self.comment(BOT["login"], notify.waiting_body(["alice"], ["x"], "sdd:needs-input", round_key),
                          "2026-12-26T02:29:09Z")
-        self.assertEqual(self.gates("sdd:clarify|2")[1], [])
-        notices, writes = self.gates("sdd:approval|1")
-        self.assertEqual((len(notices), writes), (1, ["POST", "DELETE", "DELETE"]))
+        notices, writes = self.gates("sdd:clarify|2")
+        self.assertEqual((len(notices), writes), (1, ["PATCH", "DELETE"]), "nothing new")
 
     def test_the_ready_notice_names_nobody_as_its_author(self):
         # allegro#339 and #371: a person had marked them ready.
@@ -639,6 +647,20 @@ class RecordedNoticesTest(unittest.TestCase):
             self.assertEqual(self.gates()[1], [])
         self.assertEqual(writes, ["POST"])
         self.assertIn("@alice: this pull request is ready for review.", notices[0])
+
+    def test_ready_and_done_notices_respect_a_recipient_answer_after_the_push(self):
+        for draft in (False, True):
+            with self.subTest(draft=draft):
+                self.setUp()
+                self.pr["draft"] = draft
+                self.comment("alice", "I'll handle the next step.", "2026-12-26T03:31:57Z")
+                with patch.object(notify, "handled_reviewers", return_value=set()), \
+                        patch.object(notify, "merge_ready", return_value=True), \
+                        patch.object(notify.subprocess, "check_output", return_value=self.pr["head"]["sha"] + "\n"), \
+                        patch.object(notify, "gh_list", side_effect=lambda path, **_: list(self.comments)):
+                    self.assertEqual(self.gates(phase="sdd:review"), ([], []))
+                    self.pushed = "2026-12-26T03:43:18Z"
+                    self.assertEqual(self.gates(phase="sdd:review")[1], ["POST"])
 
 
 class HarnessNoticeTest(NoticeTestCase):

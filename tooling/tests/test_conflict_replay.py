@@ -447,12 +447,12 @@ class ScopedReplayTest(unittest.TestCase):
     def test_recorded_main_and_copilot_offsets_report_costs_separately(self):
         traces = (
             ((Push(0, opens=FIRST), Push(105, opens=SECOND)),
-             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 27, 2),
+             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 29, 2),
              [(FIRST, 20), (SECOND, 125)], 2),
             ((Push(0, "copilot/feature-sdd-conflict-scans", FIRST),
               Push(98, "copilot/feature-sdd-conflict-scans", head_sha="b" * 40),
               Push(160, "copilot/feature-sdd-conflict-scans", head_sha="c" * 40)),
-             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 15, 1),
+             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 16, 1),
              [(FIRST, 20), ((11, "b" * 40), 118), ((11, "c" * 40), 180)], 1),
         )
         for events, old_totals, new_totals, expected, notices in traces:
@@ -471,7 +471,7 @@ class ScopedReplayTest(unittest.TestCase):
                   Push(2, "copilot/topic", head_sha="c" * 40))
         before, after = baseline(events), replay(events)
         self.assertEqual(totals(before), (3, 2, 1, 3, 6, 1))
-        self.assertEqual(totals(after), (3, 2, 1, 3, 11, 1))
+        self.assertEqual(totals(after), (3, 2, 1, 3, 12, 1))
         self.assertEqual(before.posts, [((11, "c" * 40), 20)])
         self.assertEqual(after.posts, before.posts)
         self.assertEqual(after.delays, [18])
@@ -497,10 +497,10 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(repo.notices, [FIRST, FIRST])
                 self.assertEqual([row["id"] for row in repo.comments[11]], [1])
 
-    def test_only_an_earlier_conflict_notice_is_a_duplicate(self):
+    def test_a_newer_or_forged_conflict_notice_is_not_a_duplicate(self):
         notice = f"<!-- sdd-notify:conflict head={FIRST[1]} -->"
         forged = {**comment(notice, 1), "user": {"login": "mallory"}}
-        for other in (comment(notice, 99), comment(notice.replace("conflict", "waiting"), 1), forged):
+        for other in (comment(notice, 99), forged):
             with self.subTest(other=other):
                 repo = Repository([pull(11, ref="work")])
                 repo.bodies.append("")  # The scan's own notice gets ID 2.
@@ -522,7 +522,7 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(after.starts, {"conflicts": [(1, 0), (2, 30), (3, 60)],
                                                 "harness": [(1, 0), (2, 90), (3, 180)]})
                 self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
-                self.assertEqual(totals(after), (3, 6, 0, 0, 39, 2))
+                self.assertEqual(totals(after), (3, 6, 0, 0, 41, 2))
 
     def test_redundant_feature_pushes_preserve_current_shared_head(self):
         result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
@@ -550,19 +550,19 @@ class ScopedReplayTest(unittest.TestCase):
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
         self.assertEqual(after.delays, [20, 20])
         self.assertEqual(totals(before), (3, 5, 1, 0, 26, 2))
-        self.assertEqual(totals(after), (3, 6, 0, 0, 39, 2))
+        self.assertEqual(totals(after), (3, 6, 0, 0, 41, 2))
 
     def test_independent_branches_start_at_once_without_losing_a_signal(self):
         before, after = baseline(DISTINCT), replay(DISTINCT)
         self.assertEqual(totals(before), (3, 2, 1, 3, 8, 2))
-        self.assertEqual(totals(after), (3, 3, 0, 3, 16, 2))
+        self.assertEqual(totals(after), (3, 3, 0, 3, 18, 2))
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 36)])
         self.assertEqual(after.delays, [20, 20])
 
     def test_mixed_burst_reduces_reads_and_preserves_full_work(self):
         before, after = baseline(MIXED), replay(MIXED)
         self.assertEqual(totals(before), (8, 10, 0, 6, 52, 2))
-        self.assertEqual(totals(after), (8, 10, 0, 6, 46, 2))
+        self.assertEqual(totals(after), (8, 10, 0, 6, 48, 2))
         self.assertEqual(after.starts["harness"], [(3, 40), (6, 130)])
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 40)])
         self.assertEqual(after.delays, [20, 20])
@@ -606,7 +606,7 @@ class ScopedReplayTest(unittest.TestCase):
             repo.pulls[202] = pull(202, ref="release", repo="fork/r")
             repo.pulls[203] = pull(203, ref="release", draft=True)
             repo.run("conflicts", Push(20, "release"))
-            self.assertEqual(repo.reads, {"pulls": 4, "detail": 4, "comments": 4, "sessions": 2, "issue": 1})
+            self.assertEqual(repo.reads, {"pulls": 4, "detail": 4, "comments": 6, "sessions": 2, "issue": 1})
             self.assertEqual(repo.notices, [(200, "a" * 40), (201, "a" * 40)])
             self.assertIn("@alice @bob:", repo.bodies[0])
             self.assertIn("@copilot merge main into this branch and resolve the conflicts", repo.bodies[0])
@@ -646,7 +646,7 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertIn("@carol @bob:", repo.bodies[0])
                 self.assertIn("merge stable into this branch", repo.bodies[0])
                 self.assertIn("**Update branch**", repo.bodies[1])
-                self.assertEqual(repo.reads["comments"], 9)
+                self.assertEqual(repo.reads["comments"], 10)
 
     def test_partial_pages_refused_and_ambiguous_posts_require_recovery(self):
         repo = Repository([pull(11, ref="work"), pull(12, ref="work", sha=SECOND[1])])
