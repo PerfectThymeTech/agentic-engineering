@@ -842,7 +842,7 @@ class StageTest(ScopeHistory):
         self.gates("set", "converge=converged", "converge_passes=1")
         self.check("--require", "merge")
         ledger = self.feature / "gates.md"
-        saved = ledger.read_text()
+        saved = re.sub(r'"(?:commit|sha256):', '"', ledger.read_text())
         for observations in ((red,), (green,), (red, green)):
             with self.subTest(truncated=[obs["result"] for obs in observations]):
                 changed = saved
