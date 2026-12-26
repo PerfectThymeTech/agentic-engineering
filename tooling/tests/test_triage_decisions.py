@@ -572,6 +572,8 @@ class FindingStateTest(unittest.TestCase):
         """#335, without reopening #109: a change that a person asked for blocks until triage carried it out."""
         reviewer, owner = ("Copilot", 175728472), ("owner", 1)
         asked, apply = escalate(2, 2), decide(3, "triage: apply", 3)
+        instructions = decide(3, "triage: rename it", 3)
+        link = "\n" + linked(1, 3)
         waits, done, pending = ("human", "escalated"), ("handled", ""), ("follow", "")
         for why, replies, by, expected, *reason in [
                 ("the reviewer, fixed", [asked], reviewer, done, "ADDRESSED"),
@@ -589,9 +591,17 @@ class FindingStateTest(unittest.TestCase):
                 ("apply is open", [asked, apply], owner, pending),
                 ("apply is open, then a question", [asked, apply, decide(4, "triage: explain why", 4)], owner, pending),
                 ("apply, then rejected", [asked, apply, decide(4, "triage: reject -- fixed", 4)], reviewer, done),
-                ("instructions are open", [asked, decide(3, "triage: rename it", 3)], reviewer, pending),
+                ("instructions are open", [asked, instructions], reviewer, pending),
                 ("handed back", [asked, apply, outcome(4, blocked(1, "discussion_r3"), 4)], reviewer, ("human", "handoff")),
                 ("a fix unaware of the apply", [asked, apply, outcome(4, f"{FIX}\n{choices.none_line(1)}", 4)], owner, pending),
+                ("a linked fix without evidence", [asked, apply, outcome(4, "Applied in fix." + link, 4)], owner, pending),
+                ("a legacy fix without evidence", [asked, apply, outcome(4, "Applied in fix.", 4)], reviewer, ("human", "legacy")),
+                ("instructions declined without a reason", [asked, instructions, outcome(4, "Not applied: " + link, 4)],
+                 reviewer, ("human", "unproven")),
+                ("instructions declined with a reason", [asked, instructions, outcome(4, "Not applied: public API." + link, 4)],
+                 reviewer, done),
+                ("a fix linked to the wrong finding", [asked, apply, outcome(4, f"{FIX}\n{linked(2, 3)}", 4)],
+                 owner, ("human", "conflict")),
                 ("fixed, in the format before 2.0", [asked, apply, outcome(4, FIX, 4)], reviewer, done),
                 ("refused, in the format before 2.0", [asked, apply, outcome(4, "Not applied: no.", 4)], reviewer,
                  ("human", "legacy")),

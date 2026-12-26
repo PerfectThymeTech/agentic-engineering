@@ -404,10 +404,10 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
     escalations = [i for i, c in trusted if ESCALATION.match(c["body"])]
 
     def carried_out(position: int, decision: Decision) -> bool:
-        """Triage reported the outcome after the decision's last edit. Replies from before 2.0 have no link line."""
-        outcomes = ("Applied in ", "Not applied: ") if decision.action == "instructions" else ("Applied in ",)
-        return any(i > position and c["createdAt"] >= decision.edited and c["body"].startswith(outcomes)
-                   and ((found := links(c)) is None or found.decisions == {decision.url}) for i, c in trusted)
+        """Triage verified the outcome after the decision's last edit. Replies from before 2.0 have no link line."""
+        return any(i > position and c["createdAt"] >= decision.edited and _evidence(c["body"], decision.action)
+                   and ((found := links(c)) is None or (not found.conflict and found.decisions == {decision.url}))
+                   for i, c in trusted)
 
     if settled and (not change or change[1].action == "reject" or carried_out(*change)):
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
