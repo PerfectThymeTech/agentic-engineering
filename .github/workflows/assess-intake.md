@@ -5,6 +5,9 @@ on:
   issues:
     types: [labeled]
     names: [assess:ready]
+  # Skips the pre-activation job for every other label, so it takes no runner.
+  # `names` covers only the activation job here, because of the `if` below.
+  labels: [assess:ready]
   roles: [admin, maintainer, write]
   # The pre-activation job checks the secrets, then the issue's author and
   # comments, and locks the conversation (tooling/ci/author_gate.py).
@@ -55,9 +58,8 @@ on:
       run: python3 tooling/ci/author_gate.py
 # Kill switch and cutover gate: nothing runs until the repository variable
 # AGENTIC_WORKFLOWS is `on` (tooling/repo/enable-agentic-workflows.sh).
-# The pre-activation steps above are gated on it and on the label too: the
-# pre-activation job runs for every issue label event because this condition
-# reads the author gate's result.
+# This condition reads the author gate's result, so it can't cover the
+# pre-activation job: its steps above check the variable themselves.
 if: vars.AGENTIC_WORKFLOWS == 'on' && needs.pre_activation.outputs.author_allowed == 'true'
 # The author gate needs Python and gh, which the slim runner may lack.
 runs-on-slim: ubuntu-latest
