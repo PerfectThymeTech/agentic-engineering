@@ -98,6 +98,10 @@ list changed in the meantime, the agent asks again instead of guessing.
 | `defer Q4: <reason>` | Decide later. Not possible for scope, security, data, acceptance, and visual structure |
 | `accept Q5: <reason>` | Accept a LOW or MEDIUM analyze finding as a known risk |
 
+An agent can post your answers, approvals and `triage:` decisions from your
+account if the comment says that you decided or gave a standing instruction.
+[Who decided](../REVIEW.md#who-decided) says what counts.
+
 You can answer some questions now and the rest later. **Blocked** questions
 wait for another answer first, and **Settled** ones need no reply.
 
@@ -206,10 +210,8 @@ decides nothing, and neither does resolving the thread.
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
 
-Only people with write access can decide: the account that posts the reply
-counts. When an agent posts your decision for you, the reply must say so, for
-example "Decided by @octocat" or "under @octocat's standing instruction".
-Triage can't verify that person. An agent's own recommendation doesn't count.
+[Who decided](../REVIEW.md#who-decided) says whose replies count, also when an
+agent posts your decision for you.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch. Triage closes the thread only
@@ -379,7 +381,7 @@ the pull request's own copy. `SDD gates` always uses the scripts on `main`.
 
 `specs/<feature>/gates.md` is the single source of truth for a feature's
 progress, with a dated history of decisions. Agents update it with `gates.py`
-and never approve for a person. Idea assessments have
+and never approve on their own. Idea assessments have
 [their own](assessment.md#the-assessment-ledger).
 
 | Key | Values |

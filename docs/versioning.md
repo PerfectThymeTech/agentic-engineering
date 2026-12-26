@@ -109,6 +109,15 @@ Upgrading across several releases? Follow every section from your version on.
   [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
   especially if `Project checks` collects the results of other jobs or your
   tests read `specs/`.
+- **Your own `REVIEW.md`.** Add the new section *Who decided*. The
+  spec-conformance review, review triage and the agents all refer to it. Leave
+  out any older copy of the rule in your triage instructions.
+- **Your own constitution.** It takes precedence over `REVIEW.md`, so a
+  stricter sentence there still blocks approvals that an agent posts for you.
+  Add the template's new point ("An answer or approval counts as a person's
+  when ...") to your *Humans Own Intent and Decisions* principle, in
+  [its own pull request](#upgrade-a-repository-created-from-the-template)
+  (step 6), and raise its version.
 
 ### 2.0.0 to 2.0.1
 
