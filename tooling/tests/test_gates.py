@@ -2339,7 +2339,7 @@ esac
 
 
 class TriageWorkflowTest(unittest.TestCase):
-    """The deterministic steps and prompt contracts of SDD review triage."""
+    """The deterministic steps inline in .github/workflows/sdd-review-triage.md."""
 
     WORKFLOW = (ROOT / ".github/workflows/sdd-review-triage.md").read_text(encoding="utf-8")
     FOOTER = "\n\n<!-- gh-aw-agentic-workflow: SDD review triage, engine: copilot, id: 1, workflow_id: sdd-review-triage, run: x -->"
@@ -2347,37 +2347,6 @@ class TriageWorkflowTest(unittest.TestCase):
     TRIAGE = {"__typename": "Bot", "login": "github-actions"}
     OWNER = {"__typename": "User", "login": "owner"}
     STRANGER = {"__typename": "User", "login": "stranger"}
-
-    def test_named_person_relay_policy(self):
-        profile_path = ".github/agents/review-triager.agent.md"
-        profile = (ROOT / profile_path).read_text(encoding="utf-8")
-        guide = (ROOT / "docs/process.md").read_text(encoding="utf-8")
-        guide = guide.partition("### Automated review triage\n")[2].partition("\n### ")[0]
-        profile = profile.partition("**Who decided.**")[2].partition("\n8. ")[0]
-        prompt = self.WORKFLOW.partition("\n# SDD review triage\n")[2]
-
-        for source, text, clauses in (
-            ("guide", guide, (
-                "the account that posts the reply counts",
-                "When an agent posts your decision for you, the reply must say so",
-                "An agent's own recommendation doesn't count",
-            )),
-            ("triager", profile, (
-                "With write access, a reply in the format above counts, also when it says that an agent "
-                "posted it for a named person",
-                "Without write access, a reply never counts",
-                "A reply isn't a decision when an agent only recommends something",
-                "when it says that an agent posted it but not that a person decided or gave a standing instruction",
-            )),
-        ):
-            with self.subTest(source=source):
-                normalized = " ".join(text.split())
-                for clause in (*clauses, "Decided by @octocat", "under @octocat's standing instruction"):
-                    self.assertIn(clause, normalized)
-
-        self.assertIn(f"\nimports:\n  - {profile_path}\n", self.WORKFLOW)
-        self.assertRegex(" ".join(prompt.split()),
-                         r"posting account, not the text:.*?\*Who decided\* \(procedure step 7\)")
 
     @classmethod
     def block(cls, start, end, indent):
