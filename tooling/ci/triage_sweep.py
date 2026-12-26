@@ -41,7 +41,8 @@ Environment: GITHUB_REPOSITORY, GH_TOKEN, PR, optional BLOCKED_USERS (gh-aw's
 GH_AW_GITHUB_BLOCKED_USERS: never acted for), optional DRY_RUN=1,
 GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 
-The workflow runs one sweep per pull request at a time. After dispatching
+The workflow runs one sweep per pull request at a time, and a newer waiting
+sweep replaces an older one: every sweep reads the live state. After dispatching
 triage, a sweep keeps its slot until the new run shows in the runs list (up to
 DISPATCH_VISIBLE_SECONDS), so the next queued one sees it and skips. Dedupe
 stays best-effort if GitHub takes longer than that to list the run.
@@ -65,7 +66,6 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
-import continuation_wait  # noqa: E402
 import triage_decisions  # noqa: E402
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
@@ -1126,10 +1126,8 @@ def main() -> int:
         raise
 
 
-def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: bool,
-             handoff: str) -> tuple[list[str], bool]:
+def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: bool) -> tuple[list[str], bool]:
     """Sweep one pull request: (its summary rows, whether its review history was unreadable)."""
-    start_waiter = os.environ.get("START_WAITER", "") == "true"
     continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
     relay_token = os.environ.get("RELAY_TOKEN", "")
     rows = []
@@ -1207,8 +1205,7 @@ def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: boo
                 else:
                     done, why = auto_continue.check_pr(
                         repo, pr, auto_continue.write_checker(repo, os.environ.get("BLOCKED_USERS", ""), strict=True),
-                        relay_token, dry_run, handoff=handoff,
-                        start_wait=continuation_wait.start if start_waiter and not handoff else None)
+                        relay_token, dry_run)
                     if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
                         # The status block still says the next session starts by itself: rerun SDD
                         # gates, whose status refresh shows the stop.
@@ -1225,10 +1222,6 @@ def _main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     repo = os.environ["GITHUB_REPOSITORY"]
-    handoff = os.environ.get("HANDOFF", "")
-    if handoff and not continuation_wait.valid_inputs(os.environ.get("PR", ""), handoff):
-        print("::error::A continuation recheck requires a positive PR number and full handoff digest.")
-        return 1
     raw_pr = os.environ.get("PR", "")
     only = raw_pr.strip().removeprefix("#").lstrip("0")
     if raw_pr and not re.fullmatch(r"[1-9][0-9]*", only):
@@ -1282,6 +1275,7 @@ def _main() -> int:
             return 1
         _, checked = verified_review_history(repo, int(only), has_write)
         unresolved, escalated = review_thread_counts(checked, has_write)
+        write_output(f"untriaged={untriaged_copilot_threads(checked)}")
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
@@ -1293,7 +1287,7 @@ def _main() -> int:
         # The workflow's concurrency group uses the number as given.
         print("::error::The sweep needs PR as a plain pull request number.")
         return 1
-    rows, failed = sweep_pr(repo, fetch_pr(repo, only), has_write, dry_run, handoff)
+    rows, failed = sweep_pr(repo, fetch_pr(repo, only), has_write, dry_run)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write("### Triage sweep\n\n| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n")

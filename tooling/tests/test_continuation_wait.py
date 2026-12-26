@@ -40,7 +40,7 @@ class HandoffTest(unittest.TestCase):
         self.seconds = -146
         self.enterContext(patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "PR": "14", "DEFAULT_BRANCH": "main",
                                                  "SDD_AUTO_CONTINUE": "on", "RELAY_TOKEN": "fake",
-                                                 "START_WAITER": "true", "GITHUB_EVENT_NAME": "workflow_run"}, clear=True))
+                                                 "UNTRIAGED": "0"}, clear=True))
         self.enterContext(patch.object(sys, "argv", ["triage_sweep.py"]))
         self.enterContext(patch.object(subprocess, "run", side_effect=self.github))
         self.output = self.enterContext(redirect_stdout(StringIO()))
@@ -55,13 +55,16 @@ class HandoffTest(unittest.TestCase):
     def handoff(self):
         return next(arg.split("=", 1)[1] for arg in self.waits[0] if arg.startswith("handoff="))
 
+    def gates(self):
+        with patch.object(sys, "argv", ["continuation_wait.py", "--from-gates"]):
+            self.assertEqual(continuation_wait.main(), 0)
+
     def wait(self, run_id="90"):
         with patch.dict(os.environ, {"HANDOFF": self.handoff(), "GITHUB_RUN_ID": run_id}):
             return continuation_wait.main()
 
     def recheck(self):
-        with patch.dict(os.environ, {"HANDOFF": self.handoff(), "START_WAITER": "false"}):
-            self.assertEqual(triage_sweep.main(), 0)
+        self.assertEqual(triage_sweep.main(), 0)
 
     @staticmethod
     def comment(body):
@@ -117,7 +120,7 @@ class HandoffTest(unittest.TestCase):
                                   "body": f"<!-- sdd-auto-continue:relay after={i} approval=1 session={i} tasks=0 passes=0 -->"}
                                  for i in range(1, used + 1)]
                 for self.seconds in (first, last):
-                    self.assertEqual(triage_sweep.main(), 0)
+                    self.gates()
                 self.assertEqual(self.posts, [])
                 self.assertEqual(len(self.waits), 1, "the last activity must arrange one follow-up")
                 self.assertEqual(self.wait(), 0)
@@ -126,7 +129,6 @@ class HandoffTest(unittest.TestCase):
                 for cmd in self.waits + self.rechecks:
                     self.assertEqual(cmd[cmd.index("--ref") + 1], "main")
                     self.assertIn("pr=14", cmd)
-                    self.assertIn("handoff=" + self.handoff(), cmd)
                 self.recheck()
                 self.assertLess(self.seconds, ci_at)
                 self.assertEqual(len(self.posts), 1)
@@ -136,7 +138,7 @@ class HandoffTest(unittest.TestCase):
 
     def test_session_that_ends_well_after_its_last_push_still_continues(self):
         self.seconds = -900
-        triage_sweep.main()
+        self.gates()
         self.assertEqual(self.wait(), 0)
         self.assertEqual(len(self.rechecks), 1)
         workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
@@ -144,7 +146,7 @@ class HandoffTest(unittest.TestCase):
 
     def test_timeout_duplicate_and_rerun_do_not_extend_the_wait(self):
         self.seconds = -1500
-        triage_sweep.main()
+        self.gates()
         self.assertEqual(self.wait(), 0)
         self.assertIn("timed out", self.output.getvalue())
         self.assertEqual(self.seconds, -300)
@@ -152,12 +154,12 @@ class HandoffTest(unittest.TestCase):
         with patch.dict(os.environ, {"GITHUB_RUN_ATTEMPT": "2"}):
             self.assertEqual(self.wait(), 0)
         self.recheck()
-        triage_sweep.main()
+        self.gates()
         self.assertEqual(self.seconds, -300)
         self.assertEqual((len(self.waits), self.rechecks, self.posts), (1, [], []))
 
     def test_completion_during_comment_read_needs_no_extra_poll(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = -1
 
         def slow_read(cmd, **kwargs):
@@ -173,7 +175,7 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(len(self.posts), 1)
 
     def test_session_replaced_during_verification_cannot_request_a_recheck(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = 0
 
         def replace_session(cmd, **kwargs):
@@ -199,17 +201,17 @@ class HandoffTest(unittest.TestCase):
         for before, after in (("paused", "resumed"), ("awaiting: agent", "awaiting: human"),
                               ("approved", "pending"), ("in-progress", "done")):
             with self.subTest(after=after), patch.object(self, "ledger", self.ledger.replace(before, after)):
-                triage_sweep.main()
+                self.gates()
         with patch.object(self, "questions", "---\nstatus: open\n---\n"):
-            triage_sweep.main()
+            self.gates()
         with patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "off"}):
-            triage_sweep.main()
+            self.gates()
         self.tasks = "- [X] T001 done\n"
-        triage_sweep.main()
+        self.gates()
         self.assertEqual((self.waits, self.posts), ([], []))
         self.ledger = self.ledger.replace("implement: in-progress", "implement: done").replace(
             "converge: pending", "converge: in-progress")
-        triage_sweep.main()
+        self.gates()
         self.assertEqual(len(self.waits), 1, "convergence can remain after all tasks are done")
 
     def test_cap_stall_and_existing_request_never_start_waiters(self):
@@ -219,17 +221,16 @@ class HandoffTest(unittest.TestCase):
         for comments in ([marker(i) for i in range(8)], [marker(87, 1)], [marker(88)],
                          [self.comment("@copilot continue")]):
             self.comments = comments
-            triage_sweep.main()
+            self.gates()
         self.assertEqual((self.waits, self.posts), ([], []))
 
     def test_takeover_stale_identity_and_human_or_triage_locks_abort(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = 1
         for changes in ({"sha": "c" * 40}, {"ref": "copilot/renamed"}, {"repo": {"full_name": "fork/r"}}):
             with self.subTest(changes=changes), patch.dict(self.pr["head"], changes), \
                     patch.dict(self.run_info, {"head_branch": self.pr["head"]["ref"]}):
                 self.assertEqual(self.wait(), 0)
-                self.recheck()
         for label in ("sdd:needs-input", "sdd:review-triage", "sdd:re-triage"):
             with self.subTest(label=label), patch.dict(self.pr, {"labels": [{"name": label}]}):
                 self.assertEqual(self.wait(), 0)
@@ -239,14 +240,13 @@ class HandoffTest(unittest.TestCase):
             self.recheck()
         with patch.dict(self.run_info, {"id": 89}):
             self.assertEqual(self.wait(), 0)
-            self.recheck()
-        self.comments.append(self.comment("@copilot continue"))
+        self.comments.append(self.comment("@copilot+claude-opus-5.6:high continue"))
         self.assertEqual(self.wait(), 0)
         self.recheck()
         self.assertEqual((self.rechecks, self.posts), ([], []))
 
     def test_busy_older_run_and_unknown_state_are_not_completion(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = 1
         self.other_runs = [dict(self.run_info, id=80, status="in_progress", created_at="2026-12-15T10:00:00Z")]
         self.assertEqual(self.wait(), 0)
@@ -280,7 +280,7 @@ class HandoffTest(unittest.TestCase):
 
             with patch.object(subprocess, "run", side_effect=latest_cancelled):
                 self.seconds = -60
-                triage_sweep.main()
+                self.gates()
                 self.assertEqual((len(self.waits), self.posts), (1, []))
                 self.seconds = 1
                 self.assertEqual(self.wait(), 0)
@@ -290,7 +290,7 @@ class HandoffTest(unittest.TestCase):
         self.assertIn("after=88 ", self.posts[0][-1])
 
     def test_waiter_without_confirmed_ownership_does_not_poll(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = 1
         with patch.object(continuation_wait, "waiter_ids", return_value=[]):
             self.assertEqual(self.wait(), 0)
@@ -298,7 +298,7 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual((self.seconds, self.rechecks, self.posts), (1, [], []))
 
     def test_completion_before_wait_job_starts_and_manual_resume_before_write(self):
-        triage_sweep.main()
+        self.gates()
         self.seconds = 1
         self.assertEqual(self.wait(), 0)
         self.assertEqual((self.seconds, len(self.rechecks)), (1, 1))
@@ -316,7 +316,7 @@ class HandoffTest(unittest.TestCase):
     def test_outside_users_manual_request_is_ignored_not_fatal(self):
         stranger = dict(self.comment("@copilot continue"), user={"type": "User", "login": "stranger"})
         self.comments = [stranger]
-        triage_sweep.main()
+        self.gates()
         self.assertEqual(len(self.waits), 1)
         self.assertEqual(self.wait(), 0)
         self.assertEqual(len(self.rechecks), 1)
@@ -325,33 +325,69 @@ class HandoffTest(unittest.TestCase):
 
     def test_waiter_has_no_relay_authority_or_sweep_lock(self):
         waiter = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
-        sweep = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
         self.assertNotIn("secrets.", waiter)
         self.assertNotIn("pull-requests: write", waiter)
         self.assertNotIn("sdd-triage-sweep-pr-", waiter)
-        self.assertIn("sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number ||", sweep)
         self.assertIn("SDD continuation: PR #${{ inputs.pr }} ${{ inputs.handoff }}", waiter)
-        for workflow in (waiter, sweep):
-            self.assertIn("HANDOFF: ${{ inputs.handoff }}", workflow)
-            self.assertIn("DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}", workflow)
+        self.assertIn("HANDOFF: ${{ inputs.handoff }}", waiter)
+        self.assertIn("DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}", waiter)
 
     def test_bad_or_unscoped_dispatch_cannot_expand_to_all_prs(self):
         for pr, key in (("", "a" * 64), ("0", "a" * 64), ("14", "bad")):
             with self.subTest(pr=pr), patch.dict(os.environ, {"PR": pr, "HANDOFF": key}):
-                self.assertNotEqual(triage_sweep.main(), 0)
+                if pr != "14":
+                    self.assertNotEqual(triage_sweep.main(), 0)
                 self.assertNotEqual(continuation_wait.main(), 0)
-        self.seconds = 1
-        with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
-            self.assertEqual(triage_sweep.main(), 0)
         self.assertEqual(self.posts, [])
 
-    def test_direct_handoff_keeps_its_identity_and_cannot_start_a_second_wait(self):
-        triage_sweep.main()
+    def test_gates_start_only_a_run_that_has_something_to_do(self):
+        self.gates()
+        self.gates()
+        self.assertEqual((len(self.waits), self.rechecks), (1, []), "one wait per pause, and no sweep while it runs")
         self.seconds = 1
-        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch", "START_WAITER": "false"}):
-            with patch.dict(os.environ, {"HANDOFF": "c" * 64}):
-                self.assertEqual(triage_sweep.main(), 0)
-                self.assertEqual(self.posts, [])
-            self.recheck()
-            self.recheck()
-        self.assertEqual((len(self.waits), len(self.posts)), (1, 1))
+        self.gates()
+        self.assertEqual((len(self.waits), len(self.rechecks)), (1, 1), "the session finished with work left")
+        self.recheck()
+        self.assertEqual((len(self.waits), len(self.posts)), (1, 1), "a sweep never starts a wait")
+        self.gates()
+        self.assertEqual(len(self.rechecks), 1, "nothing to do until Copilot starts")
+        # Copilot never started: the sweep has to say so.
+        self.comments[-1]["created_at"] = "2026-12-15T11:30:00Z"
+        self.gates()
+        self.assertEqual(len(self.rechecks), 2)
+
+    def test_a_waiting_copilot_thread_starts_the_sweep_even_without_continuation(self):
+        self.seconds = 1
+        with patch.dict(os.environ, {"UNTRIAGED": "2", "SDD_AUTO_CONTINUE": "off"}):
+            self.gates()  # Triage never runs on a draft.
+            self.pr["draft"] = False
+            with patch.dict(self.pr, {"labels": [{"name": "sdd:review-triage"}]}):
+                self.gates()
+            with patch.dict(self.pr["head"], {"ref": "feature/x"}):
+                self.gates()
+            self.assertEqual(self.rechecks, [])
+            self.gates()
+        self.assertEqual((len(self.rechecks), self.waits), (1, []))
+
+    def test_unreadable_state_starts_nothing_and_does_not_fail_the_gates(self):
+        self.seconds = 1
+        with patch.object(auto_continue, "gh_pages", side_effect=subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")):
+            self.gates()
+        self.assertEqual((self.waits, self.rechecks), ([], []))
+        self.assertIn("::warning::PR #14: couldn't check whether the sweep has something to do (HTTP 502)",
+                      self.output.getvalue())
+
+    def test_each_pull_request_has_one_waiting_sweep_and_gates_start_it_directly(self):
+        sweep = (ROOT / ".github/workflows/sdd-triage-sweep.yml").read_text(encoding="utf-8")
+        self.assertNotIn("workflow_run:", sweep)
+        queue = sweep.split("\n  sweep:\n", 1)[1].split("    concurrency:\n", 1)[1].split("    permissions:\n", 1)[0]
+        self.assertEqual(queue, "      group: sdd-triage-sweep-pr-${{ inputs.pr || github.event.pull_request.number }}\n"
+                                "      cancel-in-progress: false\n")
+        gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        self.assertIn("  actions: write\n", gates.split("\nconcurrency:", 1)[0])
+        before, step = gates.split("      - name: Start the triage sweep if it has something to do\n", 1)
+        step = step.split("\n      - name:", 1)[0]
+        self.assertIn("- name: Sync phase and needs-input labels", before, "it reads the labels of this run")
+        self.assertIn("UNTRIAGED: ${{ steps.threads.outputs.untriaged }}", step)
+        self.assertIn('continuation_wait.py" --from-gates', step)
+        self.assertIn("steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group'", step)

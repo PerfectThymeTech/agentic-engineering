@@ -218,6 +218,11 @@ gh variable set SDD_AUTO_CONTINUE --body on
 - It stops after 8 sessions per approval, when a session makes no progress,
   or when Copilot doesn't start within 20 minutes. The status block says so,
   and usually a 🔔 does too. Comment `@copilot continue` to go on.
+- It names the model that a person last named in a pull request comment, for
+  example `@copilot+claude-opus-5.6:high continue`. If nobody did, the session
+  keeps its task's model.
+- If you continue a session yourself, with or without a model, it doesn't
+  continue the same one again.
 - If a pause goes unnoticed, comment `@copilot continue`, or run **SDD triage
   sweep** from the Actions tab with the pull request's number.
 - Each session costs its own [AI credits](#cloud-agent-model-and-effort).
@@ -475,9 +480,13 @@ AI, starts review triage instead. It runs:
 
 - when someone or something requests a Copilot review: it waits up to 10
   minutes for the result;
-- when `SDD gates` finishes on Copilot's branch, also for
+- when `SDD gates` finds something for it to do on Copilot's branch: a Copilot
+  finding without a triage reply, or a finished session for
   [automatic continuation](#automatic-continuation);
 - when you run it from the Actions tab with a pull request number.
+
+Each pull request has its own queue, where a newer sweep replaces the waiting
+one; GitHub shows the replaced one as cancelled.
 
 It starts triage for unresolved Copilot findings that have no triage reply,
 and refreshes `SDD gates` when a review has none. There's no schedule: if a

@@ -109,6 +109,11 @@ Upgrading across several releases? Follow every section from your version on.
   [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
   especially if `Project checks` collects the results of other jobs or your
   tests read `specs/`.
+- **Your own `sdd-gates.yml` or `sdd-triage-sweep.yml`.** Take both, with
+  `sdd-continuation-wait.yml` and `tooling/ci/`. `SDD gates` now starts the
+  sweep and needs `actions: write` for that. With automatic continuation on,
+  merge the upgraded default branch into open Copilot pull requests. Until
+  then, continue their sessions yourself with `@copilot continue`.
 - **Your own `REVIEW.md`.** Add the new section *Who decided*. The
   spec-conformance review, review triage and the agents all refer to it. Leave
   out any older copy of the rule in your triage instructions.
