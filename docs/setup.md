@@ -545,9 +545,9 @@ takes effect after it merges.
 
 A cloud agent session on GitHub Actions ends after 59 minutes, including your
 setup steps, and loses what it hasn't pushed. So the agent pushes one commit
-per task, takes at most one `tasks.md` phase (10 tasks) per session, and
-pauses cleanly when fewer than 12 minutes remain. A hook checks the time after
-every tool call.
+per task, goes on with the next phase and then with converge while there is
+time, and pauses cleanly when fewer than 12 minutes remain. A hook checks the
+time after every tool call.
 
 Keep `timeout-minutes: 59` in `copilot-setup-steps.yml`, which is the maximum,
 and keep *Record the session start* as its first step. To check that the hook

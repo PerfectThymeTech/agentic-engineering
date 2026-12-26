@@ -334,7 +334,7 @@ class RepairRoutingTest(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 self.assertEqual(sdd_gates._task_blocks(text), sdd_gates._task_blocks(TASKS))
                 progress = gates.task_progress(path.parent)
-                self.assertEqual((progress["phase"], progress["scope"], progress["done"]), (phase, [task], 2))
+                self.assertEqual((progress["phase"], progress["next"], progress["done"]), (phase, task, 2))
 
                 repeated = dict(finding, severity="MEDIUM", evidence="research.md#rerun")
                 result = convergence.route_repairs(self.sources, [repeated], matches, [task])
@@ -617,7 +617,7 @@ class ConvergenceWrapperTest(unittest.TestCase):
                 self.tasks.write_text(TASKS.replace("[X] T003", "[ ] T003"), encoding="utf-8")
                 self.gate("log", f"paused in converge after pass {request['ordinal']}: repair")
                 self.gate("log", "resumed: T003")
-                self.assertEqual(gates.task_progress(self.feature)["scope"], ["T003"])
+                self.assertEqual(gates.task_progress(self.feature)["next"], "T003")
                 self.tasks.write_text(TASKS, encoding="utf-8")
                 self.gate("set", "implement=done")
         self.gate("converge-limit", expected=1)

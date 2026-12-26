@@ -51,7 +51,7 @@ provides:
       name: "speckit.implement"
       file: "commands/speckit.implement.wrap.md"
       strategy: "wrap"
-      description: "Refuse to implement without a clean analyze loop and human approval; one phase (at most 10 tasks) per session, one pushed commit per task, and a clean pause at the session time budget"
+      description: "Refuse to implement without a clean analyze loop and human approval; one pushed commit per task, phase after phase, and a clean pause at the session time budget"
 
     - type: "command"
       name: "speckit.converge"

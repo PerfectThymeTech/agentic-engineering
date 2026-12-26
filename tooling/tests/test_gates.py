@@ -238,17 +238,13 @@ class GatesLedgerTest(unittest.TestCase):
         lines += ["", "## Phase 3: Polish", "", f"- [ ] T{3 + open_in_phase_two:03d} Update the docs", ""]
         (self.dir / "tasks.md").write_text("\n".join(lines), encoding="utf-8")
 
-    def test_progress_names_one_phase_of_at_most_ten_tasks_as_the_session_scope(self):
+    def test_progress_names_the_next_task_and_its_phase_without_a_limit(self):
         self.write_tasks()
         progress = json.loads(run("progress", "--feature-dir", str(self.dir), "--format", "json")[1])
         self.assertEqual((progress["done"], progress["total"], progress["next"], progress["phase"], progress["phase_open"]),
                          (2, 16, "T003", "Phase 2: User Story 1", 13))
-        self.assertEqual(progress["scope"], [f"T{n:03d}" for n in range(3, 13)], "a long phase is cut into ranges")
-        self.assertIn("session scope: T003–T012 (10 of 13 open task(s) in this phase)",
-                      run("progress", "--feature-dir", str(self.dir))[1])
-        # A short phase is taken whole, and never more than that phase.
-        self.write_tasks(open_in_phase_two=4)
-        self.assertEqual(gates.task_progress(self.dir)["scope"], ["T003", "T004", "T005", "T006"])
+        self.assertEqual(run("progress", "--feature-dir", str(self.dir))[1],
+                         'tasks: 2/16 done\nnext: T003 in "Phase 2: User Story 1" (13 open task(s) in this phase)\n')
         (self.dir / "tasks.md").write_text("## Phase 1\n- [X] T001 a\n", encoding="utf-8")
         self.assertIn("1/1 done; none open", run("progress", "--feature-dir", str(self.dir))[1])
         (self.dir / "tasks.md").unlink()
