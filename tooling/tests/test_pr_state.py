@@ -610,6 +610,29 @@ class RecordedNoticesTest(unittest.TestCase):
         self.assertIn("The approval question", notice)
         self.assertIn("conflicts with `main`", notice)
 
+    def test_concurrent_conflict_and_ready_posts_leave_one_up_to_date_notice(self):
+        conflict = notify.conflict_body(["alice"], "main", "a" * 40)
+        ready = notify.ready_body(["alice"])
+        scan = {"conflict": conflict}
+        gates = {"done": None, "ready": ready}
+        post = notify.post
+
+        for first, last in ((gates, scan), (scan, gates)):
+            with self.subTest(first=tuple(first)):
+                self.setUp()
+                self.comment(BOT["login"], notify.done_body(["alice"]), self.pushed)
+                snapshot = list(self.comments)
+
+                def overlap(repo, number, body, **kwargs):
+                    with patch.object(notify, "post", post):
+                        notify.publish(repo, number, snapshot, first, new=True)
+                    return post(repo, number, body, **kwargs)
+
+                with patch.object(notify, "gh", side_effect=self.gh), patch.object(notify, "post", side_effect=overlap):
+                    notify.publish("o/r", "7", snapshot, last, new=True)
+                self.assertEqual(len(self.comments), 1)
+                self.assertEqual(notify.read_notice(self.comments)[1], {"conflict": conflict, "ready": ready})
+
     def test_more_threads_edit_the_one_notice(self):
         # allegro#290 got the full list six times, with 27 to 38 threads.
         threads = [f"T{n}" for n in range(38)]

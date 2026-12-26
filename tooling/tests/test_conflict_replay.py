@@ -497,10 +497,10 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(repo.notices, [FIRST, FIRST])
                 self.assertEqual([row["id"] for row in repo.comments[11]], [1])
 
-    def test_only_an_earlier_conflict_notice_is_a_duplicate(self):
+    def test_a_newer_or_forged_conflict_notice_is_not_a_duplicate(self):
         notice = f"<!-- sdd-notify:conflict head={FIRST[1]} -->"
         forged = {**comment(notice, 1), "user": {"login": "mallory"}}
-        for other in (comment(notice, 99), comment(notice.replace("conflict", "waiting"), 1), forged):
+        for other in (comment(notice, 99), forged):
             with self.subTest(other=other):
                 repo = Repository([pull(11, ref="work")])
                 repo.bodies.append("")  # The scan's own notice gets ID 2.

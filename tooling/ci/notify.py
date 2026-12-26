@@ -435,12 +435,29 @@ def publish(repo: str, number: str, comments: list[dict], updates: dict[str, str
            input_text=body, timeout=timeout())
         stale = ids[:-1]
     try:
-        # Conflict scans of different branches can overlap and announce the same conflict. The first notice stays.
-        if posted and updates.get("conflict") and any(
-                c["id"] < posted and c["id"] not in ids and "conflict" in read_notice([c])[1]
-                for c in gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100", timeout=timeout())):
-            stale = [posted]
-            print(f"#{number}: another scan was first; removing the duplicate notice.")
+        if posted:
+            live = gh_list(f"repos/{repo}/issues/{number}/comments?per_page=100", timeout=timeout())
+            live_ids = {c.get("id") for c in live if valid_comment_id(c.get("id"))}
+            stale = [comment for comment in ids if comment in live_ids]
+            # The later publisher reconciles posts that neither writer saw in its original snapshot.
+            known = set(ids)
+            older = [c for c in live if valid_comment_id(c.get("id")) and c["id"] < posted and c["id"] not in known]
+            competing, sections = read_notice(older)
+            merged = after
+            if updates.get("conflict") and "conflict" in sections:
+                stale = [posted]
+                print(f"#{number}: another scan was first; removing the duplicate notice.")
+            elif competing and updates.get("conflict"):
+                _, latest = read_notice([c for c in older if c["id"] == competing[-1]])
+                merged = {"conflict": after["conflict"], **latest}
+                stale += competing
+            elif "conflict" in sections:
+                if "conflict" not in updates:
+                    merged = {"conflict": sections["conflict"], **after}
+                stale += competing
+            if merged != after:
+                gh("api", "--method", "PATCH", f"repos/{repo}/issues/comments/{posted}", "-F", "body=@-",
+                   input_text="\n\n".join(merged.values()), timeout=timeout())
         for comment in stale:
             gh("api", "--method", "DELETE", f"repos/{repo}/issues/comments/{comment}", timeout=timeout())
     except (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError):
