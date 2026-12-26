@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review, forward, review_and_pack, wb
+from support import ProjectCase, deliver_review, forward, refused_renames, review_and_pack, tree, wb
 
 
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
@@ -404,6 +404,25 @@ class ReviewedHandoff(ProjectCase):
     def export(self, target=None, *extra):
         return self.cli("cycle", "handoff", "--record", str(self.root), "--work", str(self.work.root),
                         "--draft", str(target or self.output), "--user", self.operator, *extra)
+
+    def test_handoff_and_import_stop_cleanly_when_a_folder_refuses_renames(self):
+        review_and_pack(self.work)
+        session, safe = self.tmp / "session", self.tmp / "safe"
+        safe.mkdir()
+        before = tree(self.tmp)
+        with refused_renames(session), patch.object(wb.tempfile, "gettempdir", return_value=str(safe)):
+            code, result = self.export(session / "transfer")
+            self.assertNotEqual(code, 0)
+            for text in ("nothing was handed off", "--draft", str(safe.resolve())):
+                self.assertIn(text, result["error"])
+            self.assertEqual(before, tree(self.tmp))
+            self.assertEqual(self.export()[0], 0)
+            before = tree(self.tmp)
+            code, result = self.cli("cycle", "import", "--record", str(self.root), "--draft", str(self.output),
+                                    "--work", str(session / "work"), "--user", self.operator)
+            self.assertNotEqual(code, 0)
+            self.assertIn("--work", result["error"])
+            self.assertEqual(before, tree(self.tmp))
 
     def test_one_reviewed_folder_passes_real_preflight_and_import_not_confirmation(self):
         review_and_pack(self.work)

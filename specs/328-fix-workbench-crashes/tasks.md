@@ -19,8 +19,8 @@ without evidence.
 **Independent test**: Refuse directory renames and compare every file before
 and after.
 
-- [ ] T003 [US2] Add failing tests to `tests/test_workbench.py` and `tests/test_research_saves.py` for a refused rename in `cycle start` (message, working alternative, lock, record and earlier copy unchanged, nothing left), for the message when no alternative can be named, for `cycle import` and `cycle handoff`, and for a rename that Windows blocks only briefly (FR-003, FR-004, FR-005, FR-006).
-- [ ] T004 [US2] Add the rename helper to `tools/workbench.py` and use it for working copies and handoffs, as planned in design items 2 to 4 (FR-003, FR-004, FR-005, FR-006).
+- [X] T003 [US2] Add failing tests to `tests/test_workbench.py` and `tests/test_research_saves.py` for a refused rename in `cycle start` (message, working alternative, lock, record and earlier copy unchanged, nothing left), for the message when no alternative can be named, for `cycle import` and `cycle handoff`, and for a rename that Windows blocks only briefly (FR-003, FR-004, FR-005, FR-006).
+- [X] T004 [US2] Add the rename helper to `tools/workbench.py` and use it for working copies and handoffs, as planned in design items 2 to 4 (FR-003, FR-004, FR-005, FR-006).
 
 ## Phase 3: Finish
 

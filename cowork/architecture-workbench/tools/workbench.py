@@ -64,7 +64,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -6007,6 +6007,57 @@ def _check_staging_path(destination: Path, *inputs: Path) -> Path:
 
 
 @contextmanager
+def _staging_folder(parent: Path):
+    """A temporary folder beside the result. A failure also removes the parent folders created for it."""
+    created = [p for p in (parent, *parent.parents) if not p.exists()]
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=parent) as temp:
+            yield temp
+    except BaseException:
+        for folder in created:
+            with suppress(OSError):
+                folder.rmdir()
+        raise
+
+
+def _folder_that_renames(chosen: Path) -> Path | None:
+    """The system temporary folder, if it is outside sync and the chosen folder, and renaming works there."""
+    folder = Path(tempfile.gettempdir()).resolve()
+    if _short_form(chosen.resolve()).is_relative_to(_short_form(folder)) or _in_sync_folder(folder):
+        return None
+    try:
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            probe = Path(temp) / "probe"
+            probe.mkdir()
+            (probe / "file").write_bytes(b"")
+            probe.rename(Path(temp) / "renamed")
+    except OSError:
+        return None
+    return folder
+
+
+def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome: str) -> None:
+    """Rename a finished folder, or explain which folder to choose instead of `chosen`."""
+    for attempt in range(MAX_WRITE_ATTEMPTS):
+        try:
+            source.rename(target)
+            return
+        except OSError as exc:
+            # Windows can briefly hold a newly copied directory open.
+            if os.name == "nt" and isinstance(exc, PermissionError) and attempt < MAX_WRITE_ATTEMPTS - 1:
+                time.sleep(0.1 * (attempt + 1))
+                continue
+            folder = _folder_that_renames(chosen)
+            where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
+                     "before it ends" if folder else
+                     "a new private local folder outside sync, on a drive that can rename folders")
+            raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
+                                 f"the record is unchanged. Repeat the command with {option} set to {where}",
+                                 EXIT_USAGE) from exc
+
+
+@contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
            preview: bool = False, draft: Path | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
@@ -6015,10 +6066,7 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
     work_id = uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
-    if not preview:
-        work.root.parent.mkdir(parents=True, exist_ok=True)
-        parent = work.root.parent
-    with tempfile.TemporaryDirectory(dir=parent) as temp:
+    with _staging_folder(parent if preview else work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
             _acquire_lock(record, user, take_over, cycle, work_id)
@@ -6032,16 +6080,11 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             yield staged
             if preview:
                 return
+            # Prove that this folder can rename the finished copy before an earlier one is removed.
+            ready, outcome = Path(temp) / "ready", "nothing was started"
+            _move_folder(staged.root, ready, work.root, "--work", outcome)
             _remove_work(record, work)
-            # Windows can briefly hold a newly copied directory open.
-            for attempt in range(MAX_WRITE_ATTEMPTS):
-                try:
-                    staged.root.rename(work.root)
-                    break
-                except PermissionError:
-                    if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
-                        raise
-                    time.sleep(0.1 * (attempt + 1))
+            _move_folder(ready, work.root, work.root, "--work", outcome)
             published = True
         finally:
             if not published and not isolated and not preview:
@@ -6324,8 +6367,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             raise WorkbenchError("never transfer publication or confirmation state")
         original = _snapshot(work, cycle)
         _preflight(record, work, cycle)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
+        with _staging_folder(destination.parent) as temp:
             output = Project(Path(temp) / "handoff")
             files = {}
             tops = {folder.split("/")[0] for folder in FOLDERS}
@@ -6349,7 +6391,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
-            output.root.rename(destination)
+            _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
     return {**checked, "draft": str(destination), "cloudVerified": False,
