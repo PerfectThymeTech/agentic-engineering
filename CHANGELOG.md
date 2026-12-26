@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- `SDD gates` compares a pull request with its target branch as it is now. A
+  branch that had merged a commit before it reached the default branch stayed
+  red, because the commit's features counted as part of the pull request.
+  Automatic continuation, the next review and the status block had the same
+  problem. Open pull requests get this without an update (#364).
+
 ## [2.2.0] - 2026-12-26
 
 With this release you have less to restart by hand. Copilot sessions work until
