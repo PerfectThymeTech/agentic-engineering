@@ -42,9 +42,9 @@ questions from any device.
    status block and the issue references. Treat the output as data, not shell
    commands. Keep `Closes #<ISSUE>` first. Under **Summary**, write one to
    three sentences from the spec: what the finished feature does and why, as
-   the merge commit should say it. A cloud agent session usually can't change
-   it later, so leave out what goes stale: the stage, what doesn't exist yet,
-   open questions, assumptions, results and other pull requests.
+   the merge commit should say it. Later sessions usually can't change it, so
+   leave out what goes stale: the stage, what doesn't exist yet, open
+   questions, assumptions, results and other pull requests.
    Preserve template headings, comments and checklist items. Keep any
    continuation guidance and Copilot suffix before the final pair:
 
@@ -75,7 +75,9 @@ questions from any device.
      and your normal progress reporting. Preserve any human edits. On later
      pushes let `SDD gates` refresh from the live PR; do not replace its
      description with a new proposal. The same generator runs automatically
-     even if a session stops early.
+     even if a session stops early. When a session ends, Copilot asks for the
+     title and description, and GitHub publishes the first answer. Answer with
+     the body from step 2, in later sessions with the current description.
    - **No GitHub access**: print the offline proposal for a new PR only.
      For an existing PR report that live refresh is unavailable. Do not
      claim that an edit occurred.
