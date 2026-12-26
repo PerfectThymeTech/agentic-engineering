@@ -211,8 +211,12 @@ you, the reply must say who decided it, for example "Decided by @octocat";
 otherwise triage may refuse it.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
-to change. Push the change to the same branch, then reply `triage: apply` in
-the thread. To start another round yourself, add `sdd:re-triage`.
+to change. Push the change to the same branch. Triage closes the thread only
+if the newest CI run passed on exactly that commit, and the checks on a pull
+request test a merge commit instead. So wait until those have finished, start
+CI on the branch (`gh workflow run ci.yml --ref <branch>`), and when it passes,
+reply `triage: apply` with the job link in the thread. To start another round
+yourself, add `sdd:re-triage`.
 
 You can also fix findings yourself, or ask with `@copilot`.
 
@@ -291,6 +295,7 @@ the pull request with it, and the agent reopens what a change affects:
 | `plan.md`, or a rule that applies to the whole task list | Tasks, analyze, and approval |
 | Removing or rewording a task | Analyze and approval |
 | Ticking a task, or adding one within the approved scope | Nothing |
+| Only where code lives or what it is called, with the reason in `gates.md` and `plan.md` left as it is ([limits](../REVIEW.md#sdd-pull-requests)) | Nothing |
 
 Implementation and convergence reopen too if they had started. Test results
 and other notes belong in the ledger or `research.md`, never in `tasks.md`.

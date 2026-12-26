@@ -2233,6 +2233,7 @@ case "$*" in
   "api --paginate repos/octo/repo/pulls/14/reviews?per_page=100"*) jq -c "$filter" reviews.json ;;
   "api repos/octo/repo/pulls/14/reviews/5/comments"*) jq -r "$filter" inline.json ;;
   "api graphql --paginate "*) jq -r "$filter" threads.json ;;
+  "api --paginate repos/octo/repo/pulls/14/comments?per_page=100"*) jq -r "$filter" comments.json ;;
   "api --method POST repos/octo/repo/pulls/14/comments --input -"*) jq -c . >> posted.json ;;
   "pr view 14 --repo octo/repo --json "*) jq -r "$filter" pull.json ;;
   "workflow run sdd-review-triage.lock.yml "*) ;;
@@ -2240,10 +2241,13 @@ case "$*" in
 esac
 '''
         pull = {"headRefOid": "a" * 40, "files": [{"path": "code/a file.py"}, {"path": "b.py"}]}
-        nodes = [{"isResolved": resolved, "comments": {"nodes": [{"databaseId": n}]}} for n, resolved in threads]
+        nodes = [{"isResolved": resolved, "comments": {"nodes": [{"databaseId": root}]}}
+                 for root, *_, resolved in threads]
+        comments = [{"id": root} for root, *_ in threads]
+        comments += [{"id": n, "in_reply_to_id": root} for root, *replies, _ in threads for n in replies]
         found = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}}
         with tempfile.TemporaryDirectory() as tmp:
-            files = {"gh": fake, "threads.json": json.dumps(found), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
+            files = {"gh": fake, "threads.json": json.dumps(found), "comments.json": json.dumps(comments), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
                      "pull.json": json.dumps(pull), "posted.json": "", "gh.log": "",
                      **{f"step{i}.sh": script for i, script in enumerate(scripts)}}
             for name, text in files.items():
@@ -2314,6 +2318,8 @@ esac
             ("all open", both, [(901, False), (902, False)], None),
             ("one resolved", both, [(901, False), (902, True)], (False, True)),
             ("one linked", one, [(901, False), (902, False)], (True, False)),
+            ("later replies linked", both, [(900, 901, False), (800, 801, 902, False)], None),
+            ("later reply in a resolved thread", one, [(900, 901, False), (800, 902, True)], (True, True)),
             ("bare ID", (second, "No deadline, unlike r901"), [(901, False)], (True, True)),
             ("longer ID", (second, f"[No deadline]({self.URL}#discussion_r9010)"), [(901, False)], (True, True)),
             ("unrelated open thread", ("", ""), [(901, False)], (True, True)),
@@ -2427,6 +2433,14 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertEqual(checks[0]["attempt"], 2)
         self.assertNotIn("Syncing repository", json.dumps(evidence))
         self.assertEqual(self.snapshot([self.escalated("A")], evidence=evidence)["evidence"], evidence)
+        # The checkout of a run started on a branch (PerfectThymeTech/allegro run 50018217715).
+        runs["ci.yml"] = [dict(run, event="workflow_dispatch")]
+        for ref, sha, expected in (("branch", head, ("head", head)), ("branch", merge, ("unknown", "")),
+                                   ("other/branch", head, ("unknown", ""))):
+            with self.subTest(ref=ref, sha=sha):
+                logs[10] = checkout(f"-B {ref} refs/remotes/origin/{ref}", sha)
+                row = self.evidence(runs, jobs, logs)["checks"][0]
+                self.assertEqual((row["result"], row["checkout"], row["tested"]), ("success", *expected))
         jobs["71/attempts/2"].append(dict(harness, id=13))
         ambiguous = self.evidence(runs, jobs, {})["checks"]
         self.assertEqual(ambiguous[0]["result"], "unavailable")

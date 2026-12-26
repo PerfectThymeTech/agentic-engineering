@@ -480,7 +480,8 @@ jobs:
                       ref = line.split()[-1]
                   if synced and line == "[command]/usr/bin/git log -1 --format=%H":
                       sha = lines[i + 1].strip()
-                      if ref == head == sha:
+                      # A run started on the branch checks out the branch, not a SHA.
+                      if sha == head and ref in (head, f"refs/remotes/origin/{branch['ref']}"):
                           return "head", sha
                       if ref == f"refs/remotes/pull/{pr}/merge" and re.fullmatch("[0-9a-f]{40}", sha):
                           return "merge", sha
