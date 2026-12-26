@@ -7,12 +7,12 @@ clarify_rounds: 0
 plan: done
 tasks: done
 analyze: passed
-analyze_passes: 2
+analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: done
-converge: converged
+implement: in-progress
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 1
@@ -52,3 +52,8 @@ on the human's behalf.
 - 2026-12-26 — T005: full Workbench suite 397 tests passed on Windows; skill lint, schema self-check and package check (both layouts) passed; route and question add ran as real commands on a synthetic record
 - 2026-12-26 — converged on pass 1: FR-001 to FR-006 and SC-001 to SC-003 are covered by code and tests; no gap. No live Cowork session was used
 - 2026-12-26 — review round 1: 0 applied, 0 rejected, 2 escalated
+- 2026-12-26 — review round 1 showed that the earlier working copy is lost if only the final rename is refused. Spec FR-003 and SC-002, the edge cases and plan item 3 revised; clarify and every later gate reopened
+- 2026-12-26 — clarify scan after the revision: no open question; the exception in FR-003 is the wording decided below
+- 2026-12-26 — analyze pass 1 findings, answered on 2026-12-26 after the original approval and not before it: both tests added to T003 (import refusal, brief Windows block) confirmed by the coordinating agent under @marvinbuss's standing instruction to apply recommended options; not his personal answer
+- 2026-12-26 — analyze pass 3 on the revised spec, plan and tasks: one wording gap (the killed-command case only holds until the new copy is in place), fixed as recommended under the same standing instruction; pass 4 found none. FR-003 maps to T003, T004, T006 and T007
+- 2026-12-26 — revised design approved (plan item 3, T006, T007, the FR-003 exception) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 that it may approve plans when it has a clear recommendation; not his personal answer. approved_by names the person who gave that instruction. Scope: no further states or recovery commands

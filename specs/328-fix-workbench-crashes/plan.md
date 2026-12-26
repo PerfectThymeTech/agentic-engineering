@@ -30,7 +30,7 @@ CI has no Workbench runner, so the suite runs locally.
 | --- | --- |
 | I. Specification before code | Pass: [spec.md](spec.md) covers the changed behavior |
 | II. Humans own decisions | Pass: implementation waits for approval |
-| III. Test-first | Pass: T001 and T003 add failing tests first |
+| III. Test-first | Pass: T001, T003 and T006 add failing tests first |
 | IV. One issue, one branch | Pass: base is `feature/cowork-architecture-workbench` |
 | V. Separation of duties | Pass: separate reviewers check the pull request |
 | VI. Secure by default | Pass: evidence checks are unchanged; synthetic test data |
@@ -46,11 +46,14 @@ CI has no Workbench runner, so the suite runs locally.
    existing Windows retries, and turns the final `OSError` into a
    `WorkbenchError`. `_stage` (start, import, stage) and `prepare_handoff` use
    it.
-3. **Keep the earlier copy.** `_stage` first renames the finished copy inside
-   its own temporary folder, which sits next to the target. A folder that
-   refuses renames fails there, before the earlier working copy is removed.
-   The existing cleanup then restores the lock and deletes the temporary
-   folder.
+3. **Keep the earlier copy.** `_stage` renames an earlier working copy to
+   `previous-<id>` next to it and deletes it only after the finished copy is in
+   place. If a rename is refused, the earlier copy gets its name back, and the
+   existing cleanup restores the lock and deletes the temporary folder.
+   - If the earlier copy can't get its name back either, it stays complete
+     under the new name and the message says where.
+   - If the earlier copy can't be deleted at the end, the new cycle still
+     counts as started. A note on stderr names the folder to delete.
 4. **Name a folder that works.** On failure only, the helper creates and
    renames a small folder in the system temporary location. It names that
    location if this works, it isn't in a synced folder and the refused target
@@ -70,6 +73,8 @@ Version 2.0.0 is still an unreleased candidate and stays.
 | Copy the files when the rename is refused | An interrupted copy leaves a half-written working copy, so it would need its own recovery |
 | Always work in the temporary location | Silently ignores the folder the operator chose |
 | Test the folder with an empty directory before starting | A folder with files can behave differently, and the real rename still needs handling |
+| Rename the finished copy once inside the temporary folder first, then delete the earlier copy | The second rename can still be refused after the deletion, which loses the earlier copy |
+| Keep the earlier copy inside the temporary folder | The cleanup would delete it if it can't get its name back |
 | Default missing evidence to "none" in `_project` | Hides the gap: evidence that the operator supplied would be ignored |
 
 ## Project Structure
@@ -83,5 +88,7 @@ cowork/architecture-workbench/
   CHANGELOG.md
 ```
 
-No data model or contract file is needed: no stored data or command output
-format changes, apart from the new error text described above.
+Supporting design: [research.md](research.md) holds the evidence,
+[data-model.md](data-model.md) the states of a working copy, and
+[contracts/cli.md](contracts/cli.md) what changes on the command line. No
+stored data format changes.

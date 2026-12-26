@@ -13,4 +13,5 @@ By hand, with a synthetic record:
 
 1. `python cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-call --to <dir> --stage seeded`
 2. `python cowork/architecture-workbench/tools/workbench.py route --root <record>` prints a route plan.
-3. `question add --root <record> --file question.json` saves the question.
+3. `python cowork/architecture-workbench/tools/workbench.py question add --root <record> --file question.json`
+   saves the question.

@@ -72,6 +72,8 @@ compare the record, its lock and the target folder with their earlier state.
 - The suggested location is itself in a synced folder: it isn't suggested.
 - A rename that is only briefly blocked still succeeds after the existing
   retries.
+- The command is killed before the new working copy is in place: an earlier
+  copy is still complete, in its place or under another name next to it.
 - Someone passes evidence to a command that doesn't need it: it still works.
 
 ## Requirements *(mandatory)*
@@ -85,7 +87,9 @@ compare the record, its lock and the target folder with their earlier state.
 - **FR-003**: When the working folder refuses the final rename, starting,
   importing or staging a cycle MUST stop with a clear message. The record, its
   lock and any earlier working copy MUST stay as they were, and no partial
-  working copy may remain.
+  working copy may remain. One exception: if the folder also refuses to give
+  the earlier working copy its name back, that copy MUST stay complete under
+  another name next to it, and the message MUST name that folder.
 - **FR-004**: When the output folder refuses the final rename, preparing a
   handoff MUST stop with a clear message and leave no output folder.
 - **FR-005**: That message MUST say that the folder can't be renamed, that
@@ -102,7 +106,8 @@ compare the record, its lock and the target folder with their earlier state.
 - **SC-001**: Both commands succeed in every tested case with and without
   evidence, run as a person would type them.
 - **SC-002**: In every tested refusal, the record and earlier files are
-  byte-for-byte unchanged and nothing new is left behind.
+  byte-for-byte unchanged and nothing new is left behind. In the one exception
+  in FR-003, the earlier copy is byte-for-byte unchanged under its new name.
 - **SC-003**: An operator can continue after a refusal by following the
   message once.
 
