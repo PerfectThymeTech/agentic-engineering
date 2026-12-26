@@ -61,6 +61,8 @@ requests get the fixes.
 - A repeat spec review no longer opens a second thread for a finding that links
   a later comment of an open thread, and doesn't report a finding again that a
   maintainer rejected while the code is unchanged (#325).
+- Review triage always accepts a decision that an agent posts for a named
+  person from an account with write access (#321).
 
 ## [2.0.0] - 2026-12-25
 
