@@ -1,7 +1,7 @@
 ---
 feature: 328-fix-workbench-crashes
 issue: 328
-awaiting: agent
+awaiting: none
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -11,9 +11,9 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
-converge_passes: 0
+implement: done
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-26
