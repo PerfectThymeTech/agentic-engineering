@@ -2933,7 +2933,7 @@ class TriageWorkflowTest(unittest.TestCase):
 
                 publish(guards, live())
                 for changes in ({"lastEditedAt": "2026-12-08T01:30:00Z"}, {"body": "Bug. Also rename it."}):
-                    with self.assertRaisesRegex(ValueError, "review thread changed"):
+                    with self.assertRaisesRegex(ValueError, "finding was edited"):
                         publish(guards, live(**changes))
 
     def test_publication_accepts_only_the_outcomes_the_snapshot_asked_for(self):
@@ -3021,7 +3021,7 @@ class TriageWorkflowTest(unittest.TestCase):
 
             publish(items)
             for outputs, reason in (
-                    (items[1:], "E11 needs one reply"),
+                    (items[1:], r"required reply to \[E11\]"),
                     ([reply(11, "Not applied: not needed.\n" + d.linked(11, 14)), *items[1:]],
                      "E11 must carry the supplied link line"),
                     ([*items, reply(21, "Not applied: nobody decided.")],
@@ -3262,7 +3262,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
 
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
-               lock="success"):
+               lock="success", annotations="fail"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3274,7 +3274,12 @@ class TriageWorkflowTest(unittest.TestCase):
         fake = r'''#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
-  "pr edit"*|"run rerun"*|"workflow run"*) ;;
+  "pr edit"*|"pr comment"*|"run rerun"*|"workflow run"*) ;;
+  "api repos/octo/repo/actions/runs/7/attempts/1/jobs?per_page=100 "*)
+    echo '{"jobs":[{"id":899,"name":"agent"},{"id":900,"name":"safe_outputs"}]}' | jq -r "$4" ;;
+  "api repos/octo/repo/check-runs/900/annotations "*)
+    [ "$ANNOTATIONS" = fail ] && { echo '{"message":"Not Found"}'; exit 1; }
+    printf '%s' "$ANNOTATIONS" | jq -r "$4" ;;
   "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
     echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
   "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid")
@@ -3303,6 +3308,7 @@ esac
                        GH_LOG=str(log), OLD_HEAD=old, CURRENT_HEAD=current_head or old, PR="14",
                        FAILED_RUN="1" if failed_run else "0",
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
+                       GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", ANNOTATIONS=annotations,
                        LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
                        DEFAULT_BRANCH="main", EVENT_ACTOR="owner", AW_CONTEXT="")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
@@ -3315,6 +3321,20 @@ esac
             with self.subTest(**results):
                 calls = self.finish(current_head=None, **results)
                 self.assertEqual(sum(c.startswith("pr comment 14") for c in calls), comments)
+
+    def test_finish_comment_names_what_stopped_the_round(self):
+        other = {"title": None, "message": "Process completed with exit code 1."}
+        cause = "The triage agent reported the round as incomplete: `$(touch pwned) \"x\" ; ${PR}`. Settle that."
+        for annotations, expected in (
+                ([other, {"title": "Review triage stopped", "message": cause}],
+                 f"Review triage stopped this round before it published anything ([run](u)). {cause}"),
+                ([other], "Review triage couldn't finish this round ([run](u)). Check the failed step"),
+                (None, "Review triage couldn't finish this round ([run](u)). Check the failed step")):
+            with self.subTest(expected):
+                calls = self.finish(current_head=None, safe_outputs="failure",
+                                    annotations=json.dumps(annotations) if annotations else "fail")
+                comment, = (c for c in calls if c.startswith("pr comment 14"))
+                self.assertIn(f"--body {expected}", comment)
 
     def test_finish_reruns_failed_gates_but_stops_when_the_head_moves(self):
         # A failed publication still releases the lock once and doesn't ask for another round.

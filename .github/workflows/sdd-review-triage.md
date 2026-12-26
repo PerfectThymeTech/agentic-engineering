@@ -1074,7 +1074,23 @@ jobs:
           # and gh-aw rejected the push and the replies that depend on it.
           # After a failed lock job the agent never ran. No issue reports either.
           if [ "${LOCK_RESULT}" = "failure" ] || [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
-            gh pr comment "${PR}" --repo "${repo}" --body "Review triage couldn't finish this round ([run](${RUN_URL})). Check the failed step and which replies were published. If review history was incomplete, verify access and refresh the check on a stable PR head." \
+            comment="Review triage couldn't finish this round ([run](${RUN_URL})). Check the failed step and which replies were published. If review history was incomplete, verify access and refresh the check on a stable PR head."
+            # When the check before publication names the cause (RoundStopped in
+            # tooling/ci/triage_decisions.py), its error annotation replaces that
+            # advice. It can quote the agent, so it's only ever expanded as data.
+            stopped=""
+            if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
+              job="$(gh api "repos/${repo}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "safe_outputs") | .id')" || job=""
+              if [ -n "${job}" ]; then
+                stopped="$(gh api "repos/${repo}/check-runs/${job}/annotations" \
+                  --jq 'map(select(.title == "Review triage stopped"))[0].message // empty')" || stopped=""
+              fi
+            fi
+            if [ -n "${stopped}" ]; then
+              comment="Review triage stopped this round before it published anything ([run](${RUN_URL})). ${stopped}"
+            fi
+            gh pr comment "${PR}" --repo "${repo}" --body "${comment}" \
               || echo "::warning::Couldn't comment about the failed round."
           fi
           info="$(gh pr view "${PR}" --repo "${repo}" --json state,headRefName,headRefOid,labels)"

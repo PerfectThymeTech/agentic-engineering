@@ -304,7 +304,7 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
 
         state = states.get(key)
         if state == "handoff":
-            action = "blocked fix · reply `triage: apply` after the fix lands"
+            action = "triage couldn't carry out the decision · its last reply in the thread says what it needs"
             needs_help = True
         elif state:
             action = f"{state} · **No reply needed**"
@@ -315,7 +315,7 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
             needs_help = True
         lines.append(f"  - {target} · {login} · {action}")
     if needs_help:
-        lines += ["", "  For undecided threads or a different decision on a blocked fix, reply in each thread with "
+        lines += ["", "  To decide, or to change a decision, reply in each thread with "
                   "`triage: apply`, `triage: reject <reason>` or `triage: <instructions>`. "
                   "Ask `triage: explain <question>` for detail without deciding"]
     return "\n".join(lines)

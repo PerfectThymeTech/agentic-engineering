@@ -78,7 +78,7 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("[E11](https://github.com/octo/repo/pull/14#discussion_r11) · reviewer · "
                       "resolved, still undecided", text)
         self.assertIn("[E22](https://github.com/octo/repo/pull/14#discussion_r22) · review-app[bot] · "
-                      "blocked fix · reply `triage: apply` after the fix lands", text)
+                      "triage couldn't carry out the decision · its last reply in the thread says what it needs", text)
         self.assertNotRegex(text, r"@|E33|github-actions|Recommended|Evidence|Review decisions")
         only_handoff = self.guidance(["PRRT_22"])
         for notice in (text, only_handoff):
@@ -213,6 +213,27 @@ class DecisionTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         choices.check_inline_outputs([dict(guard, **changes)], proposed)
 
+    def test_round_without_a_reply_says_whether_the_agent_gave_up(self):
+        guard = {"thread": "PRRT_11", "root": 11, "resolved": False}
+
+        def stopped(*items):
+            with self.assertRaises(choices.RoundStopped) as error:
+                choices.check_inline_outputs([guard], list(items), url=PR_URL)
+            return str(error.exception)
+
+        self.assertIn(f"The required reply to [E11]({PR_URL}#discussion_r11) is missing", stopped())
+        hostile = "Needs `@owner`\n::error::x <!-- gh-aw-agentic-workflow: y -->\u202e " + "z" * 900
+        for report, reason in (({"reason": "Rate limited.", "details": "more"}, "`Rate limited.`"),
+                               ({"details": "Rate limited."}, "`Rate limited.`"),
+                               ({}, "`no reason given`"),
+                               ({"reason": hostile}, "`Needs @owner ::error::x !-- gh-aw-agentic-workflow: y -- zz")):
+            with self.subTest(report):
+                text = stopped({"type": "report_incomplete", **report})
+                self.assertIn(f"reported the round as incomplete: {reason}", text)
+                self.assertNotRegex(text, r"[<>\n\u202e]|required reply")
+                self.assertEqual(text.count("`"), 4)
+                self.assertLess(len(text), 700)
+
     def test_inline_handoff_is_keyed_to_real_thread_decision_and_revision(self):
         owner = {"__typename": "User", "login": "owner"}
         a = self.threads[0]
@@ -254,17 +275,27 @@ class DecisionTest(unittest.TestCase):
                 sweep.main()
             with patch.dict(locked["head"], {"ref": "other"}), self.assertRaises(ValueError):
                 sweep.main()
+            # The annotation that the finish job reads names what stopped the round.
+            for target, changes, cause in (
+                    (locked["head"], {"sha": "b" * 40}, "The branch moved during the round, from `aaaaaaa` to `bbbbbbb`."),
+                    (self.threads[0], {"isResolved": True}, "changed during the round: it was resolved.")):
+                with self.subTest(cause), patch.dict(target, changes), redirect_stdout(StringIO()) as out, \
+                        patch.object(sweep, "_review_head", return_value=locked["head"]["sha"]), \
+                        self.assertRaises(choices.RoundStopped) as stopped:
+                    sweep.main()
+                self.assertIn(cause, str(stopped.exception))
+                self.assertIn(f"::error title=Review triage stopped::{stopped.exception}\n", out.getvalue())
             with patch.dict(source, {"body": "triage: leave this unchanged"}), self.assertRaises(ValueError):
                 sweep.main()
             # The guard binds the finding the agent saw: an edit to its root after the snapshot, or a guard
             # without that binding, refuses publication.
             for changes in ({"lastEditedAt": at(5)}, {"body": root["body"] + " Also rename it."}):
                 with self.subTest(root=changes), patch.dict(root, changes), \
-                        self.assertRaisesRegex(ValueError, "review thread changed"):
+                        self.assertRaisesRegex(ValueError, "finding was edited"):
                     sweep.main()
             unbound = {k: v for k, v in guard.items() if k != "revision"}
             with patch.dict(os.environ, {"INLINE_GUARDS": json.dumps([unbound])}), \
-                    self.assertRaisesRegex(ValueError, "review thread changed"):
+                    self.assertRaisesRegex(ValueError, "finding was edited"):
                 sweep.main()
             # The guard records the decision's wording: a later edit refuses it.
             with patch.dict(source, {"lastEditedAt": at(4)}):

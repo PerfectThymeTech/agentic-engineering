@@ -34,6 +34,11 @@ and how to upgrade a repository created from the template.
   (#310).
 - Review triage no longer opens an issue when a command is denied. It still
   comments on the pull request (#313).
+- When a review triage round stops before it publishes anything, its pull
+  request comment now names the cause and the next step: the agent reported the
+  round as incomplete, the branch moved, a review thread changed, or a required
+  reply is missing. The notice about a decision that triage couldn't carry out
+  no longer claims that a fix is missing (#318).
 
 ## [2.0.0] - 2026-12-25
 
