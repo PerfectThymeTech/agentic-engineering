@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 0
+review_rounds: 1
 updated: 2026-12-26
 ---
 
@@ -51,3 +51,4 @@ on the human's behalf.
 - 2026-12-26 — T003/T004: before the fix every refusal test failed with the raw rename error; all pass after it on Windows, and on Linux with the Windows-only retry test skipped
 - 2026-12-26 — T005: full Workbench suite 397 tests passed on Windows; skill lint, schema self-check and package check (both layouts) passed; route and question add ran as real commands on a synthetic record
 - 2026-12-26 — converged on pass 1: FR-001 to FR-006 and SC-001 to SC-003 are covered by code and tests; no gap. No live Cowork session was used
+- 2026-12-26 — review round 1: 0 applied, 0 rejected, 2 escalated
