@@ -34,6 +34,8 @@ and how to upgrade a repository created from the template.
   (#310).
 - Review triage no longer opens an issue when a command is denied. It still
   comments on the pull request (#313).
+- `/speckit-clarify` and `/speckit-analyze` no longer reject or garble curly
+  quotes, accents and other non-ASCII text on Windows (#316).
 
 ## [2.0.0] - 2026-12-25
 

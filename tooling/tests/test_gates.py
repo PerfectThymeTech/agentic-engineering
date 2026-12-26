@@ -147,6 +147,7 @@ def run(*argv):
 class GatesLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.enterContext(chdir(self.tmp.name))
         subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
         gate_script = copy_gate_extension(Path(self.tmp.name), ROOT / "tooling/speckit/extensions/agentic")
@@ -164,9 +165,6 @@ class GatesLedgerTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         run("init", "--feature-dir", str(self.dir))
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def phase(self):
         return json.loads(run("phase", "--feature-dir", str(self.dir))[1])
@@ -1038,15 +1036,13 @@ class GateScriptsSourceTest(unittest.TestCase):
 class AssessLedgerTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
         self.enterContext(chdir(self.tmp.name))
         subprocess.run(["git", "init", "-q"], check=True, capture_output=True)
         gate_script = copy_gate_extension(Path(self.tmp.name), ROOT / "tooling/speckit/extensions/agentic")
         self.enterContext(patch.object(gates, "__file__", str(gate_script)))
         self.dir = Path(self.tmp.name) / ".specify" / "assessments" / "042-offline-sync"
         run("init", "--feature-dir", str(self.dir), "--kind", "assess")
-
-    def tearDown(self):
-        self.tmp.cleanup()
 
     def set(self, *pairs):
         return run("set", "--feature-dir", str(self.dir), *pairs)
