@@ -679,6 +679,20 @@ class RecordedNoticesTest(unittest.TestCase):
         self.assertEqual(writes, ["POST"])
         self.assertIn("@alice: this pull request is ready for review.", notices[0])
 
+    def test_ready_and_done_notices_respect_a_recipient_answer_after_the_push(self):
+        for draft in (False, True):
+            with self.subTest(draft=draft):
+                self.setUp()
+                self.pr["draft"] = draft
+                self.comment("alice", "I'll handle the next step.", "2026-12-26T03:31:57Z")
+                with patch.object(notify, "handled_reviewers", return_value=set()), \
+                        patch.object(notify, "merge_ready", return_value=True), \
+                        patch.object(notify.subprocess, "check_output", return_value=self.pr["head"]["sha"] + "\n"), \
+                        patch.object(notify, "gh_list", side_effect=lambda path, **_: list(self.comments)):
+                    self.assertEqual(self.gates(phase="sdd:review"), ([], []))
+                    self.pushed = "2026-12-26T03:43:18Z"
+                    self.assertEqual(self.gates(phase="sdd:review")[1], ["POST"])
+
 
 class HarnessNoticeTest(NoticeTestCase):
     CHANGE = "c" * 40

@@ -674,7 +674,7 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     if kind and (people := [p for p in unique_people([requester_of(repo, args), *team]) if p.lower() not in handled]):
         text = read_notice(comments)[1].get(kind, "")
         if not text:
-            reason, draft = held_back(repo, pr), pr.get("draft")
+            reason, draft = held_back(repo, pr, people), pr.get("draft")
             comments, pr = gh_list(path), gh_json(f"repos/{repo}/pulls/{args.number}")
             if not reason and (pr.get("state") != "open" or pr.get("draft") != draft or kind == "done" and
                                pr["head"]["sha"] != subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"],
