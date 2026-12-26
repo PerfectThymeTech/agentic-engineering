@@ -468,6 +468,7 @@ class StageTest(ScopeHistory):
         self.check()
         self.check("--through", "clarify", missing="scope")
         self.assertEqual(self.evidence()["missing"], [])
+        self.spec.write_text("# Count\nCount each ID once.\n")
         self.gates("set", "clarify=passed", "plan=done")
         _, output = run("check", "--feature-dir", str(self.feature))
         self.assertEqual([line.split(".")[0] for line in output.splitlines()[1:]],
