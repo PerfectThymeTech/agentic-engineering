@@ -28,6 +28,12 @@ and how to upgrade a repository created from the template.
   [upgrade note](docs/versioning.md#210-to-the-next-release) (#346).
 - An outdated copy of the review automation is a line in a pull request's open
   notice. It no longer posts a comment of its own or notifies you (#346).
+- To reject an escalated finding, resolve its thread first and then reply
+  `triage: reject <reason>`. No triage round is needed then. After a round, only
+  the newest `SDD gates` run of each event is rerun, because the merge box
+  ignores older ones, and a passed review run reruns a red `pull_request` run
+  itself. If you have your own `copilot-instructions.md`, take over its new
+  sentence on escalated threads (#343).
 
 ### Fixed
 
