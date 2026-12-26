@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- `SDD conflicts` scans no longer wait behind the scans of every other branch,
+  which could take up to 50 minutes. Each branch has its own queue, where a
+  newer push replaces the waiting scan. Open pull requests get this once they
+  merge the default branch (#332).
+
 ## [2.0.1] - 2026-12-26
 
 This patch release needs no action beyond the usual upgrade steps. The
