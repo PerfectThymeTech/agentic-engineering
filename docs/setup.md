@@ -229,18 +229,20 @@ gh variable set SDD_AUTO_CONTINUE --body on
 
 ## Daily AI credit budget
 
-Each agentic workflow may use 5,000 AI credits (AIC) in a rolling 24 hours.
-Above that, gh-aw doesn't start its agent and opens an issue that ends in
-*exceeded daily AI credits budget*. The workflow runs again once enough of the
-usage is more than 24 hours old, but events it stopped aren't repeated: add
-the label again or rerun the workflow.
+Each agentic workflow may use a limited number of AI credits (AIC) in a rolling
+24 hours. Above that, gh-aw doesn't start its agent and opens an issue that ends
+in *exceeded daily AI credits budget*. For review triage, a comment on the pull
+request says so too. The workflow runs again once enough of the usage is more
+than 24 hours old, but events it stopped aren't repeated: add the label again or
+rerun the workflow.
 
-On a busy day, review triage can reach the default. This template's own
-repository uses 15,000. Change the limit for all agentic workflows with a
-repository or organization variable:
+gh-aw's own limit is 5,000, which review triage can reach on a busy day. If you
+haven't set one, `setup-repo.sh` sets 15,000, which **allows up to three times
+as much AI use** for each agentic workflow. It never changes an existing value.
+Choose your own limit with a repository or organization variable:
 
 ```bash
-gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 15000
+gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 5000
 ```
 
 ## Notifications
