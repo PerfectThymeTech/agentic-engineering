@@ -811,9 +811,11 @@ def copilot_review_run(run: dict) -> bool:
 
 
 def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False) -> None:
-    """Refresh stale gates once, using the run-selection policy of triage's finish job. With `since` (from
-    gates_refresh_point), only rerun a run whose latest attempt started before it: a rerun moves
-    `run_started_at`, so each run is repeated at most once per change, and the next sweep takes the next one.
+    """Refresh stale gates once, using the run-selection policy of triage's finish job: the merge box counts only
+    the newest run of each event, also after a rerun of an older one. With `since` (from gates_refresh_point), only
+    rerun a run whose latest attempt started before it: a rerun moves `run_started_at`, so each run is repeated at
+    most once per change. When a rerun review run passes, SDD gates reruns a red `pull_request` run itself, so the
+    review run goes first.
     While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
     The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
@@ -829,22 +831,16 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
 
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
     def candidate(run: dict) -> bool:
-        # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide a stale pass.
-        return (run.get("event") in ("pull_request", "pull_request_review")
-                and run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
-                and (not run.get("pull_requests")
-                     or any(link.get("number") == number for link in run["pull_requests"]))
-                and not (outstanding and copilot_review_run(run)))
+        return (run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
+                and (not since or (run.get("run_started_at") or since) < since))
 
-    def stale(run: dict) -> bool:
-        return not since or (run.get("run_started_at") or since) < since
-
-    rerun = None
-    for run in sorted(filter(candidate, runs), key=lambda run: run.get("created_at", ""), reverse=outstanding):
-        if not outstanding and not stale(run):
-            continue
-        rerun = run if stale(run) else None
-        break
+    # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide another run.
+    # Two runs can start in the same second, so the ID decides then.
+    newest = {"" if outstanding else run["event"]: run
+              for run in sorted(runs, key=lambda run: (run.get("created_at", ""), run.get("id", 0)))
+              if run.get("event") in ("pull_request", "pull_request_review") and not copilot_review_run(run)
+              and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))}
+    rerun = max(filter(candidate, newest.values()), key=lambda run: run["event"], default=None)
     if since and not rerun:
         return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
@@ -854,7 +850,7 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
         return
     if since:
         latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
-        if latest.get("status") != "completed" or not candidate(latest) or not stale(latest):
+        if latest.get("status") != "completed" or not candidate(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
             return
     if rerun:

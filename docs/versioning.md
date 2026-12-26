@@ -125,7 +125,8 @@ after the merge.
    need no change.
 2. **Findings that Copilot closed as "won't fix".** If nobody answered a valid
    one, `SDD gates` now fails until a person decides, also on pull requests that
-   passed before. Reply in the thread with `triage: apply` or
+   passed before. To get it fixed, reply `triage: apply` in the thread. To leave
+   it as it is, unresolve the thread and resolve it yourself, then reply
    `triage: reject <reason>`.
 3. **Daily AI limit, only if you have none.** Run `setup-repo.sh` to raise it
    from gh-aw's 5,000 credits to 15,000. This
@@ -146,6 +147,8 @@ run. After the upgrade, this can start several at once.
   itself. In your *Interaction* row, accept a `Visual decision:` or
   `Diagram decision:` line that the approval confirmed, not only a person's own
   answer. Otherwise the spec-conformance review reports each one.
+- **`copilot-instructions.md`.** Take over the new sentence on escalated threads
+  under *Human gates*. It's outside the `sdd-agents` block.
 - **Review automation.** Take `sdd-gates.yml`, `sdd-triage-sweep.yml`,
   `sdd-continuation-wait.yml`, `sdd-review-triage.md`, `sdd-spec-review.md` and
   `tooling/ci/` together. The sweep now requests the reviews that the other two

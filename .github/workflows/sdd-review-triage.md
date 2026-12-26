@@ -1080,7 +1080,7 @@ jobs:
           # and in public repositories GitHub may hold those runs for approval
           # (github-actions[bot] counts as an outside contributor), while the
           # merge box counts only them. Approve them only when the head is the
-          # commit this round pushed. The poll also lets a push's runs appear
+          # commit this round pushed. One pass also lets a push's runs appear
           # before SDD gates is rerun or dispatched below.
           approved_gates=""
           if [ -n "${PUSHED_SHA}" ] && [ "${PUSHED_SHA}" = "${head_sha}" ]; then
@@ -1101,6 +1101,7 @@ jobs:
               done < <(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&event=pull_request&status=action_required" \
                 --jq ".workflow_runs[] | select(.head_repository.full_name == \"${repo}\") | \"\(.id) \(.name)\"")
               sleep 10
+              if [ "${AGENT_TOKEN_SET}" = "true" ]; then break; fi
             done
             if [ -n "${refused}" ]; then
               echo "::warning::GitHub refused to approve the held runs${refused} with GITHUB_TOKEN; the last step asks a person."
@@ -1129,17 +1130,18 @@ jobs:
           # SDD gates recomputes review threads, the lock, and sdd:needs-input.
           # Skip it when its pull request run was just approved: both share a
           # cancel-in-progress group, so a dispatch would cancel the merge box's run.
-          # The merge box counts only the runs from the pull request's own
-          # events, not dispatched ones. So rerun those on the head that failed
-          # or were cancelled (for example, before this round resolved the last
-          # thread), one at a time, and dispatch only when none needed it.
+          # The merge box counts only the newest run of each of the pull
+          # request's own events, not older or dispatched ones. So rerun those
+          # that failed or were cancelled (for example, before this round
+          # resolved the last thread), one at a time, and dispatch only when
+          # none needed it. Runs of Copilot's own reviews have no job.
           if [ -z "${approved_gates}" ]; then
             # One bounded loop that re-reads the head's runs each pass: wait
             # while a run from the pull request's events is queued or running
-            # (a rerun would cancel it), otherwise rerun the oldest failed or
-            # cancelled one not tried yet. Each run is rerun at most once, so
-            # a run that fails for a real reason (an open escalation) stays failed.
-            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or .event == "pull_request_review"))'
+            # (a rerun would cancel it), otherwise rerun one not tried yet. Each
+            # run is rerun at most once, so a run that fails for a real reason
+            # (an open escalation) stays failed.
+            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))'
             reran=""
             idle=""
             tried=" "
@@ -1153,8 +1155,9 @@ jobs:
                 sleep 10
                 continue
               fi
-              id="$(jq -r --arg tried "${tried}" "[${gates} | select(.conclusion == \"failure\" or .conclusion == \"cancelled\")
-                | select((\" \" + (.id | tostring) + \" \") as \$i | \$tried | contains(\$i) | not)] | sort_by(.created_at) | .[0].id // empty" <<<"${runs}")"
+              id="$(jq -r --arg tried "${tried}" "[${gates}] | group_by(.event) | map(max_by(.id)
+                | select(.conclusion == \"failure\" or .conclusion == \"cancelled\") | .id | tostring
+                | select((\" \" + . + \" \") as \$i | \$tried | contains(\$i) | not)) | .[0] // empty" <<<"${runs}")"
               if [ -z "${id}" ]; then
                 idle=1
                 break

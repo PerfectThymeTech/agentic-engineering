@@ -31,6 +31,10 @@ for customized workflows.
   `sdd:spec-changes-requested` and starts the reviews that are missing, no matter
   who fixed the findings. After two automatic reviews of a kind, a 🔔 asks you
   whether you want another. You can still request one at any time (#340).
+- Rejecting an escalated finding is quicker. Resolve its thread first, then reply
+  `triage: reject <reason>`, and it's done without a triage round. If an earlier
+  `SDD gates` run is still red, a passed one now reruns it for you, and triage
+  reruns only the runs that the merge box counts (#343).
 - You answer fewer questions. Clarify picks a layout or diagram itself when it has
   a clear recommendation and names it, and your approval confirms it. A branch
   with outdated review automation is now a line in an open notice, not a comment

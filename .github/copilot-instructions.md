@@ -50,7 +50,8 @@ non-negotiable.
 - Review threads are handled by the SDD review triage
   (`.github/agents/review-triager.agent.md`): it applies, rejects, or
   escalates each one. Never resolve an escalated thread without a person's
-  `triage:` decision in that thread.
+  decision. To post one for them, first resolve the threads they rejected,
+  then send all `triage:` replies in one review.
 
 ## Working in parallel
 
