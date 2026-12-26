@@ -605,11 +605,14 @@ class NextReviewTest(LivePullRequest):
         self.assertEqual(self.steps(), (["spec"], ""), "Copilot's own request is pending")
         self.assertEqual(self.next(), [code_review.SPEC_WORKFLOW])
         self.assertEqual(self.steps(), ([], ""))
+
+    def test_a_completed_first_spec_run_without_a_review_notifies_instead_of_retrying(self):
+        self.hub.ready()
         for title in ("SDD spec-conformance review: PR #7", "SDD spec-conformance review"):
             with self.subTest(title=title):
                 self.runs.clear()
                 self.started(title=title)
-                self.assertEqual(self.steps(), ([], ""), "becoming ready already started it")
+                self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED))
 
     def test_nothing_starts_while_copilot_or_triage_works_or_for_a_draft(self):
         self.ready_and_reviewed()
@@ -641,7 +644,8 @@ class NextReviewTest(LivePullRequest):
         self.assertEqual(self.steps()[0], ["copilot"])
         self.hub.pr["labels"] = []
         self.hub.reviewed(state="CHANGES_REQUESTED")
-        self.assertEqual(self.steps(), ([], code_review.COPILOT_ENDED), "only a person can clear it")
+        self.assertEqual(self.steps(), ([], f"{code_review.SPEC_FAILED}. {code_review.COPILOT_ENDED}"),
+                         "both reviews need a person")
 
 
 if __name__ == "__main__":

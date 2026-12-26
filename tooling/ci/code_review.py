@@ -395,10 +395,13 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
         done = spec_reviews(reviews, ready)
         follow_up = spec_follow_up(reviews, timeline, base, head["sha"]) if all_closed else ""
         started = any(run["created_at"] >= (done[-1]["submitted_at"] if done else ready) for run in runs)
-        if not started and (follow_up == "review" or (ready and not done)):
-            steps.append("spec")
-        elif follow_up:
-            person.append(SPEC_ENDED if follow_up == "ended" else SPEC_FAILED)
+        if follow_up == "ended":
+            person.append(SPEC_ENDED)
+        elif follow_up == "review" or (ready and not done):
+            if started:
+                person.append(SPEC_FAILED)
+            else:
+                steps.append("spec")
         if SPEC_LABEL in labels and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
             steps.append("label")
     if all_closed:
