@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -379,17 +380,51 @@ class LockAndCycle(ProjectCase):
             self.assertEqual(code, 0, result)
         self.assertEqual(wb.Project(safe / "work-C001").open_cycle(), "C001")
 
-    def test_a_refused_rename_keeps_the_earlier_working_copy(self):
+    def finished_work(self):
         work = self.start_cycle()
         review_and_pack(work)
         wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
         work.path("notes.md").write_text("keep", encoding="utf-8")
+        return work.root
+
+    def restart(self, work):
+        return self.cli("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", "Marvin Buss")
+
+    def test_a_refused_rename_keeps_the_earlier_working_copy(self):
+        work = self.finished_work()
         before = tree(self.tmp)
-        with refused_renames(self.tmp):
-            code, result = self.cli("cycle", "start", "--record", str(self.root), "--work", str(work.root),
-                                    "--user", "Marvin Buss")
+        for name, only in (("every rename", {}), ("only the final one", {"to": work, "unless": "previous-"})):
+            with self.subTest(name), refused_renames(self.tmp, **only):
+                code, result = self.restart(work)
+                self.assertEqual(code, wb.EXIT_USAGE, result)
+                self.assertNotIn("previous-", result["error"])
+                self.assertEqual(before, tree(self.tmp))
+
+    def test_an_earlier_copy_that_cannot_get_its_name_back_is_kept_and_named(self):
+        work = self.finished_work()
+        earlier, record = tree(work), tree(self.root)
+        with refused_renames(self.tmp, to=work):
+            code, result = self.restart(work)
         self.assertEqual(code, wb.EXIT_USAGE, result)
-        self.assertEqual(before, tree(self.tmp))
+        kept = list(work.parent.glob("previous-*"))
+        self.assertEqual(([tree(p) for p in kept], tree(self.root)), ([earlier], record))
+        self.assertIn(str(kept[0]), result["error"])
+        self.assertFalse(work.exists())
+
+    def test_a_cycle_still_starts_when_the_earlier_copy_cannot_be_deleted(self):
+        work = self.finished_work()
+        remove = shutil.rmtree
+
+        def refuse(path, *args, **kwargs):
+            if Path(path).name.startswith("previous-"):
+                raise OSError(5, "Input/output error", str(path))
+            return remove(path, *args, **kwargs)
+
+        errors = io.StringIO()
+        with patch.object(wb.shutil, "rmtree", refuse), patch("sys.stderr", errors):
+            wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+        self.assertEqual(wb.Project(work).open_cycle(), "C002")
+        self.assertIn(str(next(work.parent.glob("previous-*"))), errors.getvalue())
 
     def test_only_a_checked_folder_outside_sync_is_suggested(self):
         session, safe = self.tmp / "session", self.tmp / "safe"

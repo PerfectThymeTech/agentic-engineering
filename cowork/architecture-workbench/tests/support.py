@@ -192,12 +192,15 @@ def disposition_card(work, fid, by, choice, *, source="human", text=None):
 
 
 @contextmanager
-def refused_renames(folder: Path, refusals: int | None = None, error: OSError | None = None):
-    """Refuse to rename directories below one folder, as some Cowork session folders do."""
+def refused_renames(folder: Path, refusals: int | None = None, error: OSError | None = None, *,
+                    to: Path | None = None, unless: str = ""):
+    """Refuse to rename directories below one folder, as some Cowork session folders do. `to` refuses only
+    that target, and `unless` allows sources whose name starts with it."""
     rename, left = Path.rename, [refusals]
 
     def refuse(path, target):
-        if path.is_dir() and path.resolve().is_relative_to(folder.resolve()) and left[0] != 0:
+        chosen = (to is None or Path(target) == to) and not (unless and path.name.startswith(unless))
+        if chosen and path.is_dir() and path.resolve().is_relative_to(folder.resolve()) and left[0] != 0:
             if left[0] is not None:
                 left[0] -= 1
             raise error or OSError(errno.EIO, "Input/output error", str(path), None, str(target))

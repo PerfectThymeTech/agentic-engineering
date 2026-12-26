@@ -31,7 +31,7 @@ and after.
 **Independent test**: Refuse only the final rename and compare every file
 before and after.
 
-- [ ] T006 [US2] Add failing tests to `tests/test_workbench.py` for a working copy that replaces an earlier one: only the final rename is refused, the earlier copy can't get its name back, and the earlier copy can't be deleted at the end (FR-003, FR-005).
+- [X] T006 [US2] Add failing tests to `tests/test_workbench.py` for a working copy that replaces an earlier one: only the final rename is refused, the earlier copy can't get its name back, and the earlier copy can't be deleted at the end (FR-003, FR-005).
 - [ ] T007 [US2] Keep the earlier copy next to the target until the new one is in place in `tools/workbench.py`, as planned in design item 3, then run every quickstart check again (FR-003, FR-005, FR-006, SC-002).
 
 ## Dependencies
