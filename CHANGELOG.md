@@ -17,6 +17,18 @@ and how to upgrade a repository created from the template.
   phases. Open pull requests get this once they merge the default branch
   (#339).
 
+### Fixed
+
+- A reply or push during a review triage round no longer discards the round. A
+  thread that changed is left out until the next round, and everything else is
+  published. If the branch moved, the round starts again by itself on the new
+  commit. Merged and closed pull requests get no failure notice any more (#341).
+- When the daily AI limit skips a review triage round, the pull request says so
+  once, with the limit, how to raise it and how to start the round again.
+  `setup-repo.sh` sets the limit to 15,000 credits if you have none, which
+  [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's 5,000,
+  and never changes an existing value (#350).
+
 ## [2.1.0] - 2026-12-26
 
 With this release you wait less and get fewer comments. Notices come only when

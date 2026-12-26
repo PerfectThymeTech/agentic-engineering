@@ -23,6 +23,15 @@ gh() {
             if [[ -n "${MOCK_AUTO_CONTINUE:-}" ]]; then echo "$MOCK_AUTO_CONTINUE"; fi
             ;;
         'variable set SDD_AUTO_CONTINUE --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
+        'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS") | .value')
+            if [[ "${MOCK_AI_LIMIT:-}" == 'read error' ]]; then return 1; fi
+            echo "${MOCK_AI_LIMIT:-}"
+            ;;
+        'api --paginate repos/example/project/actions/organization-variables?per_page=100 --jq '*)
+            if [[ -z "${MOCK_ORG_AI_LIMIT:-}" ]]; then echo '{"message":"Validation Failed"}'; return 1; fi
+            echo "$MOCK_ORG_AI_LIMIT"
+            ;;
+        'variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
         'api repos/example/project/actions/permissions --jq '*)
             if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
             echo "${MOCK_ACTIONS_POLICY:-true all}"
@@ -113,6 +122,22 @@ class SetupRepoTest(unittest.TestCase):
                     self.assertEqual([line for line in log.read_text().splitlines() if "SDD_AUTO_CONTINUE" in line],
                                      [logged] if logged else [])
                     self.assertEqual("must be 'off' or 'on'" in stderr, requested == "always")
+
+    def test_the_daily_ai_limit_is_set_only_when_none_exists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "calls.txt"
+            for current, organization, expected, sets in (("", "", "  15000", True), ("5000", "", "  5000 (unchanged)", False),
+                                                          ("", "20000", "  20000 (unchanged)", False),
+                                                          ("read error", "", None, False)):
+                with self.subTest(current=current, organization=organization):
+                    log.write_text("")
+                    output, stderr = self.run_setup(MOCK_AI_LIMIT=current, MOCK_ORG_AI_LIMIT=organization, MOCK_VAR_LOG=str(log))
+                    if expected:
+                        self.assertIn(f"GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS)\n{expected}\n", output)
+                    else:
+                        self.assertIn("couldn't read the GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS variable; left unchanged", stderr)
+                    self.assertEqual([line for line in log.read_text().splitlines() if "AI_CREDITS" in line],
+                                     ["variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --repo example/project --body 15000"] * sets)
 
     def test_intake_assignment_leaves_the_existing_value_alone_when_lookup_fails(self):
         with tempfile.TemporaryDirectory() as tmp:

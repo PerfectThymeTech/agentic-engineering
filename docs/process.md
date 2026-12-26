@@ -204,6 +204,10 @@ It never submits reviews and never rejects a person's comment by itself. A
 round answers at most 30 threads. If more are left, the next one starts by
 itself.
 
+You can reply and push while a round runs. A thread that changed is left out
+until the next round. If that thread's answer was a fix, no fix of the round is
+pushed. If the branch moved, the whole round starts again on the new commit.
+
 **Answer an escalation** in its own thread. A comment on the pull request
 decides nothing. If nothing is left to do, for example because the finding is
 fixed, resolve the thread instead and rerun `SDD gates`.

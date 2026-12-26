@@ -14,7 +14,9 @@
 # It also sets the repository variables SDD_INTAKE_ASSIGN (how the intakes start
 # Copilot; default `auto`) and SDD_AUTO_CONTINUE (whether paused implementation
 # continues by itself; default `off`): each from the environment variable of the
-# same name when set, else it keeps the current value, else the default.
+# same name when set, else it keeps the current value, else the default. It sets
+# GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS (the daily AI limit of each agentic
+# workflow) to 15000 when it doesn't exist.
 # Requires: gh (authenticated as a repository admin).
 set -euo pipefail
 
@@ -244,6 +246,29 @@ echo "== Automatic continuation (repository variable SDD_AUTO_CONTINUE)"
 # (docs/setup.md#automatic-continuation).
 configure_choice_variable SDD_AUTO_CONTINUE off on || \
     manual+=("Settings > Secrets and variables > Actions > Variables: set SDD_AUTO_CONTINUE to 'off' or 'on' (docs/setup.md#automatic-continuation).")
+
+echo "== Daily AI limit (repository variable GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS)"
+# gh-aw's own default, 5,000 credits per workflow in 24 hours, stops review
+# triage on a busy day (docs/setup.md#daily-ai-credit-budget).
+limit=GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS
+read_limit() {
+    gh api --paginate "repos/$repo/actions/$1?per_page=100" \
+        --jq ".variables[] | select(.name == \"$limit\") | .value" 2>/dev/null
+}
+if current="$(read_limit variables)"; then
+    # Fails in a personal account, which has no organization variables.
+    if [ -z "$current" ]; then current="$(read_limit organization-variables)" || current=""; fi
+    if [ -n "$current" ]; then
+        echo "  $current (unchanged)"
+    elif gh variable set "$limit" --repo "$repo" --body 15000 >/dev/null; then
+        echo "  15000"
+    else
+        warn "couldn't set the $limit variable"
+        manual+=("Settings > Secrets and variables > Actions > Variables: set $limit, for example to 15000 (docs/setup.md#daily-ai-credit-budget).")
+    fi
+else
+    warn "couldn't read the $limit variable; left unchanged"
+fi
 
 echo "== Template history: the template's own features and assessments"
 # A repository created from the template inherits the template's specs/NNN-*

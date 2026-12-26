@@ -692,52 +692,50 @@ def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
     return max([c["createdAt"] for c in (comments[0], *replies)] + edited)
 
 
+def unchanged(guard: dict, thread: dict | None, state: FindingState | None) -> bool:
+    """Whether a thread still is what the snapshot showed the agent: its finding, its resolution and its decision."""
+    if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
+            or root_revision(thread["comments"][0]) != guard.get("revision") or state.state != "follow"):
+        return False
+    decision = state.decision
+    if guard.get("action") == "review":
+        return not decision
+    # No lock time decides which wording governs (FR-006).
+    return bool(decision) and (decision.url, decision.action, decision.edited) == (
+        guard.get("source"), guard.get("action", "apply"), guard.get("edited", ""))
+
+
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+    """Check the agent's output before publication, and take out what changed during the round. The finish job finds
+    the annotation by its title and starts another round. That needs a new head or a changed thread, so rounds
+    can't keep restarting each other."""
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
+
+    def publish(items: list[dict], again: bool) -> None:
+        Path(os.environ["GH_AW_AGENT_OUTPUT"]).write_text(json.dumps({"items": items}), encoding="utf-8")
+        if again:
+            print("::notice title=Review triage continues::Another round handles what changed during this one.")
+
     pr = fetch_pr(repo, number)
-    if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
+    if pr["state"] != "open":
+        print(f"PR #{number} is {pr['state']}: nothing is published.")
+        return publish([], False)
+    if (pr["draft"] or pr["head"]["repo"]["full_name"] != repo
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not guards):
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
+    if any((pr["head"]["sha"], quote(pr["head"]["ref"])) != (g["head"], g["branch"]) for g in guards):
+        print(f"The branch moved from {guards[0]['head'][:7]} to {pr['head']['sha'][:7]}: nothing is published.")
+        return publish([], True)
     _, threads = verified_review_history(repo, number, decides, head=pr["head"].get("sha") or "")
+    live = {t["id"]: (t, finding_state(t, decides)) for t in threads}
+    changed = [g for g in guards if not unchanged(g, *live.get(g["thread"], (None, None)))]
+    url = f"{os.environ.get('GITHUB_SERVER_URL') or 'https://github.com'}/{repo}/pull/{number}"
     items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
-    by_id = {t["id"]: t for t in threads}
-    server = os.environ.get("GITHUB_SERVER_URL") or "https://github.com"
-    url = f"{server}/{repo}/pull/{number}"
-
-    def changed(guard: dict, what: str) -> triage_decisions.RoundStopped:
-        return triage_decisions.RoundStopped(
-            f"Review thread [E{guard['root']}]({url}#discussion_r{guard['root']}) changed during the round: {what}. "
-            "Check the thread, then add `sdd:re-triage`.")
-
-    for guard in guards:
-        if (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"]):
-            raise triage_decisions.RoundStopped(
-                f"The branch moved during the round, from `{guard['head'][:7]}` to `{pr['head']['sha'][:7]}`. "
-                "Finish pushing, then add `sdd:re-triage`.")
-        thread = by_id.get(guard["thread"])
-        if not thread or thread["comments"][0]["databaseId"] != guard["root"]:
-            raise changed(guard, "its first comment is gone")
-        if thread["isResolved"] != guard["resolved"]:
-            raise changed(guard, "it was resolved" if thread["isResolved"] else "it was reopened")
-        if root_revision(thread["comments"][0]) != guard.get("revision"):
-            # The snapshot binds every acting thread to the finding text it showed the agent.
-            raise changed(guard, "its finding was edited")
-        # Re-read the live decision with the shared rule: no lock time decides which wording governs (FR-006).
-        state = finding_state(thread, decides)
-        if guard.get("action") == "review":
-            # The same rule as the snapshot: a decision or trusted reply since then supersedes the review.
-            if state.state != "follow" or state.decision:
-                raise changed(guard, "it got a new decision or triage reply")
-            continue
-        source = guard.get("source") or ""
-        if (source and state.receipt and (found := triage_decisions.linked_decisions(
-                state.receipt["body"], source.split("#", 1)[0])) and found.decisions == {source}):
-            raise ValueError(f"E{guard['root']} already carried out its decision; nothing to publish.")
-        decision = state.decision
-        if (state.state != "follow" or not decision or decision.url != source
-                or decision.action != guard.get("action", "apply") or decision.edited != guard.get("edited", "")):
-            raise changed(guard, "its decision changed")
-    triage_decisions.check_inline_outputs(guards, items, url=url)
+    kept, items = triage_decisions.leave_out(guards, changed, items, url)
+    triage_decisions.check_inline_outputs(kept, items, url=url)
+    left = [g["thread"] for g in guards if g not in kept]
+    print(f"Left out {len(left)} of {len(guards)} thread(s): {len(changed)} changed during the round.")
+    publish(items, any(tid in live and live[tid][1].state == "follow" for tid in left))
 
 
 def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:

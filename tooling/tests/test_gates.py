@@ -2517,7 +2517,7 @@ class TriageWorkflowTest(unittest.TestCase):
         """Runs one entry point of triage_sweep.py on the fake GitHub; returns its exit code and log."""
         if reader == "publish":
             github.setdefault("pr", {"labels": [{"name": triage_sweep.LOCK_LABEL}]})
-        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "HARNESS_SHA": "b" * 40, "INLINE_GUARDS": "[{}]", **(env or {})}
+        env = {"GITHUB_REPOSITORY": "octo/repo", "PR": "14", "HARNESS_SHA": "b" * 40, "INLINE_GUARDS": json.dumps([{"head": "a" * 40, "branch": "branch"}]), **(env or {})}
         with self.github(threads, **github), patch.dict(os.environ, env, clear=True), \
                 patch.object(sys, "argv", ["triage_sweep.py", *self.READERS[reader]]), redirect_stdout(StringIO()) as out:
             code = triage_sweep.main()
@@ -2937,9 +2937,11 @@ class TriageWorkflowTest(unittest.TestCase):
                     patch.object(triage_sweep, "_review_head", return_value="a" * 40), \
                     patch.object(triage_sweep, "permission_checker", return_value=lambda login: login == "owner"), \
                     patch.object(Path, "read_text", return_value=json.dumps({"items": []})), \
-                    patch.object(triage_sweep.triage_decisions, "check_inline_outputs"), \
+                    patch.object(Path, "write_text"), \
+                    patch.object(triage_sweep.triage_decisions, "check_inline_outputs") as check, \
                     redirect_stdout(StringIO()):
                 triage_sweep.validate_live_decisions("octo/repo", 14, lambda login: login == "owner")
+            return check.call_args.args[0]
 
         rounds = [[tid] for tid in fixtures] + [list(fixtures)]
         for ids in rounds:
@@ -2959,10 +2961,9 @@ class TriageWorkflowTest(unittest.TestCase):
                     copy[0]["comments"][0].update(changes)
                     return copy
 
-                publish(guards, live())
+                self.assertEqual(publish(guards, live()), guards)
                 for changes in ({"lastEditedAt": "2026-12-08T01:30:00Z"}, {"body": "Bug. Also rename it."}):
-                    with self.assertRaisesRegex(ValueError, "finding was edited"):
-                        publish(guards, live(**changes))
+                    self.assertEqual(publish(guards, live(**changes)), [g for g in guards if g["thread"] != ids[0]])
 
     def test_publication_accepts_only_the_outcomes_the_snapshot_asked_for(self):
         d = decisions
@@ -3044,10 +3045,12 @@ class TriageWorkflowTest(unittest.TestCase):
                               if (c := triage_sweep.finding_state(t, owner).decision)},
                              {tid: row[1] for tid, row in inline.items()})
             def publish(outputs):
-                with patch.object(Path, "read_text", return_value=json.dumps({"items": outputs})):
+                with patch.object(Path, "read_text", return_value=json.dumps({"items": outputs})), \
+                        patch.object(Path, "write_text") as write:
                     triage_sweep.validate_live_decisions("octo/repo", 14, owner)
+                return [i["comment_id"] for i in json.loads(write.call_args.args[0])["items"] if "comment_id" in i]
 
-            publish(items)
+            self.assertEqual(publish(items), [11, 41, 91])
             for outputs, reason in (
                     (items[1:], r"required reply to \[E11\]"),
                     ([reply(11, "Not applied: not needed.\n" + d.linked(11, 14)), *items[1:]],
@@ -3057,11 +3060,10 @@ class TriageWorkflowTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, reason):
                     publish(outputs)
             changed = next(t for t in live if t["id"] == "PRRT_41")["comments"][3]
-            with patch.dict(changed, lastEditedAt=d.at(7)), self.assertRaisesRegex(ValueError, "decision changed"):
-                publish(items)
+            with patch.dict(changed, lastEditedAt=d.at(7)):
+                self.assertEqual(publish(items), [11, 91], "its decision was edited meanwhile")
             next(t for t in live if t["id"] == "PRRT_11")["comments"].append(d.outcome(15, replies[0]["body"], 7))
-            with self.assertRaisesRegex(ValueError, "E11 already carried out its decision"):
-                publish(items)
+            self.assertEqual(publish(items), [41, 91], "its decision was carried out meanwhile")
 
     def name_tier(self, comments, result="success", route="Model tier: **cheap** (`m`): why.", attempt="1",
                   evidence=None, pushed="", current="a" * 40):
@@ -3283,7 +3285,8 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
 
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
-               lock="success", annotations="fail", overflow="0", actor="owner", agent="success"):
+               lock="success", annotations="fail", overflow="0", actor="owner", agent="success", state="OPEN", started="",
+               limited="false", told=""):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3298,11 +3301,12 @@ case "$*" in
   "pr edit"*|"pr comment"*|"run rerun"*|"workflow run"*) ;;
   "api repos/octo/repo/actions/runs/7/attempts/1/jobs?per_page=100 "*)
     echo '{"jobs":[{"id":899,"name":"agent"},{"id":900,"name":"safe_outputs","check_run_url":"https://api.github.com/repos/octo/repo/check-runs/901"}]}' | jq -r "$4" ;;
-  "api repos/octo/repo/check-runs/901/annotations "*)
+  "api repos/octo/repo/check-runs/901/annotations?per_page=100")
     [ "$ANNOTATIONS" = fail ] && { echo '{"message":"Not Found"}'; exit 1; }
-    printf '%s' "$ANNOTATIONS" | jq -r "$4" ;;
+    printf '%s' "$ANNOTATIONS" ;;
+  "api --paginate repos/octo/repo/issues/14/comments?since="*) printf '%s' "$TOLD" | jq -r "$5" ;;
   "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")
-    echo '{"state":"OPEN","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
+    echo '{"state":"'"$STATE"'","headRefName":"feature","headRefOid":"'"$OLD_HEAD"'","labels":[]}' ;;
   "pr view 14 --repo octo/repo --json headRefOid --jq .headRefOid")
     [ "$CURRENT_HEAD" = fail ] && exit 1
     [ "$CURRENT_HEAD" = none ] && { echo; exit 0; }
@@ -3331,7 +3335,9 @@ esac
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", ANNOTATIONS=annotations,
                        LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
-                       DEFAULT_BRANCH="main", EVENT_ACTOR=actor, AW_CONTEXT="", OVERFLOW=overflow, AGENT_RESULT=agent)
+                       DEFAULT_BRANCH="main", EVENT_ACTOR=actor, AW_CONTEXT="", OVERFLOW=overflow, AGENT_RESULT=agent,
+                       STATE=state, EVIDENCE=json.dumps({"head": started}) if started else "", LIMITED=limited,
+                       AI_LIMIT="5000", TOLD=told, GITHUB_SERVER_URL="https://github.com")
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
@@ -3359,7 +3365,40 @@ esac
             with self.subTest(options):
                 self.assertEqual(batches(**options), [])
         asked, = batches(overflow="12", actor="Copilot")
-        self.assertIn("pr comment 14 --repo octo/repo --body Review triage has 12 more thread(s)", asked)
+        self.assertIn("pr comment 14 --repo octo/repo --body Review triage has more threads to answer", asked)
+
+    def test_finish_restarts_a_round_that_a_push_or_reply_overtook(self):
+        """#341: without a notice, and never on an unchanged head."""
+        continues = json.dumps([{"title": "Review triage continues", "message": "Another round."}])
+        moved, same = "b" * 40, "a" * 40
+        for why, options, restarts, notices in (
+                ("something changed before publication", {"annotations": continues}, 1, 0),
+                ("the push failed because the branch moved", {"safe_outputs": "failure", "started": moved}, 1, 0),
+                ("the branch moved before the agent started", {"agent": "failure", "safe_outputs": "skipped", "started": moved}, 1, 0),
+                ("the branch moved while the snapshot was read",
+                 {"lock": "failure", "agent": "skipped", "safe_outputs": "skipped", "started": moved}, 1, 0),
+                ("failed on the same head", {"safe_outputs": "failure", "started": same}, 0, 1),
+                ("failed after its own push", {"safe_outputs": "failure", "started": moved, "pushed": True}, 0, 1),
+                ("published before someone pushed", {"started": moved}, 0, 0),
+                ("merged meanwhile", {"safe_outputs": "failure", "started": moved, "state": "MERGED"}, 0, 0)):
+            with self.subTest(why):
+                calls = self.finish(current_head=None, **options)
+                self.assertEqual((sum(c.startswith("workflow run sdd-review-triage") for c in calls),
+                                  sum(c.startswith("pr comment") for c in calls)), (restarts, notices))
+
+    def test_finish_says_once_that_the_daily_limit_skipped_the_round(self):
+        def notices(told=()):
+            calls = self.finish(current_head=None, agent="skipped", safe_outputs="skipped", limited="true", told=json.dumps(told))
+            self.assertFalse(any(c.startswith("workflow run sdd-review-triage") for c in calls), "it would be skipped again")
+            return [c for c in calls if c.startswith("pr comment")]
+
+        notice, = notices()
+        for part in ("daily limit of 5000 AI credits", "gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body", "`sdd:re-triage`"):
+            self.assertIn(part, notice)
+        body = notice.split("--body ", 1)[1]
+        told = {"id": 5, "user": {"login": "github-actions[bot]"}, "created_at": "2999-01-01T00:00:00Z", "body": body}
+        self.assertEqual(notices([told]), [])
+        self.assertEqual(len(notices([dict(told, user={"login": "mallory"}), dict(told, created_at="2020-01-01T00:00:00Z")])), 1)
 
     def test_finish_comment_names_what_stopped_the_round(self):
         other = {"title": None, "message": "Process completed with exit code 1."}
