@@ -117,7 +117,8 @@ The **SDD review triage** Automation processes every unresolved review thread
 
 - **Applied**: the comment names a concrete defect, and the fix stays inside
   the approved spec, plan, and constitution. Triage commits the fix, replies
-  with the commit, and resolves the thread.
+  with the commit, and resolves the thread. A finding that is already fixed
+  is recorded the same way.
 - **Rejected**: the comment is outdated, misreads the code, contradicts the
   references, or is a style preference. This applies to agent reviewers only.
   Triage replies with evidence and resolves the thread.
@@ -127,7 +128,8 @@ The **SDD review triage** Automation processes every unresolved review thread
 - **Escalated**: the comment would change requirements, scope, the plan, or
   the constitution; is ambiguous; or a person wrote it and triage disagrees.
   The thread stays open, and the PR gets `sdd:needs-input`. Answer in the
-  thread with `triage: apply` or `triage: reject <reason>`.
+  thread with `triage: apply` or `triage: reject <reason>`, or resolve it if
+  nothing is left to do.
 
 To be handled well, put each finding in an inline comment on the affected
 line, describe the concrete failure, and suggest a fix.

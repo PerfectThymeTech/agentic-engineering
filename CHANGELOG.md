@@ -17,6 +17,13 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- Resolved review threads no longer need a reply each. A thread that its own
+  reviewer or a person with write access resolved is handled, unless a
+  `triage: apply` or `triage: <instructions>` in it is still open. A passing
+  check of the pull request now proves that a finding is fixed, triage records
+  it as fixed instead of rejected, and with more than 30 threads the next round
+  starts by itself. If you customized the triage files, see the
+  [upgrade notes](docs/versioning.md#201-to-the-next-release) (#335).
 - One rule now says whose answers and approvals count, for everyone who checks
   them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
   when an agent posted it under a person's standing instruction. The
