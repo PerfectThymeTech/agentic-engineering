@@ -387,8 +387,8 @@ success for prerequisites that must pass. For example:
   that counts as passed.
 - If `Project checks` only collects the results of other jobs, never skip it:
   a failed job that still ran would then block nothing. Let it always run, and
-  accept a skipped job only when just specs changed. `changes` itself is
-  skipped outside pull requests, so leave it out:
+  accept a skipped project job only when just specs changed. Require `changes`
+  to succeed on pull requests, but accept its expected skip on other events:
 
   ```yaml
     project:
@@ -398,11 +398,16 @@ success for prerequisites that must pass. For example:
       runs-on: ubuntu-latest
       steps:
         - env:
+            EVENT: ${{ github.event_name }}
             CODE: ${{ needs.changes.outputs.code }}
             JOBS: ${{ toJSON(needs) }}
           run: |
-            jq -e --arg code "$CODE" 'del(.changes) | all(.[].result;
-              . == "success" or (. == "skipped" and $code == "false"))' <<< "$JOBS"
+            jq -e --arg event "$EVENT" --arg code "$CODE" '
+              .changes.result as $selector
+              | ($selector == "success" or ($selector == "skipped" and $event != "pull_request"))
+                and (del(.changes) | all(.[].result;
+                  . == "success" or (. == "skipped" and $event == "pull_request" and $code == "false")))
+            ' <<< "$JOBS"
   ```
 
 - If your build or tests read `specs/`, remove the `changes` job, its entries
