@@ -384,7 +384,9 @@ def assess(request):
 
 
 def _unique_object(pairs):
-    result = dict(pairs)
+    # History comes from the ledger, where gates.py labels each full hash.
+    result = {key: re.sub(r"\A(?:commit|sha256):(?=[0-9a-f]+\Z)", "", value) if isinstance(value, str) else value
+              for key, value in pairs}
     if len(result) != len(pairs):
         raise ValueError("duplicate JSON field")
     return result

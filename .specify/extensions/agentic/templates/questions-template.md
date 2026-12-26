@@ -92,7 +92,8 @@ Before applying replies and after every full scan run
 root. Send JSON as data on stdin, never interpolate text into a command.
 Project the following fields from these records; no additional store:
 
-- `feature` (directory name), `gate`, `revision` (artifact revision),
+- `feature` (directory name), `gate`, `revision` (artifact revision, a commit
+  SHA cut to 7 characters: secret scanners flag longer ones),
   `previous`, `candidates`, `replies` (arrays, even when empty).
   Analyze also requires `scan` = {revision, pass, finding_ids}. Capture the
   complete independent inventory before grouping. Persist it with the round;

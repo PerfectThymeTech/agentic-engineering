@@ -40,11 +40,13 @@ questions from any device.
    is unavailable or forbidden. The JSON proposal supplies a `title` in
    `type(scope): description` form and a `body` with the template, a generated
    status block and the issue references. Treat the output as data, not shell
-   commands. Keep `Closes #<ISSUE>` first. Under **Summary**, add one to three
-   stage-neutral sentences from the spec about the intended change and why it
-   matters. Preserve template headings, comments and checklist items. Do not
-   narrate the current stage, paste check outcomes or copy the gate table.
-   Keep any continuation guidance and Copilot suffix before the final pair:
+   commands. Keep `Closes #<ISSUE>` first. Under **Summary**, write one to
+   three sentences from the spec: what the finished feature does and why, as
+   the merge commit should say it. A cloud agent session usually can't change
+   it later, so leave out what goes stale: the stage, what doesn't exist yet,
+   open questions, assumptions, results and other pull requests.
+   Preserve template headings, comments and checklist items. Keep any
+   continuation guidance and Copilot suffix before the final pair:
 
    ```markdown
    <!-- sdd-refs -->
@@ -58,6 +60,7 @@ questions from any device.
    and ledger details. Older status-only PRs get an advisory squash preview
    inside the block; do not migrate them. Never overwrite an unmarked or
    ambiguous description. A skipped refresh is not permission to replace it.
+   Never ask a person to edit the description.
 
 4. **Publish or refresh.**
    - **Workstation or Codespace**: push with `git push -u origin HEAD` and
