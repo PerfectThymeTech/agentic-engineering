@@ -1432,11 +1432,11 @@ How this workflow carries out your decisions:
   `needs_action: true`. Carry out the comment with `pending_decision: true`:
   the workflow chose it by the shared decision rule, which links each
   finding to the decision that answers it, not by round times. It checks the
-  posting account, not the text: only a reply that isn't a decision under
-  *Who decided* (procedure step 7) is handled as described there. A decision
-  also counts before triage's first reply in the thread: carry it out
-  instead of deciding yourself. The thread's `decision`
-  names it: `apply`, `reject`, `instructions`, or `explain`.
+  posting account, not the text. *Who decided* in `REVIEW.md`, read with
+  `git show origin/<base>:REVIEW.md`, says whether the reply counts; if not,
+  follow procedure step 7. A decision also counts before triage's first reply
+  in the thread: carry it out instead of deciding yourself. The thread's
+  `decision` names it: `apply`, `reject`, `instructions`, or `explain`.
 - Every thread has a `decision_line`. Copy it verbatim, on a line of its
   own without a bullet or code fence, into every reply you post in that
   thread. It links the exact decision you acted on, or says `none` when no

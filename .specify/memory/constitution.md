@@ -35,6 +35,9 @@ answer. In particular:
   - a finding comes back after its fix.
 - Apart from these agent decisions, agents never answer their own questions.
   They never treat silence as consent.
+- An answer or approval counts as a person's when that person's account with
+  write access posted it, also when an agent chose or posted it under that
+  person's instruction. `REVIEW.md` (*Who decided*) has the full rule.
 - The clarify loop repeats until a fresh scan finds no remaining questions.
   The analyze loop repeats until a pass finds no unresolved findings.
   CRITICAL and HIGH findings are fixed, never accepted. Only a person accepts
@@ -158,4 +161,4 @@ To amend it:
 Reviewers check every pull request for compliance. Any complexity that goes
 against Principle VII must be justified in `plan.md`.
 
-**Version**: 3.0.1 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-25
+**Version**: 3.0.2 | **Ratified**: 2026-12-03 | **Last Amended**: 2026-12-26

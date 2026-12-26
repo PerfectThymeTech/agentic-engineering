@@ -109,6 +109,17 @@ class AgentRulesTest(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
 
+    def test_everyone_who_checks_approvals_uses_one_rule(self):
+        self.assertEqual(read("REVIEW.md").count("\n## Who decided\n"), 1)
+        checkers = {name: read(f".github/{name}") for name in (
+            "agents/spec-reviewer.agent.md", "agents/review-triager.agent.md", "workflows/sdd-spec-review.md",
+            "workflows/sdd-review-triage.md")}
+        checkers["SDD agents' rules"] = block()
+        for name, text in checkers.items():
+            with self.subTest(checker=name):
+                self.assertIn("*Who decided* in `REVIEW.md`", flat(text))
+                self.assertNotIn("standing instruction", flat(text))
+
     def test_post_convergence_ci_repair_keeps_its_guardrails(self):
         title = "Post-convergence CI repair"
         repair = flat(heading_block(heading_block(section(), "###", PARTS["sdd-developer"]), "####", title))
