@@ -6057,6 +6057,32 @@ def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome:
                                  EXIT_USAGE) from exc
 
 
+def _replace_folder(source: Path, target: Path, previous: Path) -> None:
+    """Publish a finished working copy. An earlier one stays in `previous`."""
+    outcome = "nothing was started"
+    if target.exists():
+        _move_folder(target, previous, target, "--work", outcome)
+    try:
+        _move_folder(source, target, target, "--work", outcome)
+    except BaseException as exc:
+        if previous.exists():
+            try:
+                _move_folder(previous, target, target, "--work", outcome)
+            except WorkbenchError:
+                raise WorkbenchError(f"{exc}. The earlier working copy is complete in {previous}: rename it back to "
+                                     f"{target.name} if you still need it", EXIT_USAGE) from exc
+        raise
+
+
+def _delete_previous(previous: Path) -> None:
+    if previous.exists():
+        try:
+            shutil.rmtree(previous)
+        except OSError as exc:
+            print(f"The new working copy is ready, but the earlier one in {previous} could not be deleted "
+                  f"({exc.strerror or exc}): delete that folder.", file=sys.stderr)
+
+
 @contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
            preview: bool = False, draft: Path | None = None):
@@ -6080,12 +6106,11 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             yield staged
             if preview:
                 return
-            # Prove that this folder can rename the finished copy before an earlier one is removed.
-            ready, outcome = Path(temp) / "ready", "nothing was started"
-            _move_folder(staged.root, ready, work.root, "--work", outcome)
-            _remove_work(record, work)
-            _move_folder(ready, work.root, work.root, "--work", outcome)
+            _require_removable(record, work)
+            previous = work.root.with_name(f"previous-{work_id[:8]}")
+            _replace_folder(staged.root, work.root, previous)
             published = True
+            _delete_previous(previous)
         finally:
             if not published and not isolated and not preview:
                 current = record.require_manifest()
