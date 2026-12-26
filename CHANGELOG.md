@@ -32,6 +32,13 @@ and how to upgrade a repository created from the template.
   it as fixed instead of rejected, and with more than 30 threads the next round
   starts by itself. If you customized the triage files, see the
   [upgrade notes](docs/versioning.md#201-to-the-next-release) (#335).
+- The next Copilot session no longer starts late or twice. `SDD gates` starts
+  the triage sweep only when it has something to do, and at most one sweep per
+  pull request waits. `@copilot+<model> continue` counts as your own
+  continuation, and the automatic comment keeps the model you last named. With
+  automatic continuation on, see the
+  [upgrade note](docs/versioning.md#201-to-the-next-release) for open pull
+  requests (#338).
 - One rule now says whose answers and approvals count, for everyone who checks
   them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
   when an agent posted it under a person's standing instruction. The
