@@ -419,7 +419,7 @@ jobs:
         run: |
           set -euo pipefail
           red="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/sdd-gates.yml/runs?event=pull_request&head_sha=${HEAD_SHA}&per_page=100" \
-            --jq '.workflow_runs | max_by(.created_at) | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
+            --jq '.workflow_runs | max_by(.id) | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
           if [ -z "${red}" ]; then exit 0; fi
           # On an older head, the rerun would cancel the new head's run.
           head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq .head.sha)"

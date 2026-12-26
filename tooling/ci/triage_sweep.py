@@ -808,9 +808,10 @@ def copilot_review_run(run: dict) -> bool:
 
 def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False) -> None:
     """Refresh stale gates once, using the run-selection policy of triage's finish job: the merge box counts only
-    the newest run of each event. With `since` (from gates_refresh_point), only rerun a run whose latest attempt
-    started before it: a rerun moves `run_started_at`, so each run is repeated at most once per change. When a
-    rerun review run passes, SDD gates reruns a red `pull_request` run itself, so the review run goes first.
+    the newest run of each event, also after a rerun of an older one. With `since` (from gates_refresh_point), only
+    rerun a run whose latest attempt started before it: a rerun moves `run_started_at`, so each run is repeated at
+    most once per change. When a rerun review run passes, SDD gates reruns a red `pull_request` run itself, so the
+    review run goes first.
     While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
     The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
@@ -830,7 +831,9 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
                 and (not since or (run.get("run_started_at") or since) < since))
 
     # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide another run.
-    newest = {"" if outstanding else run["event"]: run for run in sorted(runs, key=lambda run: run.get("created_at", ""))
+    # Two runs can start in the same second, so the ID decides then.
+    newest = {"" if outstanding else run["event"]: run
+              for run in sorted(runs, key=lambda run: (run.get("created_at", ""), run.get("id", 0)))
               if run.get("event") in ("pull_request", "pull_request_review") and not copilot_review_run(run)
               and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))}
     rerun = max(filter(candidate, newest.values()), key=lambda run: run["event"], default=None)

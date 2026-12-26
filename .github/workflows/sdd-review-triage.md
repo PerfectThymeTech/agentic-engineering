@@ -1141,7 +1141,7 @@ jobs:
             # (a rerun would cancel it), otherwise rerun one not tried yet. Each
             # run is rerun at most once, so a run that fails for a real reason
             # (an open escalation) stays failed.
-            gates='.workflow_runs[] | select(.name == "SDD gates" and .actor.login != "Copilot" and (.event == "pull_request" or .event == "pull_request_review"))'
+            gates='.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))'
             reran=""
             idle=""
             tried=" "
@@ -1155,7 +1155,7 @@ jobs:
                 sleep 10
                 continue
               fi
-              id="$(jq -r --arg tried "${tried}" "[${gates}] | group_by(.event) | map(max_by(.created_at)
+              id="$(jq -r --arg tried "${tried}" "[${gates}] | group_by(.event) | map(max_by(.id)
                 | select(.conclusion == \"failure\" or .conclusion == \"cancelled\") | .id | tostring
                 | select((\" \" + . + \" \") as \$i | \$tried | contains(\$i) | not)) | .[0] // empty" <<<"${runs}")"
               if [ -z "${id}" ]; then

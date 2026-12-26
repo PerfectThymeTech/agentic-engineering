@@ -428,7 +428,7 @@ class HandoffTest(unittest.TestCase):
                 ("the newest is green", ["failure", "success"], "aaa", []), ("no run", [], "aaa", []),
                 ("someone pushed", ["failure"], "bbb", [])):
             with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
-                listed = json.dumps({"workflow_runs": [{"id": n, "conclusion": conclusion, "created_at": f"2026-12-26T10:0{n}:00Z"}
+                listed = json.dumps({"workflow_runs": [{"id": n, "conclusion": conclusion}
                                                        for n, conclusion in enumerate(runs, 1)][::-1]})
                 gh = Path(tmp) / "gh"
                 gh.write_text('#!/bin/sh\ncase "$*" in\n'

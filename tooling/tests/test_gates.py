@@ -1862,7 +1862,7 @@ class GatesRefreshTest(unittest.TestCase):
 
     def test_a_review_without_findings_reruns_the_newest_blocking_gates_run_of_each_event_once(self):
         first, newer = copilot_review("10:00:00"), copilot_review("11:00:00")
-        others = [gates_run(4, "09:00:00", "failure"), gates_run(5, "09:01:00", "success"),
+        others = [gates_run(1, "09:01:00", "success"), gates_run(0, "09:01:00", "failure"),
                   gates_run(6, "09:09:00", event="workflow_dispatch"),
                   gates_run(7, "09:09:00", "failure", event="pull_request_review", actor={"login": "Copilot"})]
 
@@ -3360,7 +3360,7 @@ esac
     def test_finish_reruns_only_the_newest_gates_run_of_each_event(self):
         def reruns(*runs):
             listed = [{"id": n, "name": "SDD gates", "event": event, "status": "completed", "conclusion": conclusion,
-                       "created_at": f"2026-12-26T17:19:0{n}Z", "actor": {"login": actor}}
+                       "actor": {"login": actor}}
                       for n, (event, conclusion, actor) in enumerate(runs, 1)]
             calls = self.finish(current_head=None, gates=json.dumps({"workflow_runs": listed[::-1]}))
             return [int(c.split()[2]) for c in calls if c.startswith("run rerun")]
@@ -3369,9 +3369,11 @@ esac
         # Six replies at once: every run but the last was cancelled.
         self.assertEqual(reruns((pr, "cancelled", person), (pr, "success", person), (review, "cancelled", person),
                                 (review, "cancelled", person), (review, "failure", person)), [5])
-        # A green run of one event doesn't replace a red one of the other, and Copilot's runs have no job.
+        # A green run of one event doesn't replace a red one of the other. Runs of Copilot's reviews have no job,
+        # unlike those of its pushes.
         self.assertEqual(reruns((pr, "failure", person), (pr, "failure", person), (review, "cancelled", person),
-                                (pr, "success", person), (review, "failure", "Copilot")), [3])
+                                (pr, "success", person), *((review, "failure", login) for login in triage_sweep.COPILOT_REVIEWERS)), [3])
+        self.assertEqual(reruns((pr, "failure", "Copilot")), [1])
         self.assertEqual(reruns((review, "failure", person), (pr, "cancelled", person)), [2, 1])
 
     def test_finish_dispatches_ci_when_a_github_token_push_started_no_runs(self):
