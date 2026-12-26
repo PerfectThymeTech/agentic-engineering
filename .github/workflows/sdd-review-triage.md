@@ -506,9 +506,10 @@ jobs:
                   elif job["conclusion"] in ("success", "failure", "timed_out", "cancelled", "skipped",
                                              "neutral", "action_required", "stale", "startup_failure"):
                       row["result"] = job["conclusion"]
-                      # CI skips a job when an earlier green commit covers it (docs/setup.md). A run that was
-                      # cancelled or failed can skip it too, which proves nothing.
-                      if job["conclusion"] == "skipped" and run.get("conclusion") != "success":
+                      # CI skips the project checks when an earlier green commit covers them (docs/setup.md).
+                      # Another skipped job, or one in a cancelled or failed run, proves nothing.
+                      if job["conclusion"] == "skipped" and (row["name"] != "Project checks"
+                                                             or run.get("conclusion") != "success"):
                           row["result"] = "unavailable"
               return rows
 
@@ -1034,6 +1035,7 @@ jobs:
       AGENT_TOKEN_SET: ${{ secrets.GH_AW_AGENT_TOKEN != '' }}
       LOCK_RESULT: ${{ needs.lock.result }}
       SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
+      AGENT_RESULT: ${{ needs.agent.result }}
       # Threads that this round had no room for.
       OVERFLOW: ${{ needs.lock.outputs.overflow }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -1208,8 +1210,8 @@ jobs:
           # One round answers at most 30 threads. The next one waits for this run
           # to end (concurrency group). A failed round starts nothing, so rounds
           # that publish nothing can't repeat.
-          if [ "${OVERFLOW:-0}" != "0" ] && [ "${SAFE_OUTPUTS_RESULT}" = "success" ] \
-            && ! start sdd-review-triage.lock.yml sdd:re-triage; then
+          if [ "${OVERFLOW:-0}" != "0" ] && [ "${AGENT_RESULT}" = "success" ] \
+            && [ "${SAFE_OUTPUTS_RESULT}" = "success" ] && ! start sdd-review-triage.lock.yml sdd:re-triage; then
             gh pr comment "${PR}" --repo "${repo}" --body "Review triage has ${OVERFLOW} more thread(s) to answer, but couldn't start the next batch. Add the \`sdd:re-triage\` label to start it."
           fi
           # Restart the spec-conformance review when this round added sdd:re-review.

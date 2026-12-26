@@ -338,13 +338,14 @@ def _evidence(body: str, action: str) -> bool:
 def _settled(thread: dict, decides: Callable[[str], bool]) -> bool:
     """Whether the finding's own reviewer or a person with write access resolved the thread. Accounts are compared
     by ID: Copilot's reviewer and its coding agent share the login `Copilot`. The workflows' account never counts,
-    because triage resolves with it, nor does a reviewer that only gives up on a valid finding (WONT_FIX)."""
+    because triage resolves with it, nor does Copilot giving up on its own valid finding (WONT_FIX)."""
     by, reviewer = thread.get("resolvedBy") or {}, thread["comments"][0].get("author") or {}
     login = _login(by)
     if not thread["isResolved"] or not login:
         return False
     if by.get("databaseId") and by["databaseId"] == reviewer.get("databaseId"):
-        return _login(reviewer) not in TRIAGE_AUTHORS and thread.get("resolutionReason") != "WONT_FIX"
+        return login not in COPILOT_REVIEWERS | TRIAGE_AUTHORS or (
+            login in COPILOT_REVIEWERS and thread.get("resolutionReason") != "WONT_FIX")
     return login not in COPILOT_REVIEWERS and not login.endswith("[bot]") and decides(login)
 
 
@@ -404,10 +405,14 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
     escalations = [i for i, c in trusted if ESCALATION.match(c["body"])]
 
     def carried_out(position: int, decision: Decision) -> bool:
-        """Triage verified the outcome after the decision's last edit. Replies from before 2.0 have no link line."""
-        return any(i > position and c["createdAt"] >= decision.edited and _evidence(c["body"], decision.action)
-                   and ((found := links(c)) is None or (not found.conflict and found.decisions == {decision.url}))
-                   for i, c in trusted)
+        """Triage verified the outcome after the decision's last edit. Its replies from before 2.0 have neither a link
+        nor an evidence line, so there the resolution confirms the change."""
+        def reports(c: dict) -> bool:
+            if not (found := links(c)):
+                return c["body"].startswith("Applied in ") or _evidence(c["body"], decision.action)
+            return not found.conflict and found.decisions == {decision.url} and _evidence(c["body"], decision.action)
+
+        return any(i > position and c["createdAt"] >= decision.edited and reports(c) for i, c in trusted)
 
     if settled and (not change or change[1].action == "reject" or carried_out(*change)):
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)

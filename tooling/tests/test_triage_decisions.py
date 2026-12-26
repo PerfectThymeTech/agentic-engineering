@@ -595,14 +595,13 @@ class FindingStateTest(unittest.TestCase):
                 ("handed back", [asked, apply, outcome(4, blocked(1, "discussion_r3"), 4)], reviewer, ("human", "handoff")),
                 ("a fix unaware of the apply", [asked, apply, outcome(4, f"{FIX}\n{choices.none_line(1)}", 4)], owner, pending),
                 ("a linked fix without evidence", [asked, apply, outcome(4, "Applied in fix." + link, 4)], owner, pending),
-                ("a legacy fix without evidence", [asked, apply, outcome(4, "Applied in fix.", 4)], reviewer, ("human", "legacy")),
                 ("instructions declined without a reason", [asked, instructions, outcome(4, "Not applied: " + link, 4)],
                  reviewer, ("human", "unproven")),
                 ("instructions declined with a reason", [asked, instructions, outcome(4, "Not applied: public API." + link, 4)],
                  reviewer, done),
                 ("a fix linked to the wrong finding", [asked, apply, outcome(4, f"{FIX}\n{linked(2, 3)}", 4)],
                  owner, ("human", "conflict")),
-                ("fixed, in the format before 2.0", [asked, apply, outcome(4, FIX, 4)], reviewer, done),
+                ("fixed, in the format before 2.0", [asked, apply, outcome(4, "Applied in fix.", 4)], reviewer, done),
                 ("refused, in the format before 2.0", [asked, apply, outcome(4, "Not applied: no.", 4)], reviewer,
                  ("human", "legacy")),
                 ("fixed, then the decision was edited",
@@ -620,6 +619,11 @@ class FindingStateTest(unittest.TestCase):
         own["comments"][0]["author"] = dict(BOT, databaseId=41898282)
         own["resolvedBy"] = {"login": "github-actions[bot]", "databaseId": 41898282}
         self.assertEqual(sweep.finding_state(own, self.decides).reason, "escalated")
+        # A person who resolves their own finding settles it, whatever the reason.
+        person = {"login": "stranger", "databaseId": 2}
+        own["comments"][0]["author"] = {"__typename": "User", **person}
+        self.assertEqual(sweep.finding_state(dict(own, resolvedBy=person, resolutionReason="WONT_FIX"), self.decides).state,
+                         "handled")
 
     def test_a_superseded_decisions_access_is_never_looked_up(self):
         def decides(login):

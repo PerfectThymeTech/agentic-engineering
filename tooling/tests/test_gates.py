@@ -2417,6 +2417,8 @@ class TriageWorkflowTest(unittest.TestCase):
         for conclusion, result in (("success", "skipped"), ("cancelled", "unavailable")):
             runs["ci.yml"][1]["conclusion"] = conclusion
             self.assertEqual(self.evidence(runs, jobs)["checks"][1]["result"], result)
+        harness["conclusion"] = "skipped"
+        self.assertEqual(self.evidence({"ci.yml": [run]}, jobs)["checks"][0]["result"], "unavailable")
         jobs["71/attempts/2"].append(dict(harness, id=13))
         self.assertEqual(self.evidence(runs, jobs)["checks"][0]["result"], "unavailable")
 
@@ -3240,7 +3242,7 @@ class TriageWorkflowTest(unittest.TestCase):
         self.assertIn(f"COPILOT_MODEL: {tiers['strong']}\n", lock)
 
     def finish(self, current_head, failed_run=True, pushed=False, agent_token="true", pr_runs="0", safe_outputs="success",
-               lock="success", annotations="fail", overflow="0", actor="owner"):
+               lock="success", annotations="fail", overflow="0", actor="owner", agent="success"):
         """Runs the finish job's step with a fake `gh`; returns the `gh` calls it made."""
         bash, jq = shutil.which("bash"), shutil.which("jq")
         if not bash or not jq:
@@ -3288,7 +3290,7 @@ esac
                        GITHUB_REPOSITORY="octo/repo", PUSHED_SHA=old if pushed else "", SAFE_OUTPUTS_RESULT=safe_outputs,
                        GITHUB_RUN_ID="7", GITHUB_RUN_ATTEMPT="1", ANNOTATIONS=annotations,
                        LOCK_RESULT=lock, RUN_URL="u", AGENT_TOKEN_SET=agent_token, PR_RUNS=pr_runs,
-                       DEFAULT_BRANCH="main", EVENT_ACTOR=actor, AW_CONTEXT="", OVERFLOW=overflow)
+                       DEFAULT_BRANCH="main", EVENT_ACTOR=actor, AW_CONTEXT="", OVERFLOW=overflow, AGENT_RESULT=agent)
             subprocess.run([bash, "-c", f'chmod +x bin/gh bin/sleep && bash step.sh'], cwd=tmp, env=env, check=True,
                            capture_output=True, text=True, encoding="utf-8")
             return log.read_text(encoding="utf-8").splitlines()
@@ -3311,7 +3313,8 @@ esac
         self.assertEqual(json.loads(started.split("aw_context=")[1]),
                          {"item_type": "pull_request", "item_number": "14", "repo": "octo/repo", "pr_head_sha": "a" * 40,
                           "trigger_label": "sdd:re-triage", "actor": "owner"})
-        for options in ({}, {"overflow": ""}, {"overflow": "12", "safe_outputs": "failure"}):
+        for options in ({}, {"overflow": ""}, {"overflow": "12", "safe_outputs": "failure"},
+                        {"overflow": "12", "agent": "failure"}):
             with self.subTest(options):
                 self.assertEqual(batches(**options), [])
         asked, = batches(overflow="12", actor="Copilot")
