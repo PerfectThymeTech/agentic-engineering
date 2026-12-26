@@ -3276,8 +3276,8 @@ echo "$*" >> "$GH_LOG"
 case "$*" in
   "pr edit"*|"pr comment"*|"run rerun"*|"workflow run"*) ;;
   "api repos/octo/repo/actions/runs/7/attempts/1/jobs?per_page=100 "*)
-    echo '{"jobs":[{"id":899,"name":"agent"},{"id":900,"name":"safe_outputs"}]}' | jq -r "$4" ;;
-  "api repos/octo/repo/check-runs/900/annotations "*)
+    echo '{"jobs":[{"id":899,"name":"agent"},{"id":900,"name":"safe_outputs","check_run_url":"https://api.github.com/repos/octo/repo/check-runs/901"}]}' | jq -r "$4" ;;
+  "api repos/octo/repo/check-runs/901/annotations "*)
     [ "$ANNOTATIONS" = fail ] && { echo '{"message":"Not Found"}'; exit 1; }
     printf '%s' "$ANNOTATIONS" | jq -r "$4" ;;
   "pr view 14 --repo octo/repo --json state,headRefName,headRefOid,labels")

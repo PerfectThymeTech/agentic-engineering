@@ -1080,10 +1080,10 @@ jobs:
             # advice. It can quote the agent, so it's only ever expanded as data.
             stopped=""
             if [ "${SAFE_OUTPUTS_RESULT}" = "failure" ]; then
-              job="$(gh api "repos/${repo}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
-                --jq '.jobs[] | select(.name == "safe_outputs") | .id')" || job=""
-              if [ -n "${job}" ]; then
-                stopped="$(gh api "repos/${repo}/check-runs/${job}/annotations" \
+              check="$(gh api "repos/${repo}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "safe_outputs") | .check_run_url | split("/") | last')" || check=""
+              if [ -n "${check}" ]; then
+                stopped="$(gh api "repos/${repo}/check-runs/${check}/annotations" \
                   --jq 'map(select(.title == "Review triage stopped"))[0].message // empty')" || stopped=""
               fi
             fi
