@@ -268,7 +268,7 @@ Use these separate lines (replace the angle-bracket text):
 
 **Evidence:** <command or proof needed and what could not be verified>
 
-Maintainer: once the fix is on this branch, start CI on it (`gh workflow run ci.yml --ref <branch>`). When it passes, reply `triage: apply` here with the job link. Checks from the pull request itself test a merge commit, so they don't count.
+Maintainer: once the fix is on this branch and the pull request's own checks have finished, start CI on the branch (`gh workflow run ci.yml --ref <branch>`). When it passes, reply `triage: apply` here with the job link. The pull request's own checks test a merge commit, and only the newest CI run counts.
 ```
 
 Include a `suggestion` block only for a safe patch that applies to the

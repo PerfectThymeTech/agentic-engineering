@@ -212,10 +212,10 @@ otherwise triage may refuse it.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch. Triage closes the thread only
-if a check passed on exactly that commit, and the checks on a pull request test
-a merge commit instead. So also start CI on the branch
-(`gh workflow run ci.yml --ref <branch>`), and when it passes, reply
-`triage: apply` with the job link in the thread. To start another round
+if the newest CI run passed on exactly that commit, and the checks on a pull
+request test a merge commit instead. So wait until those have finished, start
+CI on the branch (`gh workflow run ci.yml --ref <branch>`), and when it passes,
+reply `triage: apply` with the job link in the thread. To start another round
 yourself, add `sdd:re-triage`.
 
 You can also fix findings yourself, or ask with `@copilot`.
