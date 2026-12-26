@@ -78,8 +78,8 @@ feature, so it doesn't need an update at each stage.
 
 The agent looks for gaps in the spec and asks about them, each with a
 recommended answer. It repeats this until a fresh scan finds nothing to ask.
-For diagrams, UI, and other visual output it always asks at least one question
-about the layout.
+For diagrams, UI, and other visual output it picks the layout that it
+recommends and names it. It asks only when no option is clearly better.
 
 Answer in the chat if you have a live session. Otherwise, answer with one pull
 request comment:
@@ -115,7 +115,7 @@ you when:
 - the choice changes the agreed scope or outcome, contradicts one of your
   answers, or weakens security or privacy;
 - it has no recommendation it can defend, or you haven't answered yet;
-- the choice is about the structure of visual output;
+- no layout for visual output is clearly better;
 - a finding is CRITICAL, HIGH, or `SIZE`, or comes back after its fix; or
 - the way forward is to defer a question or accept a risk.
 
@@ -306,8 +306,8 @@ size of the diff:
 | **High-risk** | Changes to access, security, or privacy boundaries, breaking contracts, destructive writes, or anything irreversible | The standard ones, plus impact, rollout, success and failure checks, and recovery |
 
 - If an impact is unknown, its evidence is required until someone clarifies it.
-- A diagram for visual output is required unless a person decided otherwise and
-  the spec records `Diagram decision: not required`.
+- A diagram for visual output is required unless the spec records
+  `Diagram decision: not required`. The approval confirms that choice.
 - No track skips a human decision, a check, or a review.
 
 A repair's first task is a failing test, and a later task fixes it and names

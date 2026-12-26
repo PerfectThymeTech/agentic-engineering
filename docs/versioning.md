@@ -123,7 +123,11 @@ after the merge.
    Until then, their sessions still pause after one phase, and their summaries
    and hashes keep the old form. No gate reopens, and existing specs and ledgers
    need no change.
-2. **Daily AI limit, only if you have none.** Run `setup-repo.sh` to raise it
+2. **Findings that Copilot closed as "won't fix".** If nobody answered a valid
+   one, `SDD gates` now fails until a person decides, also on pull requests that
+   passed before. Reply in the thread with `triage: apply` or
+   `triage: reject <reason>`.
+3. **Daily AI limit, only if you have none.** Run `setup-repo.sh` to raise it
    from gh-aw's 5,000 credits to 15,000. This
    [allows more AI use](setup.md#daily-ai-credit-budget). Otherwise you can skip
    the script.
@@ -134,6 +138,14 @@ run. After the upgrade, this can start several at once.
 
 **Only if you customized these files:**
 
+- **`ci.yml` with a `Project checks` that only collects other jobs.** If you gave
+  it the skip condition for 2.1.0, replace it with the
+  [corrected example](setup.md#skip-your-expensive-jobs-when-only-specs-changed).
+  With the old one, a failed job can pass.
+- **`REVIEW.md` or your constitution.** Clarify now picks the recommended visual
+  itself. In your *Interaction* row, accept a `Visual decision:` or
+  `Diagram decision:` line that the approval confirmed, not only a person's own
+  answer. Otherwise the spec-conformance review reports each one.
 - **Review automation.** Take `sdd-gates.yml`, `sdd-triage-sweep.yml`,
   `sdd-continuation-wait.yml`, `sdd-review-triage.md`, `sdd-spec-review.md` and
   `tooling/ci/` together. The sweep now requests the reviews that the other two

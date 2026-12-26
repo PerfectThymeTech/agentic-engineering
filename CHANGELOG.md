@@ -31,6 +31,10 @@ for customized workflows.
   `sdd:spec-changes-requested` and starts the reviews that are missing, no matter
   who fixed the findings. After two automatic reviews of a kind, a 🔔 asks you
   whether you want another. You can still request one at any time (#340).
+- You answer fewer questions. Clarify picks a layout or diagram itself when it has
+  a clear recommendation and names it, and your approval confirms it. A branch
+  with outdated review automation is now a line in an open notice, not a comment
+  of its own (#346).
 - `setup-repo.sh` sets a daily limit of 15,000 AI credits for each agentic
   workflow if you have none. That
   [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's own
@@ -42,6 +46,15 @@ for customized workflows.
   round, only that thread waits for the next one. If you push, the round starts
   again on the new commit. If the daily AI limit skips a round, the pull request
   says so and tells you how to start it again (#341, #350).
+- If your `Project checks` only collects the results of other jobs, the skip
+  condition from the 2.1.0 guide could let a failed job pass. The guide now
+  [shows the right one](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed)
+  (#346).
+- A valid finding that Copilot closed as "won't fix" waits for a person, even if
+  nobody answered it (#346).
+- When a spec lacks its `sdd-scope` block, `SDD gates` says so and how to add it,
+  instead of listing about 25 pieces of missing evidence. Review triage may use
+  `jq`, and says that something blocks the merge only when a check does (#346).
 - A pull request that became ready during a merge conflict gets its first review
   once the conflict is resolved (#340).
 - The summary of a feature pull request describes the finished feature, not the
