@@ -3677,6 +3677,18 @@ class NotifyTest(unittest.TestCase):
                 self.assertRegex(text, hint)
                 self.assertEqual(re.search(hint, text).group(1).lower().replace(" ", "-"), model)
 
+    def test_other_labels_take_no_runner_and_the_intakes_keep_their_checks(self):
+        for intake, label in (("sdd-intake", "sdd:ready"), ("assess-intake", "assess:ready")):
+            with self.subTest(intake=intake):
+                lock = (ROOT / f".github/workflows/{intake}.lock.yml").read_text(encoding="utf-8")
+                pre, activation = (lock.split(f"\n  {job}:\n", 1)[1].split("\n    runs-on:", 1)[0]
+                                   for job in ("pre_activation", "activation"))
+                self.assertIn(f"\n    if: github.event.label == null || github.event.label.name == '{label}'", pre)
+                self.assertIn("    needs: pre_activation\n", activation)
+                for output in ("activated", "author_allowed"):
+                    self.assertIn(f"needs.pre_activation.outputs.{output} == 'true'", activation)
+                self.assertNotIn("always()", activation)
+
     def test_manual_intakes_only_preview_the_assignment(self):
         for intake in ("sdd-intake", "assess-intake"):
             with self.subTest(intake=intake):

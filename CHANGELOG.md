@@ -17,6 +17,9 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- `SDD intake` and `Assess intake` take a runner only for their own label
+  (`sdd:ready`, `assess:ready`). Until now, every label on an issue started two
+  jobs that did nothing and delayed the real intake (#346).
 - Review triage counts only rounds that pushed a fix towards its limit of two,
   and starts again after a person's decision or someone else's push. An open
   approval question no longer holds back unrelated fixes. Triage no longer
