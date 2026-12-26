@@ -11,9 +11,9 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
-converge_passes: 1
+implement: done
+converge: converged
+converge_passes: 2
 converge_gap_passes: 0
 review_rounds: 1
 updated: 2026-12-26
@@ -57,3 +57,5 @@ on the human's behalf.
 - 2026-12-26 — analyze pass 1 findings, answered on 2026-12-26 after the original approval and not before it: both tests added to T003 (import refusal, brief Windows block) confirmed by the coordinating agent under @marvinbuss's standing instruction to apply recommended options; not his personal answer
 - 2026-12-26 — analyze pass 3 on the revised spec, plan and tasks: one wording gap (the killed-command case only holds until the new copy is in place), fixed as recommended under the same standing instruction; pass 4 found none. FR-003 maps to T003, T004, T006 and T007
 - 2026-12-26 — revised design approved (plan item 3, T006, T007, the FR-003 exception) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 that it may approve plans when it has a clear recommendation; not his personal answer. approved_by names the person who gave that instruction. Scope: no further states or recovery commands
+- 2026-12-26 — T006/T007: before the fix all three new tests failed (final rename refused: the earlier copy was gone); all pass after it on Windows and Linux. Full Workbench suite: 399 tests passed on Windows; skill lint, schema self-check, package check (both layouts), route and question add on a synthetic record passed again
+- 2026-12-26 — converged on pass 2: FR-001 to FR-006, SC-001 to SC-003 and plan item 3 are covered by code and tests; no gap. The refusal is simulated; no live Cowork session was used
