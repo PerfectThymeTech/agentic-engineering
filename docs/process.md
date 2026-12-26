@@ -25,7 +25,7 @@ picture, open the [overview](diagrams/overview.md),
 | [8. Review](#8-review-by-separate-agents-then-automated-triage) | Mark ready, **decide escalations** | Review, fix or reject findings |
 | [9. Merge](#9-merge) | **Merge when ready** | Test again in the merge queue |
 
-Whenever something waits on you, a 🔔 comment mentions you
+Whenever something waits on you, the pull request's 🔔 comment mentions you
 ([notifications](setup.md#notifications)) and the issue and pull request get
 the label `sdd:needs-input`.
 
@@ -359,8 +359,8 @@ about.
 When two pull requests change the same code, merge one first. The other then
 conflicts, and GitHub runs no checks on it until that's resolved. A 🔔 tells
 you what to do: comment
-`@copilot merge main into this branch and resolve the conflicts` on Copilot's
-pull request, or resolve them yourself on your own. If no 🔔 comes,
+`@copilot merge main into this branch and resolve the conflicts`, or resolve
+them yourself. If no 🔔 comes,
 [run the scan by hand](setup.md#conflict-scans-and-recovery).
 
 After the review automation itself changes on `main`, a 🔔 asks you to select

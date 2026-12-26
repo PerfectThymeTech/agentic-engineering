@@ -8,7 +8,7 @@
 # replaces only the waiting scan of the same branch, never another branch's
 # scan or a full scan. Scans of different branches can run at the same time;
 # the notifier removes its own notice if another scan announced the same
-# commit first.
+# conflict first.
 # Pushes made with GITHUB_TOKEN (review triage) don't start workflows, and a
 # pull request's branch starts this only once it contains this file; the next
 # push to the default branch covers both.
@@ -27,6 +27,8 @@ on:
   workflow_dispatch:
 
 permissions:
+  # See whether a Copilot session runs on the branch.
+  actions: read
   contents: read
   # Commenting on a pull request needs pull-requests: write.
   pull-requests: write

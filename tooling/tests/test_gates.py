@@ -621,6 +621,10 @@ class SddGatesTest(unittest.TestCase):
         set_ledger("clarify_rounds=2")
         (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 3\nstatus: open\n---\n", encoding="utf-8")
         self.assertNotEqual(sdd_gates.evaluate(paths, draft=True, exempt=False)["waiting_round"], first["waiting_round"])
+        # The ledger can wait on a person without any open question. Only the label shows that.
+        (self.feature / "questions.md").write_text("---\ngate: clarify\nround: 3\nstatus: answered\n---\n", encoding="utf-8")
+        nothing = sdd_gates.evaluate(paths, draft=True, exempt=False)
+        self.assertEqual((nothing["awaiting_human"], nothing["waiting_round"], nothing["needs_input"]), (False, "", True))
 
     def test_draft_needs_valid_ledger_but_ready_needs_all_gates(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]
@@ -942,6 +946,9 @@ class SddGatesTest(unittest.TestCase):
             "---\nkind: assess\nissue: 42\nawaiting: human\nverdict: go\n---\n", encoding="utf-8")
         result = sdd_gates.evaluate([f"{directory}/decision.md"], draft=True, exempt=False, references={42})
         self.assertEqual(result["issue"], "42")
+        self.assertEqual((result["awaiting_human"], result["waiting_round"]), (False, ""), "nothing to answer")
+        Path(directory, "questions.md").write_text("---\nstatus: open\n---\n", encoding="utf-8")
+        result = sdd_gates.evaluate([f"{directory}/decision.md"], draft=True, exempt=False, references={42})
         self.assertEqual(result["waiting_round"], "assess:running|0||pending|go||")
 
 
@@ -3501,7 +3508,8 @@ class NotifyTest(unittest.TestCase):
 
     def comment(self, at, user=None, **marker):
         kind = marker.pop("kind", "waiting:sdd:needs-input")
-        return {"user": user or self.BOT, "created_at": at, "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
+        return {"id": 1, "user": user or self.BOT, "created_at": at,
+                "body": f"🔔 @a\n\n{notify.marker(kind, **marker)}"}
 
     def waiting_post(self, threads, ids="PRRT_11,PRRT_22", *, recipients=True):
         """Capture a due post and replay its marker. A repeat must not even fetch the threads."""
@@ -3513,8 +3521,10 @@ class NotifyTest(unittest.TestCase):
         sweep = decisions.sweep
         comments = []
         with patch.dict(os.environ, env), redirect_stdout(StringIO()), \
-                patch.object(notify, "gh_list", side_effect=[[], comments, [], comments]), \
-                patch.object(notify, "post") as post, patch.object(time, "sleep", side_effect=AssertionError), \
+                patch.object(notify, "gh_list", side_effect=lambda *a, **k: list(comments)), \
+                patch.object(notify, "gh_json", return_value={"number": 14}), \
+                patch.object(notify, "answered", return_value=False), \
+                patch.object(notify, "post", return_value='HTTP/2.0 201 Created\n\n{"id":5}') as post, patch.object(time, "sleep", side_effect=AssertionError), \
                 patch.object(sweep, "fetch_threads", side_effect=[threads]) as fetch, \
                 patch.object(sweep, "fetch_pr", return_value=decisions.PR), \
                 patch.object(sweep, "gh_text", return_value=json.dumps({"permission": "write"})), \
@@ -3531,7 +3541,7 @@ class NotifyTest(unittest.TestCase):
             self.assertTrue(body.startswith("🔔 @alice @bob:"))
             self.assertIn("The clarify questions", body)
             self.assertTrue(body.endswith(notify.marker("waiting:sdd:needs-input", round="round1", threads=ids)))
-            comments.append({"user": self.BOT, "created_at": decisions.at(12), "body": body})
+            comments.append({"id": 5, "user": self.BOT, "created_at": decisions.at(12), "body": body})
             self.assertEqual(notify.main(args), 0)
             post.assert_called_once()
             return body
@@ -3562,6 +3572,8 @@ class NotifyTest(unittest.TestCase):
         failure = subprocess.CalledProcessError(1, ["gh"])
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), redirect_stdout(StringIO()), \
                 patch.object(notify, "gh_list", side_effect=[failure, [], []]), \
+                patch.object(notify, "gh_json", return_value={"number": 14}), \
+                patch.object(notify, "answered", return_value=False), \
                 patch.object(decisions.sweep, "fetch_threads", side_effect=failure) as fetch, \
                 patch.object(notify, "post", side_effect=failure) as post:
             with self.assertRaises(subprocess.CalledProcessError):
@@ -3586,8 +3598,11 @@ class NotifyTest(unittest.TestCase):
 
             with self.subTest(seconds=seconds), patch.dict(os.environ, {"GITHUB_REPOSITORY": decisions.REPO}), \
                     redirect_stdout(StringIO()), patch.object(notify, "ENRICH_SECONDS", seconds), \
-                    patch.object(notify, "gh_list", side_effect=[[], []]), \
-                    patch.object(subprocess, "run", side_effect=stall), patch.object(notify, "post") as post:
+                    patch.object(notify, "gh_list", return_value=[]), \
+                    patch.object(notify, "gh_json", return_value={"number": 14}), \
+                    patch.object(notify, "answered", return_value=False), \
+                    patch.object(subprocess, "run", side_effect=stall), \
+                    patch.object(notify, "post", return_value='HTTP/2.0 201 Created\n\n{"id":5}') as post:
                 self.assertEqual(notify.main(args), 0)
                 post.assert_called_once()
                 self.assertIn("`triage: apply`", post.call_args.args[2])
@@ -3601,28 +3616,6 @@ class NotifyTest(unittest.TestCase):
         codeowners = "# owners\n/.github/ @alice @org/team\n/tooling/ @Alice dev@example.com @carol # x\n"
         self.assertEqual(notify.maintainers("", codeowners), ["alice", "carol"])
         self.assertEqual(notify.unique_people(["Copilot", "", "dave", "Dave"]), ["dave"])
-
-    def test_notifies_once_per_question_round_and_per_new_escalation(self):
-        kind = "waiting:sdd:needs-input"
-        cleared = {"event": "unlabeled", "label": {"name": "sdd:needs-input"}, "created_at": "2026-12-07T10:00:00Z"}
-        since = notify.latest([cleared], notify.label_removed("sdd:needs-input"))
-        posted = [self.comment("2026-12-07T09:00:00Z", round="sdd:clarify|1"),
-                  self.comment("2026-12-07T11:00:00Z", round="sdd:clarify|2", threads="T1,T2")]
-        prior = notify.earlier(posted, kind, since)
-        self.assertEqual(prior, [{"round": "sdd:clarify|2", "threads": "T1,T2"}])
-        self.assertFalse(notify.something_new(prior, True, "sdd:clarify|2", ["T1"]))
-        self.assertTrue(notify.something_new(prior, True, "sdd:clarify|3", []), "a new question round")
-        self.assertTrue(notify.something_new(prior, False, "", ["T1", "T3"]), "a newly escalated thread")
-        self.assertTrue(notify.something_new([], False, "", []))
-        # Keys compare the way markers store them (quotes and spaces dropped).
-        stored = notify.earlier([self.comment("2026-12-07T11:00:00Z", round='sdd:clarify|"2"')], kind, "")
-        self.assertFalse(notify.something_new(stored, True, 'sdd:clarify|"2"', []))
-        # Markers from anyone else, and before the label was cleared, don't count.
-        forged = self.comment("2026-12-07T12:00:00Z", user={"login": "someone"}, round="sdd:clarify|3")
-        self.assertEqual(notify.earlier([forged, posted[0]], kind, since), [])
-        # An intake round also starts when the ready label is added again.
-        again = {"event": "labeled", "label": {"name": "sdd:ready"}, "created_at": "2026-12-07T12:00:00Z"}
-        self.assertEqual(notify.latest([again], notify.label_removed("sdd:needs-info", "sdd:ready")), again["created_at"])
 
     def test_hints_name_the_model_of_the_agent_profile_and_high_effort(self):
         base = "https://h/o/r/blob/HEAD/"
@@ -3657,7 +3650,7 @@ class NotifyTest(unittest.TestCase):
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
         self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input round=sdd:approval||x threads=T1 -->", body)
         many = [f"user{i}" for i in range(15)]
-        self.assertTrue(all(f"@{p} " in notify.ready_body(many) or f"@{p}:" in notify.ready_body(many) for p in many))
+        self.assertTrue(all(f"@{p} " in notify.done_body(many) or f"@{p}:" in notify.done_body(many) for p in many))
 
     def test_requester_falls_back_when_the_issue_is_unreadable(self):
         def gh(*args, **kwargs):
@@ -3671,43 +3664,35 @@ class NotifyTest(unittest.TestCase):
             self.assertEqual(notify.requester_of("o/r", ns("7")), "issue-author")
             self.assertEqual(notify.requester_of("o/r", ns("")), "pr-author")
 
-    def test_ready_requests_reviews_and_mentions_once_per_ready_round(self):
+    def test_ready_requests_reviews_once_per_ready_round_without_a_comment(self):
         made = []
 
-        def run(team="alice bob", ref="copilot/x", draft=False, events=(), reviews=(), comments=()):
+        def run(team="alice bob", draft=False, events=()):
             made.clear()
-            pr = {"draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+            pr = {"number": 7, "mergeable": True, "draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": "copilot/x"},
                   "created_at": "2026-12-07T08:00:00Z"}
-            lists = {"/events": events, "/reviews": reviews, "/comments": comments}
+            lists = {"/events": events, "/reviews": [], "/comments": []}
 
             def gh(*args, **kwargs):
                 made.append(args)
-                return json.dumps(pr if args[:2] == ("api", "repos/o/r/pulls/7") else {"user": {"login": "carol"}})
+                return json.dumps(pr)
 
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
                     patch.object(notify, "gh", side_effect=gh), \
-                    patch.object(notify, "gh_list", side_effect=lambda path: list(next(
+                    patch.object(notify, "gh_list", side_effect=lambda path, **kwargs: list(next(
                         v for k, v in lists.items() if k in path))), \
                     redirect_stdout(StringIO()):
                 notify.main(["ready", "--number", "7", "--requester", "alice", "--issue", "3"])
-            return [c for c in made if c[:2] == ("pr", "edit")], [c for c in made if c[:3] == ("api", "--method", "POST")]
+            self.assertFalse([c for c in made if "--method" in c])
+            return [c for c in made if c[:2] == ("pr", "edit")]
 
-        requested, posted = run()
-        self.assertEqual(requested, [("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob")])
-        self.assertEqual(len(posted), 1)
-        # Already asked since it became ready: no second request; already mentioned: no second comment.
+        self.assertEqual(run(), [("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob")])
         asked = {"event": "review_requested", "requested_reviewer": {"login": "bob"}, "created_at": "2026-12-07T09:00:00Z"}
-        mentioned = self.comment("2026-12-07T09:00:00Z", kind="ready")
-        self.assertEqual(run(events=[asked], comments=[mentioned]), ([], []))
-        # Back to draft and ready again: a new round.
+        self.assertEqual(run(events=[asked]), [], "already asked since it became ready")
         ready = {"event": "ready_for_review", "created_at": "2026-12-07T10:00:00Z"}
-        requested, posted = run(events=[asked, ready], comments=[mentioned])
-        self.assertEqual((len(requested), len(posted)), (1, 1))
-        # A sole maintainer who is also the author (Copilot works with their token) gets the mention.
-        self.assertEqual([len(x) for x in run(team="alice")], [0, 1])
-        # People's own pull requests and drafts get no comment.
-        self.assertEqual(run(team="alice", ref="feature"), ([], []))
-        self.assertEqual(run(draft=True), ([], []))
+        self.assertEqual(len(run(events=[asked, ready])), 1, "ready again")
+        self.assertEqual(run(team="alice"), [], "GitHub can't request the author")
+        self.assertEqual(run(draft=True), [])
 
 
 if __name__ == "__main__":

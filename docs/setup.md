@@ -241,16 +241,31 @@ gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 15000
 ## Notifications
 
 When something starts waiting on a person, one 🔔 comment mentions the person
-who opened the issue and the maintainers, without AI. It comes once per round,
-not on every run.
+who opened the issue and the maintainers, without AI. It lists only what is
+open:
 
 | What waits | Where |
 | --- | --- |
 | Questions, approval, or an escalated review thread | Pull request |
 | Missing information, or an issue ready to [assign](#intake-assignment) | Issue |
-| A finished draft to mark ready, or a pull request to review | Pull request |
-| A merge conflict, or a branch that runs an older copy of the review automation | Pull request ([conflict scans](#conflict-scans-and-recovery)) |
-| A command or URL that [triage was denied](#let-review-triage-run-your-checks-and-read-sources) | Pull request |
+| A finished draft to mark ready | Pull request |
+| A merge conflict | Pull request ([conflict scans](#conflict-scans-and-recovery)) |
+
+GitHub notifies you only about new comments. So a new question, approval
+request, finished draft or conflict replaces the comment, and everything else
+edits it. More escalated threads don't notify you again while earlier ones
+wait. Once nothing is open on an open pull request, its comment disappears.
+
+No notice comes for a question that you answered in a comment after the last
+push, or for a conflict or outdated branch while a Copilot session runs there:
+the session merges the default branch itself. Once a pull request is ready,
+maintainers other than its author get GitHub's review request instead.
+
+Problems with the automation itself get their own 🔔, once each: a branch that
+runs an older copy of the review automation, a command or URL that
+[triage was denied](#let-review-triage-run-your-checks-and-read-sources),
+fixes or checks that need your approval, and stopped
+[automatic continuation](#automatic-continuation).
 
 The maintainers are the people in `.github/CODEOWNERS`; teams are skipped. To
 name others, run `gh variable set SDD_MAINTAINERS --body "alice bob"`.
@@ -488,8 +503,8 @@ private repository, the wait uses Actions minutes, usually 2 to 5 per review.
 ### Conflict scans and recovery
 
 **SDD conflicts** runs on supported branch pushes, excluding merge-queue refs
-(`gh-readonly-queue/**`). It asks once per head commit to resolve a merge
-conflict, because GitHub runs no pull request checks until that happens.
+(`gh-readonly-queue/**`). It asks once per merge conflict to resolve it,
+because GitHub runs no pull request checks until that happens.
 After a push to the default branch, it also asks to update pull requests
 that still run an older copy of the review automation.
 
