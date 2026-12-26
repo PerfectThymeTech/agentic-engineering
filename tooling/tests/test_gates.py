@@ -2956,13 +2956,15 @@ class TriageWorkflowTest(unittest.TestCase):
                     self.assertEqual((g["root"], g["revision"], g["head"], g["branch"]),
                                      (root["databaseId"], triage_sweep.root_revision(root), "a" * 40, "branch"))
 
-                def live(**changes):
+                def live(reply=None, **changes):
                     copy = [dict(t, comments=t["comments"]["nodes"]) for t in json.loads(json.dumps(list(originals.values())))]
                     copy[0]["comments"][0].update(changes)
+                    copy[0]["comments"] += [reply] if reply else []
                     return copy
 
                 self.assertEqual(publish(guards, live()), guards)
-                for changes in ({"lastEditedAt": "2026-12-08T01:30:00Z"}, {"body": "Bug. Also rename it."}):
+                plain = self.comment(999, self.OWNER, "2026-12-08T01:30:00Z", "This also affects the other caller.")
+                for changes in ({"lastEditedAt": "2026-12-08T01:30:00Z"}, {"body": "Bug. Also rename it."}, {"reply": plain}):
                     self.assertEqual(publish(guards, live(**changes)), [g for g in guards if g["thread"] != ids[0]])
 
     def test_publication_accepts_only_the_outcomes_the_snapshot_asked_for(self):

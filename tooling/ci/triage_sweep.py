@@ -692,10 +692,18 @@ def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
     return max([c["createdAt"] for c in (comments[0], *replies)] + edited)
 
 
+def replies_revision(comments: list[dict]) -> list:
+    """Changes with every new, edited or hidden reply. The snapshot in sdd-review-triage.md records the same."""
+    return [len(comments), sum(c.get("isMinimized") is True for c in comments),
+            max(c.get("lastEditedAt") or "" for c in comments)]
+
+
 def unchanged(guard: dict, thread: dict | None, state: FindingState | None) -> bool:
-    """Whether a thread still is what the snapshot showed the agent: its finding, its resolution and its decision."""
+    """Whether a thread still is what the snapshot showed the agent: its finding, its replies, its resolution and its
+    decision. A snapshot from an older copy of the workflow has no `replies`."""
     if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
-            or root_revision(thread["comments"][0]) != guard.get("revision") or state.state != "follow"):
+            or root_revision(thread["comments"][0]) != guard.get("revision") or state.state != "follow"
+            or guard.get("replies") not in (None, replies_revision(thread["comments"]))):
         return False
     decision = state.decision
     if guard.get("action") == "review":

@@ -284,8 +284,9 @@ class DecisionTest(unittest.TestCase):
         root = comments[0]
         guard = {"thread": "PRRT_11", "root": 11, "source": url, "branch": "feature",
                  "head": HEAD, "previous": "", "resolved": False, "action": "apply",
-                 "revision": sweep.root_revision(root)}
+                 "revision": sweep.root_revision(root), "replies": sweep.replies_revision(comments)}
         items = [{"type": "reply_to_pull_request_review_comment", "comment_id": 11, "body": blocked()}]
+        plain = reply(79, "The other caller needs this too.", 9, source["author"])
         done = reply(400, f"Applied in fix.\nEvidence: passed at `{HEAD[:12]}`: test.\n{choices.recheck_line(11, url)}" + FOOTER, 8)
         unproven = reply(399, f"Applied in abc1234.\n{choices.recheck_line(11, url)}" + FOOTER, 7)
         newer = dict(source, databaseId=78, url=url[:-1] + "8", createdAt=at(9))
@@ -301,13 +302,15 @@ class DecisionTest(unittest.TestCase):
                     ("the decision was edited", source, {"lastEditedAt": at(5)}, True),
                     ("the decision became an instruction", source, {"body": "triage: leave this unchanged"}, True),
                     ("the decision was withdrawn", source, {"isMinimized": True}, False),
+                    ("a reply that decides nothing", self.threads[0], {"comments": [*comments, plain]}, True),
                     ("a newer decision", self.threads[0], {"comments": [*comments, newer]}, True),
                     ("carried out meanwhile", self.threads[0], {"comments": [*comments, done]}, False)):
                 with self.subTest(why), patch.dict(target, changes):
                     self.assertEqual(publish(), ([], again))
-            # A linked reply without a verified fix leaves the decision open (US1 scenario 4).
-            with patch.dict(self.threads[0], {"comments": [*comments, unproven]}):
-                self.assertEqual(publish(), (items, False))
+        # A linked reply without a verified fix leaves the decision open (US1 scenario 4).
+        comments.append(unproven)
+        with self.publication([dict(guard, replies=sweep.replies_revision(comments))], items) as publish:
+            self.assertEqual(publish(), (items, False))
             # Someone who may not decide any more, and an incomplete read, publish nothing.
             with patch.dict(os.environ, {"BLOCKED_USERS": "owner"}):
                 self.assertEqual(publish(), ([], False))

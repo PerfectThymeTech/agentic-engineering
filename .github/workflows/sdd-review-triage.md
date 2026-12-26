@@ -723,7 +723,10 @@ jobs:
               if decision:
                   sources[t["id"]] = decision.url
               bindings[t["id"]] = {"edited": decision.edited if decision else "",
-                                   "revision": triage_sweep.root_revision(comments[0])}
+                                   "revision": triage_sweep.root_revision(comments[0]),
+                                   # Any new, edited or hidden reply, as replies_revision in triage_sweep.py.
+                                   "replies": [len(comments), sum(c.get("isMinimized") is True for c in comments),
+                                               max(c.get("lastEditedAt") or "" for c in comments)]}
               pending = [i == newest for i in range(len(comments))]
               explain = [pending[i] and decision.action == "explain" for i in range(len(comments))]
               handoff_line = ""
@@ -732,7 +735,7 @@ jobs:
                   handoff_line = f"Handoff E{root}: [decision]({source}) on `{branch}` at `{head}`"
                   inline_guards.append({"thread": t["id"], "root": root, "source": source, "branch": branch,
                                         "head": head, "resolved": t["isResolved"], "action": decision.action,
-                                        "edited": decision.edited, "revision": triage_sweep.root_revision(comments[0]),
+                                        **bindings[t["id"]],
                                         "previous": handoff["line"] if handoff else ""})
               (resolved if t["isResolved"] else threads).append({
                   "thread_id": t["id"],
