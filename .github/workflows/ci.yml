@@ -152,8 +152,69 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
 
+  # Decides whether a pull request needs the jobs below. It doesn't if only
+  # files under specs/ differ from its base, or from its newest commit with a
+  # green CI run that included `Project checks`. If this job is skipped or
+  # fails, they run. Your own expensive jobs opt in with the same two lines,
+  # `needs` and `if`, as `project` (docs/setup.md).
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.compare.outputs.code }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the test merge and its parents: base, then head
+
+      - name: Compare with the base and the last green commit
+        id: compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          only_specs() {
+            git diff --quiet --ignore-submodules=none "$1" "$2" -- . ':(exclude,glob)specs/**'
+          }
+          last_green() {
+            gh api graphql -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" -F pr="${PR}" -f query='
+              query($owner: String!, $name: String!, $pr: Int!) {
+                repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
+                  commits(last: 30) { nodes { commit { oid checkSuites(first: 50) { nodes {
+                    conclusion
+                    checkRuns(first: 1, filterBy: {checkName: "Project checks", checkType: LATEST}) { nodes { conclusion } }
+                  } } } } }
+                } }
+              }' | jq -r '[.data.repository.pullRequest.commits.nodes[].commit
+                | select(any(.checkSuites.nodes[]; .conclusion == "SUCCESS" and .checkRuns.nodes[0].conclusion == "SUCCESS"))
+                | .oid] | last // empty'
+          }
+          code=true
+          if ! git rev-parse --quiet --verify HEAD^2 >/dev/null; then
+            echo "Not a test merge commit: running everything."
+          elif only_specs HEAD^1 HEAD; then
+            code=false
+            echo "This pull request changes only specs/."
+          elif green="$(last_green)" && [[ -n "${green}" ]] &&
+              git fetch --quiet --depth=1 origin "${green}" && only_specs "${green}" HEAD^2; then
+            code=false
+            echo "Only specs/ changed since ${green}, which passed."
+          else
+            echo "Code changed, or no green commit to compare with: running everything."
+          fi
+          echo "code=${code}" >>"${GITHUB_OUTPUT}"
+
   project:
     name: Project checks
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
