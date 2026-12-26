@@ -2,7 +2,7 @@
 """Tell people when SDD work starts waiting on them (sdd-gates.yml and the intake workflows).
 
 A pull request has one notice comment with a section for each open item:
-questions, an approval, escalated threads, a merge conflict, or a review.
+questions, an approval, escalated threads, a merge conflict, or a finished draft.
 GitHub notifies people only about new comments, so something new replaces the
 comment, and every other change edits it. When nothing is open, the comment is
 deleted.
@@ -19,21 +19,19 @@ Commands:
   ready --number N [--requester LOGIN] [--issue N]
       For a pull request that isn't a draft: request reviews from the
       maintainers other than its author who haven't been asked or reviewed
-      since it became ready. For Copilot's pull requests (`copilot/*`
-      branches), also mention the requester and the maintainers it couldn't
-      request (GitHub can't request the author). Runs on every SDD gates run,
-      so a cancelled run never loses the notification.
+      since it became ready. Runs on every SDD gates run, so a cancelled run
+      never loses a request.
       For Copilot's draft whose ledger is ready to merge (PHASE is
       `sdd:review` and `gates.py check --require merge` passes for
-      LEDGER_DIR): ask them to select **Ready for review**, if the evaluated
-      head is still live. PHASE and LEDGER_DIR come from the environment.
+      LEDGER_DIR): ask the requester and the maintainers to select **Ready for
+      review**, if the evaluated head is still live. PHASE and LEDGER_DIR come from the environment.
   conflict [--number N | --branch=REF]
       For open pull requests from this repository, drafts excluded, that
       conflict with their base branch (the one numbered N, those from or
       into the exact branch REF, or all when neither selector is given):
       mention the requester and the maintainers once per conflict, and say how
-      to resolve it. The next SDD gates run after it's resolved removes that
-      section. GitHub doesn't run pull_request
+      to resolve it. The next scan or SDD gates run after it's resolved
+      removes that section. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml). Incomplete scans fail with instructions
       for running a full check manually. If GitHub still hasn't computed a
@@ -114,7 +112,7 @@ NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
 # A section of the notice comment: its text up to its marker.
-SECTION_RE = re.compile(r"(.*?<!-- sdd-notify:(waiting|done|ready|conflict)\b[^>]*-->)\s*", re.S)
+SECTION_RE = re.compile(r"(.*?<!-- sdd-notify:(waiting|done|conflict)\b[^>]*-->)\s*", re.S)
 SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=+-]")
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)\b", re.I)
 
@@ -364,12 +362,6 @@ def waiting_body(people: list[str], reasons: list[str], label: str, round_key: s
     return "\n".join(lines)
 
 
-def ready_body(people: list[str]) -> str:
-    return "\n".join([f"🔔 {mention_line(people)}: this pull request is ready for review.",
-                      "Review it, answer any escalated threads, and select **Merge when ready** "
-                      "when you're satisfied.", "", marker("ready")])
-
-
 def done_body(people: list[str]) -> str:
     return "\n".join([f"🔔 {mention_line(people)}: Copilot finished, and every gate in the ledger passed.",
                       "Select **Ready for review** (one tap in GitHub Mobile) to start Copilot code review "
@@ -576,8 +568,10 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
         return 0
     new = not notice or on_issue or (args.awaiting_human and not asked) or bool(waiting) and not waiting & known
     if new and not on_issue and answered(repo, pr, people):
-        print("No new notice: a person already answered.")
-        return 0
+        if not notice:
+            print("No new notice: a person already answered.")
+            return 0
+        new = False
     body = waiting_body(people, reasons, args.label, args.round, threads)
     if threads:
         import triage_sweep as sweep
@@ -614,13 +608,8 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
     if pr.get("state") != "open":
         print("The pull request isn't open.")
         return 0
-    copilot = ((pr.get("head") or {}).get("ref") or "").startswith("copilot/")
-    author = (pr.get("user") or {}).get("login", "")
-    team, handled, kind = load_maintainers(), set(), ""
-    if pr.get("draft"):
-        if copilot and os.environ.get("PHASE") == "sdd:review" and merge_ready(os.environ.get("LEDGER_DIR", "")):
-            kind = "done"
-    else:
+    author, team, text, new = (pr.get("user") or {}).get("login", ""), load_maintainers(), "", False
+    if not pr.get("draft"):
         events = gh_list(f"repos/{repo}/issues/{args.number}/events?per_page=100")
         handled = handled_reviewers(events, gh_list(f"repos/{repo}/pulls/{args.number}/reviews?per_page=100"),
                                     ready_since(pr, events))
@@ -629,25 +618,23 @@ def cmd_ready(repo: str, args: argparse.Namespace) -> int:
             try:
                 gh("pr", "edit", args.number, "--repo", repo, "--add-reviewer", ",".join(reviewers))
                 print(f"Requested reviews from {', '.join(reviewers)}.")
-                handled |= {r.lower() for r in reviewers}
             except subprocess.CalledProcessError as err:
                 print(f"::warning::Couldn't request reviews from {', '.join(reviewers)}: {err.stderr.strip()}")
-        if copilot:
-            kind = "ready"
-    comments, text, new = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"), "", False
-    args.requester = args.requester or author
-    if kind and (people := [p for p in unique_people([requester_of(repo, args), *team]) if p.lower() not in handled]):
-        text = read_notice(comments)[1].get(kind, "")
-        if not text:
+    elif (((pr.get("head") or {}).get("ref") or "").startswith("copilot/") and os.environ.get("PHASE") == "sdd:review"
+            and merge_ready(os.environ.get("LEDGER_DIR", ""))):
+        args.requester = args.requester or author
+        people = unique_people([requester_of(repo, args), *team])
+        text = read_notice(gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100"))[1].get("done", "")
+        if people and not text:
+            head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], text=True, encoding="utf-8").strip()
             live = gh_json(f"repos/{repo}/pulls/{args.number}")
-            new = (live.get("state"), live.get("draft")) == ("open", kind == "done") and (
-                kind == "ready" or live["head"]["sha"] == subprocess.check_output(
-                    ["git", "rev-parse", "--verify", "HEAD"], text=True, encoding="utf-8").strip()
-            ) and not answered(repo, pr, people)
+            new = (live.get("state") == "open" and bool(live.get("draft")) and live["head"]["sha"] == head
+                   and not answered(repo, pr, people))
             if new:
-                text = (done_body if kind == "done" else ready_body)(people)
-            print(f"Notified {', '.join(people)}." if new else "No new notice: the pull request changed or a person answered.")
-    publish(repo, args.number, {"done": None, "ready": None, **conflict_resolved(pr), kind: text}, new)
+                text = done_body(people)
+            print(f"Asked {', '.join(people)} to mark the draft ready." if new
+                  else "No new notice: the pull request changed or a person answered.")
+    publish(repo, args.number, {"done": text, **conflict_resolved(pr)}, new)
     return 0
 
 
@@ -783,8 +770,8 @@ class ConflictScan:
                 return
         self.incomplete(stage)
 
-    def current(self, number: str) -> ConflictState | None:
-        """None means definitively excluded or clean. Inconclusive reads must not resolve a poll."""
+    def current(self, number: str) -> ConflictState | bool | None:
+        """None means definitively excluded, False clean. Inconclusive reads must not resolve a poll."""
         self.unknown.discard(number)
         pr = gh_json(f"repos/{self.repo}/pulls/{number}", timeout=self.remaining())
         if not isinstance(pr, dict) or type(pr.get("number")) is not int or str(pr["number"]) != number:
@@ -796,7 +783,7 @@ class ConflictScan:
             raise ValueError
         state = pr.get("mergeable_state")
         if pr.get("mergeable") is True and state in ("clean", "blocked", "behind", "unstable", "has_hooks"):
-            return None
+            return False
         if "mergeable" in pr and pr["mergeable"] is None and state == "unknown":
             self.unknown.add(number)
             raise ValueError
@@ -821,7 +808,13 @@ class ConflictScan:
             conflict = self.current(number)
         except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
             return False
-        if conflict is None:
+        if conflict is False:
+            # A leftover section would hide the next conflict: a push to the base starts no SDD gates here.
+            try:
+                publish(self.repo, number, {"conflict": None}, timeout=self.remaining)
+            except (subprocess.CalledProcessError, OSError, ValueError, TypeError, AttributeError):
+                self.incomplete("outdated notice", number)
+        if not conflict:
             return True
         self.pending[number] += 1
         stage = "notice history"
@@ -848,7 +841,7 @@ class ConflictScan:
 
         try:
             latest = self.current(number)
-            if latest is None:
+            if not latest:
                 return True
             if latest != conflict:
                 raise ValueError

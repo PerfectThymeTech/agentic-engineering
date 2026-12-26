@@ -3662,7 +3662,7 @@ class NotifyTest(unittest.TestCase):
         self.assertTrue(body.startswith("🔔 @alice @bob:"))
         self.assertIn("<!-- sdd-notify:waiting:sdd:needs-input round=sdd:approval||x threads=T1 -->", body)
         many = [f"user{i}" for i in range(15)]
-        self.assertTrue(all(f"@{p} " in notify.ready_body(many) or f"@{p}:" in notify.ready_body(many) for p in many))
+        self.assertTrue(all(f"@{p} " in notify.done_body(many) or f"@{p}:" in notify.done_body(many) for p in many))
 
     def test_requester_falls_back_when_the_issue_is_unreadable(self):
         def gh(*args, **kwargs):
@@ -3676,21 +3676,18 @@ class NotifyTest(unittest.TestCase):
             self.assertEqual(notify.requester_of("o/r", ns("7")), "issue-author")
             self.assertEqual(notify.requester_of("o/r", ns("")), "pr-author")
 
-    def test_ready_requests_reviews_and_mentions_once_per_ready_round(self):
+    def test_ready_requests_reviews_once_per_ready_round_without_a_comment(self):
         made = []
 
-        def run(team="alice bob", ref="copilot/x", draft=False, events=(), reviews=(), comments=()):
+        def run(team="alice bob", draft=False, events=()):
             made.clear()
-            pr = {"number": 7, "mergeable": True, "draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": ref},
+            pr = {"number": 7, "mergeable": True, "draft": draft, "state": "open", "user": {"login": "alice"}, "head": {"ref": "copilot/x"},
                   "created_at": "2026-12-07T08:00:00Z"}
-            lists = {"/events": events, "/reviews": reviews, "/comments": comments}
+            lists = {"/events": events, "/reviews": [], "/comments": []}
 
             def gh(*args, **kwargs):
                 made.append(args)
-                if args[:3] == ("api", "--method", "POST"):
-                    return 'HTTP/2.0 201 Created\n\n{"id":5}'
-                return json.dumps(pr if args[:2] == ("api", "repos/o/r/pulls/7") else
-                                  {"user": {"login": "carol"}, "workflow_runs": []})
+                return json.dumps(pr)
 
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
                     patch.object(notify, "gh", side_effect=gh), \
@@ -3698,26 +3695,16 @@ class NotifyTest(unittest.TestCase):
                         v for k, v in lists.items() if k in path))), \
                     redirect_stdout(StringIO()):
                 notify.main(["ready", "--number", "7", "--requester", "alice", "--issue", "3"])
-            return [c for c in made if c[:2] == ("pr", "edit")], [c for c in made if c[:3] == ("api", "--method", "POST")]
+            self.assertFalse([c for c in made if "--method" in c])
+            return [c for c in made if c[:2] == ("pr", "edit")]
 
-        requested, posted = run()
-        self.assertEqual(requested, [("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob")])
-        self.assertEqual(len(posted), 1)
-        # Already asked since it became ready: no second request; already mentioned: no second comment.
+        self.assertEqual(run(), [("pr", "edit", "7", "--repo", "o/r", "--add-reviewer", "bob")])
         asked = {"event": "review_requested", "requested_reviewer": {"login": "bob"}, "created_at": "2026-12-07T09:00:00Z"}
-        mentioned = self.comment("2026-12-07T09:00:00Z", kind="ready")
-        self.assertEqual(run(events=[asked], comments=[mentioned]), ([], []))
-        # Back to draft: the notice goes away, so ready again is a new round.
-        self.assertEqual(run(draft=True, comments=[mentioned]), ([], []))
-        self.assertIn(("api", "--method", "DELETE", "repos/o/r/issues/comments/1"), made)
+        self.assertEqual(run(events=[asked]), [], "already asked since it became ready")
         ready = {"event": "ready_for_review", "created_at": "2026-12-07T10:00:00Z"}
-        requested, posted = run(events=[asked, ready])
-        self.assertEqual((len(requested), len(posted)), (1, 1))
-        # A sole maintainer who is also the author (Copilot works with their token) gets the mention.
-        self.assertEqual([len(x) for x in run(team="alice")], [0, 1])
-        # People's own pull requests and drafts get no comment.
-        self.assertEqual(run(team="alice", ref="feature"), ([], []))
-        self.assertEqual(run(draft=True), ([], []))
+        self.assertEqual(len(run(events=[asked, ready])), 1, "ready again")
+        self.assertEqual(run(team="alice"), [], "GitHub can't request the author")
+        self.assertEqual(run(draft=True), [])
 
 
 if __name__ == "__main__":

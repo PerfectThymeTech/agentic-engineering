@@ -497,6 +497,16 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(repo.notices, [FIRST, FIRST])
                 self.assertEqual([row["id"] for row in repo.comments[11]], [1])
 
+    def test_a_clean_scan_lets_the_next_conflict_notify_again(self):
+        repo = Repository([pull(11, ref="work")])
+        repo.run("conflicts", Push(0))
+        repo.pulls[11] = pull(11, True, "blocked", ref="work")
+        repo.run("conflicts", Push(30))  # For example, a revert on main: no SDD gates run on the pull request.
+        self.assertEqual(repo.comments[11], [])
+        repo.pulls[11] = pull(11, ref="work")
+        repo.run("conflicts", Push(60))
+        self.assertEqual(repo.notices, [FIRST, FIRST])
+
     def test_a_newer_or_forged_conflict_notice_is_not_a_duplicate(self):
         notice = f"<!-- sdd-notify:conflict head={FIRST[1]} -->"
         forged = {**comment(notice, 1), "user": {"login": "mallory"}}
@@ -646,7 +656,7 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertIn("@carol @bob:", repo.bodies[0])
                 self.assertIn("merge stable into this branch", repo.bodies[0])
                 self.assertIn("**Update branch**", repo.bodies[1])
-                self.assertEqual(repo.reads["comments"], 10)
+                self.assertEqual(repo.reads["comments"], 12)
 
     def test_partial_pages_refused_and_ambiguous_posts_require_recovery(self):
         repo = Repository([pull(11, ref="work"), pull(12, ref="work", sha=SECOND[1])])

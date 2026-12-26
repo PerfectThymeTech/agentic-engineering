@@ -561,6 +561,14 @@ class RecordedNoticesTest(unittest.TestCase):
         self.pushed = "2026-12-26T03:43:18Z"
         self.assertEqual(self.gates("sdd:approval|1|3")[1], ["POST"])
 
+    def test_an_answer_updates_the_notice_without_a_new_one(self):
+        self.gates("sdd:clarify|1")
+        self.comment("alice", "@copilot approve", "2026-12-26T03:31:57Z")
+        notices, writes = self.gates("sdd:approval|1")
+        self.assertEqual((len(notices), writes), (1, ["PATCH"]))
+        self.assertIn("The approval question", notices[0])
+        self.assertNotIn("The clarify questions", notices[0])
+
     def test_only_a_person_answers(self):
         # Review triage comments with the maintainer's token, then escalates.
         self.comment("alice", "Commit pushed: 1234567\n\n<!-- gh-aw-agentic-workflow: SDD review triage -->",
@@ -596,7 +604,7 @@ class RecordedNoticesTest(unittest.TestCase):
 
     def test_the_next_change_removes_what_an_overlap_left(self):
         # SDD gates and a conflict scan both read no notice, and both posted one.
-        for body in (notify.ready_body(["alice"]), notify.conflict_body(["alice"], "main", "a" * 40)):
+        for body in (notify.done_body(["alice"]), notify.conflict_body(["alice"], "main", "a" * 40)):
             self.comment(BOT["login"], body, self.pushed)
         self.pr["mergeable"] = False
         notices, writes = self.gates("sdd:approval|1")
@@ -637,30 +645,19 @@ class RecordedNoticesTest(unittest.TestCase):
         notices, writes = self.gates("sdd:clarify|2")
         self.assertEqual((len(notices), writes), (1, ["PATCH", "DELETE"]), "nothing new")
 
-    def test_the_ready_notice_names_nobody_as_its_author(self):
-        # allegro#339 and #371: a person had marked them ready.
+    def test_the_finished_draft_notice_respects_an_answer_and_ends_with_the_draft(self):
+        self.comment("alice", "I'll handle the next step.", "2026-12-26T03:31:57Z")
+        with patch.object(notify, "merge_ready", return_value=True), \
+                patch.object(notify.subprocess, "check_output", return_value=self.pr["head"]["sha"] + "\n"):
+            self.assertEqual(self.gates(phase="sdd:review"), ([], []))
+            self.pushed = "2026-12-26T03:43:18Z"
+            self.assertEqual(self.gates(phase="sdd:review")[1], ["POST"])
+        # Whoever marks it ready knows that (allegro#339, #371): the notice goes, and no other one comes.
         self.pr["draft"] = False
-        with patch.object(notify, "handled_reviewers", return_value=set()), \
+        with patch.object(notify, "handled_reviewers", return_value={"alice"}), \
                 patch.object(notify, "ready_since", return_value=""), \
                 patch.object(notify, "gh_list", side_effect=lambda path, **_: list(self.comments)):
-            notices, writes = self.gates()
-            self.assertEqual(self.gates()[1], [])
-        self.assertEqual(writes, ["POST"])
-        self.assertIn("@alice: this pull request is ready for review.", notices[0])
-
-    def test_ready_and_done_notices_respect_a_recipient_answer_after_the_push(self):
-        for draft in (False, True):
-            with self.subTest(draft=draft):
-                self.setUp()
-                self.pr["draft"] = draft
-                self.comment("alice", "I'll handle the next step.", "2026-12-26T03:31:57Z")
-                with patch.object(notify, "handled_reviewers", return_value=set()), \
-                        patch.object(notify, "merge_ready", return_value=True), \
-                        patch.object(notify.subprocess, "check_output", return_value=self.pr["head"]["sha"] + "\n"), \
-                        patch.object(notify, "gh_list", side_effect=lambda path, **_: list(self.comments)):
-                    self.assertEqual(self.gates(phase="sdd:review"), ([], []))
-                    self.pushed = "2026-12-26T03:43:18Z"
-                    self.assertEqual(self.gates(phase="sdd:review")[1], ["POST"])
+            self.assertEqual(self.gates(phase="sdd:review"), ([], ["DELETE"]))
 
 
 class HarnessNoticeTest(NoticeTestCase):
