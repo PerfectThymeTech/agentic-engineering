@@ -17,6 +17,10 @@ and how to upgrade a repository created from the template.
   decisions again or asks for a restart when the approval came after the first
   tasks. The constitution (3.0.2) refers to the rule. If you have your own,
   [add the rule there too](docs/versioning.md#201-to-the-next-release) (#334).
+- `SDD conflicts` scans no longer wait behind the scans of every other branch,
+  which could take up to 50 minutes. Each branch has its own queue, where a
+  newer push replaces the waiting scan. Open pull requests get this once they
+  merge the default branch (#332).
 
 ## [2.0.1] - 2026-12-26
 

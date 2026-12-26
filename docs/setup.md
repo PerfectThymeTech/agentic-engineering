@@ -452,8 +452,16 @@ conflict, because GitHub runs no pull request checks until that happens.
 After a push to the default branch, it also asks to update pull requests
 that still run an older copy of the review automation.
 
-If a scan failed or missed a pull request, choose **Actions → SDD conflicts →
-Run workflow** on the default branch. Repeating it posts nothing twice.
+Normally each branch has its own queue. A newer push to the same branch
+replaces its waiting scan, which GitHub then shows as cancelled; you don't
+need to rerun that scan. GitHub ignores case in queue names, though, so
+branches such as `Fix` and `fix` can replace each other's waiting scans.
+The notifier matches branch names exactly, so the replacement may miss pull
+requests the cancelled scan would have checked.
+
+If a case collision cancelled a scan, or a scan failed or missed a pull
+request, run a full scan: choose **Actions → SDD conflicts → Run workflow**
+on the default branch. Repeating it posts nothing twice.
 
 ### One source for the agents' rules
 

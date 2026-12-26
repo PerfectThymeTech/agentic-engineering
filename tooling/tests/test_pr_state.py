@@ -82,6 +82,8 @@ class ConflictNoticeTest(unittest.TestCase):
                 if isinstance(response, Exception):
                     raise response
                 return response
+            if args[:3] == ("api", "--method", "DELETE"):
+                return ""
             if path == self.discovery:
                 return json.dumps([[seq[0] for seq in reads.values()]])
             if "/comments" in path:
@@ -170,7 +172,7 @@ class ConflictNoticeTest(unittest.TestCase):
                 responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
                 posted, listed = self.run_conflict({7: [pr]}, argv=["--branch=release"], responses=responses)
                 self.assert_incomplete("discovery")
-                self.assertCountEqual(listed, [failed, failed, other, "repos/o/r/issues/7/comments?per_page=100"])
+                self.assertCountEqual(listed, [failed, failed, other] + ["repos/o/r/issues/7/comments?per_page=100"] * 2)
                 self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
 
     def test_invalid_branch_selectors_never_fall_back_to_full_discovery(self):
@@ -192,7 +194,7 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
         posted, listed = self.run_conflict(pulls, argv=["--number", "8"])
         self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/8/comments"])
-        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"])
+        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"] * 2)
 
     def test_only_a_complete_empty_page_is_an_empty_scan(self):
         self.assertEqual(self.run_conflict({}), ([], [self.discovery]))
@@ -339,7 +341,7 @@ class ConflictNoticeTest(unittest.TestCase):
                 posted, listed = self.run_conflict({7: [first, changed]}, team="bob")
                 self.assertEqual(self.code, 0)
                 self.assertEqual(self.waits, [5])
-                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 3)
                 self.assertEqual(len(posted), 1)
                 self.assertIn(expected, posted[0][1])
 
