@@ -8,45 +8,48 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-26
+
+With this release you have less to restart by hand. Copilot sessions work until
+their time is nearly up, the next review after fixes starts by itself, and your
+replies and pushes no longer stop a review triage round.
+
+Follow the usual upgrade steps, then merge the upgraded default branch into open
+feature pull requests. The
+[upgrade notes from 2.1.0](docs/versioning.md#210-to-220) have the details, also
+for customized workflows.
+
 ### Changed
 
-- A session no longer stops after one phase or 10 tasks. It goes on with the
-  next phase, and then with converge, until fewer than 12 minutes remain. A
-  passing check of the pull request now counts as test evidence in converge.
-  Sessions without a time limit, such as local ones, no longer pause between
-  phases. Open pull requests get this once they merge the default branch
-  (#339).
-- One check now decides on the next review. When every finding is closed and
-  code changed, `SDD gates` starts one new spec-conformance review, and one
-  Copilot review if none covers the code. After
-  [two automatic reviews](docs/process.md#the-next-review-after-fixes) of a
-  kind, a 🔔 asks you instead. A person's requests don't count for
-  spec-conformance reviews and are never blocked (#340).
+- Copilot gets further in one session. It goes on with the next phase, and then
+  compares the code with the spec (converge), until fewer than 12 minutes
+  remain. Before, it paused after one phase or 10 tasks. Converge also accepts a
+  passing check of the pull request instead of running the tests again. Local
+  sessions have no time limit, so they no longer pause between phases (#339).
+- The [next review](docs/process.md#the-next-review-after-fixes) starts by
+  itself. When every finding is closed and code changed, `SDD gates` removes
+  `sdd:spec-changes-requested` and starts the reviews that are missing, no matter
+  who fixed the findings. After two automatic reviews of a kind, a 🔔 asks you
+  whether you want another. You can still request one at any time (#340).
+- `setup-repo.sh` sets a daily limit of 15,000 AI credits for each agentic
+  workflow if you have none. That
+  [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's own
+  5,000. It never changes a limit you set (#350).
 
 ### Fixed
 
-- `sdd:spec-changes-requested` is removed when the findings are closed. A pull
-  request that became ready during a conflict gets its first review once the
-  conflict is resolved. If you changed `sdd-gates.yml`, `sdd-triage-sweep.yml`,
-  `sdd-continuation-wait.yml`, `sdd-spec-review.md` or `sdd-review-triage.md`,
-  take the template's versions together and keep your project commands (#340).
-- A reply or push during a review triage round no longer discards the round. A
-  thread that changed is left out until the next round, and everything else is
-  published. If the branch moved, the round starts again by itself on the new
-  commit. Merged and closed pull requests get no failure notice any more (#341).
-- When the daily AI limit skips a review triage round, the pull request says so
-  once, with the limit, how to raise it and how to start the round again.
-  `setup-repo.sh` sets the limit to 15,000 credits if you have none, which
-  [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's 5,000,
-  and never changes an existing value (#350).
+- Review triage rounds no longer get lost. If you reply in a thread during a
+  round, only that thread waits for the next one. If you push, the round starts
+  again on the new commit. If the daily AI limit skips a round, the pull request
+  says so and tells you how to start it again (#341, #350).
+- A pull request that became ready during a merge conflict gets its first review
+  once the conflict is resolved (#340).
 - The summary of a feature pull request describes the finished feature, not the
-  stage in which it was written, and sessions no longer ask you to edit it. A
-  duplicate or incomplete issue reference in the description no longer stops
-  the status block from updating (#344).
-- Secret scanners such as `detect-secrets` no longer flag the hashes that the
-  framework writes. Full hashes in specs and ledgers now start with `commit:`
-  or `sha256:`, so your project needs no exception for them. Existing files
-  stay valid, but a scanner can still flag the hashes in them (#345).
+  current stage, so you no longer have to edit it. A duplicate or incomplete
+  issue reference no longer stops the status block from updating (#344).
+- Secret scanners such as `detect-secrets` no longer flag new hashes in specs
+  and ledgers, which now start with `commit:` or `sha256:`. Existing files stay
+  valid, but a scanner can still flag the hashes in them (#345).
 
 ## [2.1.0] - 2026-12-26
 
@@ -859,7 +862,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...v2.0.0

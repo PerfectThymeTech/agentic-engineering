@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.1.0
+   to=refs/template/tags/v2.2.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -104,6 +104,41 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.1.0 to 2.2.0
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template). There's no
+new secret, label or setting that you need, and the constitution is unchanged.
+**Spec Kit sync** starts by itself when you push the upgrade branch.
+
+On the upgrade pull request itself, *Start review triage where Copilot threads
+wait* fails after a Copilot review. It runs the scripts of your default branch,
+which don't have the new command yet. The check isn't required, and it works
+after the merge.
+
+**For everyone**, after the upgrade is merged:
+
+1. **Open feature pull requests.** Merge the upgraded default branch into them.
+   Until then, their sessions still pause after one phase, and their summaries
+   and hashes keep the old form. No gate reopens, and existing specs and ledgers
+   need no change.
+2. **Daily AI limit, only if you have none.** Run `setup-repo.sh` to raise it
+   from gh-aw's 5,000 credits to 15,000. This
+   [allows more AI use](setup.md#daily-ai-credit-budget). Otherwise you can skip
+   the script.
+
+You don't have to request reviews for open pull requests: when every finding is
+closed and code changed since, `SDD gates` starts the missing ones on its next
+run. After the upgrade, this can start several at once.
+
+**Only if you customized these files:**
+
+- **Review automation.** Take `sdd-gates.yml`, `sdd-triage-sweep.yml`,
+  `sdd-continuation-wait.yml`, `sdd-review-triage.md`, `sdd-spec-review.md` and
+  `tooling/ci/` together. The sweep now requests the reviews that the other two
+  requested before, so with a mix of versions nobody may request them. Keep your
+  project commands and allowed hosts, then run `gh aw compile`.
 
 ### 2.0.1 to 2.1.0
 
