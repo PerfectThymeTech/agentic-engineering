@@ -102,10 +102,12 @@ Upgrading across several releases? Follow every section from your version on.
 ### 2.0.1 to the next release
 
 - **Your own `ci.yml`.** Keep your build and test commands. Take the new
-  `changes` job, and add its `needs` and `if` lines to `project` and to your
-  other expensive jobs. See
-  [how to skip them](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
-  above all if `Project checks` collects the results of other jobs or your
+  `changes` job. Append `changes` to the existing `needs` list in `project`
+  and your other expensive jobs (or add `needs: changes` if there are no
+  dependencies), then add the skip condition without replacing existing
+  conditions. Follow the
+  [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
+  especially if `Project checks` collects the results of other jobs or your
   tests read `specs/`.
 
 ### 2.0.0 to 2.0.1
