@@ -113,9 +113,12 @@ the upgrade branch. Check these points:
 - **Your own changes to the workflows.** `sdd-review-triage.md` and
   `sdd-spec-review.md` changed. Keep your project commands and allowed hosts,
   then run `gh aw compile`.
-- **Your own changes to the review rules.** `REVIEW.md` and
-  `spec-reviewer.agent.md` now allow code in another place or with another
-  name than planned. Add that to your version.
+- **Your own changes to the review rules.** `REVIEW.md`,
+  `spec-reviewer.agent.md` and `review-triager.agent.md` changed. Add the new
+  rules to your version, above all *Who decided* in the triage instructions.
+- **Agents that post `triage:` decisions for you.** Their replies must say who
+  decided, for example "Decided by @octocat"
+  ([how to answer](process.md#automated-review-triage)).
 - **Open feature pull requests.** Merge the upgraded default branch into them.
   Until then, they keep the old gate checks. No gate reopens, and approvals
   and finished converge passes stay valid.
