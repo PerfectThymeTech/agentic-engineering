@@ -76,7 +76,7 @@ def write_constitution(root):
     """The project constitution, a final-pass input that lives outside the feature directory."""
     path = Path(root) / CONSTITUTION
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("# Constitution\n\n### I. Tests first\n", encoding="utf-8")
+    path.write_text("# Constitution\n\n### I. Tests first\n", encoding="utf-8", newline="\n")
     return path
 
 
