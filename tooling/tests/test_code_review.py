@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -541,6 +542,13 @@ class NextReviewTest(LivePullRequest):
         self.hub.reviewed()
         self.spec_reviewed()
 
+    def manual_spec_request(self):
+        label = {"name": code_review.SPEC_REQUEST}
+        self.hub.pr["labels"].append(label)
+        self.hub.event("labeled", "marvinbuss", label=label)
+        self.hub.timeline[-1]["actor"]["type"] = "User"
+        return datetime.fromisoformat(self.hub.timeline[-1]["created_at"])
+
     def test_closed_findings_remove_the_label_and_changed_code_gets_one_new_review(self):
         self.ready_and_reviewed()
         self.opened("copilot-pull-request-reviewer")
@@ -565,6 +573,23 @@ class NextReviewTest(LivePullRequest):
         with mock.patch.object(code_review.sweep, "decision_checker", return_value=lambda login: False):
             self.assertEqual(self.next(), ["sdd-triage-sweep.yml"], "Copilot can still review")
         self.assertEqual(self.hub.pr["labels"], [{"name": code_review.SPEC_LABEL}])
+
+    def test_a_manual_spec_request_waits_for_actions_to_list_its_run(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        asked = self.manual_spec_request()
+
+        with mock.patch.object(code_review, "datetime") as clock:
+            clock.now.return_value = asked
+            self.assertEqual(self.steps(), (["copilot"], ""))
+            self.assertEqual(self.next(), ["sdd-triage-sweep.yml"])
+            self.started("in_progress")
+            self.hub.reviewed()
+            self.assertEqual(self.steps(), ([], ""))
+
+            self.runs[-1].update(status="completed", created_at=self.hub.now())
+            self.assertEqual(self.steps(), (["label"], code_review.SPEC_FAILED), "an unproductive run is reported")
 
     def test_unchanged_code_gets_no_new_review(self):
         self.ready_and_reviewed()
@@ -608,12 +633,15 @@ class NextReviewTest(LivePullRequest):
     def test_a_first_review_that_a_conflict_prevented_starts_once_the_conflict_is_resolved(self):
         self.hub.ready()
         self.hub.pr["mergeable"] = False
+        asked = self.manual_spec_request()
         self.assertEqual(self.steps(), ([], ""))
         self.hub.pr["mergeable"] = True
         self.started(title="SDD spec-conformance review: other label")
-        self.assertEqual(self.steps(), (["spec"], ""), "Copilot's own request is pending")
-        self.assertEqual(self.next(), [code_review.SPEC_WORKFLOW])
-        self.assertEqual(self.steps(), ([], ""))
+        with mock.patch.object(code_review, "datetime") as clock:
+            clock.now.return_value = asked + timedelta(minutes=5)
+            self.assertEqual(self.steps(), (["spec"], ""), "a stale label doesn't block the first spec review")
+            self.assertEqual(self.next(), [code_review.SPEC_WORKFLOW])
+            self.assertEqual(self.steps(), ([], ""))
 
     def test_a_completed_first_spec_run_without_a_review_notifies_instead_of_retrying(self):
         self.hub.ready()

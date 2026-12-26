@@ -34,7 +34,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -338,6 +338,25 @@ def spec_reviews(reviews: list[dict], since: str) -> list[dict]:
     return sorted(filter(by_workflow, reviews), key=lambda r: r["submitted_at"])
 
 
+def manual_spec_request(event: dict) -> bool:
+    return (event.get("event") == "labeled" and (event.get("label") or {}).get("name") == SPEC_REQUEST
+            and (event.get("actor") or {}).get("type") == "User")
+
+
+def manual_spec_pending(events: list[dict], since: str, has_write: Callable[[str], bool]) -> bool:
+    # Actions can list runs after the label event. Don't hold the queue indefinitely:
+    # applying the label during a merge conflict can leave it with no run at all.
+    cutoff = (datetime.now(timezone.utc) - timedelta(seconds=sweep.DISPATCH_VISIBLE_SECONDS)
+              - sweep.DISPATCH_CLOCK_SKEW).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for event in reversed(events):
+        if (event.get("event") in ("labeled", "unlabeled")
+                and (event.get("label") or {}).get("name") == SPEC_REQUEST):
+            at = event["created_at"]
+            return (at > since and at >= cutoff and manual_spec_request(event)
+                    and has_write(event["actor"]["login"]))
+    return False
+
+
 def spec_follow_up(reviews: list[dict], events: list[dict], base: str, head: str) -> str:
     """What the latest spec-conformance review leads to once its findings are closed: "review" if it requested
     changes and code changed since, "ended" if LIMIT automatic reviews ran by then, or ''. A review that a person
@@ -346,8 +365,7 @@ def spec_follow_up(reviews: list[dict], events: list[dict], base: str, head: str
     if not done or not SPEC_CHANGES.search(done[-1]["body"]) or not changed_since(done[-1]["commit_id"], base, head):
         return ""
     asked = {next((r["submitted_at"] for r in done if r["submitted_at"] > e["created_at"]), "") for e in events
-             if e.get("event") == "labeled" and e["label"]["name"] == SPEC_REQUEST
-             and (e.get("actor") or {}).get("type") == "User"}
+             if manual_spec_request(e)}
     return "ended" if sum(r["submitted_at"] not in asked for r in done) >= LIMIT else "review"
 
 
@@ -393,17 +411,19 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
     runs = spec_runs(api.repo, pr, ready or pr["created_at"])
     if all(run["status"] == "completed" for run in runs):
         done = spec_reviews(reviews, ready)
-        follow_up = spec_follow_up(reviews, timeline, base, head["sha"]) if all_closed else ""
-        started = any(run["created_at"] >= (done[-1]["submitted_at"] if done else ready) for run in runs)
-        if follow_up == "ended":
-            person.append(SPEC_ENDED)
-        elif follow_up == "review" or (ready and not done):
-            if started:
-                person.append(SPEC_FAILED)
-            else:
-                steps.append("spec")
-        if SPEC_LABEL in labels and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
-            steps.append("label")
+        last_review = done[-1]["submitted_at"] if done else ready
+        latest_run = max((run["created_at"] for run in runs), default="")
+        if not manual_spec_pending(timeline, max(last_review, latest_run), decides):
+            follow_up = spec_follow_up(reviews, timeline, base, head["sha"]) if all_closed else ""
+            if follow_up == "ended":
+                person.append(SPEC_ENDED)
+            elif follow_up == "review" or (ready and not done):
+                if latest_run and latest_run >= last_review:
+                    person.append(SPEC_FAILED)
+                else:
+                    steps.append("spec")
+            if SPEC_LABEL in labels and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
+                steps.append("label")
     if all_closed:
         required = "sdd:exempt" not in labels and bool(auto_continue.ledger_dir(api.repo, number))
         if required or started_by(sweep.COPILOT_REVIEWERS) or (ready and not completed_reviews(reviews)):
