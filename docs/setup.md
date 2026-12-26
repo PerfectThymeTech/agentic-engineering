@@ -264,12 +264,13 @@ edits it. More escalated threads don't notify you again while earlier ones
 wait. Once nothing is open on an open pull request, its comment disappears.
 
 No notice comes for a question that you answered in a comment after the last
-push, or for a conflict or outdated branch while a Copilot session runs there:
-the session merges the default branch itself. Once a pull request is ready,
-maintainers other than its author get GitHub's review request instead.
+push, or for a conflict while a Copilot session runs there: the session merges
+the default branch itself. Once a pull request is ready, maintainers other than
+its author get GitHub's review request instead.
 
-Problems with the automation itself get their own 🔔, once each: a branch that
-runs an older copy of the review automation, a command or URL that
+If the branch runs an older copy of the review automation, an open notice says
+so without notifying you. Problems with the automation itself get their own 🔔,
+once each: a command or URL that
 [triage was denied](#let-review-triage-run-your-checks-and-read-sources),
 fixes or checks that need your approval, and stopped
 [automatic continuation](#automatic-continuation).
@@ -329,25 +330,27 @@ and `model:` in both reviewers' agent files.
 ### Let review triage run your checks and read sources
 
 Review triage tests a fix before it pushes it, but it may run only the
-commands on its allowlist: `git`, `python3`, `python`, `mktemp`, and `node`.
+commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, and
+`jq`.
 Without your project's commands, it escalates fixes that it can't verify.
 
 In `.github/workflows/sdd-review-triage.md`, add the name of each command that
-your `Project checks` job runs, and the package ecosystem if a check installs
-packages
+your `Project checks` job runs, your linter and formatter (for example `ruff`),
+and the package ecosystem if a check installs packages
 ([list](https://github.github.com/gh-aw/reference/network/)):
 
 ```yaml
 network:
   allowed: [defaults, node]
 tools:
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "npm:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "npm:*"]
 ```
 
 Only the command name counts: `"pwsh:*"` works, a full command line doesn't.
 To let triage check outside sources, add their hosts to `network.allowed` and
 uncomment `web-fetch:`. Don't add `curl`: it stays blocked. Then run
-`gh aw compile` and commit both workflow files.
+`gh aw compile` and commit both workflow files. Leave out `rm`: it can't be
+limited to triage's own files, and triage doesn't need it.
 
 When triage was denied a command or URL, a 🔔 on the pull request names the
 line to add. Add it only if it's really one of your checks.
@@ -382,9 +385,31 @@ success for prerequisites that must pass. For example:
 
 - Keep `!cancelled()`. Without it, the job is skipped in the merge queue, and
   that counts as passed.
-- If `Project checks` only collects the results of other jobs, add `changes`
-  to its `needs` and combine the skip condition with its existing `if` logic.
-  Don't require `changes` to succeed: outside pull requests it is skipped.
+- If `Project checks` only collects the results of other jobs, never skip it:
+  a failed job that still ran would then block nothing. Let it always run, and
+  accept a skipped project job only when just specs changed. Require `changes`
+  to succeed on pull requests, but accept its expected skip on other events:
+
+  ```yaml
+    project:
+      name: Project checks
+      needs: [changes, build, e2e, secrets]
+      if: ${{ always() }}
+      runs-on: ubuntu-latest
+      steps:
+        - env:
+            EVENT: ${{ github.event_name }}
+            CODE: ${{ needs.changes.outputs.code }}
+            JOBS: ${{ toJSON(needs) }}
+          run: |
+            jq -e --arg event "$EVENT" --arg code "$CODE" '
+              .changes.result as $selector
+              | ($selector == "success" or ($selector == "skipped" and $event != "pull_request"))
+                and (del(.changes) | all(.[].result;
+                  . == "success" or (. == "skipped" and $event == "pull_request" and $code == "false")))
+            ' <<< "$JOBS"
+  ```
+
 - If your build or tests read `specs/`, remove the `changes` job, its entries
   in `needs`, and the skip logic, keeping your original conditions.
 - A push still cancels the running CI. If a commit's CI didn't finish, the
@@ -519,8 +544,8 @@ private repository, the wait uses Actions minutes, usually 2 to 5 per review.
 **SDD conflicts** runs on supported branch pushes, excluding merge-queue refs
 (`gh-readonly-queue/**`). It asks once per merge conflict to resolve it,
 because GitHub runs no pull request checks until that happens.
-After a push to the default branch, it also asks to update pull requests
-that still run an older copy of the review automation.
+After a push to the default branch, it also marks the open notices of pull
+requests that still run an older copy of the review automation.
 
 Normally each branch has its own queue. A newer push to the same branch
 replaces its waiting scan, which GitHub then shows as cancelled; you don't

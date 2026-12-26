@@ -287,7 +287,7 @@ its reviews, comments, and labels.
    legitimately omitted artifacts. Report missing
    applicable designs, unsafe downgrades or stale approval as findings.
    Check visual decisions, accessibility and required index companions
-   together. For interaction work only a human `Diagram decision: not
+   together. For interaction work only a `Diagram decision: not
    required` line in the spec omits the diagram and its index entry.
    Don't infer safety from a label or a missing file.
 

@@ -959,6 +959,10 @@ class LoopContractTest(unittest.TestCase):
                      "no recommendation you can defend", "accept a risk", "hasn't answered", "visual question",
                      "comes back after its fix"):
             self.assertIn(term, still_asked)
+        # A clear visual is picked, not asked, and the approval lists it.
+        visual = self.wrapper("clarify").split("**Visual output.**", 1)[1].split("### Interaction mode", 1)[0]
+        self.assertIn("Ask only when no option is clearly better", " ".join(visual.split()))
+        self.assertIn('gates.py log "agent decision (visual): ', visual)
         # A spec change from settled choices must not count as the first human round.
         settled = self.wrapper("clarify").split("2. **Run one round", 1)[1].split("**Live**: present", 1)[0]
         self.assertIn("rescan (step 4) before asking", settled)

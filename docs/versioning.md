@@ -105,6 +105,18 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.1.0 to the next release
+
+**Only if you customized these files:**
+
+- **`REVIEW.md` or your constitution.** Clarify now picks the recommended
+  visual itself. In your *Interaction* row, accept a `Visual decision:` or
+  `Diagram decision:` line that the approval confirmed, not only a person's
+  own answer. Otherwise the spec-conformance review reports each one.
+- **`ci.yml` with a `Project checks` that only collects other jobs.** If you
+  gave it the skip condition for 2.1.0, replace it with the
+  [corrected example](setup.md#skip-your-expensive-jobs-when-only-specs-changed).
+
 ### 2.0.1 to 2.1.0
 
 A minor release. Follow the
