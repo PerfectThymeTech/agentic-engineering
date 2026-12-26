@@ -191,6 +191,10 @@ python tools/workbench.py cycle start --record RECORD --work WORK --user "Exampl
 python tools/workbench.py transfer apply --root WORK --file transfer.json --digest DIGEST --confirmed-by "Example Operator" --mapping-evidence "<private-file>"
 ```
 
+If `cycle start` says that it could not rename a folder, repeat it with
+`--work` set to a new folder in the location it names. A temporary folder may
+not outlast the session, so save or hand off the cycle before the session ends.
+
 The whole set is added or nothing is. An altered, repeated or outdated set,
 or one for another record, is refused with the reason. Answers keep their
 respondent, time and response type. Delegated and scripted responses stay

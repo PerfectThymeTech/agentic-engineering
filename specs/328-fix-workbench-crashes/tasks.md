@@ -24,7 +24,7 @@ and after.
 
 ## Phase 3: Finish
 
-- [ ] T005 Update `CHANGELOG.md` and `docs/operating-guide.md`, then run every quickstart check (FR-005, SC-001, SC-002, SC-003).
+- [X] T005 Update `CHANGELOG.md` and `docs/operating-guide.md`, then run every quickstart check (FR-005, SC-001, SC-002, SC-003).
 
 ## Dependencies
 

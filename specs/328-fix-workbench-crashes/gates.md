@@ -47,3 +47,7 @@ on the human's behalf.
 - 2026-12-26 — analyze pass 1: two coverage gaps in T003 (import refusal, brief Windows block), both added before any approval; pass 2 found none. Requirements FR-001 to FR-006 each have a test task
 - 2026-12-26 — analyze passed after 2 passes; waiting for approval by a named person
 - 2026-12-26 — approved for implementation by @marvinbuss (live session form, design in commit 04702ba)
+- 2026-12-26 — T001/T002: before the fix 5 of 6 cases failed with the reported AttributeError; the sixth already asked for evidence. All pass after it
+- 2026-12-26 — T003/T004: before the fix every refusal test failed with the raw rename error; all pass after it on Windows, and on Linux with the Windows-only retry test skipped
+- 2026-12-26 — T005: full Workbench suite 397 tests passed on Windows; skill lint, schema self-check and package check (both layouts) passed; route and question add ran as real commands on a synthetic record
+- 2026-12-26 — converged on pass 1: FR-001 to FR-006 and SC-001 to SC-003 are covered by code and tests; no gap. No live Cowork session was used
