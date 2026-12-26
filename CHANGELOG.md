@@ -29,8 +29,10 @@ for customized workflows.
 - The [next review](docs/process.md#the-next-review-after-fixes) starts by
   itself. When every finding is closed and code changed, `SDD gates` removes
   `sdd:spec-changes-requested` and starts the reviews that are missing, no matter
-  who fixed the findings. After two automatic reviews of a kind, a 🔔 asks you
-  whether you want another. You can still request one at any time (#340).
+  who fixed the findings. After two automatic reviews of a kind, you decide
+  whether you want another. If code changed after the second spec-conformance
+  review requested changes, a 🔔 says so. For Copilot, the `SDD gates` summary
+  lists the files that changed since (#340).
 - Rejecting an escalated finding is quicker. Resolve its thread first, then reply
   `triage: reject <reason>`, and it's done without a triage round. If an earlier
   `SDD gates` run is still red, a passed one now reruns it for you, and triage
