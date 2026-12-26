@@ -557,6 +557,15 @@ class NextReviewTest(LivePullRequest):
         self.hub.reviewed()
         self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED), "a run without a review isn't repeated")
 
+    def test_no_writer_to_start_the_follow_up_keeps_the_spec_label(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        self.assertEqual(self.steps(), (["spec", "label", "copilot"], ""))
+        with mock.patch.object(code_review.sweep, "decision_checker", return_value=lambda login: False):
+            self.assertEqual(self.next(), ["sdd-triage-sweep.yml"], "Copilot can still review")
+        self.assertEqual(self.hub.pr["labels"], [{"name": code_review.SPEC_LABEL}])
+
     def test_unchanged_code_gets_no_new_review(self):
         self.ready_and_reviewed()
         self.close_threads()

@@ -425,6 +425,7 @@ def next_review(repo: str, number: int) -> str:
            auto_continue.agent_sessions(auto_continue.branch_runs(repo, pr["head"]["ref"]))):
         return "a Copilot session is still running"
     done = []
+    spec_dispatched = "spec" not in steps
     if "spec" in steps:
         has_write = sweep.decision_checker(repo)
         actor = next((login for login in sweep.candidates(pr, timeline) if has_write(login)), "")
@@ -436,10 +437,11 @@ def next_review(repo: str, number: int) -> str:
             # Until the run is listed, the next sweep would start another one.
             sweep.wait_until_dispatched(lambda: spec_runs(repo, pr, since), number, since, known, time.sleep)
             done.append(f"started a spec-conformance review for @{actor}")
+            spec_dispatched = True
         else:
             print(f"::warning::PR #{number}: nobody with write access to start the spec-conformance review for. "
                   f"Add the `{SPEC_REQUEST}` label.")
-    if "label" in steps:
+    if "label" in steps and spec_dispatched:
         sweep.gh_text(["pr", "edit", str(number), "--repo", repo, "--remove-label", SPEC_LABEL])
         done.append(f"removed `{SPEC_LABEL}`")
     if "copilot" in steps:
