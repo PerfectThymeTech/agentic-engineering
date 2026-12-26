@@ -447,13 +447,9 @@ def publish(repo: str, number: str, comments: list[dict], updates: dict[str, str
             if updates.get("conflict") and "conflict" in sections:
                 stale = [posted]
                 print(f"#{number}: another scan was first; removing the duplicate notice.")
-            elif competing and updates.get("conflict"):
-                _, latest = read_notice([c for c in older if c["id"] == competing[-1]])
-                merged = {"conflict": after["conflict"], **latest}
-                stale += competing
-            elif "conflict" in sections:
-                if "conflict" not in updates:
-                    merged = {"conflict": sections["conflict"], **after}
+            elif competing:
+                # Apply only this writer's changes so sections removed since the snapshot stay removed.
+                merged = {kind: text for kind, text in {**updates, **sections, **updates}.items() if text}
                 stale += competing
             if merged != after:
                 gh("api", "--method", "PATCH", f"repos/{repo}/issues/comments/{posted}", "-F", "body=@-",
