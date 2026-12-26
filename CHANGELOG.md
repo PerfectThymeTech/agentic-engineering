@@ -42,6 +42,11 @@ and how to upgrade a repository created from the template.
   which could take up to 50 minutes. Each branch has its own queue, where a
   newer push replaces the waiting scan. Open pull requests get this once they
   merge the default branch (#332).
+- 🔔 notices come less often and name only what is open. Each pull request has
+  one notice comment for questions, approvals, escalated threads, conflicts and
+  finished drafts. It's edited, and replaced only when something new needs you.
+  No notice comes after you answered. When a pull request becomes ready, you get
+  only GitHub's review request (#337).
 
 ## [2.0.1] - 2026-12-26
 

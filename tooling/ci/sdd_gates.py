@@ -295,7 +295,8 @@ def approval_drift(feature_dir: str, history: str = "HEAD", *, gate_output: str 
 
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     """Identifies the question round a ledger waits on, so each new round notifies once:
-    the phase, the ledger's round counters, and questions.md's gate and round."""
+    the phase, the ledger's round counters, and questions.md's gate and round. '' when no
+    question is open and no approval is due, whatever the ledger's `awaiting` says."""
     # Unkeyed `get` returns only stored values. Preserve the keyed defaults for sparse ledgers.
     assessment = ledger.get("kind") == "assess"
     parts = [label, ledger.get("clarify_rounds", "0").strip(),
@@ -305,6 +306,8 @@ def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     questions = ledger_dir / "questions.md"
     front = re.match(r"\A---\r?\n(.*?)\r?\n---", questions.read_text(encoding="utf-8"), re.DOTALL) \
         if questions.exists() else None
+    if not label.endswith(":approval") and not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
+        return ""
     for key in ("gate", "round"):
         found = re.search(rf"^{key}:\s*(\S+)", front.group(1), re.MULTILINE) if front else None
         parts.append(found.group(1) if found else "")
@@ -459,10 +462,10 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 phase = json.loads(phase_json)
                 result.update(phase=phase["phase"], label=phase["label"],
                               phase_labels=phase.get("phase_labels", []),
-                              awaiting_human=result["awaiting_human"] or phase["needs_input"],
                               needs_input=result["needs_input"] or phase["needs_input"])
                 if phase["needs_input"]:
                     result["waiting_round"] = waiting_round(Path(d), phase["label"], ledger)
+                    result["awaiting_human"] = bool(result["waiting_round"])
             needs_owner = kind == "assessment" or (
                 bool(behavioral) and existed_before is not None and existed_before(d)
             )

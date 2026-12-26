@@ -133,10 +133,10 @@ jobs:
           labels="$(gh issue view "${ISSUE}" --repo "${GITHUB_REPOSITORY}" --json labels --jq '.labels[].name')"
           if grep -qx 'assess:needs-info' <<<"${labels}"; then
             python3 tooling/ci/notify.py waiting --number "${ISSUE}" --label assess:needs-info \
-              --round-label assess:ready --requester "${REQUESTER}" --needs-info
+              --requester "${REQUESTER}" --needs-info
           elif [ "${SDD_INTAKE_ASSIGN}" = manual ] && grep -qx 'assess:running' <<<"${labels}"; then
             python3 tooling/ci/notify.py waiting --number "${ISSUE}" --label assess:ready \
-              --round-label assess:ready --requester "${REQUESTER}" --assign idea-assessor
+              --requester "${REQUESTER}" --assign idea-assessor
           else
             echo "The intake didn't ask for more information."
           fi
