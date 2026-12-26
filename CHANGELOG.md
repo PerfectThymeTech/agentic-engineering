@@ -14,6 +14,12 @@ and how to upgrade a repository created from the template.
   differ from the base or from the last green commit. The merge queue and
   `main` still run everything. If you customized `ci.yml`, see the
   [upgrade note](docs/versioning.md#201-to-the-next-release) (#342).
+- A session no longer stops after one phase or 10 tasks. It goes on with the
+  next phase, and then with converge, until fewer than 12 minutes remain. A
+  passing check of the pull request now counts as test evidence in converge.
+  Sessions without a time limit, such as local ones, no longer pause between
+  phases. Open pull requests get this once they merge the default branch
+  (#339).
 
 ### Fixed
 

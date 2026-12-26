@@ -158,9 +158,10 @@ one phase leads to one `SIZE` question. The numbers are advice, not a limit:
 ## 7. Implement and converge
 
 The agent works through the tasks, tests first, and pushes after each one. A
-session takes one phase of at most 10 tasks and then
-[pauses](setup.md#session-time-limit-and-budget): the status block shows ⏸️
-**Paused**. Comment `@copilot continue` to start the next session, or turn on
+session goes on, also with converge, until its
+[time](setup.md#session-time-limit-and-budget) is nearly up. Then it pauses,
+and the status block shows ⏸️ **Paused**. Comment `@copilot continue` to start
+the next session, or turn on
 [automatic continuation](setup.md#automatic-continuation).
 
 When every task is done, the agent compares the code with the whole spec

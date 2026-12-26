@@ -22,10 +22,9 @@ Usage:
   gates.py converge-limit --feature-dir DIR
   gates.py budget   [--feature-dir DIR] [--reserve MIN] [--format text|json|hook]
 
-``progress`` counts the tasks in ``tasks.md`` and names this session's scope:
-the open tasks of the ``##`` section (phase) that holds the next open task, at
-most MAX_SESSION_TASKS of them. ``budget`` reports the minutes left in a Copilot
-cloud agent session on GitHub Actions. ``copilot-setup-steps.yml`` records the
+``progress`` counts the tasks in ``tasks.md`` and names the next open task and
+the ``##`` section (phase) that holds it. ``budget`` reports the minutes left in a
+Copilot cloud agent session on GitHub Actions. ``copilot-setup-steps.yml`` records the
 session start in SDD_SESSION_START (epoch seconds) and, for hooks that don't
 inherit GITHUB_ENV, in the gitignored ``.runtime/session-start`` next to the
 extension and in ``/tmp/sdd-session-start``. Copilot sets the session limit in
@@ -176,13 +175,11 @@ RERUN_RE = re.compile(r"\bre-?runs?\b", re.I)
 SECTION_RE = re.compile(r"^##\s+(.+?)\s*$")
 HISTORY_ENTRY_RE = re.compile(r"^- \d{4}-\d{2}-\d{2} — (.+)$", re.MULTILINE)
 
-# A bounded implement session takes the open tasks of one tasks.md phase, at most this many.
-MAX_SESSION_TASKS = 10
 MAX_CONVERGE_GAP_PASSES = 5
 SESSION_START_ENV = "SDD_SESSION_START"
 SESSION_LIMIT_ENV = "COPILOT_AGENT_TIMEOUT_MIN"
 DEFAULT_SESSION_MINUTES = 59
-# Enough to merge the default branch, run the tests, push, and refresh the status block.
+# Enough to merge the default branch, push, and refresh the status block.
 DEFAULT_RESERVE_MINUTES = 12
 # Gitignored files in the checkout, next to the extension: the setup steps' copy of the session start and the
 # budget hook's breadcrumb log.
@@ -1329,13 +1326,13 @@ def merge_problems(feature_dir: Path, data: dict[str, str]) -> list[str]:
 
 
 def task_progress(feature_dir: Path) -> dict:
-    """Tasks done and total, the next open task, its phase (the ``##`` section that holds it), and this
-    session's scope: that phase's open tasks, at most MAX_SESSION_TASKS, in file order."""
+    """Tasks done and total, the next open task, its phase (the ``##`` section that holds it), and how many
+    tasks are open in that phase."""
     tasks = feature_dir / "tasks.md"
-    result = {"exists": tasks.exists(), "done": 0, "total": 0, "next": "", "phase": "", "phase_open": 0, "scope": []}
+    result = {"exists": tasks.exists(), "done": 0, "total": 0, "next": "", "phase": "", "phase_open": 0}
     if not tasks.exists():
         return result
-    section, sections = "", {}
+    section, open_tasks = "", {}
     for line in _regular_text(tasks).splitlines():
         heading = SECTION_RE.match(line)
         if heading:
@@ -1350,11 +1347,8 @@ def task_progress(feature_dir: Path) -> dict:
             continue
         if not result["next"]:
             result["next"], result["phase"] = task.group(2), section
-        sections.setdefault(section, []).append(task.group(2))
-    if result["next"]:
-        phase_open = sections[result["phase"]]
-        result["phase_open"] = len(phase_open)
-        result["scope"] = phase_open[:MAX_SESSION_TASKS]
+        open_tasks[section] = open_tasks.get(section, 0) + 1
+    result["phase_open"] = open_tasks.get(result["phase"], 0)
     return result
 
 
@@ -1701,11 +1695,8 @@ def cmd_progress(args: argparse.Namespace) -> int:
     elif not progress["next"]:
         print(f"tasks: {progress['done']}/{progress['total']} done; none open")
     else:
-        scope = progress["scope"]
-        span = scope[0] if len(scope) == 1 else f"{scope[0]}–{scope[-1]}"
         print(f"tasks: {progress['done']}/{progress['total']} done\n"
-              f"next: {progress['next']} in \"{progress['phase']}\"\n"
-              f"session scope: {span} ({len(scope)} of {progress['phase_open']} open task(s) in this phase)")
+              f"next: {progress['next']} in \"{progress['phase']}\" ({progress['phase_open']} open task(s) in this phase)")
     return 0
 
 
@@ -1756,7 +1747,7 @@ def cmd_budget(args: argparse.Namespace) -> int:
     if args.format == "json":
         print(json.dumps(budget))
     elif not budget["limited"]:
-        print(f"no session time limit ({SESSION_START_ENV} isn't set); the session scope still applies")
+        print(f"no session time limit ({SESSION_START_ENV} isn't set)")
     elif budget["stop"]:
         print(f"stop: {budget['minutes_left']} of {budget['minutes_total']} minutes left, under the "
               f"{budget['reserve']}-minute reserve. Pause cleanly now: merge the default branch, log the pause, "

@@ -184,9 +184,9 @@ a repair.
   Unknowns retain plausible obligations. No track waives a gate.
   They're the feature's deliverables, not notes. Only the human gates wait
   for a person: clarify and analyze questions that you may not settle,
-  approval to implement, and an open converge question (a budget or phase
-  pause isn't a gate; the next session goes on). Never add a gate of your own
-  or ask permission for the next step.
+  approval to implement, and an open converge question (a budget pause isn't
+  a gate; the next session goes on). Never add a gate of your own or ask
+  permission for the next step.
 - The clarify loop repeats until a fresh scan finds nothing left to ask. The
   analyze loop repeats until a pass finds no unresolved findings.
 - Implement only after the ledger shows `approval: approved`. Converge until
@@ -249,9 +249,8 @@ a repair.
   push, refresh the status block, and end with **How to continue**
   (`@copilot continue`). A hook also checks the budget after every tool
   call and adds a ⏱️ stop notice to the tool's result under the reserve:
-  pause the same way as soon as you see it. One implement session takes at
-  most one `tasks.md` phase, and at most 10 of its tasks (`gates.py progress`
-  names them); then pause the same way.
+  pause the same way as soon as you see it. Otherwise go on with the next
+  phase, and with converge when every task is done.
 - Keep the branch mergeable. When you resume a branch, and before you end a
   session that pushed, merge the default branch: `git fetch origin main` and
   `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
