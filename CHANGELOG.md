@@ -16,9 +16,20 @@ and how to upgrade a repository created from the template.
   Sessions without a time limit, such as local ones, no longer pause between
   phases. Open pull requests get this once they merge the default branch
   (#339).
+- One check now decides on the next review. When every finding is closed and
+  code changed, `SDD gates` starts one new spec-conformance review, and one
+  Copilot review if none covers the code. After
+  [two automatic reviews](docs/process.md#the-next-review-after-fixes) of a
+  kind, a 🔔 asks you instead. A person's requests don't count for
+  spec-conformance reviews and are never blocked (#340).
 
 ### Fixed
 
+- `sdd:spec-changes-requested` is removed when the findings are closed. A pull
+  request that became ready during a conflict gets its first review once the
+  conflict is resolved. If you changed `sdd-gates.yml`, `sdd-triage-sweep.yml`,
+  `sdd-continuation-wait.yml`, `sdd-spec-review.md` or `sdd-review-triage.md`,
+  take the template's versions together and keep your project commands (#340).
 - A reply or push during a review triage round no longer discards the round. A
   thread that changed is left out until the next round, and everything else is
   published. If the branch moved, the round starts again by itself on the new

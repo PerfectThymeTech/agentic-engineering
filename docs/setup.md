@@ -455,10 +455,11 @@ it, only through a pull request. To change the policy, edit the file and run
 #### Copilot review only at checkpoints
 
 Copilot reviews a pull request when it becomes ready, not after every push.
-`SDD gates` needs a completed review of the content, so review triage requests
-another one after its own fixes. Once two reviews completed since the pull
-request became ready, the check only lists the files that changed since, and a
-person decides whether to request another.
+`SDD gates` needs a completed review of the content, so
+[another one is requested](process.md#the-next-review-after-fixes) after fixes.
+Once two reviews completed since the pull request became ready, the check only
+lists the files that changed since, and a person decides whether to request
+another.
 
 To review every push, turn on *Review new pushes* in the live ruleset and in
 the checked-in file. In some setups you have to act yourself:
@@ -467,8 +468,8 @@ the checked-in file. In some setups you have to act yourself:
   relevant push, then rerun `SDD gates` if it failed before the review ended.
 - **Pull requests from forks:** request further reviews and rerun `SDD gates`
   yourself.
-- **No ruleset:** request Copilot when a pull request becomes ready, unless
-  the spec-conformance review does it.
+- **No ruleset:** nothing to do while `AGENTIC_WORKFLOWS` is on: the first
+  Copilot review is requested when the pull request becomes ready.
 - **No Copilot code review at all:** ready feature pull requests can't pass
   `SDD gates`. Either turn it on, or remove the `uncovered()` check from
   `evaluate` in `tooling/ci/sdd_gates.py` and accept that nothing enforces a
@@ -500,6 +501,8 @@ AI, starts review triage instead. It runs:
 - when `SDD gates` finds something for it to do on Copilot's branch: a Copilot
   finding without a triage reply, or a finished session for
   [automatic continuation](#automatic-continuation);
+- when the [next review](process.md#the-next-review-after-fixes) is due, on any
+  branch of this repository;
 - when you run it from the Actions tab with a pull request number.
 
 Each pull request has its own queue, where a newer sweep replaces the waiting

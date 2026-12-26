@@ -224,9 +224,7 @@ hold:
    person decided a thread before your first reply in it, carry that out.
    In a thread that's already resolved, reply but don't resolve it again.
 
-8. If you applied fixes for findings from a spec-conformance review, add the
-   `sdd:re-review` label. The workflow then starts that review again.
-9. Post one summary comment on the pull request, unless the run only
+8. Post one summary comment on the pull request, unless the run only
     answered `triage: explain` requests (then it isn't a round: post no
     summary):
 
@@ -251,7 +249,7 @@ hold:
     reach the pull request. The workflow posts the pushed commit's link
     itself.
 
-10. Before finishing, list the unresolved threads again. If new threads that
+9. Before finishing, list the unresolved threads again. If new threads that
     need action appeared during the round, handle them in this round. The
     workflow then removes the lock label and reruns `SDD gates`, which
     recomputes `sdd:needs-input`.

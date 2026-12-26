@@ -186,6 +186,27 @@ Marking the pull request ready starts two reviews and the final checks:
   every review thread is resolved, and that review is there. `Harness checks`,
   `Project checks`, and `Dependency review` run too.
 
+### The next review after fixes
+
+When every finding is closed, `SDD gates` removes
+`sdd:spec-changes-requested` and starts what is missing by itself:
+
+| Since the last review | Next |
+| --- | --- |
+| Code changed after the spec-conformance review requested changes | One new spec-conformance review |
+| Code changed and no Copilot review covers it | One new Copilot review |
+| No code changed | No new review |
+| The pull request became ready during a conflict | Its first review, once the conflict is resolved |
+
+A new review waits until Copilot's session has ended. A session on your own
+computer can't be seen, so finish pushing there before you close the last
+finding.
+
+**After two automatic reviews of a kind, you decide.** The count starts again
+when the pull request becomes ready again. If code changed after the second
+one, a 🔔 says so. Add `sdd:re-review`, or re-request Copilot under
+**Reviewers**, whenever you want another review.
+
 ### Automated review triage
 
 After each review, the **SDD review triage** workflow takes every open thread

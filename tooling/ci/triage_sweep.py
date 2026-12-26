@@ -564,11 +564,12 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, workflow: str = TRIAGE_WORKFLOW,
+                     label: str = "sdd:re-triage") -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
-               "trigger_label": "sdd:re-triage", "actor": actor}
-    return ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
+               "trigger_label": label, "actor": actor}
+    return ["workflow", "run", workflow, "--repo", repo, "--ref", ref,
             "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
 
 
