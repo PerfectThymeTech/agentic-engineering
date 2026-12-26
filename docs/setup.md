@@ -344,6 +344,46 @@ uncomment `web-fetch:`. Don't add `curl`: it stays blocked. Then run
 When triage was denied a command or URL, a 🔔 on the pull request names the
 line to add. Add it only if it's really one of your checks.
 
+### Skip your expensive jobs when only specs changed
+
+In a pull request, `Project checks` is skipped if only files under `specs/`
+differ from the base, or from the newest commit with a green CI run that
+included it, among the pull request's last 100 commits. A skipped job counts as
+passed. In every other case it runs. The merge queue, pushes to `main` and
+manually started runs always run it.
+
+To skip your own expensive jobs too, make each one in `.github/workflows/ci.yml`
+depend on `changes` and add the skip condition. For a job with no dependencies:
+
+```yaml
+  e2e:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+```
+
+If the job already has `needs`, append `changes` to the existing list rather
+than adding a second `needs` key. Keep any existing `if` logic. Because
+`!cancelled()` replaces the implicit `success()` check, explicitly require
+success for prerequisites that must pass. For example:
+
+```yaml
+  e2e:
+    needs: [build, changes]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.code != 'false' }}
+```
+
+- Keep `!cancelled()`. Without it, the job is skipped in the merge queue, and
+  that counts as passed.
+- If `Project checks` only collects the results of other jobs, add `changes`
+  to its `needs` and combine the skip condition with its existing `if` logic.
+  Don't require `changes` to succeed: outside pull requests it is skipped.
+- If your build or tests read `specs/`, remove the `changes` job, its entries
+  in `needs`, and the skip logic, keeping your original conditions.
+- A push still cancels the running CI. If a commit's CI didn't finish, the
+  next push runs everything, even if it changes only `specs/`.
+- Without a merge queue, bring the branch up to date with `main` before you
+  merge. A skipped run doesn't test newer changes on `main`.
+
 ### Cloud agent model and effort
 
 | How a session starts | Model and effort |
@@ -379,7 +419,8 @@ The checks come with the files:
 - **`SDD gates`** checks the feature's ledger and review threads.
 - **`Harness checks`** tests and lints the harness, and checks action pins and
   lock files.
-- **`Project checks`** runs your build and tests.
+- **`Project checks`** runs your build and tests, unless
+  [only specs changed](#skip-your-expensive-jobs-when-only-specs-changed).
 - **`Dependency review`** fails when a pull request adds or updates a
   dependency with a known high or critical vulnerability. Update or replace
   the dependency. If the advisory doesn't apply, add its ID to `allow-ghsas`

@@ -101,6 +101,14 @@ Upgrading across several releases? Follow every section from your version on.
 
 ### 2.0.1 to the next release
 
+- **Your own `ci.yml`.** Keep your build and test commands. Take the new
+  `changes` job. Append `changes` to the existing `needs` list in `project`
+  and your other expensive jobs (or add `needs: changes` if there are no
+  dependencies), then add the skip condition without replacing existing
+  conditions. Follow the
+  [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
+  especially if `Project checks` collects the results of other jobs or your
+  tests read `specs/`.
 - **Your own `REVIEW.md`.** Add the new section *Who decided*. The
   spec-conformance review, review triage and the agents all refer to it. Leave
   out any older copy of the rule in your triage instructions.
