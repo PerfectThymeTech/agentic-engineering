@@ -253,22 +253,41 @@ echo "== Daily AI limit (repository variable GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS)
 limit=GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS
 read_limit() {
     gh api --paginate "repos/$repo/actions/$1?per_page=100" \
-        --jq ".variables[] | select(.name == \"$limit\") | .value" 2>/dev/null
+        --jq ".variables[] | select(.name == \"$limit\") | \"  \(.value) (unchanged)\"" 2>/dev/null
 }
-if current="$(read_limit variables)"; then
-    # Fails in a personal account, which has no organization variables.
-    if [ -z "$current" ]; then current="$(read_limit organization-variables)" || current=""; fi
+configure_daily_ai_limit() {
+    local current owner_type
+    if ! current="$(read_limit variables)"; then
+        warn "couldn't read the $limit variable; left unchanged"
+        return 1
+    fi
+    if [ -z "$current" ]; then
+        owner_type="$(gh api "repos/$repo" --jq '.owner.type' 2>/dev/null)" || owner_type=""
+        case "$owner_type" in
+            User) ;; # A personal repository cannot inherit organization variables.
+            Organization)
+                if ! current="$(read_limit organization-variables)"; then
+                    warn "couldn't read the organization $limit variable; left unchanged"
+                    return 1
+                fi
+                ;;
+            *)
+                warn "couldn't verify the repository owner type; left unchanged"
+                return 1
+                ;;
+        esac
+    fi
     if [ -n "$current" ]; then
-        echo "  $current (unchanged)"
-    elif gh variable set "$limit" --repo "$repo" --body 15000 >/dev/null; then
+        printf '%s\n' "$current"
+    elif gh api -X POST "repos/$repo/actions/variables" -f name="$limit" -f value=15000 >/dev/null; then
         echo "  15000"
     else
-        warn "couldn't set the $limit variable"
-        manual+=("Settings > Secrets and variables > Actions > Variables: set $limit, for example to 15000 (docs/setup.md#daily-ai-credit-budget).")
+        warn "couldn't create the $limit variable"
+        return 1
     fi
-else
-    warn "couldn't read the $limit variable; left unchanged"
-fi
+}
+configure_daily_ai_limit || \
+    manual+=("Settings > Secrets and variables > Actions > Variables: check for a repository or inherited $limit before setting a repository default (docs/setup.md#daily-ai-credit-budget).")
 
 echo "== Template history: the template's own features and assessments"
 # A repository created from the template inherits the template's specs/NNN-*

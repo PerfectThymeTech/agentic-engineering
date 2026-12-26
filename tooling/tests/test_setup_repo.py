@@ -13,6 +13,10 @@ gh() {
     case "$*" in
         'label create '*|'repo edit '*) ;;
         'api graphql '*) printf '%s\n' ideas q-a ;;
+        'api repos/example/project --jq .owner.type')
+            if [[ "${MOCK_OWNER_TYPE:-}" == 'read error' ]]; then return 1; fi
+            echo "${MOCK_OWNER_TYPE:-Organization}"
+            ;;
         'api repos/example/project --jq '*) echo 'enabled enabled' ;;
         'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "SDD_INTAKE_ASSIGN") | .value')
             if [[ "${MOCK_INTAKE_READ_FAIL:-}" == 1 ]]; then return 1; fi
@@ -23,15 +27,18 @@ gh() {
             if [[ -n "${MOCK_AUTO_CONTINUE:-}" ]]; then echo "$MOCK_AUTO_CONTINUE"; fi
             ;;
         'variable set SDD_AUTO_CONTINUE --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
-        'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS") | .value')
+        'api --paginate repos/example/project/actions/variables?per_page=100 --jq .variables[] | select(.name == "GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS") | "  \(.value) (unchanged)"')
             if [[ "${MOCK_AI_LIMIT:-}" == 'read error' ]]; then return 1; fi
-            echo "${MOCK_AI_LIMIT:-}"
+            if [[ -n "${MOCK_AI_LIMIT:-}" ]]; then echo "$MOCK_AI_LIMIT"; fi
             ;;
-        'api --paginate repos/example/project/actions/organization-variables?per_page=100 --jq '*)
-            if [[ -z "${MOCK_ORG_AI_LIMIT:-}" ]]; then echo '{"message":"Validation Failed"}'; return 1; fi
-            echo "$MOCK_ORG_AI_LIMIT"
+        'api --paginate repos/example/project/actions/organization-variables?per_page=100 --jq .variables[] | select(.name == "GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS") | "  \(.value) (unchanged)"')
+            if [[ "${MOCK_ORG_AI_LIMIT:-}" == 'read error' || "${MOCK_OWNER_TYPE:-}" == User ]]; then return 1; fi
+            if [[ -n "${MOCK_ORG_AI_LIMIT:-}" ]]; then echo "$MOCK_ORG_AI_LIMIT"; fi
             ;;
-        'variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --repo example/project --body '*) echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}" ;;
+        'api -X POST repos/example/project/actions/variables -f name=GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS -f value=15000'|\
+        'variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --repo example/project --body '*)
+            echo "$*" >>"${MOCK_VAR_LOG:-/dev/null}"
+            ;;
         'api repos/example/project/actions/permissions --jq '*)
             if [[ "${MOCK_ACTIONS_POLICY:-}" == 'read error' ]]; then return 1; fi
             echo "${MOCK_ACTIONS_POLICY:-true all}"
@@ -126,18 +133,28 @@ class SetupRepoTest(unittest.TestCase):
     def test_the_daily_ai_limit_is_set_only_when_none_exists(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "calls.txt"
-            for current, organization, expected, sets in (("", "", "  15000", True), ("5000", "", "  5000 (unchanged)", False),
-                                                          ("", "20000", "  20000 (unchanged)", False),
-                                                          ("read error", "", None, False)):
-                with self.subTest(current=current, organization=organization):
+            for owner, current, organization, expected, warning, creates in (
+                ("Organization", "", "", "  15000", "", True),
+                ("User", "", "", "  15000", "", True),
+                ("Organization", "  5000 (unchanged)", "read error", "  5000 (unchanged)", "", False),
+                ("Organization", "", "  20000 (unchanged)", "  20000 (unchanged)", "", False),
+                ("Organization", "", "  (unchanged)", "  (unchanged)", "", False),
+                ("Organization", "read error", "", None, "couldn't read the GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS variable", False),
+                ("Organization", "", "read error", None, "couldn't read the organization GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS variable", False),
+                ("read error", "", "", None, "couldn't verify the repository owner type", False),
+            ):
+                with self.subTest(owner=owner, current=current, organization=organization):
                     log.write_text("")
-                    output, stderr = self.run_setup(MOCK_AI_LIMIT=current, MOCK_ORG_AI_LIMIT=organization, MOCK_VAR_LOG=str(log))
+                    output, stderr = self.run_setup(MOCK_OWNER_TYPE=owner, MOCK_AI_LIMIT=current,
+                                                    MOCK_ORG_AI_LIMIT=organization, MOCK_VAR_LOG=str(log))
                     if expected:
                         self.assertIn(f"GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS)\n{expected}\n", output)
+                    if warning:
+                        self.assertIn(f"{warning}; left unchanged", stderr)
                     else:
-                        self.assertIn("couldn't read the GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS variable; left unchanged", stderr)
+                        self.assertEqual(stderr, "")
                     self.assertEqual([line for line in log.read_text().splitlines() if "AI_CREDITS" in line],
-                                     ["variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --repo example/project --body 15000"] * sets)
+                                     ["api -X POST repos/example/project/actions/variables -f name=GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS -f value=15000"] * creates)
 
     def test_intake_assignment_leaves_the_existing_value_alone_when_lookup_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
