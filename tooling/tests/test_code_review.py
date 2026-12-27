@@ -654,6 +654,19 @@ class NextReviewTest(LivePullRequest):
             self.runs[-1].update(status="completed", created_at=self.hub.now())
             self.assertEqual(self.steps(), (["label"], code_review.SPEC_FAILED), "an unproductive run is reported")
 
+    def test_a_manual_spec_request_after_due_takes_precedence_over_the_sweep(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+
+        def after_due(*args):
+            self.manual_spec_request()
+            return []
+
+        with mock.patch.object(code_review.auto_continue, "branch_runs", side_effect=after_due):
+            self.assertEqual(self.next(), [])
+        self.assertEqual(self.calls, [], "leave the label-triggered review to run first")
+
     def test_unchanged_code_gets_no_new_review(self):
         self.ready_and_reviewed()
         self.close_threads()
