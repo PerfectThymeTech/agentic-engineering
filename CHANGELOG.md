@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- The repository variable `SDD_TRIAGE=on-request` stops review triage from
+  starting by itself. Only `sdd:re-triage` starts a round then, for example
+  because you have all findings fixed in one go
+  ([setup](docs/setup.md#review-triage-on-request)). Without it, nothing
+  changes (#369).
+
 ### Changed
 
 - The spec-conformance review that starts by itself after fixes is a

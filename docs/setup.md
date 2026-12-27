@@ -228,6 +228,21 @@ gh variable set SDD_AUTO_CONTINUE --body on
   sweep** from the Actions tab with the pull request's number.
 - Each session costs its own [AI credits](#cloud-agent-model-and-effort).
 
+## Review triage on request
+
+Review triage starts by itself after each review and each reply. If you collect
+the findings and have them fixed in one go, turn that off, so that triage
+doesn't work on the same branch at the same time:
+
+```bash
+gh variable set SDD_TRIAGE --body on-request
+```
+
+Then only the `sdd:re-triage` label starts a round, also to carry out a
+`triage:` reply. Open findings still block the merge. Fix them and resolve their
+threads, or add the label. Everything else, such as the next review and
+automatic continuation, works as before. `auto` is the default.
+
 ## Daily AI credit budget
 
 Each agentic workflow may use a limited number of AI credits (AIC) in a rolling
@@ -447,7 +462,7 @@ behaves unexpectedly, or when you change the harness.
 | Actions | A read-only default token, workflows may open pull requests, and [pinned actions](#actions-pinned-to-commit-shas) |
 | Copilot code review | Repository instructions, effort Adaptive |
 | Security | CodeQL with the extended queries, and in public repositories secret scanning, private vulnerability reporting, and approval for outside contributors' workflow runs |
-| Labels, Discussions, variables | The [labels](../tooling/repo/labels.txt), Discussions, `SDD_INTAKE_ASSIGN`, and `SDD_AUTO_CONTINUE` |
+| Labels, Discussions, variables | The [labels](../tooling/repo/labels.txt), Discussions, `SDD_INTAKE_ASSIGN`, `SDD_AUTO_CONTINUE`, and `SDD_TRIAGE` |
 
 The checks come with the files:
 
