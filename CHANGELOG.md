@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- `SDD gates` no longer fails in the merge queue when several queued pull
+  requests change neighbouring lines. It merges only the pull request itself, as
+  GitHub does, and no longer the ones ahead a second time (#373).
+
 ## [2.3.0] - 2026-12-27
 
 After fixes, the spec-conformance review no longer starts over: it looks at the
