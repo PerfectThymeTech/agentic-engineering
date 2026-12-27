@@ -59,6 +59,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `cycle start`, `import`, `stage` and `handoff` stop with nothing changed
   and name a checked folder to use instead. An earlier working copy is
   deleted only after the new one is in place.
+- Save a cycle whose answers end the sparse context. `assess --handoff`
+  can be repeated until the cycle creates its first decision point, and the
+  last review, `cycle preflight`, `handoff` and `commit` name it when the
+  evidence no longer fits. The first decision point needs a fitting handoff.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 

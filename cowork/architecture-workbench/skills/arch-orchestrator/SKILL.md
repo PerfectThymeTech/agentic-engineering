@@ -139,8 +139,8 @@ in every summary. Personal OneDrive is for tests only.
      discard it (`--discard`). Default to resume; never discard silently.
      Cowork can't delete files: after a discard in Cowork, list the working
      copy's files and ask the person to delete the folder by hand.
-   - On resume follow `phase`, `pendingCard` and `next`. Never replay a
-     saved handoff. For `review`, route open blockers
+   - On resume follow `phase`, `pendingCard` and `next`. Don't repeat a
+     saved handoff unless `next` asks for it. For `review`, route open blockers
      first (step 7); never fall through to design.
 3. **Collect.** Nonempty `baselineChecks`: run step 7 on the untouched
    copy first, including report and receipt. Only then repair or enrich
@@ -152,7 +152,7 @@ in every summary. Personal OneDrive is for tests only.
    Reconcile depth with current evidence. Run `workbench.py assess --root
    <work> --handoff` now, before creating DPs. In drafts save that `mode`
    and `sparse` in cycle.json. Later assessments predict the next step;
-   never overwrite this handoff. Dispatch by `modes.md`. For technical
+   only step 4 refreshes this handoff. Dispatch by `modes.md`. For technical
    capability gaps run **`arch-research`** before asking for facts, choosing
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
@@ -162,14 +162,16 @@ in every summary. Personal OneDrive is for tests only.
    Give the destination-first `question summary`, then wait for Stop or
    Continue when offered. No filler. Stop preserves gaps for follow-up;
    record `question stop` before review. Never design a target while sparse.
-   In discovery, draw only supported provisional context. For a one-line
-   brief without a design use `cycle provisional` in `modes.md` instead.
+   After the last answer, unless this cycle added DPs, refresh the handoff
+   and read its saved mode as described in `modes.md`.
+   In discovery, draw only supported provisional context. For a sparse
+   one-line brief without a design use `cycle provisional` in `modes.md`.
    Go to step 7. For
    `follow-up`, update the backlog then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If `assess` shows decision points whose blocking questions
-   are answered, or `candidate-design` mode, run **`arch-options`**: exactly
+   are answered, or a first design is allowed (`modes.md`), run **`arch-options`**: exactly
    three options per decision point. Check feasibility gaps with
    **`arch-research`**, revise options, then the person selects or defers (CP3).
    Only a material testable gap left after research warrants the **spike gate**:

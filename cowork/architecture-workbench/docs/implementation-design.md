@@ -1288,7 +1288,7 @@ Core topics: business context, users & channels, scope boundaries, identity & ac
 Rules added in v3:
 
 - **Maturity is computed** from the registers (§8.12), not read from the manifest's stored value. A project with rich context can therefore leave discovery in its first cycle.
-- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. Neither possibly-stale nor superseded evidence counts. It forbids a target design even during review, caps question depth at L1 and the cycle at 8 information questions asked live. Persist the post-discovery `mode` and `sparse` with `assess --handoff` before creating DPs. Keep the initial `startMode` and projected next mode distinct.
+- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. Neither possibly-stale nor superseded evidence counts. It forbids a target design even during review, caps question depth at L1 and the cycle at 8 information questions asked live. Persist the post-discovery `mode` and `sparse` with `assess --handoff` before creating DPs. Repeat it after clarification: it changes the saved values only if the evidence no longer fits them, and is refused once the cycle has created a DP. The last review, preflight, handoff and commit require a fitting snapshot. Keep the initial `startMode` and projected next mode distinct.
 
 ### 9.4 Mandatory human checkpoints
 
