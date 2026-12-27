@@ -17,6 +17,10 @@ and how to upgrade a repository created from the template.
   triage had fixed the finding and resolved the thread itself (#385).
 - The [upgrade steps](docs/versioning.md#upgrade-a-repository-created-from-the-template)
   keep the `.registry` entries of your own extensions and presets (#385).
+- A pull request with another one stacked on it is reviewed and triaged like any
+  other. Its spec-conformance review and triage rounds were skipped without a
+  message, even when the pull request on top was already merged or closed, and
+  `sdd:re-review` and `triage:` replies had no effect (#389).
 
 ## [2.3.2] - 2026-12-27
 
