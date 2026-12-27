@@ -1385,10 +1385,11 @@ class TriageSweepTest(unittest.TestCase):
         return {"id": f"PRRT_{rid}", "isResolved": resolved,
                 "comments": [root, *(r(rid) if callable(r) else r for r in replies)]}
 
-    def plan(self, pr=None, timeline=None, threads=None, runs=(), writers=("requester", "maintainer")):
+    def plan(self, pr=None, timeline=None, threads=None, runs=(), writers=("requester", "maintainer"), reviews=()):
         threads = [self.thread()] if threads is None else threads
         return triage_sweep.plan(pr or self.pr(), self.timeline() if timeline is None else timeline,
-                                 lambda: threads, lambda: list(runs), lambda login: login in writers)
+                                 lambda: threads, lambda: list(runs), lambda login: login in writers,
+                                 lambda: list(reviews))
 
     @staticmethod
     def waits_for_triage(thread, writers=("requester", "maintainer")):
@@ -1455,6 +1456,35 @@ class TriageSweepTest(unittest.TestCase):
         other = [dict(run, display_title="SDD review triage: PR #140"), dict(run, created_at="2026-12-05T21:00:00Z")]
         self.assertEqual(self.plan(runs=other)[0], "dispatch")
 
+    def test_waits_only_for_a_spec_review_that_still_starts_a_round(self):
+        review = {"event": "pull_request", "status": "in_progress", "created_at": "2026-12-05T21:27:00Z",
+                  "actor": {"login": "maintainer", "type": "User"}}
+        bot = {"login": "github-actions[bot]", "type": "Bot"}
+        round_ = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T21:28:30Z", "status": "completed"}
+        for why, reviews, runs, action in (
+                ("running", [review], [], "wait"),
+                ("queued, started by the sweep", [dict(review, status="queued", event="workflow_dispatch", actor=bot)], [], "wait"),
+                ("an earlier round", [review], [dict(round_, created_at="2026-12-05T21:20:00Z")], "wait"),
+                ("ended", [dict(review, status="completed")], [], "dispatch"),
+                ("its round started before Copilot's review", [review], [round_], "dispatch"),
+                ("refused: no write access", [dict(review, actor={"login": "reader", "type": "User"})], [], "dispatch"),
+                ("refused: started by an app", [dict(review, actor=bot)], [], "dispatch")):
+            with self.subTest(why):
+                self.assertEqual(self.plan(runs=runs, reviews=reviews)[0], action)
+
+    def test_the_sweep_leaves_the_round_to_a_running_spec_review_of_this_pull_request(self):
+        requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
+        for title, started in (("SDD spec-conformance review: PR #14", 0), ("SDD spec-conformance review: other label", 1),
+                               ("SDD spec-conformance review: PR #15", 1)):
+            with self.subTest(title):
+                run = {"display_title": title, "event": "pull_request", "status": "queued", "head_branch": "feature/x",
+                       "created_at": "2026-12-05T21:27:00Z", "actor": {"login": "maintainer", "type": "User"}}
+                calls, out = self.run_reopen([], [self.thread()], timeline=[requested, self.timeline()[1]],
+                                             dispatched=[[]], reviews=[run])
+                self.assertEqual(len(calls), started)
+                self.assertEqual("PR #14: wait: 1 Copilot thread(s) wait for the running spec-conformance review" in out,
+                                 not started)
+
     def test_retries_failed_dispatches_three_times(self):
         failed = {"display_title": "SDD review triage: PR #14", "created_at": "2026-12-05T22:23:00Z",
                   "status": "completed", "conclusion": "failure"}
@@ -1487,7 +1517,7 @@ class TriageSweepTest(unittest.TestCase):
 
     def run_reopen(self, argv, threads, env=None, labels=(), fail=None, timeline=None,
                    gates_pages=None, live_head=HEAD, failed_read=None, dispatched=None,
-                   triage_runs=(), live_changes=None, recent=()):
+                   triage_runs=(), live_changes=None, recent=(), reviews=()):
         calls = []
         runs_api = f"repos/octo/repo/actions/workflows/sdd-gates.yml/runs?head_sha={self.HEAD}&per_page=100"
         pr_api = "repos/octo/repo/pulls/14"
@@ -1536,6 +1566,8 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
+                patch.object(triage_sweep, "gh_pages", side_effect=lambda path: [{"workflow_runs": list(reviews)}]
+                             if "/sdd-spec-review.lock.yml/runs?" in path else json.loads(gh_text(["api", "--paginate", "--slurp", path]))), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None
@@ -2211,7 +2243,7 @@ esac
         comments += [{"id": n, "in_reply_to_id": root} for root, *replies, _ in threads for n in replies]
         found = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}}
         with tempfile.TemporaryDirectory() as tmp:
-            files = {"gh": fake, "threads.json": json.dumps(found), "comments.json": json.dumps(comments), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
+            files = {"gh": fake, "sleep": "#!/usr/bin/env bash\n", "threads.json": json.dumps(found), "comments.json": json.dumps(comments), "reviews.json": "\n".join(map(json.dumps, pages)), "inline.json": json.dumps(list(inline)),
                      "pull.json": json.dumps(pull), "posted.json": "", "gh.log": "",
                      **{f"step{i}.sh": script for i, script in enumerate(scripts)}}
             for name, text in files.items():
@@ -2219,7 +2251,8 @@ esac
             env = dict(os.environ, PATH=os.pathsep.join([tmp, os.path.dirname(jq), os.environ.get("PATH", "")]),
                        GITHUB_REPOSITORY="octo/repo", GITHUB_RUN_ID="77", PR="14", DEFAULT_BRANCH="main",
                        EVENT_ACTOR="owner", AW_CONTEXT="", FAIL=fail)
-            result = subprocess.run([bash, "-c", "chmod +x gh && for step in step?.sh; do bash $step || exit; done"], cwd=tmp,
+            # The last step also runs after a failed one.
+            result = subprocess.run([bash, "-c", "chmod +x gh sleep; bash step0.sh; first=$?; bash step1.sh && exit $first"], cwd=tmp,
                                     env=env, capture_output=True, text=True, encoding="utf-8", timeout=30,
                                     stdin=subprocess.DEVNULL)
             read = lambda name: Path(tmp, name).read_text(encoding="utf-8").splitlines()
@@ -2234,7 +2267,7 @@ esac
         # A skipped run in the pull request's own group would replace a requested round that waits there.
         self.assertRegex(lock, r"\n  group: sdd-review-triage-.*vars\.SDD_TRIAGE == 'on-request' && format\('-\{0\}', github\.run_id\)")
         spec = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
-        self.assertRegex(spec, r"- name: Start the SDD review triage\n +if: vars\.SDD_TRIAGE != 'on-request'\n")
+        self.assertRegex(spec, r"- name: Start the SDD review triage\n +if: always\(\) && vars\.SDD_TRIAGE != 'on-request'\n")
         sweep = TriageSweepTest()
         for value, action, text in (("On-Request", "skip", "1 open: fix and resolve them, or add `sdd:re-triage`"),
                                     ("sometimes", "dispatch", "1 waiting for triage: the SDD review triage handles them")):
@@ -2311,12 +2344,21 @@ esac
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([(first in c["body"], second in c["body"]) for c in posted], [expected] if expected else [])
 
-    def test_a_failed_call_fails_the_job(self):
+    def test_a_failed_call_fails_the_job_but_triage_still_starts(self):
         for fail in ("/reviews?", "/reviews/5/comments", "graphql", "headRefOid,files", "--method POST"):
             with self.subTest(fail):
                 result, _, calls = self.start_triage([self.review()], fail=fail)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertFalse([call for call in calls if call.startswith("workflow run")])
+                self.assertEqual(len([call for call in calls if call.startswith("workflow run")]), 1)
+        result, _, calls = self.start_triage([self.review()], fail="workflow run")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len([call for call in calls if call.startswith("workflow run")]), 3, "retried twice")
+
+    def test_triage_also_starts_after_a_failed_or_cancelled_review(self):
+        # The sweep leaves Copilot's findings to this job. gh-aw would add that threat detection succeeded.
+        lock = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
+        job = lock.split("\n  start_triage:\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertIn("\n    if: always() && (needs.activation.result != 'skipped' || failure() || cancelled())", job)
 
 
 class TriageWorkflowTest(unittest.TestCase):

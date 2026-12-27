@@ -218,7 +218,9 @@ re-request Copilot under **Reviewers**, whenever you want another review.
 ### Automated review triage
 
 After each review, the **SDD review triage** workflow takes every open thread
-and decides, following its [rubric](../.github/agents/review-triager.agent.md):
+and decides, following its [rubric](../.github/agents/review-triager.agent.md).
+If both reviews run at the same time, one round after the spec-conformance
+review handles the findings of both.
 
 | Decision | When | Result |
 | --- | --- | --- |
