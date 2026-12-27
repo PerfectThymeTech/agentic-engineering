@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The spec-conformance review that starts by itself after fixes is a
+  [follow-up](docs/process.md#the-next-review-after-fixes): it checks the earlier
+  findings, what the pull request changed since, and what that breaks. Anything
+  else is a note that doesn't block. Before, it reviewed everything again and
+  found new points in code that nobody had changed. The first review and
+  `sdd:re-review` stay complete. If you customized `sdd-spec-review.md`, take it
+  together with `tooling/ci/` (#368).
+
 ## [2.2.1] - 2026-12-27
 
 This patch release fixes one bug in `SDD gates`. After upgrading, rerun checks
