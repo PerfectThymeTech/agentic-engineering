@@ -458,8 +458,12 @@ def next_review(repo: str, number: int) -> str:
         command = sweep.dispatch_command(repo, os.environ["DEFAULT_BRANCH"], number, pr["head"]["sha"], actor,
                                          SPEC_WORKFLOW, SPEC_REQUEST)
         earlier = spec_reviews(api.pages(f"pulls/{number}/reviews"), ready_at(timeline))
+        requested = SPEC_REQUEST in {label["name"] for label in pr["labels"]}
+        live = api.request([f"repos/{repo}/pulls/{number}"])
+        if requested != (SPEC_REQUEST in {label["name"] for label in live["labels"]}):
+            return "the manual spec-conformance review request changed while checking"
         # The first review, and one that a person asked for, check everything.
-        if earlier and SPEC_REQUEST not in {label["name"] for label in pr["labels"]}:
+        if earlier and not requested:
             command += ["-f", f"since={earlier[-1]['commit_id']}"]
         sweep.gh_text(command)
         # Until the run is listed, the next sweep would start another one.
