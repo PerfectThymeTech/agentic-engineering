@@ -2723,7 +2723,7 @@ class TriageWorkflowTest(unittest.TestCase):
             ("question", False, [escalation, explain], ("follow", "explain", True)),
             ("decided before triage's first reply", False, [apply], ("follow", "apply", False)),
             ("resolved by hand, apply", True, [escalation, apply], ("follow", "apply", False)),
-            ("resolved by hand, reject", True, says("reject No."), ("follow", "reject", False)),
+            ("resolved by hand, reject", True, says("reject No."), ("handled", None, False)),
             ("carried out", True, [escalation, apply, done], ("handled", None, False)),
             ("carried out without evidence", False, [escalation, apply, (self.TRIAGE, done[1].replace(proof, ""))],
              ("follow", "apply", False)),
@@ -2954,8 +2954,8 @@ class TriageWorkflowTest(unittest.TestCase):
             "T10": (finding("T10", 10), "review", ""),
             "T30": (finding("T30", 30, escalation, (self.OWNER, 10, "triage: apply")), "apply", f"{url}32"),
             "T70": (finding("T70", 70, escalation, (self.OWNER, 10, "triage: explain the risk")), "explain", f"{url}72"),
-            "T80": (finding("T80", 80, escalation, (self.OWNER, 10, "triage: reject Not reachable."), resolved=True),
-                    "reject", f"{url}82"),
+            "T80": (finding("T80", 80, escalation, (self.OWNER, 10, "triage: rename it"), resolved=True),
+                    "instructions", f"{url}82"),
         }
         # Decided, then edited before the snapshot: the guard records that wording instead of refusing it.
         fixtures["T70"][0]["comments"]["nodes"][2]["lastEditedAt"] = edited
@@ -3009,7 +3009,7 @@ class TriageWorkflowTest(unittest.TestCase):
         matrix = [
             d.finding(1, d.escalate(2, 2), d.decide(3, "triage: apply", 3),
                       d.outcome(4, f"{d.FIX}\n{d.linked(1, 3)}", 5), resolved=True),
-            d.finding(11, d.escalate(12, 2), d.decide(13, "triage: reject -- not needed", 4), resolved=True),
+            d.finding(11, d.escalate(12, 2), d.decide(13, "triage: rename it if needed", 4), resolved=True),
             d.finding(21, d.escalate(22, 2)),
             d.finding(31, d.escalate(32, 2), d.decide(33, "triage: apply", 3), d.outcome(34, d.FIX, 5)),
             d.finding(41, d.escalate(42, 2), d.decide(43, "triage: apply", 3),
@@ -3028,7 +3028,7 @@ class TriageWorkflowTest(unittest.TestCase):
             d.finding(111, d.escalate(112, 2), d.outcome(114, f"{d.FIX}\n{cited}", 5), resolved=True),
         ]
         owner = lambda login: login == "owner"
-        inline = {"PRRT_11": (11, 13, "reject", ""), "PRRT_41": (41, 44, "apply", d.at(6)),
+        inline = {"PRRT_11": (11, 13, "instructions", ""), "PRRT_41": (41, 44, "apply", d.at(6)),
                   "PRRT_91": (91, 93, "apply", "")}
         human = {"PRRT_21", "PRRT_31", "PRRT_51", "PRRT_61", "PRRT_71", "PRRT_81", "PRRT_101", "PRRT_111"}
         handled = {"PRRT_1"}
