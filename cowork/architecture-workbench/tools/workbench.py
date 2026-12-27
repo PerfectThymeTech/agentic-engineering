@@ -2499,20 +2499,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item.setdefault("deciders", [])
         item.setdefault("acceptedBy", None)
         item.setdefault("cycle", cycle)
+    if prefix == "DP" or (prefix == "OPT" and not project.item(item.get("decisionPoint") or "")):
+        _require_decision_handoff(project)
     if prefix == "DP":
-        open_cycle = project.open_cycle()
-        if open_cycle:
-            entry = project.cycle_record(open_cycle)
-            assessment = select_mode(project)
-            if not _new_decision_points(project, open_cycle) and _handoff_outdated(project, entry, assessment=assessment):
-                raise WorkbenchError(HANDOFF_OUTDATED)
-            if assessment["sparse"]:
-                raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
-            if not entry.get("handoff"):
-                raise WorkbenchError("record the post-discovery handoff before creating decision points: "
-                                     "run `assess --root <work> --handoff`, then continue")
-            if not project.items("DP"):
-                _require_first_design_handoff(project, entry)
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -3366,18 +3355,19 @@ def undetected_findings(project: Project) -> list[str]:
             and _finding_key(f) not in current]
 
 
-def _current_sheet(project: Project, ref: str) -> bool:
-    if not ref.startswith("09-Meeting-Packs/") or not ref.endswith("/question-sheet.md"):
+def _current_page(project: Project, ref: str) -> bool:
+    name = ref.rpartition("/")[2]
+    if not ref.startswith("09-Meeting-Packs/") or name not in ("agenda.md", "question-sheet.md"):
         return False
     pack = latest_meeting_pack(project)
-    return bool(pack and ref == (pack / "question-sheet.md").relative_to(project.root).as_posix())
+    return bool(pack and ref == (pack / name).relative_to(project.root).as_posix())
 
 
 def _resolution_content(project: Project, identifier: str) -> dict:
-    if _current_sheet(project, identifier):
+    if _current_page(project, identifier):
         path = project.path(identifier)
         if not path.is_file() or path.resolve() != project.root.resolve() / identifier:
-            raise WorkbenchError("missing or redirected resolving question sheet")
+            raise WorkbenchError("missing or redirected resolving question sheet or agenda")
         # Generated counts and prompts are checked separately; they cannot prove a prose fix.
         authored = _authored_text(path.read_text(encoding="utf-8"))
         rows = {}
@@ -3406,7 +3396,7 @@ def _item_digest(project: Project, identifier: str) -> str:
 
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
     return {ref for ref in finding["affectedArtifacts"] + finding["evidence"]
-            if ref == BRIEF or _current_sheet(project, ref) or project.item(ref)}
+            if ref == BRIEF or _current_page(project, ref) or project.item(ref)}
 
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
@@ -4163,7 +4153,7 @@ def _provisional_evidence(project: Project, entry: dict) -> dict:
             or source.get("type") == "web-public" or source.get("type") != item.get("sourceType")):
         raise WorkbenchError("provisional brief needs current, attributed project evidence from an included source")
     if entry.get("sparse") and _handoff_outdated(project, entry):
-        raise WorkbenchError(HANDOFF_OUTDATED)
+        raise WorkbenchError(_handoff_outdated_text(project, entry["id"]))
     if (entry.get("mode") != "discovery" or not entry.get("handoff") or not entry.get("sparse")
             or not select_mode(project)["sparse"] or compute_maturity(project)["maturity"] >= "M2"
             or any(project.items(prefix) for prefix in ("DP", "OPT", "ADR", "DIA", "COMP", "FLW", "SPK", "DEM"))):
@@ -4706,8 +4696,28 @@ def _link_problems(project: Project, rel: str, text: str) -> list[str]:
     return problems
 
 
-def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
+SAVE_STATE = re.compile(r"(?:\bpending:\s*|\b(?:computed|draft(?:ed)?|c\d{3,}(?: is)?)\W{1,5}|^\W*status\W{1,5})"
+                        r"not (?:yet )?committed\b(?! to (?!the (?:project )?record\b))", re.I)
+CP8_REQUEST = re.compile(r"\bcp8\b[\s:|()\u2013\u2014-]{1,5}(?:(?:is|still) )*"
+                         r"(?:confirm|pending|awaiting|needed|required|not confirmed)\b|"
+                         r"\b(?:confirm|pending|awaiting|needs?|requires?)(?: the| final| your)* cp8\b|"
+                         r"\bconfirm\b[^.|]{0,40}\(cp8\b", re.I)
+
+
+def _save_state_problems(rel: str, text: str) -> list[str]:
+    """A commit changes only the status of the summary, so any other line about it would be wrong afterwards."""
     problems = []
+    for line in text.splitlines():
+        plain = line.replace("*", "").replace("`", "")
+        stated = not rel.endswith("/cycle-summary.md") and SAVE_STATE.search(plain)
+        if stated or CP8_REQUEST.search(plain):
+            problems.append(f"{rel}: remove the {'save status' if stated else 'CP8 request'}, because a commit doesn't "
+                            f"update it here; say it in the chat: {line.strip()[:160]}")
+    return problems
+
+
+def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
+    problems = _save_state_problems(rel, text)
     budget = question_budget(project)
     counts = {"must drivers": _must_count(project), "open questions": budget["openInformation"],
               "open information questions": budget["openInformation"], "meeting items": budget["meetingItems"]}
@@ -5605,10 +5615,13 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     else:
         lines.append("No open blocking findings.")
     pending = _pending_gates(project)
+    asked = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
+    major = [f for f in open_findings(project, ("major",)) if f["id"] not in asked]
     lines += ["", "## Checkpoints waiting for a decision", ""]
-    if pending:
+    if pending or major:
         lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |"]
         lines += [f"| {q['id']} | {_cell(q.get('title'))} | {q.get('status')} |" for q in pending]
+        lines += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in major]
     else:
         lines.append("None.")
     counts: dict[str, int] = {}
@@ -5973,8 +5986,15 @@ def _ready(record: Project) -> dict:
     return manifest
 
 
-HANDOFF_OUTDATED = ("the recorded mode and sparse flag no longer match the evidence: "
-                    "run `assess --root <work> --handoff`, then continue")
+def _handoff_step(project: Project, cycle: str) -> str:
+    if project.exists(WORK_MARKER):
+        return "run `assess --root <work> --handoff`, then continue"
+    return (f"in this draft, set `mode` and `sparse` in `11-Cycle-History/{cycle}/cycle.json` to the result of "
+            "`assess --root <draft>`, add `handoff: true` and `handoffAt`, then continue")
+
+
+def _handoff_outdated_text(project: Project, cycle: str) -> str:
+    return f"the recorded mode and sparse flag no longer match the evidence: {_handoff_step(project, cycle)}"
 
 
 def _new_decision_points(project: Project, cycle: str) -> bool:
@@ -5993,6 +6013,24 @@ def _handoff_outdated(project: Project, entry: dict, *, assessment: dict | None 
 def _require_first_design_handoff(project: Project, entry: dict) -> None:
     if entry["mode"] != "candidate-design" or core_coverage(project, 2) < 1:
         raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
+
+
+def _require_decision_handoff(project: Project) -> None:
+    """What a new decision point needs, and so an option that is added before its decision point."""
+    cycle = project.open_cycle()
+    if not cycle:
+        return
+    entry = project.cycle_record(cycle)
+    assessment = select_mode(project)
+    if not _new_decision_points(project, cycle) and _handoff_outdated(project, entry, assessment=assessment):
+        raise WorkbenchError(_handoff_outdated_text(project, cycle))
+    if assessment["sparse"]:
+        raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
+    if not entry.get("handoff"):
+        raise WorkbenchError("record the post-discovery handoff before creating decision points: "
+                             + _handoff_step(project, cycle))
+    if not project.items("DP"):
+        _require_first_design_handoff(project, entry)
 
 
 def _compatible_build(entry: dict) -> None:
@@ -6214,7 +6252,7 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
         phase, action = "intake", "Continue collecting existing sources before the discovery handoff."
     if (phase not in ("awaiting-answer", "round-decision", "technical-round") and _handoff_outdated(work, entry)
             and not _new_decision_points(work, entry["id"])):
-        action = f"{HANDOFF_OUTDATED}. Run `cycle start --resume` again to get the next step."
+        action = f"{_handoff_outdated_text(work, entry['id'])}. Run `cycle start --resume` again to get the next step."
     return {"mode": entry["mode"], "sparse": entry["sparse"], "phase": phase,
             "pendingCard": pending[0] if pending else None, "next": action,
             "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}
@@ -6755,7 +6793,7 @@ def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = froz
     files[FINDINGS] = _fingerprint([_reviewed_finding(f) for f in work.items("F")])
     for finding in work.items("F"):
         for ref in finding["affectedArtifacts"] + finding["evidence"]:
-            if ref not in files and _current_sheet(work, ref):
+            if ref not in files and _current_page(work, ref):
                 files[ref] = _item_digest(work, ref)
     return files
 
@@ -7151,7 +7189,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if _new_decision_points(work, cycle):
             raise WorkbenchError("the evidence no longer supports the handoff behind this cycle's decision points: "
                                  "restore current evidence, or discard the cycle and start again")
-        raise WorkbenchError(HANDOFF_OUTDATED)
+        raise WorkbenchError(_handoff_outdated_text(work, cycle))
     if entry.get("provisionalEvidence"):
         item = _provisional_evidence(work, entry)
         _source_permission(record, work, work.item(item["sourceId"]), cycle)
@@ -7163,7 +7201,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     elif not record.items("DP") and work.items("DP"):
         _require_first_design_handoff(work, entry)
     elif not entry.get("handoff") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
-        raise WorkbenchError(HANDOFF_OUTDATED)
+        raise WorkbenchError(_handoff_outdated_text(work, cycle))
     for prefix, folder in (("SPK", "07-Technical-Spikes"), ("DEM", "10-Demonstrations")):
         for path in work.path(folder).rglob("*"):
             if not path.is_file() or path.name == ".gitkeep" or path == work.path(PREFIX_REGISTER[prefix]):
@@ -7504,6 +7542,9 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
                 text += f"- {d['id']}: {d['disposition']} by {d['by']}. {d['note'] or ''} {d['consequence']}\n"
         if "committed" not in text.lower():
             text += f"\n**Record status:** {cycle} committed.\n"
+        heading = f"# {cycle} - committed\n"
+        confirmed = f"CP8: commit summary confirmed by {_plain(confirmed_by)} on {stamp[:10]}\n"
+        text = text.replace(heading, heading + confirmed, 1) if heading in text else f"{text}\n{confirmed}"
         for resolved in auto_resolutions(work, cycle):
             if resolved["id"] not in text:
                 text += f"\n- {resolved['id']}: {resolved['note']}\n"
@@ -7767,7 +7808,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             raise WorkbenchError(f"{finding_id} is a judgement finding: name what resolved it "
                                  f"(--no-longer-detected {finding_id}=Q-###,EVD-###), so nothing is hidden "
                                  "(design v3.1)", EXIT_USAGE)
-        missing = [r for r in given if r != BRIEF and not _current_sheet(project, r) and not project.item(r)]
+        missing = [r for r in given if r != BRIEF and not _current_page(project, r) and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
