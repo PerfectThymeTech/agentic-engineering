@@ -1,7 +1,7 @@
 ---
 feature: 382-keep-finished-handoff
 issue: 382
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -47,3 +47,4 @@ as a person's answer or approval.
 - 2026-12-27 — clarify scan: no open question. Issue #382 states the expected behavior, the strict cases and the protections; how to clean up was left to this design. No question was asked or answered for a person
 - 2026-12-27 — analyze pass 1: no unresolved finding. AC-001 to AC-008 map to T001 and T002, AC-009 to T003, all of them to T004. Every folder removal in workbench.py is listed in the plan table. A prototype outside the repository passed all nine cases; eight of them fail on the unchanged code, the ninth guards the strict removal in cycle discard
 - 2026-12-27 — analyze passed after 1 pass; waiting for approval to implement
+- 2026-12-27 — design approved (spec, plan and tasks at be8f222d) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/387#issuecomment-8125340265 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
