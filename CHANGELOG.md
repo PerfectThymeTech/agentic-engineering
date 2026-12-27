@@ -10,9 +10,9 @@ and how to upgrade a repository created from the template.
 
 ## [2.2.1] - 2026-12-27
 
-This patch release fixes one bug in `SDD gates`. The usual upgrade steps are
-enough: open pull requests need no update, only a rerun of a check that is
-already red because of the bug. See the
+This patch release fixes one bug in `SDD gates`. After upgrading, rerun checks
+that are red because of this bug. If the pull request changes `tooling/ci/`,
+update its branch from the upgraded default branch first. See the
 [upgrade notes from 2.2.0](docs/versioning.md#220-to-221).
 
 ### Fixed
@@ -21,7 +21,7 @@ already red because of the bug. See the
   branch that had merged a commit before it reached the default branch stayed
   red, because the commit's features counted as part of the pull request.
   Automatic continuation, the next review and the status block had the same
-  problem. Open pull requests get this without an update (#364).
+  problem (#364).
 
 ## [2.2.0] - 2026-12-26
 

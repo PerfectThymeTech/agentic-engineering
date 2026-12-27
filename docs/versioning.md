@@ -115,9 +115,12 @@ The [upgrade steps](#upgrade-a-repository-created-from-the-template) are enough.
 No workflow, setting or label changed, so you can skip `gh aw compile`,
 **Spec Kit sync** and `setup-repo.sh`.
 
-Open pull requests need no update, because `SDD gates` uses the scripts of your
-default branch. If one is already red because of this, rerun its latest
-`SDD gates` run after the upgrade is merged.
+For open pull requests that don't change `tooling/ci/`, `SDD gates` uses the
+default branch's scripts. If a check is already red because of this bug, rerun
+it after the upgrade is merged; no branch update is needed. For pull requests
+that change `tooling/ci/`, `SDD gates` runs the scripts from the pull request's
+merge commit (or its head for a manually dispatched run). Update those
+branches from the upgraded default branch before running `SDD gates` again.
 
 ### 2.1.0 to 2.2.0
 
