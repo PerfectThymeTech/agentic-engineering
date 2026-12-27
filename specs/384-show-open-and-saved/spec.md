@@ -27,7 +27,7 @@ The live Cowork test of 2026-12-27 used synthetic data.
 | 3 | At that point Cowork says "Nothing has been saved" | The person reads that the answers are saved in the work folder and not yet in the project record |
 | 4 | Cowork's own prompts for a new folder and an upload don't show the full target path, and the skill doesn't name it | The skill names it first |
 | 5 | `current-status.md` lists no decision although a major finding needs one | The page lists it |
-| 6 | After the commit, the pages still ask for the final confirmation (CP8), don't list it and say "not committed" | The pages show the committed state |
+| 6 | After the commit, the pages still ask for the final confirmation (CP8), don't list it and say "not committed" | The brief and the meeting pages never state the save status or ask for CP8, and the committed summary lists CP8 |
 | 7 | A corrected finding about the meeting agenda can't be closed by a re-review | The reviewer can close it |
 | 8 | Options added before their decision point stay behind if that decision point is refused, and block saving | They are refused at once |
 | 9 | In a chat-only draft, a refusal names a command that doesn't work there | It names the way that works in a draft |
@@ -47,40 +47,61 @@ The live Cowork test of 2026-12-27 used synthetic data.
     "intentChanged": {"value": "no", "fact": "The merged specifications of issues 169, 233 and 274 already require these details to be visible; no approval or design rule changes."},
     "interaction": {"value": "yes", "fact": "The question dialogs, the Stop or Continue dialog and two pages show more or corrected text."},
     "interface": {"value": "yes", "fact": "Recording Explain takes the explanation, and the native card and the round summary return changed fields."},
-    "data": {"value": "yes", "fact": "A question keeps its latest explanation in one new optional field, and a commit corrects three pages of the published cycle."},
+    "data": {"value": "yes", "fact": "A question keeps its latest explanation in one new optional field, and a commit adds the CP8 confirmation to the published summary."},
     "access": {"value": "no", "fact": "Locks, folder checks, mapping evidence and operator checks are not touched."},
     "security": {"value": "no", "fact": "No trust boundary, credential or external call changes; unsafe source addresses stay withheld as today."},
     "privacy": {"value": "no", "fact": "The explanation stays in the private working copy and the project record, like the question that it belongs to; tests use synthetic data."},
     "breaking": {"value": "no", "fact": "The command line ships in one package with the only skills that call it, a working copy of another build is already refused, and existing records stay valid."},
-    "destructive": {"value": "no", "fact": "Nothing is deleted; only sentences that the commit makes false are corrected in the new publication."},
+    "destructive": {"value": "no", "fact": "Nothing is deleted; the commit changes only the summary of its own cycle, as it does today."},
     "irreversible": {"value": "no", "fact": "Reverting the commit restores the earlier texts, and the optional field is ignored by an earlier build."}
   }
 }
 ```
 
+## Clarifications
+
+### Session 2026-12-27
+
+Answered in [this comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128652627). It was posted by the Copilot app, which chose
+the recommended options under @marvinbuss's standing instruction of
+2026-12-25. It isn't his personal answer and isn't the plan approval.
+
+- Q: Where do the reason, the known facts, the sources, the explanation and
+  the open gaps appear? A: In the question field: the question first, then one
+  short line per point, and no line for a point without content (P384a Q1: A).
+- Q: Is a diagram needed? A: No (P384a Q2: A).
+
+Visual decision: context in the question field, P384a Q1
+
+Diagram decision: not required
+
 ## Acceptance criteria
 
 - **AC-001**: Given any registered question, when its dialog opens in Cowork,
-  then the fields that Cowork shows contain the question, why it matters, what
-  is known and each public source with its address.
+  then the question field contains the question first, then one line each for
+  why it matters, what is known and each public source with its address. A
+  point without content has no line.
 - **AC-002**: Given **Explain**, then the repeated dialog also contains the
   explanation, with the same heading and the same choices in the same order. It
   still does after a restart.
 - **AC-003**: Explain can't be recorded without an explanation. The card then
-  stays pending and nothing else changes.
+  stays pending and nothing else changes. The message names the corrected call
+  and says not to ask the person again.
 - **AC-004**: Given the end of a technical round, then the Stop or Continue
   dialog names the open points of the technical lead, those of other people
   with their role, and says that the answers are saved in the work folder but
-  not yet in the project record.
+  not yet in the project record. It names at most five points per group and
+  then the number of the others.
 - **AC-005**: The skills name the full target path before Cowork asks to create
   a folder or upload a file.
 - **AC-006**: Given an open major finding, then `current-status.md` lists it
   under the decisions that are waiting, with its checkpoint (CP6). Without one,
   the page stays as it is.
-- **AC-007**: Given a successful commit, then the summary, brief and agenda of
-  that cycle don't say "not committed", no longer ask for CP8 and the summary
-  lists the CP8 confirmation. Other text, earlier cycles and the pages before
-  the commit don't change.
+- **AC-007**: Given a brief or a meeting page that states the save status or
+  asks for CP8, then the page check before the review refuses it and names the
+  line. Given a successful commit, then the summary says "committed" and lists
+  the CP8 confirmation with name and date. The commit doesn't change the brief,
+  the meeting pages, other text or earlier cycles.
 - **AC-008**: Given a corrected finding about the agenda of the current meeting
   pack, then a re-review can close it with that agenda. An agenda of another
   pack or an unrelated file is still refused.

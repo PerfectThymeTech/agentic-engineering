@@ -2,11 +2,14 @@
 feature: 384-show-open-and-saved
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P384a
 ---
 
-# Open questions: clarify round 1
+# Questions: clarify round 1
+
+Answered: Q1: A, Q2: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128652627)), chosen by the Copilot app under
+@marvinbuss's standing instruction.
 
 **P384a**: answer both in one pull request comment, for example
 `@copilot P384a Q1: A, Q2: yes`. This is not the implementation approval.
@@ -16,6 +19,14 @@ presentation_id: P384a
 ```
 
 ## Ready
+
+- None.
+
+## Blocked
+
+- None.
+
+## Settled
 
 ## Q1: Where the person reads the context of a choice
 
@@ -60,11 +71,3 @@ shows that text as an example.
 
 Depends on: none. Covers: AC-001 to AC-010.
 Scope, premises and consequences: this change only; no new flow or stage.
-
-## Blocked
-
-- None.
-
-## Settled
-
-- None.

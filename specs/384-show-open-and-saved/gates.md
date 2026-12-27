@@ -1,12 +1,12 @@
 ---
 feature: 384-show-open-and-saved
 issue: 384
-awaiting: human
-clarify: in-progress
-clarify_rounds: 0
-plan: pending
-tasks: pending
-analyze: pending
+awaiting: agent
+clarify: passed
+clarify_rounds: 1
+plan: done
+tasks: done
+analyze: in-progress
 analyze_passes: 0
 accepted_risks: 0
 approval: pending
@@ -45,3 +45,7 @@ as a person's answer or approval.
 ## History
 
 - 2026-12-27 — clarify round 1: 2 question(s) posted (P384a)
+- 2026-12-27 — clarify round 1 answered: Q1: A, Q2: A (https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128652627), chosen by the Copilot app under @marvinbuss's standing instruction of 2026-12-25, not his personal answer. AC-001, AC-003, AC-004 and AC-007 made precise: pages never state the save status, so a commit doesn't have to correct them
+- 2026-12-27 — clarify scan after round 1: no open question
+- 2026-12-27 — analyze pass 1: two LOW findings, both fixed before any approval: data-model.md told users not to use an earlier build, although that build ignores the optional field; the plan named one serial suite command, although the files may run in parallel. No conflict with the constitution
+- 2026-12-27 — analyze pass 2: no finding. AC-001 to AC-004 map to T001 and T002, AC-006 to AC-010 to T001 and T003, AC-005 to T001 and T004, all of them to T005. Checked in the code: a commit refuses pending cards, so no stored card digest crosses builds; transfers can't carry Explain; the brief is a review input and isn't changed
