@@ -11,8 +11,8 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
@@ -53,3 +53,6 @@ as a person's answer or approval.
 - 2026-12-27 — regression {"requirement":"specs/233-cowork-research-shared-saves/spec.md#FR-010","test":"cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_a_finished_handoff_survives_a_failed_cleanup","revision":"snapshot:4fa054adae4072fe1cb4314f467dd7f1e96aa05fade32f1b02658676e66a2168","expected":"A command whose work is done succeeds with a warning that names the folder when a temporary folder cannot be removed.","actual":"A command whose work is done succeeds with a warning that names the folder when a temporary folder cannot be removed.","result":"pass"}
 - 2026-12-27 — T002: all nine cases pass with the unchanged test file
 - 2026-12-27 — T003: guidance and changelog tell a failed refresh from a temporary folder that stays; skill lint and package check pass
+- 2026-12-27 — scope check after merging the new base a425ecc8 (with the fix for #381): issue #382, the design approved at be8f222d and the full diff against a425ecc8 agree. Only CHANGELOG.md conflicted and keeps both entries. Two in-scope additions, no task or design changed, so no gate reopens: one test for both fixes together in test_sparse_handoff.py (17dbf8cf; it fails if either fix is missing), and 815c975b, where the check whether the folder still exists moved into the guarded block, because it can fail itself on a network-backed mount and then replaced the finished result
+- 2026-12-27 — regression {"requirement":"specs/233-cowork-research-shared-saves/spec.md#FR-010","test":"cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_a_finished_handoff_survives_a_failed_cleanup","revision":"snapshot:f9fe76edc911b050f015eaa31dddc1a5e2355e59b97a8769c17ccd4a38cf6b49","expected":"A command whose work is done succeeds with a warning that names the folder when a temporary folder cannot be removed.","actual":"A command whose work is done succeeds with a warning that names the folder when a temporary folder cannot be removed.","result":"pass"}
+- 2026-12-27 — T004: on the final code 815c975b all 421 Workbench tests passed (10 files, one process per file, 4 workers), and lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exited with 0. Windows, Python 3.13; no package was built or installed
