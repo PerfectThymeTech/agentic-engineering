@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Reproduce
 
-- [ ] T001 Reproduce the lost FR-003 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) with `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_cycle_is_saved_after_answers_end_the_sparse_context`; expected failure: `record the effective mode and sparse flag at the post-discovery handoff`; fix task T002. Add the whole file with its nine cases for AC-001 to AC-006. Verify: run the named test on unchanged code and see exactly this message.
+- [X] T001 Reproduce the lost FR-003 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) with `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_cycle_is_saved_after_answers_end_the_sparse_context`; expected failure: `record the effective mode and sparse flag at the post-discovery handoff`; fix task T002. Add the whole file with its nine cases for AC-001 to AC-006. Verify: run the named test on unchanged code and see exactly this message.
 
 ## Phase 2: Fix
 

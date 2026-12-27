@@ -1,0 +1,195 @@
+"""A cycle stays saveable when its evidence changes after the discovery handoff."""
+
+from support import ProjectCase, deliver_review, forward, wb
+
+PERSON = "Marvin Buss"
+OUTDATED = "run `assess --root <work> --handoff`, then continue"
+
+
+class SparseHandoff(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        source = wb.add_item_with_rules(self.work, "SRC", {"type": "user", "title": "Round 1", "status": "proposed"})
+        self.source = source["id"]
+        wb.record_approval(self.work, "CP1", PERSON, "included as requested", [self.source], "explicit-request",
+                           "Use my answers.")
+        self.work.item(self.source).update(status="included", includedBy={
+            "by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        self.core = [topic["id"] for topic in wb.applicable_core(self.work)]
+        self.brief = self.evidence("We want to shorten the time spent on routine requests.", ["TOP-business"])
+
+    def evidence(self, statement, topics):
+        return wb.add_item_with_rules(self.work, "EVD", {
+            "sourceId": self.source, "sourceType": "user", "sourceDate": wb.today(), "speakerOrAuthor": PERSON,
+            "statement": statement, "statementType": "preference", "topics": topics, "confidence": "low",
+            "freshness": "current"})["id"]
+
+    def entry(self):
+        self.work = wb.Project(self.work.root)
+        return self.work.cycle_record("C001")
+
+    def assess(self):
+        code, result = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertEqual(code, 0, result)
+        return self.entry()
+
+    def answers(self, *levels):
+        """Answers of the clarification: evidence on every core topic, then the topic depth."""
+        self.given = [self.evidence(f"Answer {number}", self.core) for number in range(3)]
+        for level in levels:
+            for topic in self.core:
+                wb.set_depth(self.work, topic, level, None, self.given[:1], None)
+        self.entry()
+        self.assertFalse(wb.select_mode(self.work)["sparse"])
+
+    def withdraw(self, freshness="possibly-stale"):
+        for ref in self.given:
+            self.work.item(ref)["freshness"] = freshness
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        self.entry()
+        self.assertEqual(wb.select_mode(self.work)["sparse"], freshness != "current")
+
+    def decision(self):
+        options = [wb._add_item(self.work, "OPT", {"decisionPoint": "DP-001", "name": name, "reversibility": "easy",
+                                                   "status": "candidate"}) for name in "ABC"]
+        wb.add_item_with_rules(self.work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
+                                                 "options": options, "blockedBy": [], "status": "open"})
+        self.entry()
+
+    def preflight(self):
+        return wb._preflight(self.project, self.work, "C001", before_review=True)
+
+    def pack(self):
+        pack = wb.meeting_pack(self.work)
+        for name in ("agenda.md", "question-sheet.md", "slide-outline.md"):
+            wb.write_text(pack / name, "\n".join(["# Scope", *(q["id"] for q in self.work.items("Q"))]))
+
+    def save(self):
+        wb.summarize_cycle(self.project, self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+        self.reload()
+        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C001")
+        return self.project.cycle_record("C001")
+
+    def test_cycle_is_saved_after_answers_end_the_sparse_context(self):
+        self.assertTrue(self.assess()["sparse"])
+        self.answers("L1")
+        refresh = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.entry()
+        self.pack()
+        deliver_review(self.work)
+        self.assertFalse(self.save()["sparse"])
+        self.assertEqual(refresh[0], 0, refresh[1])
+
+    def test_last_review_is_recorded_after_answers_end_the_sparse_context(self):
+        self.assess()
+        finding = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
+            "evidence": [self.brief], "affectedArtifacts": [self.brief], "consequence": "Delay"})["id"]
+        self.pack()
+        for _ in range(2):
+            deliver_review(self.work)
+        self.work.item(self.brief).update(statement="Routine requests take two days.", confidence="medium")
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        self.answers("L1")
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            deliver_review(self.work, resolved=[f"{finding}={self.brief}"])
+        self.assertEqual(wb.review_iterations(self.work), 2)
+        self.assess()
+        review = deliver_review(self.work, resolved=[f"{finding}={self.brief}"])
+        self.assertEqual((review["iteration"], review["noLongerDetected"]), (3, [finding]))
+        wb.settle_findings(self.work)
+        wb.render_handoff(self.work)
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_early_brief_ends_with_the_sparse_context(self):
+        self.assess()
+        arguments = ("--record", str(self.root), "--work", str(self.work.root))
+        code, result = self.cli("cycle", "provisional", *arguments, "--evidence", self.brief)
+        self.assertEqual(code, 0, result)
+        self.answers("L1")
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            self.preflight()
+        self.assertNotIn("provisionalEvidence", self.assess())
+        self.pack()
+        deliver_review(self.work)
+        self.save()
+
+    def test_recorded_question_limit_stays_valid(self):
+        self.assess()
+        for _ in range(8):
+            question = wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-business", "depthLevel": "L0", "title": "Scope?", "whyItMatters": "Scope.",
+                "forward": forward("Yes", "Partly", "No"),
+                "verifyWith": {"stakeholderRole": "Owner", "targetMeeting": "Next"}})["id"]
+            wb.mark_asked(self.work, question, True)
+            wb.apply_answer(self.work, question, 1, None, PERSON)
+        wb.stop_clarification(self.work, "cap-reached", PERSON)
+        self.answers("L1")
+        self.assess()
+        self.pack()
+        deliver_review(self.work)
+        self.assertEqual(self.save()["clarification"]["stopReason"], "cap-reached")
+
+    def test_first_decision_point_needs_the_current_handoff(self):
+        self.answers("L1")
+        self.assertEqual(self.assess()["mode"], "follow-up")
+        for topic in self.core:
+            wb.set_depth(self.work, topic, "L2", None, self.given[:1], None)
+        self.entry()
+        self.assertEqual(wb.select_mode(self.work)["mode"], "candidate-design")
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            self.decision()
+        self.entry()
+        self.assertFalse(self.work.items("DP"))
+        self.assertEqual(self.assess()["mode"], "candidate-design")
+        self.decision()
+        self.preflight()
+
+    def test_repeated_handoff_keeps_a_current_snapshot(self):
+        self.answers("L1", "L2")
+        before = self.assess()
+        self.assertEqual(self.assess(), before)
+        self.decision()
+        code, result = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertNotEqual(code, 0)
+        self.assertIn("created decision points", str(result))
+        self.assertEqual(self.entry(), before)
+
+    def test_withdrawn_evidence_returns_the_cycle_to_discovery(self):
+        self.answers("L1")
+        self.assertFalse(self.assess()["sparse"])
+        self.withdraw()
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            self.preflight()
+        entry = self.assess()
+        self.assertEqual((entry["mode"], entry["sparse"]), ("discovery", True))
+        self.pack()
+        deliver_review(self.work)
+        self.save()
+
+    def test_decision_points_need_the_evidence_they_were_based_on(self):
+        self.answers("L1", "L2")
+        self.assess()
+        self.decision()
+        self.preflight()
+        self.withdraw()
+        with self.assertRaisesRegex(wb.WorkbenchError, "restore current evidence, or discard the cycle"):
+            self.preflight()
+        self.assertNotEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.withdraw("current")
+        self.preflight()
+
+    def test_resume_names_the_refresh_first(self):
+        self.assess()
+        self.answers("L1")
+        code, state = self.cli("cycle", "start", "--record", str(self.root), "--work", str(self.work.root),
+                               "--user", PERSON, "--resume")
+        self.assertEqual(code, 0, state)
+        self.assertIn(OUTDATED, state["next"])
+        self.assess()
+        code, state = self.cli("cycle", "start", "--record", str(self.root), "--work", str(self.work.root),
+                               "--user", PERSON, "--resume")
+        self.assertNotIn(OUTDATED, state["next"])
