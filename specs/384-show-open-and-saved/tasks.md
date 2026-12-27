@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Reproduce
 
-- [ ] T001 Reproduce the lost FR-008 behavior (`specs/169-stabilize-cowork-handoff/spec.md#FR-008`) with `cowork/architecture-workbench/tests/test_visible_state.py::VisibleState::test_the_dialog_shows_why_known_facts_and_sources`; expected failure: `Why it matters` not found in the question; fix task T002. Add the whole file `tests/test_visible_state.py` with at least one case for each of AC-001 to AC-010, including the cases that must stay allowed (a question without context, no major finding, "has not committed to a date", an agenda of another pack, an option of an existing decision point). Verify: run the file on unchanged code; the named test fails with this message, and every case for changed behavior fails for its own reason.
+- [X] T001 Reproduce the lost FR-008 behavior (`specs/169-stabilize-cowork-handoff/spec.md#FR-008`) with `cowork/architecture-workbench/tests/test_visible_state.py::VisibleState::test_the_dialog_shows_why_known_facts_and_sources`; expected failure: `Why it matters` not found in the question; fix task T002. Add the whole file `tests/test_visible_state.py` with at least one case for each of AC-001 to AC-010, including the cases that must stay allowed (a question without context, no major finding, "has not committed to a date", an agenda of another pack, an option of an existing decision point). Verify: run the file on unchanged code; the named test fails with this message, and every case for changed behavior fails for its own reason.
 
 ## Phase 2: Fix
 

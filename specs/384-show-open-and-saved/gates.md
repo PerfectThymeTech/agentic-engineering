@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -51,3 +51,6 @@ as a person's answer or approval.
 - 2026-12-27 — analyze pass 2: no finding. AC-001 to AC-004 map to T001 and T002, AC-006 to AC-010 to T001 and T003, AC-005 to T001 and T004, all of them to T005. Checked in the code: a commit refuses pending cards, so no stored card digest crosses builds; transfers can't carry Explain; the brief is a review input and isn't changed
 - 2026-12-27 — analyze passed after 2 passes; waiting for approval of the design at c41b92b8
 - 2026-12-27 — design approved (spec, plan and tasks at c41b92b8) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128912495 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
+- 2026-12-27 — scope check before implementation: issue #384, the design approved at c41b92b8 and the diff agree; no impact was added. One line outside the planned files: schemas/finding.schema.json must accept agenda.md of a pack as resolving proof, because design item 7 (AC-008) can't be saved without it. Same design and no other behavior, so no gate reopens
+- 2026-12-27 — reproduction {"requirement":"specs/169-stabilize-cowork-handoff/spec.md#FR-008","test":"cowork/architecture-workbench/tests/test_visible_state.py::VisibleState::test_the_dialog_shows_why_known_facts_and_sources","revision":"snapshot:0f9652dae9ed1ae9a284e34285017df8427d2e1fd34280ffd8c869ec377cd5fe","expected":"A person reads explanations, sources, open points and the save state before choosing, and the pages of a committed cycle match its state.","actual":"The question field holds only the title; Why it matters is not found in the question.","result":"fail"}
+- 2026-12-27 — T001: on the unchanged code 12 of the 13 cases in test_visible_state.py fail, the named one because the question has only its title and no Why it matters. The other one guards an option of an existing decision point, which must stay accepted
