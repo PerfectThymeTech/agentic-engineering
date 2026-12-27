@@ -67,6 +67,35 @@ class TemporaryFolders(ProjectCase):
                 self.assertEqual(wb._discard_folder(folder), "Permission denied")
             self.assertIsNone(wb._discard_folder(self.tmp / "missing"))
 
+    def test_inaccessible_cleanup_preserves_the_caller_result(self):
+        review_and_pack(self.work)
+
+        def deny_cleanup(operation):
+            def checked(path, *args, **kwargs):
+                if path.parent == self.work.root.parent and path.name.startswith(("wb-publish-", "previous-")):
+                    raise PermissionError(errno.EACCES, "Permission denied", str(path))
+                return operation(path, *args, **kwargs)
+            return checked
+
+        with (patch.object(Path, "exists", deny_cleanup(Path.exists)),
+              patch.object(Path, "is_dir", deny_cleanup(Path.is_dir)), patch.object(Path, "lstat", deny_cleanup(Path.lstat)),
+              patch.object(wb, "_remove_tree", deny_cleanup(wb._remove_tree)), patch.object(wb.time, "sleep")):
+            with self.subTest(cleanup="failed preparation"):
+                with (patch.object(wb, "_question_counts", side_effect=wb.WorkbenchError("the real error")),
+                      redirect_stderr(io.StringIO()) as err, self.assertRaisesRegex(wb.WorkbenchError, "the real error")):
+                    self.commit()
+                self.assertRegex(err.getvalue(),
+                                 r"The unused copy .*wb-publish-.* could not be deleted \(Permission denied\)")
+                self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["commit"]["status"], "failed")
+
+            with self.subTest(cleanup="replaced working copy"):
+                with redirect_stderr(io.StringIO()) as err:
+                    with wb._stage(self.project, self.work, OPERATOR, False, "C001", isolated=True) as staged:
+                        staged.path("replacement.txt").write_text("ready", encoding="utf-8")
+                self.assertEqual(self.work.path("replacement.txt").read_text(encoding="utf-8"), "ready")
+                self.assertRegex(err.getvalue(),
+                                 r"the earlier one in .*previous-.* could not be deleted \(Permission denied\)")
+
     def test_a_finished_handoff_survives_a_failed_cleanup(self):
         self.reviewed_private_cycle()
         with refused_removals(self.tmp) as refused:
