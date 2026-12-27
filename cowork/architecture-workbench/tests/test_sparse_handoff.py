@@ -7,6 +7,8 @@ OUTDATED = "run `assess --root <work> --handoff`, then continue"
 
 
 class SparseHandoff(ProjectCase):
+    stage = "onboarded"
+
     def setUp(self):
         super().setUp()
         self.work = self.start_cycle(PERSON)
@@ -81,13 +83,43 @@ class SparseHandoff(ProjectCase):
 
     def test_cycle_is_saved_after_answers_end_the_sparse_context(self):
         self.assertTrue(self.assess()["sparse"])
-        self.answers("L1")
+        business = "TOP-business"
+        other_topics = [topic for topic in self.core if topic != business]
+        basis = self.evidence("Routine requests need a shared queue.", self.core)
+        self.evidence("The current process is manual.", other_topics)
+        self.evidence("The initial rollout is internal.", other_topics)
+        for topic in self.core:
+            wb.set_depth(self.work, topic, "L1", None, [basis], None)
+        self.assertTrue(wb.select_mode(self.work)["sparse"])
+
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "topic": business, "depthLevel": "L1", "title": "Which requests come first?",
+            "whyItMatters": "Set the scope of the shared queue.", "forward": forward("Internal", "External", "Both"),
+            "verifyWith": {"stakeholderRole": "Owner", "targetMeeting": "Next"}})["id"]
+        wb.mark_asked(self.work, question, True)
+        statement = "There are forty routine requests each week."
+        result = wb.apply_answer(self.work, question, 6, statement, PERSON, classification="new-information")
+        evidence, = result["created"]
+        self.assertFalse(wb.select_mode(self.work)["sparse"])
+        wb.mark_asked(self.work, question, True)
+        wb.apply_answer(self.work, question, 2, None, PERSON)
+        answered = self.work.item(question)
+        self.assertEqual(answered["answer"]["text"], "Internal")
+
         refresh = self.cli("assess", "--root", str(self.work.root), "--handoff")
         self.entry()
         self.pack()
         deliver_review(self.work)
         self.assertFalse(self.save()["sparse"])
         self.assertEqual(refresh[0], 0, refresh[1])
+        saved_question = self.project.item(question)
+        self.assertEqual(saved_question["status"], "answered")
+        for key in ("answer", "answerEvents", "history"):
+            self.assertEqual(saved_question[key], answered[key])
+        saved_evidence = self.project.item(evidence)
+        self.assertIn(evidence, saved_question["currentEvidence"])
+        self.assertEqual((saved_evidence["statement"], saved_evidence["freshness"], saved_evidence["answerEvent"]),
+                         (statement, "current", saved_question["answerEvents"][0]["id"]))
 
     def test_last_review_is_recorded_after_answers_end_the_sparse_context(self):
         self.assess()
