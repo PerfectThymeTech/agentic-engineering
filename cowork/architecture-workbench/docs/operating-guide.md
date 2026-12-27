@@ -253,7 +253,8 @@ attesting R8 with the verifier's name and evidence.
 For example, "We want to shorten the time spent routing requests." Keep
 the actual statement in an authorized project evidence item. No architecture
 or confirmed meeting date is needed. In a normal private working cycle
-after `assess --handoff`, if discovery is sparse and no design exists:
+after clarification and a repeated `assess --handoff`, if discovery is still
+sparse and no design exists:
 
 ```text
 python tools/workbench.py cycle provisional --record "<record>" --work "<private work>" --evidence EVD-001
@@ -265,6 +266,11 @@ pages. Follow the usual independent review, refresh `render handoff --root
 commit. A colleague opens the original shared folder after sync, reads the
 provisional brief and checks pending items before continuing. Saving the
 brief does not accept a design or prove remote sync.
+
+If later answers supply enough evidence, run `assess --root "<private work>"
+--handoff` again before review. The cycle then continues as an ordinary one
+with all its answers. After the cycle's first decision point the handoff is
+fixed.
 
 ## Check product fit before an experiment
 

@@ -54,6 +54,13 @@ changes only when a cycle commits. The mode uses the **computed** maturity,
 so a project with rich context can leave discovery in its first cycle: run
 `assess --handoff` after `arch-context` and `arch-discovery`, before adding
 decision points. The rule numbers are stable identifiers, not priorities.
+
+Answers and withdrawn evidence can change the sparse flag or permit a first
+design. Repeat `assess --handoff` after clarification, before options or
+review. It updates the saved mode and flag only if they no longer fit. Once
+this cycle has added a decision point the handoff is fixed: restore current
+evidence, or discard the cycle and start again.
+
 Reconcile depth against current sources: `possibly-stale` and `superseded`
 items don't count. Sparse overrides any permission to design, even on a
 review route. A skipped or deferred prerequisite in either `Q.blocks` or
@@ -91,9 +98,10 @@ topics have fewer than 3 current evidence items each on average. Then:
 One sentence can be enough for an early save. Keep normal readiness,
 identity, writing and source permissions. Record the actual statement as
 current evidence through `arch-context` with the usual CP1 basis. Keep
-unknowns with their owners. No meeting date is required. After `assess
---handoff` and clarification, before review, use this only for sparse
-discovery with **no** design, component, flow, view, spike or demo:
+unknowns with their owners. No meeting date is required. After
+clarification and the repeated `assess --handoff`, before review, use this
+only if discovery is still sparse, with **no** design, component, flow,
+view, spike or demo:
 
 ```text
 python scripts/workbench.py cycle provisional --record "<record>" --work "<private work>" --evidence EVD-001
@@ -106,7 +114,9 @@ pending cycle, reserve the meeting and render the handoff there. Without
 a helper, keep the draft unverified; follow `commit-modes.md` for staging.
 Do not run this against output-only input. Resume at independent review,
 refresh `render handoff` after the review envelope and meeting updates,
-then show the current summary and wait for separate named CP8. State
+then show the current summary and wait for separate named CP8. If later
+answers end the sparse context, repeat `assess --handoff`: it ends the
+provisional brief, so prepare an ordinary meeting pack before review. State
 "provisional discovery" on reopen. Existing designs still require views.
 
 ## Allowed depth (§12.2, CT-07)

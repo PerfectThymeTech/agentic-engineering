@@ -139,8 +139,8 @@ in every summary. Personal OneDrive is for tests only.
      discard it (`--discard`). Default to resume; never discard silently.
      Cowork can't delete files: after a discard in Cowork, list the working
      copy's files and ask the person to delete the folder by hand.
-   - On resume follow `phase`, `pendingCard` and `next`. Never replay a
-     saved handoff. For `review`, route open blockers
+   - On resume follow `phase`, `pendingCard` and `next`. Don't repeat a
+     saved handoff unless `next` asks for it. For `review`, route open blockers
      first (step 7); never fall through to design.
 3. **Collect.** Nonempty `baselineChecks`: run step 7 on the untouched
    copy first, including report and receipt. Only then repair or enrich
@@ -152,7 +152,7 @@ in every summary. Personal OneDrive is for tests only.
    Reconcile depth with current evidence. Run `workbench.py assess --root
    <work> --handoff` now, before creating DPs. In drafts save that `mode`
    and `sparse` in cycle.json. Later assessments predict the next step;
-   never overwrite this handoff. Dispatch by `modes.md`. For technical
+   only step 4 refreshes this handoff. Dispatch by `modes.md`. For technical
    capability gaps run **`arch-research`** before asking for facts, choosing
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
@@ -162,6 +162,10 @@ in every summary. Personal OneDrive is for tests only.
    Give the destination-first `question summary`, then wait for Stop or
    Continue when offered. No filler. Stop preserves gaps for follow-up;
    record `question stop` before review. Never design a target while sparse.
+   After the last answer repeat `assess --root <work> --handoff`, unless this
+   cycle already added DPs, and dispatch by the mode it saved. It changes
+   nothing if the evidence still fits. In drafts update `mode`, `sparse` and
+   `handoffAt` in the same way.
    In discovery, draw only supported provisional context. For a one-line
    brief without a design use `cycle provisional` in `modes.md` instead.
    Go to step 7. For

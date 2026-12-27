@@ -12,7 +12,7 @@ Observed results go to the ledger history, not here.
 ## Phase 2: Fix
 
 - [X] T002 Fix FR-003 (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) in `tools/workbench.py` as planned in items 1 to 6 (AC-001 to AC-006), then rerun `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_cycle_is_saved_after_answers_end_the_sparse_context`. Verify: the named test and the other eight cases pass, with the test file unchanged since T001.
-- [ ] T003 Describe the same order in `skills/arch-orchestrator/SKILL.md`, `skills/arch-orchestrator/modes.md`, `skills/arch-orchestrator/commit-modes.md`, `docs/operating-guide.md`, `docs/implementation-design.md` and `CHANGELOG.md` (AC-007). Verify: `python cowork/architecture-workbench/tools/lint-artifacts.py --skills` passes, and a search for `--handoff`, "never overwrite" and "Never replay" in these files finds no text that forbids or omits the refresh.
+- [X] T003 Describe the same order in `skills/arch-orchestrator/SKILL.md`, `skills/arch-orchestrator/modes.md`, `skills/arch-orchestrator/commit-modes.md`, `docs/operating-guide.md`, `docs/implementation-design.md` and `CHANGELOG.md` (AC-007). Verify: `python cowork/architecture-workbench/tools/lint-artifacts.py --skills` passes, and a search for `--handoff`, "never overwrite" and "Never replay" in these files finds no text that forbids or omits the refresh.
 
 ## Phase 3: Finish
 
