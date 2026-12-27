@@ -1361,6 +1361,7 @@ class TriageSweepTest(unittest.TestCase):
     def pr(self, **extra):
         repo = {"full_name": "octo/repo"}
         pr = {"number": 14, "state": "open", "draft": False, "labels": [], "assignees": [],
+              "created_at": "2026-12-05T16:00:00Z",
               "user": {"login": "maintainer", "type": "User"},
               "head": {"repo": repo, "sha": self.HEAD, "ref": "feature/x"}, "base": {"repo": repo}}
         pr.update(extra)
@@ -1472,13 +1473,15 @@ class TriageSweepTest(unittest.TestCase):
             with self.subTest(why):
                 self.assertEqual(self.plan(runs=runs, reviews=reviews)[0], action)
 
-    def test_the_sweep_leaves_the_round_to_a_running_spec_review_of_this_pull_request(self):
+    def test_the_sweep_waits_for_an_old_queued_spec_review_of_this_pull_request(self):
         requested = dict(self.timeline()[0], actor={"login": "maintainer", "type": "User"})
-        for title, started in (("SDD spec-conformance review: PR #14", 0), ("SDD spec-conformance review: other label", 1),
-                               ("SDD spec-conformance review: PR #15", 1)):
-            with self.subTest(title):
-                run = {"display_title": title, "event": "pull_request", "status": "queued", "head_branch": "feature/x",
-                       "created_at": "2026-12-05T21:27:00Z", "actor": {"login": "maintainer", "type": "User"}}
+        for suffix, status, started in (("PR #14", "queued", 0), ("PR #14", "completed", 1),
+                                         ("other label", "queued", 1), ("PR #15", "queued", 1)):
+            with self.subTest(suffix=suffix, status=status), patch.object(triage_sweep, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = datetime(2026, 12, 5, 21, 35, tzinfo=timezone.utc)
+                run = {"display_title": f"SDD spec-conformance review: {suffix}", "event": "pull_request",
+                       "status": status, "head_branch": "feature/x", "created_at": "2026-12-05T17:00:00Z",
+                       "actor": {"login": "maintainer", "type": "User"}}
                 calls, out = self.run_reopen([], [self.thread()], timeline=[requested, self.timeline()[1]],
                                              dispatched=[[]], reviews=[run])
                 self.assertEqual(len(calls), started)
@@ -1558,6 +1561,13 @@ class TriageSweepTest(unittest.TestCase):
             if isinstance(page, Exception):
                 raise page
             return page
+
+        def gh_pages(path):
+            if "/sdd-spec-review.lock.yml/runs?" in path:
+                since = path.split("created=%3E%3D", 1)[1].split("&", 1)[0]
+                return [{"workflow_runs": [run for run in reviews if run["created_at"] >= since]}]
+            return json.loads(gh_text(["api", "--paginate", "--slurp", path]))
+
         with patch.object(triage_sweep.os, "environ", environ), patch.object(triage_sweep.sys, "argv", ["x", *argv]), \
                 redirect_stdout(StringIO()) as out, \
                 patch.object(triage_sweep, "gh_text", side_effect=gh_text), \
@@ -1566,8 +1576,7 @@ class TriageSweepTest(unittest.TestCase):
                 patch.object(triage_sweep, "fetch_timeline",
                              return_value=self.timeline() if timeline is None else timeline), \
                 patch.object(triage_sweep, "fetch_triage_runs", return_value=list(triage_runs)), \
-                patch.object(triage_sweep, "gh_pages", side_effect=lambda path: [{"workflow_runs": list(reviews)}]
-                             if "/sdd-spec-review.lock.yml/runs?" in path else json.loads(gh_text(["api", "--paginate", "--slurp", path]))), \
+                patch.object(triage_sweep, "gh_pages", side_effect=gh_pages), \
                 patch.object(triage_sweep, "fetch_recent_triage_runs", return_value=list(recent)), \
                 patch.object(triage_sweep, "fetch_dispatched_triage_runs",
                              side_effect=AssertionError("unexpected run listing") if dispatched is None

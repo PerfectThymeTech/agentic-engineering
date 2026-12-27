@@ -1171,9 +1171,9 @@ def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: boo
         try:
             timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
             awaited = any([waiting_since(t, has_write) for t in threads])
-            active = (datetime.now(timezone.utc) - ACTIVE_RUN_WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # A spec review can still be queued regardless of its age.
             action, reason, actor = plan(pr, timeline, lambda: threads, lambda: fetch_triage_runs(repo), has_write,
-                                         lambda: spec_runs(repo, pr, active))
+                                         lambda: spec_runs(repo, pr, pr["created_at"]))
         except (HistoryIncomplete, PermissionUnavailable) as err:
             reason = history_error(err)
             print(f"::error::PR #{number}: {reason}")
