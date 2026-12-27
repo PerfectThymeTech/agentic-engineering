@@ -141,10 +141,13 @@ class SparseHandoff(ProjectCase):
         self.entry()
         self.assertEqual(wb.select_mode(self.work)["mode"], "candidate-design")
         with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
-            self.decision()
+            self.preflight()
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            wb.add_item_with_rules(self.work, "DP", {"title": "Hosting"})
         self.entry()
         self.assertFalse(self.work.items("DP"))
         self.assertEqual(self.assess()["mode"], "candidate-design")
+        self.preflight()
         self.decision()
         self.preflight()
 

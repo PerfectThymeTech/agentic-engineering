@@ -5943,12 +5943,13 @@ def _new_decision_points(project: Project, cycle: str) -> bool:
     return any(dp.get("createdCycle") == cycle for dp in project.items("DP"))
 
 
-def _handoff_outdated(project: Project, entry: dict) -> bool:
+def _handoff_outdated(project: Project, entry: dict, *, assessment: dict | None = None) -> bool:
     """The evidence moved on after the saved handoff, so its sparse flag or its mode no longer fits."""
-    now = select_mode(project)
-    return bool(entry.get("handoff")) and (
-        entry.get("sparse") != now["sparse"] or entry["mode"] not in MODES
-        or (now["mode"] == "candidate-design" and entry["mode"] != "candidate-design"))
+    if not entry.get("handoff"):
+        return False
+    now = select_mode(project) if assessment is None else assessment
+    return (entry.get("sparse") != now["sparse"] or entry["mode"] not in MODES
+            or (now["mode"] == "candidate-design" and entry["mode"] != "candidate-design"))
 
 
 def _compatible_build(entry: dict) -> None:
@@ -7102,7 +7103,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                 work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
             raise WorkbenchError(f"{adr['id']}: missing new CP5")
     assessment = select_mode(work)
-    if entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES:
+    if (_handoff_outdated(work, entry, assessment=assessment) or (not entry.get("handoff") and (
+            entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES))):
         if _new_decision_points(work, cycle):
             raise WorkbenchError("the evidence no longer supports the handoff behind this cycle's decision points: "
                                  "restore current evidence, or discard the cycle and start again")
@@ -7118,7 +7120,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     elif not record.items("DP") and work.items("DP"):
         if entry["mode"] != "candidate-design" or core_coverage(work, 2) < 1:
             raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
-    elif not work.items("DP") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
+    elif not entry.get("handoff") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
         raise WorkbenchError(HANDOFF_OUTDATED)
     for prefix, folder in (("SPK", "07-Technical-Spikes"), ("DEM", "10-Demonstrations")):
         for path in work.path(folder).rglob("*"):
