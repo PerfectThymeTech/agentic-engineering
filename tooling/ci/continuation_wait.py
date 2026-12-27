@@ -13,8 +13,9 @@ from urllib.parse import quote
 import auto_continue as continuation
 
 WORKFLOW = "sdd-continuation-wait.yml"
-WAIT_SECONDS = 300
+WAIT_SECONDS = 1200  # A session can run for minutes after its last push.
 POLL_SECONDS = 30
+RECOVERY = "run SDD triage sweep with this PR number or comment `@copilot continue`"
 
 
 def valid_inputs(pr: str, handoff: str) -> bool:
@@ -22,7 +23,7 @@ def valid_inputs(pr: str, handoff: str) -> bool:
 
 
 def waiter_ids(repo: str, pr: int, key: str, since: str, deadline: float | None = None) -> list[int]:
-    # Finished runs count too: a timeout must not buy another five minutes.
+    # Finished runs count too: a timeout must not buy another wait.
     title = f"SDD continuation: PR #{pr} {key}"
     branch = os.environ["DEFAULT_BRANCH"]
     pages = continuation.gh_pages(f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?event=workflow_dispatch"
@@ -54,37 +55,43 @@ def wait(repo: str, number: int, key: str) -> str:
     deadline = time.monotonic() + WAIT_SECONDS
     trusted = continuation.comment_trust(continuation.write_checker(
         repo, os.environ.get("BLOCKED_USERS", ""), strict=True, deadline=deadline))
-    first = True
-    while time.monotonic() < deadline:
+    session = None
+    while (started := time.monotonic()) < deadline:
         pr = json.loads(continuation.gh_text(["api", f"repos/{repo}/pulls/{number}"], deadline=deadline))
         if reason := continuation.pr_skip_reason(repo, pr):
             return reason
-        sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
-        if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
-            return "the paused revision or session changed or is unavailable"
-        session = sessions[-1]
-        if first:
+        if session is None:
+            sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
+            if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
+                return "the paused revision or session changed or is unavailable"
+            session = sessions[-1]
             # Two sweeps can dispatch before Actions lists the first run. The workflow
             # serializes duplicates; only the earliest dispatch gets to poll.
             # Require positive proof of ownership: missing history doesn't make this run the first.
             ids = waiter_ids(repo, number, key, session["created_at"], deadline)
             run_id = int(os.environ["GITHUB_RUN_ID"])
             if run_id not in ids:
-                return "couldn't confirm this run owns the handoff; use the next sweep or resume manually"
+                return f"couldn't confirm this run owns the handoff; {RECOVERY}"
             if min(ids) < run_id:
                 return "an earlier run owns this handoff"
-            first = False
         pages = continuation.gh_pages(f"repos/{repo}/issues/{number}/comments?per_page=100"
                                       f"&since={quote(session['created_at'])}", deadline=deadline)
         comments = [c for page in pages for c in page]
         if continuation.manual_resume(comments, trusted, session) or any(
                 r.get("after") == str(session["id"]) for r in continuation.relays(comments, trusted)):
             return "continuation already requested"
+        # Comment pagination and permission checks can outlast shutdown. Only
+        # the first poll needs an earlier session read to establish ownership.
+        sessions = continuation.agent_sessions(continuation.branch_runs(repo, pr["head"]["ref"], deadline=deadline))
+        if not sessions or continuation.handoff_key(pr, sessions[-1]) != key:
+            return "the paused revision or session changed or is unavailable"
         if all(run["status"] == "completed" for run in sessions):
             dispatch(repo, "sdd-triage-sweep.yml", number, key, deadline)
             return "session completed; requested a fresh sweep"
-        time.sleep(max(0, min(POLL_SECONDS, deadline - time.monotonic())))
-    return "timed out after five minutes; use the next sweep or resume manually"
+        delay = min(started + POLL_SECONDS, deadline) - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+    return f"timed out after {WAIT_SECONDS // 60} minutes; {RECOVERY}"
 
 
 def main() -> int:
@@ -96,15 +103,14 @@ def main() -> int:
         print("Automatic continuation is disabled.")
         return 0
     if os.environ.get("GITHUB_RUN_ATTEMPT", "1") != "1":
-        print("A re-run cannot renew the wait; use the normal sweep or resume manually.")
+        print(f"A re-run cannot renew the wait; {RECOVERY}.")
         return 0
     try:
         reason = wait(os.environ["GITHUB_REPOSITORY"], int(number), key)
     except subprocess.TimeoutExpired:
-        reason = "verification timed out; use the next sweep or resume manually"
+        reason = f"verification timed out; {RECOVERY}"
     except (subprocess.CalledProcessError, KeyError, ValueError) as err:
-        print(f"::warning::PR #{number}: couldn't verify or dispatch continuation ({err}); "
-              "check the next sweep or resume manually.")
+        print(f"::warning::PR #{number}: couldn't verify or dispatch continuation ({err}); {RECOVERY}.")
         return 1
     print(f"PR #{number}: {reason}.")
     return 0

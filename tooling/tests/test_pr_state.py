@@ -1,14 +1,17 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+from tooling.tests.test_gates import copy_gate_extension
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -27,44 +30,281 @@ GATES = ROOT / ".specify/extensions/agentic/scripts/python/gates.py"
 BOT = {"login": "github-actions[bot]"}
 
 
+class CheckoutTestCase(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        copy_gate_extension(root, ROOT / ".specify/extensions/agentic")
+        (root / ".github").mkdir()
+        shutil.copyfile(ROOT / ".github/pull_request_template.md", root / ".github/pull_request_template.md")
+        self.enterContext(chdir(root))
+        self.enterContext(patch("tempfile.gettempdir", return_value=str(root)))
+
+
 def pull(number=7, mergeable=False, state="dirty", ref="copilot/x", sha="a" * 40, repo="o/r",
-         body="Closes #3\n\nSummary", draft=False):
+         body="Closes #3\n\nSummary", draft=False, base="main", base_sha="f" * 40):
     return {"number": number, "state": "open", "mergeable": mergeable, "mergeable_state": state, "draft": draft,
-            "user": {"login": "alice"}, "body": body, "base": {"ref": "main"},
+            "user": {"login": "alice"}, "body": body, "base": {"ref": base, "sha": base_sha},
             "head": {"ref": ref, "sha": sha, "repo": {"full_name": repo}}}
 
 
 class ConflictNoticeTest(unittest.TestCase):
-    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=()):
+    discovery = "repos/o/r/pulls?state=open&per_page=100"
+    head_query = "repos/o/r/pulls?state=open&head=o%3Arelease&per_page=100"
+    base_query = "repos/o/r/pulls?state=open&base=release&per_page=100"
+
+    def run_conflict(self, pulls, comments=(), argv=(), team="alice bob", fail=(), responses=None, cost=0):
         """Runs `notify.py conflict`; `pulls` maps a number to the reads of that pull request in order.
+        `responses` overrides raw reads by path. Each call takes `cost` simulated seconds.
         Posting on a number in `fail` fails like a refused API call."""
         reads = {str(n): list(seq) for n, seq in pulls.items()}
         posted, listed = [], []
+        self.now, self.calls, self.waits = 0, [], []
+
+        def sleep(seconds):
+            self.waits.append(seconds)
+            self.now += seconds
 
         def gh(*args, **kwargs):
-            if args[:3] == ("api", "--method", "POST"):
+            writing = args[:3] == ("api", "--method", "POST")
+            path = args[3] if writing else args[-1]
+            self.calls.append((path, self.now, kwargs.get("timeout")))
+            self.now += cost
+            if writing:
                 if any(args[3] == f"repos/o/r/issues/{n}/comments" for n in fail):
                     raise subprocess.CalledProcessError(1, args, stderr="HTTP 403: Resource not accessible")
                 posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
+                return (responses or {}).get(path, 'HTTP/2.0 201 Created\r\n\r\n{"id":42}')
+            if args[:3] == ("api", "--paginate", "--slurp"):
+                listed.append(path)
+            if responses and path in responses:
+                response = responses[path]
+                if isinstance(response, Exception):
+                    raise response
+                return response
+            if args[:3] == ("api", "--method", "DELETE"):
+                return ""
+            if path == self.discovery:
+                return json.dumps([[seq[0] for seq in reads.values()]])
+            if "/comments" in path:
+                return json.dumps([comments])
             if args[:2] == ("api", "repos/o/r/issues/3"):
                 return json.dumps({"user": {"login": "carol"}})
             number = args[1].rsplit("/", 1)[-1]
             seq = reads[number]
             return json.dumps(seq.pop(0) if len(seq) > 1 else seq[0])
 
-        def gh_list(path):
-            listed.append(path)
-            if "/comments" in path:
-                return list(comments)
-            return [seq[0] for seq in reads.values()]
-
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
                 patch.object(notify, "gh", side_effect=gh), \
-                patch.object(notify, "gh_list", side_effect=gh_list), \
-                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()):
+                patch.object(notify.time, "monotonic", side_effect=lambda: self.now), \
+                patch.object(notify.time, "sleep", side_effect=sleep), redirect_stdout(StringIO()) as output:
             self.code = notify.main(["conflict", *argv])
+        self.output = output.getvalue()
         return posted, listed
+
+    def assert_incomplete(self, stage):
+        self.assertEqual(self.code, 1)
+        self.assertIn(stage, self.output)
+        self.assertIn("Actions → SDD conflicts → Run workflow", self.output)
+        self.assertIn("default branch", self.output)
+        self.assertNotIn("no conflict", self.output)
+
+    def assert_only_warns(self, number):
+        self.assertEqual(self.code, 0)
+        self.assertIn(f"::warning::GitHub hasn't computed yet whether #{number} can be merged", self.output)
+        self.assertNotIn("Incomplete conflict scan", self.output)
+
+    def test_branch_unions_all_pages_by_number_and_filters_exact_local_matches(self):
+        first = pull(7, ref="release")
+        second = pull(8, True, "clean", ref="release", base="stable")
+        target = pull(9, ref="fix", base="release")
+        excluded = [pull(10, ref="Release"), pull(11, ref="release", repo="fork/r"),
+                    pull(12, ref="release", draft=True), {**pull(13, ref="release"), "state": "closed"}]
+        responses = {self.head_query: json.dumps([[second, *excluded], [first]]),
+                     self.base_query: json.dumps([[second], [target]])}
+        posted, listed = self.run_conflict({7: [first], 8: [second], 9: [target]}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(listed[:2], [self.head_query, self.base_query])
+        self.assertNotIn(self.discovery, listed)
+        self.assertEqual(sum(path == "repos/o/r/pulls/8" for path, _, _ in self.calls), 1)
+        self.assertCountEqual([path for path, _ in posted],
+                              ["repos/o/r/issues/7/comments", "repos/o/r/issues/9/comments"])
+
+    def test_branch_encodes_both_filters_and_empty_results_stop_after_two_lists(self):
+        branch = "-Fix/a+b#x&state=all%$(id)"
+        encoded = "-Fix%2Fa%2Bb%23x%26state%3Dall%25%24%28id%29"
+        queries = [self.head_query.replace("release", encoded), self.base_query.replace("release", encoded)]
+        posted, listed = self.run_conflict({7: [pull()]}, argv=[f"--branch={branch}"],
+                                          responses=dict.fromkeys(queries, "[[]]"), cost=10)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, queries)
+        self.assertEqual(self.calls, [(queries[0], 0, 480), (queries[1], 10, 470)])
+        self.assertNotIn(branch, self.output)
+
+    def test_branch_rechecks_both_refs_and_eligibility_after_discovery(self):
+        current = [pull(7, ref="renamed"), pull(8, ref="Release"), pull(9, ref="release", draft=True),
+                   pull(10, ref="release", repo="fork/r"), {**pull(11, ref="release"), "state": "closed"},
+                   pull(12, ref="fix", base="Release")]
+        responses = {self.head_query: json.dumps([[pull(n, ref="release") for n in range(7, 12)]]),
+                     self.base_query: json.dumps([[pull(12, base="release")]])}
+        posted, listed = self.run_conflict({pr["number"]: [pr] for pr in current}, argv=["--branch=release"],
+                                          responses=responses)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(posted, [])
+        self.assertEqual(listed, [self.head_query, self.base_query])
+        self.assertEqual(self.waits, [])
+
+    def test_branch_missing_refs_need_live_evidence(self):
+        responses = {self.head_query: '[[{"number":7},{"number":8},{"number":9}]]', self.base_query: "[[]]"}
+        missing_base = {**pull(7, ref="release"), "base": None}
+        pulls = {7: [missing_base], 8: [pull(8, ref="")], 9: [pull(9, ref="release")]}
+        posted, _ = self.run_conflict(pulls, argv=["--branch=release"], responses=responses)
+        self.assert_incomplete("#7")
+        self.assertIn("#8", self.output)
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
+
+    def test_failed_branch_direction_keeps_other_matches_without_broadening_scope(self):
+        for failed, other, pr in ((self.head_query, self.base_query, pull(base="release")),
+                                  (self.base_query, self.head_query, pull(ref="release"))):
+            with self.subTest(failed=failed):
+                responses = {failed: subprocess.CalledProcessError(1, "gh"), other: json.dumps([[pr]])}
+                posted, listed = self.run_conflict({7: [pr]}, argv=["--branch=release"], responses=responses)
+                self.assert_incomplete("discovery")
+                self.assertCountEqual(listed, [failed, failed, other] + ["repos/o/r/issues/7/comments?per_page=100"] * 2)
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
+
+    def test_invalid_branch_selectors_never_fall_back_to_full_discovery(self):
+        for branch in ("", " ", "foo\n::warning::text", "a..b", "a//b", "invalid\udcff"):
+            with self.subTest(branch=branch):
+                self.run_conflict({}, argv=[f"--branch={branch}"])
+                self.assert_incomplete("scope")
+                self.assertEqual(self.calls, [])
+                self.assertNotIn("::warning::text", self.output)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+            self.run_conflict({}, argv=["--number", "7", "--branch=release"])
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.calls, [])
+
+    def test_full_and_numbered_scans_do_not_apply_branch_filters(self):
+        pulls = {7: [pull()], 8: [pull(8, ref="other", base="stable")]}
+        posted, listed = self.run_conflict(pulls)
+        self.assertEqual(len(posted), 2)
+        self.assertEqual([path for path in listed if "/pulls?" in path], [self.discovery])
+        posted, listed = self.run_conflict(pulls, argv=["--number", "8"])
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/8/comments"])
+        self.assertEqual(listed, ["repos/o/r/issues/8/comments?per_page=100"] * 2)
+
+    def test_only_a_complete_empty_page_is_an_empty_scan(self):
+        self.assertEqual(self.run_conflict({}), ([], [self.discovery]))
+        self.assertEqual(self.code, 0)
+        for raw in ("", "[]", "null", "{}", "[null]", "[[{}]]", "[[", '[[{"number":true}]]',
+                    subprocess.CalledProcessError(1, "gh", stderr="untrusted output")):
+            with self.subTest(raw=raw):
+                posted, listed = self.run_conflict({}, responses={self.discovery: raw})
+                self.assert_incomplete("discovery")
+                self.assertNotIn("untrusted output", self.output)
+                self.assertEqual(posted, [])
+                self.assertEqual(listed, [self.discovery] * 2)
+
+    def test_partial_discovery_keeps_known_candidates_once_but_fails_the_scan(self):
+        for partial in (json.dumps([[pull()], None, [pull(), {"number": -1}]]),
+                        subprocess.CalledProcessError(1, "gh", output=json.dumps([[pull()]]))):
+            with self.subTest(partial=partial):
+                posted, _ = self.run_conflict({7: [pull()]}, responses={self.discovery: partial})
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/7/comments"])
+                self.assert_incomplete("discovery")
+
+    def test_invalid_number_never_becomes_a_full_scan_or_a_diagnostic(self):
+        for value in ("", "0", "bad\n::warning::text"):
+            with self.subTest(value=value):
+                self.run_conflict({}, argv=["--number", value])
+                self.assertEqual(self.calls, [])
+                self.assert_incomplete("scope")
+                self.assertNotIn("::warning::text", self.output)
+
+    def test_missing_repository_and_unavailable_client_give_recovery_instructions(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(notify, "gh") as gh, \
+                redirect_stdout(StringIO()) as output:
+            self.code = notify.main(["conflict"])
+            self.output = output.getvalue()
+        gh.assert_not_called()
+        self.assert_incomplete("scope")
+        self.run_conflict({}, responses={self.discovery: FileNotFoundError("gh")})
+        self.assert_incomplete("discovery")
+
+    def test_incomplete_history_and_failed_detail_do_not_block_other_prs(self):
+        for history in ("", "[[],null]", "[[{}]]", subprocess.CalledProcessError(1, "gh")):
+            with self.subTest(history=history):
+                responses = {"repos/o/r/issues/7/comments?per_page=100": history,
+                             "repos/o/r/pulls/8": subprocess.CalledProcessError(1, "gh")}
+                posted, _ = self.run_conflict({n: [pull(number=n)] for n in (7, 8, 9)}, responses=responses)
+                self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/9/comments"])
+                self.assert_incomplete("history")
+                self.assertIn("#7", self.output)
+                self.assertIn("#8", self.output)
+
+    def test_missing_eligibility_or_contradictory_evidence_is_not_clean_or_publishable(self):
+        for change in ({"state": None}, {"draft": None}, {"draft": 0}, {"head": {"repo": None}},
+                       {"number": 8}, {"number": "7"}, {"mergeable": True}, {"mergeable_state": "clean"},
+                       {"mergeable": None, "mergeable_state": "blocked"}, {"mergeable": 0}):
+            with self.subTest(change=change):
+                posted, _ = self.run_conflict({7: [{**pull(), **change}]}, argv=["--number", "7"])
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+        for raw in ("", "[]", "null", "malformed"):
+            with self.subTest(raw=raw):
+                self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": raw})
+                self.assert_incomplete("#7")
+
+    def test_shared_rounds_publish_before_waiting_and_retry_only_unknown_prs(self):
+        pulls = {n: [pull(n, None, "unknown")] for n in range(1, 25)}
+        pulls[25] = [pull(25)]
+        pulls[26] = [pull(26, None, "unknown"), pull(26, True, "clean")]
+        posted, _ = self.run_conflict(pulls)
+        self.assertEqual([path for path, _ in posted], ["repos/o/r/issues/25/comments"])
+        self.assertEqual(self.waits, [5] * 5)
+        times = {n: [at for path, at, _ in self.calls if path == f"repos/o/r/pulls/{n}"] for n in pulls}
+        for n in range(1, 25):
+            self.assertEqual(times[n], [0, 5, 10, 15, 20, 25])
+        self.assertEqual(times[26], [0, 5])
+        self.assertEqual([at for path, at, _ in self.calls if path == posted[0][0]], [0])
+        self.assert_only_warns(24)
+
+    def test_only_the_last_read_decides_whether_mergeability_is_still_unknown(self):
+        unknown = pull(7, None, "unknown")
+        for reads in ([{}, unknown], [pull(), unknown], [unknown] * 4 + [pull(), unknown]):
+            with self.subTest(reads=len(reads)):
+                self.assertEqual(self.run_conflict({7: reads}, argv=["--number", "7"])[0], [])
+                self.assert_only_warns(7)
+        keyless = {k: v for k, v in unknown.items() if k != "mergeable"}
+        for last in ({}, keyless):
+            with self.subTest(last=last):
+                self.run_conflict({7: [unknown, last]}, argv=["--number", "7"])
+                self.assert_incomplete("#7")
+        # One failed read among unknown ones still fails the scan, also when the time runs out.
+        for cost in (0, 200):
+            self.run_conflict({7: [unknown], 8: [pull(8)]}, cost=cost,
+                              responses={"repos/o/r/pulls/8": subprocess.CalledProcessError(1, "gh")})
+            self.assert_incomplete("#8")
+
+    def test_one_deadline_bounds_all_calls_and_prevents_late_work(self):
+        posted, _ = self.run_conflict({7: [pull()]}, cost=10)
+        self.assertEqual(len(posted), 1)
+        for path, at, timeout in self.calls:
+            self.assertEqual(timeout, 480 - at, path)
+        posted, _ = self.run_conflict({7: [pull()], 8: [pull(8)]}, cost=240)
+        self.assertEqual(posted, [])
+        self.assertEqual(len(self.calls), 2)
+        self.assert_incomplete("deadline")
+        self.assertIn("#8", self.output)
+        self.run_conflict({7: [pull(7, None, "unknown")]}, argv=["--number", "7"], cost=475)
+        self.assertEqual(self.waits, [])
+        self.assert_only_warns(7)
+        self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": subprocess.TimeoutExpired("gh", 480)})
+        self.assert_incomplete("deadline")
+        self.assertIn("#7", self.output)
 
     def test_skips_drafts(self):
         posted, _ = self.run_conflict({7: [pull(draft=True)], 8: [pull(number=8)]})
@@ -75,6 +315,93 @@ class ConflictNoticeTest(unittest.TestCase):
         posted, _ = self.run_conflict({7: [pull()], 8: [pull(number=8)]}, fail=(7,))
         self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/8/comments"])
         self.assertEqual(self.code, 1, "the run fails so the refusal is visible")
+        self.assertEqual(sum(path == "repos/o/r/issues/7/comments" for path, _, _ in self.calls), 1)
+
+    def test_final_read_discards_stale_notices_after_history_and_recipient_lookup(self):
+        for last in ({**pull(), "state": "closed"}, pull(draft=True), pull(repo="fork/r"),
+                     pull(mergeable=True, state="clean"), pull(ref="renamed"), pull(base="other")):
+            with self.subTest(last=last):
+                first = pull(base="release") if last["base"]["ref"] == "other" else pull(ref="release")
+                responses = {self.head_query: json.dumps([[first]]), self.base_query: "[[]]"}
+                posted, _ = self.run_conflict({7: [first, last]}, argv=["--branch=release"], responses=responses)
+                self.assertEqual(self.code, 0)
+                self.assertEqual(posted, [])
+                self.assertEqual([p for p, _, _ in self.calls][-3:],
+                                 ["repos/o/r/issues/7/comments?per_page=100", "repos/o/r/issues/3", "repos/o/r/pulls/7"])
+
+    def test_changed_notice_inputs_requeue_with_fresh_history_and_recipients(self):
+        for changed, expected in ((pull(sha="b" * 40), f"head={'b' * 40}"),
+                                  (pull(base_sha="d" * 40), "merge main"),
+                                  (pull(base="stable"), "@copilot merge stable"),
+                                  (pull(ref="human", base="stable"), "Merge `stable`"),
+                                  (pull(body="No issue"), "@alice @bob:"),
+                                  ({**pull(body=""), "user": {"login": "dana"}}, "@dana @bob:")):
+            with self.subTest(expected=expected):
+                first = pull(body="") if "dana" in expected else pull()
+                posted, listed = self.run_conflict({7: [first, changed]}, team="bob")
+                self.assertEqual(self.code, 0)
+                self.assertEqual(self.waits, [5])
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 3)
+                self.assertEqual(len(posted), 1)
+                self.assertIn(expected, posted[0][1])
+
+    def test_missing_revisions_never_publish(self):
+        for pr in (pull(sha=""), pull(base_sha=None), pull(base=""), pull(ref=""), {**pull(), "user": None}):
+            with self.subTest(pr=pr):
+                posted, _ = self.run_conflict({7: [pr]})
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+
+    def test_changed_last_poll_does_not_restart_the_polling_budget(self):
+        unknown = pull(mergeable=None, state="unknown")
+        posted, _ = self.run_conflict({7: [unknown] * 5 + [pull(), pull(sha="b" * 40)]})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.waits, [5] * 5)
+        self.assertEqual(sum(path == "repos/o/r/pulls/7" for path, _, _ in self.calls), 7)
+        self.assert_incomplete("#7")
+
+    def test_repeated_changes_use_at_most_two_preparations_and_one_deadline(self):
+        changed = pull(sha="b" * 40)
+        for cost in (0, 60):
+            with self.subTest(cost=cost):
+                posted, listed = self.run_conflict({7: [pull(), changed, changed, pull()]}, cost=cost)
+                self.assertEqual(posted, [])
+                self.assert_incomplete("#7")
+                self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
+                self.assertTrue(all(at < 480 and timeout == 480 - at for _, at, timeout in self.calls))
+                if cost:
+                    self.assertIn("deadline", self.output)
+
+    def test_reopened_pr_honors_only_trusted_conflict_history_on_any_page(self):
+        closed = {**pull(), "state": "closed"}
+        self.assertEqual(self.run_conflict({7: [closed]})[0], [])
+        notice = {"user": BOT, "created_at": "2026-12-07T12:00:00Z",
+                  "body": f"<!-- sdd-notify:conflict head={'a' * 40} -->"}
+        other = [{**notice, "user": {"login": "mallory"}},
+                 {**notice, "body": notice["body"].replace("conflict", "harness")}]
+        posted, _ = self.run_conflict({7: [pull()]}, comments=other)
+        self.assertEqual(len(posted), 1)
+        history = "repos/o/r/issues/7/comments?per_page=100"
+        posted, _ = self.run_conflict({7: [pull()]}, responses={history: json.dumps([other, [notice]])})
+        self.assertEqual(posted, [])
+        self.assertEqual(self.code, 0)
+
+    def test_missing_recipients_and_unreadable_issue(self):
+        bot = {**pull(body=""), "user": BOT}
+        posted, _ = self.run_conflict({7: [bot]}, team="ghost")
+        self.assertEqual(posted, [])
+        self.assert_incomplete("recipients")
+        for failure in (subprocess.CalledProcessError(1, "gh"), "null"):
+            posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/3": failure})
+            self.assertEqual(self.code, 0)
+            self.assertTrue(posted[0][1].startswith("🔔 @alice @bob:"))
+
+    def test_ambiguous_post_fails_without_retrying_the_write(self):
+        for reply in ("", "HTTP/2.0 201 Created\n\n{}", "HTTP/2.0 502 Bad Gateway\n\n{}"):
+            with self.subTest(reply=reply):
+                posted, _ = self.run_conflict({7: [pull()]}, responses={"repos/o/r/issues/7/comments": reply})
+                self.assertEqual(len(posted), 1)
+                self.assert_incomplete("publication")
 
     def test_mentions_the_requester_and_maintainers_once_per_head_commit(self):
         posted, _ = self.run_conflict({7: [pull()]}, argv=["--number", "7"])
@@ -95,8 +422,12 @@ class ConflictNoticeTest(unittest.TestCase):
     def test_waits_for_github_to_compute_mergeability(self):
         unknown = pull(mergeable=None, state="unknown")
         self.assertEqual(len(self.run_conflict({7: [unknown, unknown, pull()]}, argv=["--number", "7"])[0]), 1)
+        self.assertEqual(self.code, 0)
+        self.assertEqual(self.waits, [5, 5])
         clean = pull(mergeable=True, state="clean")
         self.assertEqual(self.run_conflict({7: [unknown, clean]}, argv=["--number", "7"])[0], [])
+        self.assertEqual(self.code, 0)
+        self.assertEqual(self.waits, [5])
 
     def test_notifies_the_requester_for_a_closing_keyword_with_a_colon(self):
         posted, _ = self.run_conflict({7: [pull(body="Closes: #3\n\nSummary")]}, argv=["--number", "7"])
@@ -120,255 +451,168 @@ class ConflictNoticeTest(unittest.TestCase):
         self.assertEqual(notify.closing_issue("Fixes #12 and closes #13"), "12")
         self.assertEqual(notify.closing_issue("Refs #3"), "")
 
+class NoticeTestCase(unittest.TestCase):
+    PUSHED = "a" * 40
+    COMMENTS = "repos/o/r/issues/7/comments"
 
-class HarnessNoticeTest(unittest.TestCase):
+    def run_notice(self, argv, reads, lists=None, team="alice", refuse=None, code=0, other=None):
+        """Runs notify.py on #7 and returns the bodies it posted there. `reads` and `lists` map a REST path
+        to its answer (`other` answers the rest); an exception is raised, an iterator gives one answer per read."""
+        answers = {"repos/o/r": {"default_branch": "main"}, "repos/o/r/issues/3": {"user": {"login": "carol"}}, **reads}
+        posted, self.calls = [], []
+
+        def gh(*args, input_text=None, timeout=None):
+            self.calls.append(args)
+            if args[:3] == ("api", "--method", "POST"):
+                self.assertEqual(args[3], self.COMMENTS)
+                if refuse:
+                    raise refuse
+                posted.append(input_text)
+                return "{}"
+            answer = answers[args[1]] if args[1] in answers or not other else other(args[1])
+            if isinstance(answer, Exception):
+                raise answer
+            return json.dumps(next(answer) if hasattr(answer, "__next__") else answer)
+
+        def gh_list(path):
+            self.calls.append((path,))
+            return list(lists[path])
+
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": team}), \
+                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
+                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()) as output:
+            self.assertEqual(notify.main(argv), code)
+        self.out = output.getvalue()
+        return posted
+
+    @staticmethod
+    def announced(body, login=BOT["login"], at="2026-12-08T13:00:00Z"):
+        return {"user": {"login": login}, "created_at": at, "body": body}
+
+
+class HarnessNoticeTest(NoticeTestCase):
     CHANGE = "c" * 40
     OTHER_CHANGE = "d" * 40
     MERGE = "m" * 40
 
-    def run_harness(self, pr, status="behind", comments=(), timeline=(), merge_ref_error=None, argv=("--number", "7"),
-                    history="behind", other_status="ahead", same_timestamp=False):
-        """Mock the relationship of OTHER_CHANGE to CHANGE (`history`) and of the PR merge to each."""
-        posted, calls = [], []
+    def run_harness(self, pr=None, status="behind", comments=(), timeline=(), merge_ref_error=None,
+                    argv=("--number", "7"), history="behind", other_status="ahead", same_timestamp=False, code=0):
+        """`history` relates OTHER_CHANGE to CHANGE; `status` and `other_status` relate the merge commit to each."""
+        def changed(path):
+            self.assertTrue(path.startswith("repos/o/r/commits?sha=main&path="), path)
+            triage = "sdd-review-triage" in path
+            date = "2026-12-08T12:00:00Z" if triage or same_timestamp else "2026-12-01T00:00:00Z"
+            return [{"sha": self.CHANGE if triage else self.OTHER_CHANGE, "commit": {"committer": {"date": date}}}]
 
-        def gh(*args, **kwargs):
-            calls.append(args)
-            if args[:3] == ("api", "--method", "POST"):
-                posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
-            path = args[1]
-            if path == "repos/o/r":
-                return json.dumps({"default_branch": "main"})
-            if path.startswith("repos/o/r/commits?sha=main&path="):
-                triage = "sdd-review-triage" in path
-                date = "2026-12-08T12:00:00Z" if same_timestamp or triage else "2026-12-01T00:00:00Z"
-                return json.dumps([{"sha": self.CHANGE if triage else self.OTHER_CHANGE,
-                                    "commit": {"committer": {"date": date}}}])
-            if path == "repos/o/r/issues/3":
-                return json.dumps({"user": {"login": "carol"}})
-            if path == "repos/o/r/git/ref/pull/7/merge":
-                if merge_ref_error is not None:
-                    raise subprocess.CalledProcessError(1, args, stderr=merge_ref_error)
-                return json.dumps({"object": {"sha": self.MERGE}})
-            if path == f"repos/o/r/compare/{self.CHANGE}...{self.MERGE}?per_page=1":
-                return json.dumps({"status": status})
-            if path == f"repos/o/r/compare/{self.OTHER_CHANGE}...{self.MERGE}?per_page=1":
-                return json.dumps({"status": other_status})
-            if path == f"repos/o/r/compare/{self.CHANGE}...{self.OTHER_CHANGE}?per_page=1":
-                return json.dumps({"status": history})
-            if path == "repos/o/r/pulls/7":
-                return json.dumps(pr)
-            raise AssertionError(f"unexpected gh call: {args}")
-
-        def gh_list(path):
-            if path.endswith("/comments?per_page=100"):
-                return list(comments)
-            if path.endswith("/timeline?per_page=100"):
-                return list(timeline)
-            if path == "repos/o/r/pulls?state=open&base=main&per_page=100":
-                return [pr]
-            raise AssertionError(f"unexpected list: {path}")
-
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
-                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
-                patch.object(notify.time, "sleep"), redirect_stdout(StringIO()) as output:
-            self.code = notify.main(["harness", *argv])
-        self.output = output.getvalue()
-        return posted, calls
+        pr = pr or pull(mergeable=True, state="clean")
+        compare = "repos/o/r/compare/{}...{}?per_page=1"
+        reads = {"repos/o/r/pulls/7": pr,
+                 "repos/o/r/git/ref/pull/7/merge": merge_ref_error or {"object": {"sha": self.MERGE}},
+                 compare.format(self.CHANGE, self.MERGE): {"status": status},
+                 compare.format(self.OTHER_CHANGE, self.MERGE): {"status": other_status},
+                 compare.format(self.CHANGE, self.OTHER_CHANGE): {"status": history}}
+        return self.run_notice(["harness", *argv], reads, {
+            self.COMMENTS + "?per_page=100": comments, "repos/o/r/issues/7/timeline?per_page=100": timeline,
+            "repos/o/r/pulls?state=open&base=main&per_page=100": [pr]}, "alice bob", code=code, other=changed)
 
     def test_asks_once_per_change_to_update_a_pull_request_with_an_older_merge_commit(self):
-        ready = pull(mergeable=True, state="clean", ref="feature/x")
-        posted, _ = self.run_harness(ready)
-        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
-        body = posted[0][1]
-        self.assertTrue(body.startswith("🔔 @carol @alice @bob: this pull request still runs an older copy"))
-        self.assertIn(f"does not include `{self.CHANGE[:7]}` from `main`", body)
+        body, = self.run_harness()
+        self.assertTrue(body.startswith("🔔 @carol @alice @bob: "))
         self.assertIn("Select **Update branch**", body)
         self.assertIn(f"<!-- sdd-notify:harness sha={self.CHANGE} -->", body)
-        announced = {"user": BOT, "created_at": "2026-12-08T13:00:00Z", "body": body}
-        self.assertEqual(self.run_harness(ready, comments=[announced])[0], [], "once per change")
-        older = {**announced, "body": body.replace(self.CHANGE, "e" * 40)}
-        self.assertEqual(len(self.run_harness(ready, status="diverged", comments=[older])[0]), 1)
-        self.assertEqual(self.run_harness(pull(mergeable=True, state="clean"), argv=())[0][0][0],
-                         "repos/o/r/issues/7/comments", "the scan lists open pull requests into main")
+        self.assertEqual(self.run_harness(comments=[self.announced(body)]), [], "once per change")
+        older = self.announced(body.replace(self.CHANGE, "e" * 40))
+        self.assertEqual(len(self.run_harness(status="diverged", comments=[older])), 1)
+        self.assertEqual(len(self.run_harness(argv=())), 1, "the scan lists open pull requests into main")
 
-    def test_notices_the_descendant_when_watched_changes_have_the_same_timestamp(self):
-        ready = pull(mergeable=True, state="clean")
-        posted, _ = self.run_harness(ready, status="ahead", history="ahead", other_status="behind",
-                                     same_timestamp=True)
-        self.assertEqual(len(posted), 1)
-        self.assertIn(f"<!-- sdd-notify:harness sha={self.OTHER_CHANGE} -->", posted[0][1])
-        self.assertNotIn(self.CHANGE, posted[0][1])
-
-    def test_checks_both_changes_from_divergent_histories(self):
-        ready = pull(mergeable=True, state="clean")
-        posted, _ = self.run_harness(ready, status="ahead", history="diverged", other_status="diverged")
-        self.assertEqual(len(posted), 1)
-        self.assertIn(f"<!-- sdd-notify:harness sha={self.OTHER_CHANGE} -->", posted[0][1])
-        self.assertNotIn(self.CHANGE, posted[0][1])
-        posted, _ = self.run_harness(ready, status="behind", history="diverged", other_status="behind")
-        self.assertEqual(len(posted), 1, "group missing changes in a single comment")
-        for sha in (self.CHANGE, self.OTHER_CHANGE):
-            self.assertIn(f"<!-- sdd-notify:harness sha={sha} -->", posted[0][1])
-        announced = {"user": BOT, "created_at": "2026-12-08T13:00:00Z", "body": posted[0][1]}
-        self.assertEqual(self.run_harness(ready, history="diverged", other_status="behind",
-                                          comments=[announced])[0], [])
+    def test_names_every_missing_change_in_one_comment(self):
+        for missing, state in (
+                ([self.OTHER_CHANGE], {"status": "ahead", "history": "ahead", "other_status": "behind",
+                                       "same_timestamp": True}),
+                ([self.OTHER_CHANGE], {"status": "ahead", "history": "diverged", "other_status": "diverged"}),
+                ([self.CHANGE, self.OTHER_CHANGE], {"history": "diverged", "other_status": "behind"})):
+            with self.subTest(state=state):
+                body, = self.run_harness(**state)
+                for sha in (self.CHANGE, self.OTHER_CHANGE):
+                    self.assertEqual(f"<!-- sdd-notify:harness sha={sha} -->" in body, sha in missing)
+                self.assertEqual(self.run_harness(**state, comments=[self.announced(body)]), [])
 
     def test_skips_current_conflicted_draft_and_ineligible_pull_requests(self):
         ready = pull(mergeable=True, state="clean")
         for status in ("ahead", "identical"):
-            self.assertEqual(self.run_harness(ready, status=status)[0], [])
-        for pr in (pull(), pull(mergeable=None, state="unknown"), pull(mergeable=True, state="clean", draft=True),
-                   pull(mergeable=True, state="clean", repo="fork/r"),
-                   {**ready, "base": {"ref": "release"}}):
-            posted, calls = self.run_harness(pr)
-            self.assertEqual(posted, [])
-            self.assertFalse(any("/git/ref/pull/" in c[1] for c in calls if len(c) > 1))
+            self.assertEqual(self.run_harness(status=status), [])
+        for pr in (pull(), pull(mergeable=None, state="unknown"), {**ready, "draft": True},
+                   pull(mergeable=True, state="clean", repo="fork/r"), {**ready, "base": {"ref": "release"}}):
+            self.assertEqual(self.run_harness(pr), [])
+            self.assertFalse(any("/git/ref/pull/" in c[1] for c in self.calls if len(c) > 1))
 
-    def test_skips_a_missing_merge_ref(self):
-        ready = pull(mergeable=True, state="clean")
-        posted, _ = self.run_harness(ready, merge_ref_error="gh: Not Found (HTTP 404)\n")
-        self.assertEqual(posted, [])
-        self.assertEqual(self.code, 0)
-        self.assertIn("#7: has no merge commit.", self.output)
-
-    def test_other_merge_ref_errors_fail_the_scan(self):
-        ready = pull(mergeable=True, state="clean")
-        for error in ("gh: API rate limit exceeded (HTTP 403)", "gh: Service Unavailable (HTTP 503)",
-                      "gh: error connecting to api.github.com"):
+    def test_only_a_missing_merge_ref_is_skipped(self):
+        for error, code, message in (
+                ("gh: Not Found (HTTP 404)\n", 0, "#7: has no merge commit."),
+                *((error, 1, f"::warning::Couldn't check or comment on #7: {error}") for error in (
+                    "gh: API rate limit exceeded (HTTP 403)", "gh: error connecting to api.github.com"))):
             with self.subTest(error=error):
-                posted, _ = self.run_harness(ready, merge_ref_error=error)
-                self.assertEqual(posted, [])
-                self.assertEqual(self.code, 1)
-                self.assertIn(f"::warning::Couldn't check or comment on #7: {error}", self.output)
-                self.assertNotIn("has no merge commit", self.output)
-
-    def test_the_scan_runs_in_its_own_job_on_default_branch_pushes(self):
-        workflow = (ROOT / ".github/workflows/sdd-conflicts.yml").read_text(encoding="utf-8")
-        conflicts, harness = workflow.split("\n  conflicts:\n", 1)[1].split("\n  harness:\n", 1)
-        self.assertNotIn("notify.py harness", conflicts)
-        self.assertIn("group: sdd-harness-freshness\n", harness)
-        self.assertIn("github.ref == format('refs/heads/{0}', github.event.repository.default_branch)", harness)
-        self.assertIn("python3 tooling/ci/notify.py harness\n", harness)
+                refused = subprocess.CalledProcessError(1, "gh", stderr=error)
+                self.assertEqual(self.run_harness(merge_ref_error=refused, code=code), [])
+                self.assertIn(message, self.out)
 
     def test_asks_copilot_to_merge_while_its_session_works(self):
-        ready = pull(mergeable=True, state="clean")
         working = [{"event": "copilot_work_started", "created_at": "2026-12-08T13:00:00Z"}]
-        body = self.run_harness(ready, timeline=working)[0][0][1]
-        self.assertIn("Copilot is still working on this pull request, so don't push to its branch now", body)
+        body, = self.run_harness(timeline=working)
         self.assertIn("`@copilot merge main into this branch`", body)
         self.assertNotIn("Update branch", body)
         done = [*working, {"event": "copilot_work_finished", "created_at": "2026-12-08T13:05:00Z"}]
-        self.assertIn("Select **Update branch**", self.run_harness(ready, timeline=done)[0][0][1])
+        self.assertIn("Select **Update branch**", self.run_harness(timeline=done)[0])
 
 
-
-class HeldRunsNoticeTest(unittest.TestCase):
-    PUSHED = "a" * 40
-
+class HeldRunsNoticeTest(NoticeTestCase):
     def run_held(self, pr=None, runs=(), comments=(), agent_token="true", started=()):
         """Runs `notify.py held` for triage's push PUSHED on #7 with the given held (and all started) runs."""
-        pr = pr or {**pull(mergeable=True, state="blocked", ref="feature"), "state": "open"}
-        posted = []
-
-        def gh(*args, **kwargs):
-            if args[:3] == ("api", "--method", "POST"):
-                posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
-            path = args[1]
-            if path == "repos/o/r/pulls/7":
-                return json.dumps(pr)
-            if path == "repos/o/r/issues/3":
-                return json.dumps({"user": {"login": "carol"}})
-            if path == (f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request"
-                        "&status=action_required&per_page=100"):
-                return json.dumps({"workflow_runs": list(runs)})
-            if path == f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request&per_page=100":
-                return json.dumps({"workflow_runs": [*runs, *started]})
-            raise AssertionError(f"unexpected gh call: {args}")
-
-        def gh_list(path):
-            if path == "repos/o/r/issues/7/comments?per_page=100":
-                return list(comments)
-            raise AssertionError(f"unexpected list: {path}")
-
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob"}), \
-                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
-                redirect_stdout(StringIO()):
-            self.assertEqual(notify.main(["held", "--number", "7", "--sha", self.PUSHED,
-                                          "--agent-token", agent_token]), 0)
-        return posted
+        query = f"repos/o/r/actions/runs?head_sha={self.PUSHED}&event=pull_request"
+        return self.run_notice(["held", "--number", "7", "--sha", self.PUSHED, "--agent-token", agent_token], {
+            "repos/o/r/pulls/7": pr or pull(mergeable=True, state="blocked", ref="feature"),
+            query + "&status=action_required&per_page=100": {"workflow_runs": list(runs)},
+            query + "&per_page=100": {"workflow_runs": [*runs, *started]},
+        }, {self.COMMENTS + "?per_page=100": comments})
 
     def held_run(self, run_id, name, repo="o/r"):
         return {"id": run_id, "name": name, "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
                 "head_repository": {"full_name": repo}}
 
     def test_asks_once_per_pushed_commit_to_approve_its_held_runs(self):
-        runs = [self.held_run(1, "CI"), self.held_run(2, "SDD gates"), self.held_run(3, "CI", repo="fork/r")]
-        posted = self.run_held(runs=runs)
-        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
-        body = posted[0][1]
-        self.assertTrue(body.startswith("🔔 @carol @alice @bob: GitHub holds the checks that review triage's push "
-                                        "`aaaaaaa` started ([CI](https://github.com/o/r/actions/runs/1), "
-                                        "[SDD gates](https://github.com/o/r/actions/runs/2))"), body)
+        fork = self.held_run(3, "Fork", repo="fork/r")
+        runs = [self.held_run(1, "CI"), self.held_run(2, "SDD gates"), fork]
+        body, = self.run_held(runs=runs)
+        self.assertIn("([CI](https://github.com/o/r/actions/runs/1), "
+                      "[SDD gates](https://github.com/o/r/actions/runs/2))", body)
         self.assertIn("**Approve workflows to run**", body)
         self.assertIn(f"<!-- sdd-notify:held head={self.PUSHED} -->", body)
-        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
-        self.assertEqual(self.run_held(runs=runs, comments=[announced]), [], "once per pushed commit")
-
-    def test_stays_quiet_without_held_runs_or_once_the_head_moved(self):
-        self.assertEqual(self.run_held(runs=[self.held_run(3, "CI", repo="fork/r")]), [])
-        moved = {**pull(mergeable=True, state="blocked", sha="b" * 40), "state": "open"}
-        self.assertEqual(self.run_held(pr=moved, runs=[self.held_run(1, "CI")]), [])
-        closed = {**pull(mergeable=True, state="blocked"), "state": "closed"}
-        self.assertEqual(self.run_held(pr=closed, runs=[self.held_run(1, "CI")]), [])
+        self.assertEqual(self.run_held(runs=runs, comments=[self.announced(body)]), [], "once per pushed commit")
+        self.assertEqual(self.run_held(runs=[fork]), [])
+        blocked = pull(mergeable=True, state="blocked")
+        for pr in ({**blocked, "state": "closed"}, pull(mergeable=True, state="blocked", sha="b" * 40)):
+            self.assertEqual(self.run_held(pr=pr, runs=runs), [])
 
     def test_asks_once_for_a_push_when_a_github_token_push_started_no_runs(self):
         # #112: without GH_AW_AGENT_TOKEN, triage pushed with GITHUB_TOKEN; a private repository starts no runs.
-        posted = self.run_held(agent_token="false")
-        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
-        body = posted[0][1]
-        self.assertTrue(body.startswith("🔔 @carol @alice @bob: review triage pushed `aaaaaaa` with `GITHUB_TOKEN` "
-                                        "because the `GH_AW_AGENT_TOKEN` secret isn't set"), body)
+        body, = self.run_held(agent_token="false")
         self.assertIn("Close and reopen the pull request, or push a commit", body)
-        self.assertIn("docs/setup.md#secrets-for-the-agentic-workflows", body)
-        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
-        self.assertEqual(self.run_held(agent_token="false", comments=[announced]), [], "once per pushed commit")
+        self.assertEqual(self.run_held(agent_token="false", comments=[self.announced(body)]), [],
+                         "once per pushed commit")
         # With the secret, or once a run of the push started (a fork's doesn't count), nothing to ask.
         self.assertEqual(self.run_held(), [])
         self.assertEqual(self.run_held(agent_token="false", started=[self.held_run(4, "CI")]), [])
         self.assertEqual(len(self.run_held(agent_token="false", started=[self.held_run(4, "CI", repo="fork/r")])), 1)
 
 
-class DivertedNoticeTest(unittest.TestCase):
+class DivertedNoticeTest(NoticeTestCase):
     def run_diverted(self, reviews=(), comments=(), state="open"):
         """Runs `notify.py diverted` for #7 (branch `copilot/x`) with these open pull requests into the branch."""
-        pr = {**pull(mergeable=True, state="blocked"), "state": state}
-        posted, listed = [], []
-
-        def gh(*args, **kwargs):
-            if args[:3] == ("api", "--method", "POST"):
-                posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
-            if args[1] == "repos/o/r/pulls/7":
-                return json.dumps(pr)
-            if args[1] == "repos/o/r/issues/3":
-                return json.dumps({"user": {"login": "carol"}})
-            raise AssertionError(f"unexpected gh call: {args}")
-
-        def gh_list(path):
-            listed.append(path)
-            if path == "repos/o/r/pulls?state=open&base=copilot%2Fx&per_page=100":
-                return list(reviews)
-            if path == "repos/o/r/issues/7/comments?per_page=100":
-                return list(comments)
-            raise AssertionError(f"unexpected list: {path}")
-
-        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice"}), \
-                patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
-                redirect_stdout(StringIO()):
-            self.assertEqual(notify.main(["diverted", "--number", "7"]), 0)
-        return posted, listed
+        return self.run_notice(
+            ["diverted", "--number", "7"],
+            {"repos/o/r/pulls/7": {**pull(mergeable=True, state="blocked"), "state": state}},
+            {"repos/o/r/pulls?state=open&base=copilot%2Fx&per_page=100": reviews,
+             self.COMMENTS + "?per_page=100": comments})
 
     @staticmethod
     def review(number, title="[review] fix(x): y", labels=("needs-review",)):
@@ -377,201 +621,115 @@ class DivertedNoticeTest(unittest.TestCase):
     def test_announces_each_review_pull_request_once(self):
         # As gh-aw opened #93 for #90: `[review] <title>`, label needs-review, into the pull request's branch.
         reviews = [self.review(93), self.review(94, title="Unrelated"), self.review(95, labels=())]
-        posted, _ = self.run_diverted(reviews)
-        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
-        body = posted[0][1]
-        self.assertTrue(body.startswith("🔔 @carol @alice: review triage's fixes weren't pushed to this branch."))
+        body, = self.run_diverted(reviews)
         self.assertIn("gh-aw opened #93 into this branch", body)
-        self.assertIn("`Applied in ...`", body)
         self.assertIn("<!-- sdd-notify:diverted review=93 -->", body)
         self.assertNotIn("#94", body)
-        announced = {"user": BOT, "created_at": "2026-12-09T10:00:00Z", "body": body}
-        self.assertEqual(self.run_diverted(reviews, comments=[announced])[0], [], "once per review pull request")
-        self.assertEqual(len(self.run_diverted([*reviews, self.review(96)], comments=[announced])[0]), 1)
-
-    def test_stays_quiet_without_a_review_pull_request(self):
-        posted, listed = self.run_diverted()
-        self.assertEqual(posted, [])
-        self.assertNotIn("repos/o/r/issues/7/comments?per_page=100", listed)
-        self.assertEqual(self.run_diverted([self.review(93)], state="closed")[0], [])
-    CHECKED_OUT_SHA = "a" * 40
+        announced = [self.announced(body)]
+        self.assertEqual(self.run_diverted(reviews, announced), [], "once per review pull request")
+        self.assertEqual(len(self.run_diverted([*reviews, self.review(96)], announced)), 1)
+        self.assertEqual(self.run_diverted([self.review(93)], state="closed"), [])
+        self.assertEqual(self.run_diverted(), [])
+        self.assertNotIn((self.COMMENTS + "?per_page=100",), self.calls)
 
     def run_ready(self, phase="sdd:review", ref="copilot/x", events=(), comments=(), ready=True,
-                  head_at_post=CHECKED_OUT_SHA, draft_at_post=True):
-        pr = {"draft": True, "state": "open", "user": {"login": "alice"},
-              "head": {"ref": ref, "sha": self.CHECKED_OUT_SHA},
-              "created_at": "2026-12-07T08:00:00Z"}
-        live_pr = {**pr, "draft": draft_at_post, "head": {**pr["head"], "sha": head_at_post}}
-        pr_reads = iter([pr, live_pr])
-        posted, checked = [], []
-
-        def gh(*args, **kwargs):
-            if args[:3] == ("api", "--method", "POST"):
-                posted.append(kwargs.get("input_text", ""))
-                return "{}"
-            return json.dumps(next(pr_reads) if args[1] == "repos/o/r/pulls/7" else {"user": {"login": "carol"}})
-
-        def merge_ready(ledger_dir):
-            checked.append(ledger_dir)
-            return ready
-
-        lists = {"/events": events, "/comments": comments}
-        env = {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice bob", "PHASE": phase, "LEDGER_DIR": "specs/003-x"}
-        with patch.dict(os.environ, env), \
-                patch.object(notify, "gh", side_effect=gh), \
-                patch.object(notify, "merge_ready", side_effect=merge_ready), \
-                patch.object(notify.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
-                patch.object(notify, "gh_list", side_effect=lambda path: list(next(
-                    v for k, v in lists.items() if k in path))), redirect_stdout(StringIO()):
-            notify.main(["ready", "--number", "7", "--issue", "3"])
-        self.assertTrue(set(checked) <= {"specs/003-x"})
+                  head_at_post="a" * 40, draft_at_post=True):
+        pr = {**pull(ref=ref, draft=True), "created_at": "2026-12-07T08:00:00Z"}
+        live = {**pr, "draft": draft_at_post, "head": {**pr["head"], "sha": head_at_post}}
+        with patch.dict(os.environ, {"PHASE": phase, "LEDGER_DIR": "specs/003-x"}), \
+                patch.object(notify, "merge_ready", return_value=ready) as checked, \
+                patch.object(notify.subprocess, "check_output", return_value=self.PUSHED + "\n"):
+            posted = self.run_notice(["ready", "--number", "7", "--issue", "3"],
+                                     {"repos/o/r/pulls/7": iter([pr, live])},
+                                     {"repos/o/r/issues/7/events?per_page=100": events,
+                                      self.COMMENTS + "?per_page=100": comments})
+        self.assertTrue(all(call.args == ("specs/003-x",) for call in checked.call_args_list))
         return posted
 
     def test_asks_once_per_draft_round_to_mark_copilots_finished_draft_ready(self):
-        posted = self.run_ready()
-        self.assertEqual(len(posted), 1)
-        self.assertTrue(posted[0].startswith("🔔 @carol @alice @bob: Copilot finished"))
-        self.assertIn("**Ready for review**", posted[0])
-        asked = {"user": BOT, "created_at": "2026-12-07T09:00:00Z", "body": posted[0]}
+        body, = self.run_ready()
+        self.assertIn("**Ready for review**", body)
+        asked = self.announced(body, at="2026-12-07T09:00:00Z")
         self.assertEqual(self.run_ready(comments=[asked]), [])
         back_to_draft = {"event": "convert_to_draft", "created_at": "2026-12-07T10:00:00Z"}
         self.assertEqual(len(self.run_ready(events=[back_to_draft], comments=[asked])), 1)
         asked_again = {**asked, "created_at": "2026-12-07T11:00:00Z"}
         self.assertEqual(self.run_ready(events=[back_to_draft], comments=[asked, asked_again]), [])
 
-    def test_only_copilots_drafts_whose_ledger_is_ready_to_merge(self):
-        self.assertEqual(self.run_ready(phase="sdd:implement"), [])
-        self.assertEqual(self.run_ready(ref="feature"), [])
-        self.assertEqual(self.run_ready(ready=False), [], "unchecked tasks or open questions")
+    def test_only_announces_copilots_unchanged_draft_that_may_merge(self):
+        for blocked in ({"phase": "sdd:implement"}, {"ref": "feature"}, {"ready": False},
+                        {"head_at_post": "b" * 40}, {"draft_at_post": False}):
+            with self.subTest(blocked=blocked):
+                self.assertEqual(self.run_ready(**blocked), [])
 
-    def test_does_not_announce_a_draft_whose_head_moved_before_posting(self):
-        self.assertEqual(self.run_ready(head_at_post="b" * 40), [])
 
-    def test_does_not_announce_a_pr_already_marked_ready_before_posting(self):
-        self.assertEqual(self.run_ready(draft_at_post=False), [])
-
+class MergeReadyTest(CheckoutTestCase):
     def test_merge_ready_runs_the_ledgers_merge_check(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        from tooling.tests.test_gates import commit_design, final_proof, standard_design
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(notify, "GATES", GATES):
             d = Path(tmp) / "specs" / "003-x"
             d.mkdir(parents=True)
             subprocess.run([sys.executable, str(GATES), "init", "--feature-dir", str(d), "--issue", "3"],
                            check=True, capture_output=True)
-            with patch.object(notify, "GATES", GATES):
-                self.assertFalse(notify.merge_ready(str(d)))
-                self.assertFalse(notify.merge_ready(""))
-                passed = ["clarify=passed", "plan=done", "tasks=done", "analyze=passed", "approval=approved",
-                          "approved_by=@octocat", "implement=done", "converge=converged", "awaiting=none"]
-                subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d), *passed],
-                               check=True, capture_output=True)
-                (d / "spec.md").write_text("# Spec\n", encoding="utf-8")
-                (d / "tasks.md").write_text("- [ ] T001 Build it\n", encoding="utf-8")
-                self.assertFalse(notify.merge_ready(str(d)), "an unchecked task")
-                (d / "tasks.md").write_text("- [x] T001 Build it\n", encoding="utf-8")
-                self.assertTrue(notify.merge_ready(str(d)))
+            self.assertFalse(notify.merge_ready(str(d)))
+            self.assertFalse(notify.merge_ready(""))
+            passed = ["clarify=passed", "plan=done", "tasks=done", "analyze=passed", "approval=approved",
+                      "approved_by=@octocat", "implement=done", "converge=converged", "awaiting=none"]
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d), *passed],
+                           check=True, capture_output=True)
+            standard_design(d)
+            (d / "tasks.md").write_text("- [ ] T001 Build it\n", encoding="utf-8")
+            commit_design(d)
+            self.assertFalse(notify.merge_ready(str(d)), "an unchecked task")
+            (d / "tasks.md").write_text("- [x] T001 Build it\n", encoding="utf-8")
+            final_proof(d)
+            self.assertTrue(notify.merge_ready(str(d)))
 
 
-class DeniedNoticeTest(unittest.TestCase):
+class DeniedNoticeTest(NoticeTestCase):
     def run_denied(self, scan, comments=(), state="open", refuse=None, code=0):
-        """Runs `notify.py denied` for #7 with this denial scan (a dict, or None for no file).
-        `refuse` is the CalledProcessError that posting raises; the output lands in self.out."""
-        pr = {**pull(mergeable=True, state="blocked"), "state": state}
-        posted, called = [], []
-
-        def gh(*args, **kwargs):
-            called.append(args)
-            if args[:3] == ("api", "--method", "POST"):
-                if refuse:
-                    raise refuse
-                posted.append((args[3], kwargs.get("input_text", "")))
-                return "{}"
-            if args[1] == "repos/o/r/pulls/7":
-                return json.dumps(pr)
-            if args[1] == "repos/o/r/issues/3":
-                return json.dumps({"user": {"login": "carol"}})
-            raise AssertionError(f"unexpected gh call: {args}")
-
-        def gh_list(path):
-            if path == "repos/o/r/issues/7/comments?per_page=100":
-                return list(comments)
-            raise AssertionError(f"unexpected list: {path}")
-
-        out = StringIO()
+        """Runs `notify.py denied` for #7 with this denial scan (a dict, or None for no file)."""
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "denials.json")
             if scan is not None:
                 path.write_text(json.dumps(scan), encoding="utf-8")
-            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "SDD_MAINTAINERS": "alice"}), \
-                    patch.object(notify, "gh", side_effect=gh), patch.object(notify, "gh_list", side_effect=gh_list), \
-                    redirect_stdout(out):
-                self.assertEqual(notify.main(["denied", "--number", "7", "--file", str(path)]), code)
-        self.out = out.getvalue()
-        return posted, called
+            return self.run_notice(["denied", "--number", "7", "--file", str(path)],
+                                   {"repos/o/r/pulls/7": {**pull(mergeable=True, state="blocked"), "state": state}},
+                                   {self.COMMENTS + "?per_page=100": comments}, refuse=refuse, code=code)
 
     def test_names_the_fix_once_per_denied_command_or_host(self):
-        # #131: the north-star rounds were denied `pwsh` (its project check) and URLs on learn.microsoft.com.
         scan = {"commands": ["pwsh", "curl", "gh"], "hosts": ["learn.microsoft.com"]}
-        posted, _ = self.run_denied(scan)
-        self.assertEqual([p[0] for p in posted], ["repos/o/r/issues/7/comments"])
-        body = posted[0][1]
-        self.assertTrue(body.startswith("🔔 @carol @alice: review triage was denied something it tried"), body)
-        self.assertIn("- `pwsh`: if it runs one of your project checks, add `\"pwsh:*\"` to `tools.bash` in "
-                      "`.github/workflows/sdd-review-triage.md`", body)
-        self.assertIn("matches the command name only", body)
-        self.assertIn("- `curl`: don't allow it", body)
-        self.assertIn("- `gh`: don't allow it. The sandbox has no GitHub token", body)
-        self.assertIn("- A URL on `learn.microsoft.com`: if triage should check sources there, add "
-                      "`learn.microsoft.com` to `network.allowed` and uncomment `web-fetch:`", body)
-        self.assertIn("docs/setup.md#let-review-triage-run-your-checks-and-read-sources", body)
+        body, = self.run_denied(scan)
+        for fix in ("add `\"pwsh:*\"` to `tools.bash`", "`curl`: don't allow it", "`gh`: don't allow it",
+                    "add `learn.microsoft.com` to `network.allowed`"):
+            self.assertIn(fix, body)
         for m in ("command=pwsh", "command=curl", "command=gh", "host=learn.microsoft.com"):
             self.assertIn(f"<!-- sdd-notify:denied {m} -->", body)
-        # Later rounds announce only what's new.
-        announced = {"user": BOT, "created_at": "2026-12-13T10:00:00Z", "body": body}
-        self.assertEqual(self.run_denied(scan, comments=[announced])[0], [], "once per command and host")
-        again = self.run_denied({"commands": ["pwsh", "npm"], "hosts": ["learn.microsoft.com"]}, comments=[announced])[0]
-        self.assertEqual(len(again), 1)
-        self.assertIn("`\"npm:*\"`", again[0][1])
-        self.assertNotIn("pwsh", again[0][1])
+        # Later rounds announce only what's new, and `pwsh++` isn't `pwsh`.
+        self.assertEqual(self.run_denied(scan, [self.announced(body)]), [])
+        scan["commands"].append("pwsh++")
+        again, = self.run_denied(scan, [self.announced(body)])
+        self.assertIn("<!-- sdd-notify:denied command=pwsh++ -->", again)
+        self.assertNotIn("command=pwsh ", again)
+        self.assertEqual(self.run_denied(scan, [self.announced(body), self.announced(again)]), [])
         # Someone else's comment with the marker doesn't suppress the notice.
-        forged = {"user": {"login": "mallory"}, "created_at": "2026-12-13T10:00:00Z", "body": body}
-        self.assertEqual(len(self.run_denied(scan, comments=[forged])[0]), 1)
-
-    def test_distinguishes_denied_commands_with_plus_signs_across_rounds(self):
-        posted, _ = self.run_denied({"commands": ["clang"]})
-        prior = [{"user": BOT, "created_at": "2026-12-13T10:00:00Z", "body": posted[0][1]}]
-
-        scan = {"commands": ["clang", "clang++"]}
-        posted, _ = self.run_denied(scan, comments=prior)
-        self.assertEqual(len(posted), 1)
-        body = posted[0][1]
-        self.assertIn('`"clang++:*"`', body)
-        self.assertIn("<!-- sdd-notify:denied command=clang++ -->", body)
-        self.assertNotIn("<!-- sdd-notify:denied command=clang -->", body)
-
-        prior.append({"user": BOT, "created_at": "2026-12-13T11:00:00Z", "body": body})
-        self.assertEqual(self.run_denied(scan, comments=prior)[0], [])
+        self.assertEqual(len(self.run_denied(scan, [self.announced(body, login="mallory")])), 1)
 
     def test_stays_quiet_without_a_valid_denial(self):
-        # No scan, an empty one, or only invalid entries (validated again here): no API calls at all.
-        for scan in (None, {}, {"commands": [], "hosts": []}, "not an object",
+        # No scan, an empty one, only invalid entries, or only shell utilities: no API calls at all.
+        for scan in (None, {}, {"commands": [], "hosts": []}, "not an object", {"commands": ["cd", "rm"]},
                      {"commands": ["rm -rf /", "`x`", 7], "hosts": ["Example.COM", "localhost", "a..b"]}):
             with self.subTest(scan=scan):
-                self.assertEqual(self.run_denied(scan), ([], []))
-        self.assertEqual(self.run_denied({"commands": ["pwsh"]}, state="closed")[0], [])
+                self.assertEqual((self.run_denied(scan), self.calls), ([], []))
+        self.assertEqual(self.run_denied({"commands": ["pwsh"]}, state="closed"), [])
 
     def test_keeps_shell_builtins_and_file_utilities_out_of_the_notice(self):
-        # #148: the #144 round was denied `cd` and `rm` (a compound command and a cleanup step).
-        self.assertEqual(self.run_denied({"commands": ["cd", "rm"]}), ([], []), "no notice, no API call")
-        self.assertIn("aren't project checks", self.out)
-        self.assertIn(": cd, rm.", self.out)
-        # Real project checks and hosts are still announced, also behind more than ten utilities.
         utilities = ["awk", "cat", "cd", "cp", "find", "grep", "head", "ls", "mkdir", "mv", "rm", "sed"]
-        posted, _ = self.run_denied({"commands": [*utilities, "npm"], "hosts": ["learn.microsoft.com"]})
-        self.assertEqual(len(posted), 1)
-        body = posted[0][1]
+        body, = self.run_denied({"commands": [*utilities, "npm"], "hosts": ["learn.microsoft.com"]})
         self.assertIn('`"npm:*"`', body)
         self.assertIn("A URL on `learn.microsoft.com`", body)
-        self.assertNotIn("`cd`", body)
-        self.assertNotIn("command=rm", body)
+        self.assertNotIn("command=cd", body)
         self.assertIn(": awk, cat, cd, cp, find, grep, head, ls, mkdir, mv.", self.out)
 
     def test_reports_a_refused_comment_without_its_body_or_a_token(self):
@@ -588,9 +746,8 @@ class DeniedNoticeTest(unittest.TestCase):
             with self.subTest(indent=indent):
                 refused = subprocess.CalledProcessError(1, cmd, output=headers + json.dumps(response, indent=indent),
                                                         stderr=stderr)
-                posted, called = self.run_denied({"commands": ["npm"]}, refuse=refused, code=1)
-                self.assertEqual(posted, [])
-                self.assertIn("--include", next(c for c in called if c[:3] == ("api", "--method", "POST")))
+                self.assertEqual(self.run_denied({"commands": ["npm"]}, refuse=refused, code=1), [])
+                self.assertIn("--include", next(c for c in self.calls if c[:3] == ("api", "--method", "POST")))
                 self.assertEqual(self.out.strip().splitlines()[-1],
                                  "::error::Couldn't post the denial notice on #7: POST repos/o/r/issues/7/comments failed: "
                                  "HTTP 403 Resource not accessible by integration. The endpoint accepts these token "
@@ -607,7 +764,7 @@ class DeniedNoticeTest(unittest.TestCase):
         self.assertNotIn(token, self.out)
 
 
-class StatusBlockTest(unittest.TestCase):
+class StatusBlockTest(CheckoutTestCase):
     QUESTIONS = "---\nfeature: 003-x\ngate: analyze\nround: 2\nstatus: open\n---\n\n# Open questions\n\n## Q1: Keep the review trigger?\n"
     CHECKED_OUT_SHA = "a" * 40
 
@@ -620,6 +777,102 @@ class StatusBlockTest(unittest.TestCase):
         if questions:
             (d / "questions.md").write_text(questions, encoding="utf-8")
         return d
+
+    def decisions(self, body, phase="clarify", gate="clarify"):
+        questions = (self.QUESTIONS.split("# Open questions")[0].replace("analyze", gate)
+                     .replace("status: open", "status: open\npresentation_id: P42") + body)
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions)
+            return status_block.render("Gate table", d, "https://h/o/r/blob/abc1234",
+                                       snapshot={"kind": "sdd", "phase": phase, "awaiting": "human"})
+
+    def test_only_ready_ids_drive_summary_and_reply_example(self):
+        block = self.decisions("""## Ready
+## Q8: Format
+**Question:** Use [CSV](https://bad.invalid) @team <b>Closes #42</b>?
+
+**Recommended:** A: Matches import.
+
+## Q13: Include headers?
+
+## Blocked
+## Q9: Delimiter?
+
+## Settled
+- Q3: UTF-8 — source
+""")
+        self.assertIn("| **Next** | Answer 2 open questions |", block)
+        self.assertIn("(recommended: A: Matches import.)", block)
+        self.assertIn("**Q13**: Include headers?", block)
+        self.assertIn("`@copilot P42 Q8: <answer>, Q13: <answer>`", block)
+        for raw in ("Q9", "Q3", "Q1:", "[CSV](", "@team", "<b>", "Closes #42"):
+            self.assertNotIn(raw, block)
+        context = self.decisions("## Blocked\n- Q7 waits for Q6\n\n## Settled\n- Q2: UTF-8\n")
+        self.assertIn("[Full decision list](", context)
+        self.assertNotIn("open question", context)
+        self.assertNotIn("@copilot", context)
+
+    def test_display_groups_are_not_intake_limits(self):
+        for gate, size in (("clarify", 5), ("analyze", 10)):
+            body = "## Ready\n" + "".join(f"## Q{i}: Choice {i}\n" for i in range(1, size + 2))
+            block = self.decisions(body, gate, gate)
+            self.assertIn(f"Answer {size + 1} open questions", block)
+            self.assertIn(f"**Ready 1–{size}**", block)
+            self.assertIn(f"**Q{size + 1}**: Choice {size + 1}", block)
+            self.assertEqual(block.count("Answer in one pull request comment"), 1)
+
+    def test_oversized_escaped_summaries_link_all_questions_instead_of_truncating(self):
+        block = self.decisions("## Ready\n## Q12: " + "@" * 20000 + "\n## Q18: Final?\n")
+        self.assertIn("Answer 2 open questions", block)
+        self.assertIn("[Full decision list](", block)
+        self.assertIn("too long", block)
+        self.assertLess(len(block), 3000)
+        self.assertNotIn("**Q18**", block)
+        self.assertIn("`@copilot P42 Q12: <answer>, Q18: <answer>`", block)
+        approval = self.decisions("## Q17: Implementation approval\n**Question:** " + "x" * 15000,
+                                  "approval", "analyze")
+        self.assertIn("[Full approval question](", approval)
+        self.assertNotIn("Answer in one", approval)
+        self.assertLess(len(approval), 3000)
+
+    def test_approval_instruction_requires_the_sole_approval_prompt_and_phase(self):
+        for heading in ("Implementation approval", "Approval to implement", "Approval",
+                        "Do you approve the spec, plan, and tasks for implementation?"):
+            body = f"## Q17: {heading}\n\n**Question:** Do you approve the design for implementation?\n"
+            block = self.decisions(body, "approval", "analyze")
+            self.assertIn("Maintainer: approve or request changes", block)
+            self.assertIn("**Q17**: Do you approve", block)
+            self.assertIn("`@copilot approve`", block)
+            self.assertNotIn("Answer in one", block)
+            self.assertNotIn("open question", block)
+            early = self.decisions(body, "analyze", "analyze")
+            self.assertNotIn("@copilot", early)
+            mixed = self.decisions(body + "\n## Q18: Other?\n", "approval", "analyze")
+            self.assertNotIn("@copilot approve", mixed)
+            self.assertNotIn("Q17", mixed)
+            self.assertIn("Answer 1 open question", mixed)
+            self.assertIn("`@copilot P42 Q18: <answer>`", mixed)
+            self.assertIn("separately", mixed)
+
+    def test_expanded_gate_details_do_not_invite_approval_in_a_batch(self):
+        approval = self.QUESTIONS.replace("Keep the review trigger?", "Implementation approval")
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, approval)
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                            "awaiting=human"], check=True, capture_output=True)
+            body, = self.refresh(d)
+            self.assertIn("`@copilot approve`", body)
+            self.assertNotIn("open question(s)", body)
+            self.assertIn("<details open>", body)
+            self.assertIn("| Approval to implement |", body)
+            for extra in ("## Q8: Format?", "## Blocked\n- Q8 waits for Q7"):
+                (d / "questions.md").write_text(approval + "\n" + extra, encoding="utf-8")
+                body, = self.refresh(d)
+                self.assertNotIn("@copilot approve", body)
+                self.assertNotIn("approve or request changes", body)
+                self.assertNotIn("2 open question(s)", body)
+                self.assertIn("[Full decision list]", body)
 
     def test_render_links_existing_artifacts_and_lists_open_questions(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -724,9 +977,14 @@ and record lower-severity findings as risks.
             return json.loads(out.getvalue())
         return writes
 
+    def gate_details(self, directory):
+        return "\n".join(line for line in status_block.gate_status(directory).strip().splitlines()
+                         if not line.startswith("| **Evidence** |"))
+
     def test_new_feature_and_bug_proposals_use_scoped_titles_and_squash_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
+            ledger = self.gate_details(d)
             (d / "spec.md").write_text("# Feature Specification: Keep albums private\n\n# Not the title\n",
                                        encoding="utf-8")
             env = {"GITHUB_REPOSITORY": "o/r", "BASE_SHA": "f" * 40}
@@ -743,7 +1001,14 @@ and record lower-severity findings as risks.
                     self.assertTrue(body.startswith("Closes #3\n"))
                     self.assertTrue(body.endswith("<!-- sdd-refs -->\nRefs #3"))
                     self.assertEqual(body.count(status_block.START), 1)
-                    self.assertLess(body.index("## Summary"), body.index("**Stage:**"))
+                    self.assertLess(body.index("## Summary"), body.index("### SDD status"))
+                    self.assertIn("### SDD status\n\n| Field | Status |\n| --- | --- |\n"
+                                  "| **Stage** | Clarify |\n| **Tasks** | No tasks listed |\n"
+                                  "| **Next** | Agent continues the current stage |\n| **Changes** |", body)
+                    self.assertIn("| **Evidence** | high-risk — Missing, malformed or duplicate sdd-scope; none due |", body)
+                    self.assertIn(f"<details open>\n<summary>Gate details</summary>\n\n{ledger}\n\n"
+                                  "</details>\n\nRevision:", body)
+                    self.assertEqual(body.count("| Gate | State | Notes |"), 1)
                     self.assertIn("## Checklist", body)
                     self.assertTrue(all(call.args[:1] == ("api",) and "--method" not in call.args
                                         for call in gh.call_args_list))
@@ -772,12 +1037,40 @@ and record lower-severity findings as risks.
             self.assertTrue(moved.endswith(footer))
             self.assertIn("New note", moved)
 
+    def test_refresh_updates_the_continuation_in_place(self):
+        prefix = "Closes #3\n\nKeep these notes.\n\n" + status_block.START + "\n"
+        suffix = "\n" + status_block.END + "\n\n- [x] Author checklist\n\n<!-- sdd-refs -->\nRefs #3"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, questions="")
+            (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n", encoding="utf-8")
+            for command, args in (("set", ["clarify=passed", "plan=done", "tasks=done", "analyze=passed",
+                                           "approval=approved", "approved_by=alice", "implement=in-progress"]),
+                                  ("log", ["paused after T001: session time budget"])):
+                subprocess.run([sys.executable, str(GATES), command, "--feature-dir", str(d), *args],
+                               check=True, capture_output=True)
+            paused, = self.refresh(d, first={"body": prefix + "- **Stage:** Implement" + suffix})
+            self.assertIn("| **Next** | Comment `@copilot continue` |", paused)
+            self.assertIn(status_block.auto_continue.MANUAL_HINT, paused)
+            self.assertEqual(self.refresh(d, first={"body": paused}), [])
+
+            note = status_block.auto_continue.CONTINUES_MARK
+            automatic, = self.refresh(d, first={"body": paused}, note=note)
+            self.assertIn("| **Next** | Agent continues automatically |", automatic)
+            self.assertNotIn(status_block.auto_continue.MANUAL_HINT, automatic)
+            self.assertIn(note, automatic)
+            self.assertEqual(self.refresh(d, first={"body": automatic}, note=note), [])
+            for body in (paused, automatic):
+                self.assertTrue(body.startswith(prefix) and body.endswith(suffix))
+                self.assertEqual(body.count("**Stage"), 1)
+                self.assertIn("| **Tasks** | 1/2 |", body)
+
     def test_legacy_title_gets_a_preview_only_and_unsafe_footers_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, questions="")
             legacy = {"title": "[#3] Spec", "body": f"Closes #3\n{status_block.START}\nold\n{status_block.END}\nTail"}
             proposal = self.refresh(d, first=legacy, preview=True)
             self.assertEqual(proposal["title"], legacy["title"])
+            self.assertIn("| Field | Status |", proposal["body"])
             self.assertIn("Squash preview", proposal["body"])
             self.assertIn("feat(x): Spec", proposal["body"])
             self.assertNotIn("`feat(x): Spec`", proposal["body"], "entities don't render in code spans")
@@ -796,6 +1089,9 @@ and record lower-severity findings as risks.
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, second=change), [])
             for change in ({"state": "closed"}, {"head": pull(repo="other/fork")["head"]},
+                           {"head": pull(sha="b" * 40)["head"]},
+                           {"body": "Closes #3\n\n| Field | Status |\n| --- | --- |\n| Mine | Keep |"},
+                           {"body": f"Closes #3\n{status_block.START}\n{status_block.START}\n{status_block.END}"},
                            {"body": f"Closes #42\n{status_block.START}\nold\n{status_block.END}"}):
                 with self.subTest(change=change):
                     self.assertEqual(self.refresh(d, first=change), [])
@@ -804,18 +1100,54 @@ and record lower-severity findings as risks.
         with tempfile.TemporaryDirectory() as tmp:
             d = self.ledger(tmp, self.QUESTIONS.replace("analyze", "clarify") +
                             "\n**Question:** Keep [link](https://bad.invalid) @all Closes #23 <b>?\n")
+            subprocess.run([sys.executable, str(GATES), "set", "--feature-dir", str(d),
+                            "clarify=in-progress", "clarify_rounds=1", "review_rounds=2"],
+                           check=True, capture_output=True)
             (d / "tasks.md").write_text("- [x] T001 Done\n- [ ] T002 Next\n- [ ] Not a task\n", encoding="utf-8")
             body, = self.refresh(d, paths=["specs/003-x/spec.md"])
-            self.assertIn("**Stage:** Clarify · round 2", body)
-            self.assertIn("**Tasks:** 1/2", body)
-            self.assertIn("**Next:** Answer 1 open question", body)
-            self.assertIn("**Changes:** Feature artifacts only", body)
-            self.assertLess(body.index("**Q1**"), body.index("<details>"))
-            self.assertLess(body.index("<details>"), body.index("| Gate |"))
-            self.assertIn("</details>", body)
+            self.assertIn("| **Stage** | Clarify · round 2 |\n| **Tasks** | 1/2 |\n"
+                          "| **Next** | Ask agent to republish the decision list |\n"
+                          "| **Changes** | Feature artifacts only (1) |\n"
+                          "| **Evidence** | high-risk — Missing, malformed or duplicate sdd-scope; missing: spec, scope,", body)
+            details, supporting = body.split("\n\n</details>\n\n")
+            self.assertTrue(details.endswith(self.gate_details(d)))
+            self.assertIn("no valid presentation ID", supporting)
+            order = [supporting.index(part) for part in ("Checks unavailable", "Artifacts:", "**Q1**", "Squash preview")]
+            self.assertEqual(order, sorted(order))
             for text in ("[link](", "@all", "Closes #23", "<b>"):
                 self.assertNotIn(text, body)
             self.assertTrue(body.endswith("- [x] Author checklist"))
+
+    def test_evidence_links_stay_in_gate_details_at_checked_head(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = self.ledger(tmp, self.QUESTIONS.replace("status: open", "status: open\npresentation_id: P42"))
+            (d / "contracts").mkdir()
+            (d / "contracts/result.md").write_text("Compatibility: Existing fields retained.")
+            (d / "research.md").write_text("Considered two options.")
+            body, = self.refresh(d)
+            base = f"https://github.com/o/r/blob/{self.CHECKED_OUT_SHA}/specs/003-x"
+            top, rest = body.split("<details open>")
+            details, after = rest.split("</details>")
+            self.assertIn("| **Next** | Answer 1 open question |", top)
+            self.assertIn("P42 Q1:", after)
+            self.assertIn(f"{base}/questions.md", after)
+            self.assertNotIn(tmp, body)
+            for name in ("contracts/result.md", "research.md"):
+                self.assertIn(f"({base}/{name})", details)
+            self.assertNotIn("quickstart.md", body)
+            self.assertNotIn("data-model.md", body)
+
+    def test_evidence_text_cannot_add_rows_mentions_or_markup(self):
+        hostile = "<b> | @all\n| [click](https://bad.invalid) `code` **bold** #42"
+        snapshot = {"kind": "sdd", "phase": "plan",
+                    "evidence": {"track": "standard", "reason": hostile, "missing": [hostile]}}
+        summary = status_block.feature_summary(Path("specs/003-x"), snapshot, [], "", "")
+        row, = [line for line in summary.splitlines() if "**Evidence**" in line]
+        self.assertEqual(row.count("|"), 3)
+        self.assertEqual(row.count("click"), 2)
+        self.assertEqual(row.count("&#35;42"), 2)
+        for token in ("@all", "<b>", "[click]", "`code`", "**bold**", " #42"):
+            self.assertNotIn(token, summary)
 
     def test_progress_and_next_action_follow_ledger_and_continuation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -824,20 +1156,22 @@ and record lower-severity findings as risks.
                         "tasks_done": 3, "tasks_total": 8}
             paths = ["specs/003-x/plan.md", "src/api.py", "tests/test_api.py", "README.md"]
             for changes, note, stage, action in (
-                    ({}, "", "Implement", "@copilot continue"),
+                    ({}, "", "Implement", "Comment `@copilot continue`"),
                     ({}, status_block.auto_continue.CONTINUES_MARK, "Implement", "automatic"),
                     ({"phase": "analyze", "analyze_passes": "2", "paused": ""}, "", "Analyze · pass 2", "Agent"),
                     ({"implement": "done", "converge_passes": "1", "paused": ""},
                      "", "Converge · pass 1", "Agent")):
                 with self.subTest(stage=stage, note=note):
                     lines = status_block.feature_summary(d, {**snapshot, **changes}, paths, note, "").splitlines()
-                    self.assertEqual(len(lines), 4)
-                    self.assertIn(stage, lines[0])
-                    self.assertIn("3/8", lines[1])
-                    self.assertIn(action, lines[2])
-                    self.assertIn("1 test", lines[3])
-                    self.assertIn("2 other", lines[3])
-            self.assertIn("unavailable", status_block.feature_summary(d, snapshot, None, "", ""))
+                    self.assertEqual(len(lines), 6)
+                    self.assertEqual(lines[2], f"| **Stage** | {stage} |")
+                    self.assertEqual(lines[3], "| **Tasks** | 3/8 |")
+                    self.assertIn(action, lines[4])
+                    self.assertEqual(lines[5], "| **Changes** | 1 feature artifact · 1 test path · 2 other paths |")
+            self.assertIn("| **Changes** | unavailable |", status_block.feature_summary(d, snapshot, None, "", ""))
+            analyze = {**snapshot, "phase": "analyze", "analyze_passes": "2", "paused": ""}
+            summary = status_block.feature_summary(d, analyze, paths, "", "", metadata={"gate": "analyze", "round": "7"})
+            self.assertIn("| **Stage** | Analyze · pass 2 |", summary)
 
     def test_review_uses_existing_counts_without_deciding_threads(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -847,7 +1181,7 @@ and record lower-severity findings as risks.
                 summary = status_block.feature_summary(d, {"phase": "review"}, [], "", "https://github.com/o/r/pull/7")
             self.assertIn("2 escalated", summary)
             self.assertIn("3 unresolved", summary)
-            self.assertIn("https://github.com/o/r/pull/7", summary)
+            self.assertIn("[review discussion](https://github.com/o/r/pull/7) |", summary)
             self.assertNotIn("merge", summary.lower())
             with patch.dict(os.environ, {"UNRESOLVED_THREADS": "", "ESCALATED_THREADS": ""}):
                 self.assertIn("counts unavailable", status_block.feature_summary(d, {"phase": "review"}, [], "", ""))
@@ -886,7 +1220,7 @@ and record lower-severity findings as risks.
                     self.assertIn("/commit/" + self.CHECKED_OUT_SHA, body)
                     self.assertIn("checks unavailable", body.lower())
                     self.assertNotIn("\nold\n", body)
-                    self.assertIn("**Tasks:**", body)
+                    self.assertIn("| **Tasks** | No tasks listed |", body)
 
     def test_partial_evidence_is_bounded_and_never_trusts_external_links_or_markup(self):
         sha = self.CHECKED_OUT_SHA
@@ -933,7 +1267,9 @@ and record lower-severity findings as risks.
             body, = self.refresh(d, first={"body": f"Refs #3\n{status_block.START}\nold\n{status_block.END}"})
             self.assertTrue(body.startswith("Refs #3\n"))
             self.assertIn("**Assessment**", body)
-            self.assertNotIn("**Tasks:**", body)
+            self.assertNotIn("**Evidence**", body)
+            self.assertNotIn("| Field | Status |", body)
+            self.assertNotIn("Gate details", body)
             self.assertNotIn("Closes", body)
             self.assertNotIn("Squash preview", body)
             self.assertNotIn("sdd-refs", body)
@@ -943,49 +1279,6 @@ and record lower-severity findings as risks.
         self.assertTrue(status_block.matches_issue("Refs #3\n\nFixes #3", snapshot))
         self.assertFalse(status_block.matches_issue("Refs #3\n\nFixes #4", snapshot))
         self.assertFalse(status_block.matches_issue("Fixes #4", snapshot))
-
-    def test_main_writes_the_description_only_when_the_block_changed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            d = self.ledger(tmp, questions="")
-            pr = pull(sha=self.CHECKED_OUT_SHA,
-                      body="Closes #3\n\n<!-- sdd-status:start -->\nstale\n<!-- sdd-status:end -->\n\nSuffix")
-            patched = []
-
-            def gh(*args, input_text=None):
-                if args[:3] == ("api", "--method", "PATCH"):
-                    patched.append(input_text)
-                    pr["body"] = input_text
-                    return "{}"
-                if "/check-runs?" in args[1]:
-                    return '{"total_count":0,"check_runs":[]}'
-                return json.dumps(pr)
-
-            env = {"GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://github.com"}
-            with patch.dict(os.environ, env), patch.object(status_block, "GATES", GATES), \
-                    patch.object(status_block.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
-                    patch.object(status_block, "gh", side_effect=gh), redirect_stdout(StringIO()):
-                status_block.main(["--number", "7", "--ledger-dir", str(d)])
-                status_block.main(["--number", "7", "--ledger-dir", str(d)])
-            self.assertEqual(len(patched), 1)
-            self.assertTrue(patched[0].startswith("Closes #3\n\n<!-- sdd-status:start -->"))
-            self.assertTrue(patched[0].endswith("<!-- sdd-status:end -->\n\nSuffix"))
-            self.assertIn("**Issue** #3", patched[0])
-            self.assertIn(f"/blob/{self.CHECKED_OUT_SHA}/", patched[0])
-            self.assertNotIn("stale", patched[0])
-
-    def test_main_does_not_write_when_the_pull_request_head_changed(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            d = self.ledger(tmp, questions="")
-            pr = {"head": {"sha": "b" * 40},
-                  "body": "<!-- sdd-status:start -->\nnewer run\n<!-- sdd-status:end -->"}
-            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r"}), \
-                    patch.object(status_block, "GATES", GATES), \
-                    patch.object(status_block.subprocess, "check_output", return_value=self.CHECKED_OUT_SHA + "\n"), \
-                    patch.object(status_block, "gh", return_value=json.dumps(pr)) as gh, \
-                    redirect_stdout(StringIO()) as stdout:
-                self.assertEqual(status_block.main(["--number", "7", "--ledger-dir", str(d)]), 0)
-            gh.assert_called_once_with("api", "repos/o/r/pulls/7")
-            self.assertIn("head changed", stdout.getvalue())
 
 
 if __name__ == "__main__":
