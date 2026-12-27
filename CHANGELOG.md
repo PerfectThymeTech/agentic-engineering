@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-27
+
+This patch release fixes one bug in `SDD gates` in the merge queue. The usual
+upgrade steps are enough, and open pull requests need no update. See the
+[upgrade notes from 2.3.0](docs/versioning.md#230-to-231).
+
 ### Fixed
 
 - `SDD gates` no longer fails in the merge queue when several queued pull
@@ -927,7 +933,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...v2.2.0
