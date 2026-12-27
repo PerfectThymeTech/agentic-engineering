@@ -1,0 +1,140 @@
+"""A temporary folder that can't be deleted never changes the result of finished work."""
+
+import errno
+import io
+import json
+import os
+import stat
+import unittest
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import test_discovery_answers
+from support import ProjectCase, refused_renames, review_and_pack, tree, wb
+
+OPERATOR = "Test Operator"
+
+
+@contextmanager
+def refused_removals(folder: Path, refusals: int | None = None):
+    """Refuse to delete folders below one folder, as a network-backed mount can. Yields the refused folders."""
+    remove, refused = wb.shutil.rmtree, []
+
+    def refuse(path, *args, **kwargs):
+        path = Path(path)
+        if path.resolve().is_relative_to(folder.resolve()) and (refusals is None or len(refused) < refusals):
+            refused.append(path)
+            raise OSError(errno.ENOTEMPTY, "Directory not empty", str(path / "tree"))
+        return remove(path, *args, **kwargs)
+
+    with patch.object(wb.shutil, "rmtree", refuse), patch.object(wb.time, "sleep"):
+        yield refused
+
+
+class TemporaryFolders(ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(OPERATOR)
+        self.output = self.tmp / "out" / "handoff"
+
+    def reviewed_private_cycle(self):
+        """A handoff needs a record without a lock, so the cycle runs against a private copy of it."""
+        self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
+        private = wb.Project(self.copy_tree("private-base"))
+        wb.start_cycle(private, wb.Project(self.work.root), OPERATOR, None, False, False, False)
+        review_and_pack(wb.Project(self.work.root))
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = wb.main([str(a) for a in argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def handoff(self):
+        return self.run_cli("cycle", "handoff", "--record", self.root, "--work", self.work.root,
+                            "--draft", self.output, "--user", OPERATOR)
+
+    def commit(self):
+        return wb.commit_cycle(self.project, wb.Project(self.work.root), OPERATOR)
+
+    def test_a_finished_handoff_survives_a_failed_cleanup(self):
+        self.reviewed_private_cycle()
+        with refused_removals(self.tmp) as refused:
+            code, out, err = self.handoff()
+        self.assertEqual((code, bool(refused)), (0, True), err)
+        self.assertEqual(json.loads(out)["reviewStatus"], "verified")
+        for folder in set(refused):
+            self.assertIn(str(folder), err)
+        checked = wb.import_draft(self.project, self.output, wb.Project(self.tmp / "pc"), OPERATOR, preview=True)
+        self.assertEqual(checked["draftDigest"], json.loads(out)["draftDigest"])
+
+    def test_a_brief_refusal_is_retried_without_a_warning(self):
+        self.reviewed_private_cycle()
+        with refused_removals(self.tmp, refusals=1) as refused:
+            code, _, err = self.handoff()
+        self.assertEqual((code, len(refused), err), (0, 1, ""))
+        self.assertEqual([p.name for p in self.output.parent.iterdir()], ["handoff"])
+
+    def test_a_failed_cleanup_does_not_hide_the_real_error(self):
+        self.reviewed_private_cycle()
+        with refused_renames(self.tmp), refused_removals(self.tmp):
+            code, out, err = self.handoff()
+        self.assertNotEqual(code, 0)
+        self.assertIn("nothing was handed off", out + err)
+        self.assertFalse(self.output.exists())
+
+    def test_a_cycle_starts_when_its_temporary_folder_stays(self):
+        self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
+        target = self.tmp / "next" / "work"
+        with refused_removals(self.tmp / "next") as refused:
+            code, _, err = self.run_cli("cycle", "start", "--record", self.root, "--work", target, "--user", OPERATOR)
+        self.assertEqual(code, 0, err)
+        self.assertIsNotNone(wb.Project(target).open_cycle())
+        self.assertIn(str(refused[0]), err)
+
+    def test_a_commit_stays_successful_and_names_the_copy_to_delete(self):
+        review_and_pack(self.work)
+        with refused_removals(self.tmp) as refused:
+            result = self.commit()
+        self.assertEqual((result["status"], self.reload().require_manifest()["state"]["currentCycle"]),
+                         ("committed", "C001"))
+        self.assertEqual(len(result["warnings"]), 1, result["warnings"])
+        self.assertIn(f"{refused[0]} could not be deleted", result["warnings"][0])
+        self.assertNotIn("for comparison", result["warnings"][0])
+
+    def test_a_failed_commit_is_recorded_when_its_copy_stays(self):
+        review_and_pack(self.work)
+        with (patch.object(wb, "_question_counts", side_effect=wb.WorkbenchError("the real error")),
+              refused_removals(self.tmp), redirect_stderr(io.StringIO()) as err,
+              self.assertRaisesRegex(wb.WorkbenchError, "the real error")):
+            self.commit()
+        self.assertIn("could not be deleted", err.getvalue())
+        self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["commit"]["status"], "failed")
+
+    def test_discarding_a_cycle_still_fails_when_its_copy_stays(self):
+        with refused_removals(self.tmp), self.assertRaisesRegex(OSError, "Directory not empty"):
+            self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to delete a read-only folder")
+    def test_a_copy_of_a_read_only_folder_is_deleted_after_the_commit(self):
+        review_and_pack(self.work)
+        os.chmod(self.work.root / "01-Evidence", stat.S_IREAD)
+        before = {p.name for p in self.tmp.iterdir()}
+        self.assertEqual(self.commit()["warnings"], [])
+        self.assertEqual({p.name for p in self.tmp.iterdir()}, before)
+
+
+class AppliedTransfer(test_discovery_answers.TransferCase):
+    def test_an_applied_transfer_survives_a_failed_cleanup(self):
+        digest = self.pack()["digest"]
+        work = self.start_cycle(self.lead)
+        before = tree(work.root)
+        with refused_removals(self.tmp), redirect_stderr(io.StringIO()) as err:
+            wb.apply_transfer(work, json.loads(self.out.read_text("utf-8")), digest, OPERATOR)
+        self.assertIn("could not be deleted", err.getvalue())
+        self.assertNotEqual(tree(work.root), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
