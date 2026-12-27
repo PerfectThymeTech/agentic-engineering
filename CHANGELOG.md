@@ -8,23 +8,30 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-27
+
+After fixes, the spec-conformance review no longer starts over: it looks at the
+earlier findings and at what changed since. And if you prefer to have all
+findings fixed in one go, review triage can now wait until you ask for it.
+
+The usual upgrade steps are enough unless you customized the review workflows.
+See the [upgrade notes from 2.2.1](docs/versioning.md#221-to-230).
+
 ### Added
 
-- The repository variable `SDD_TRIAGE=on-request` stops review triage from
-  starting by itself. Only `sdd:re-triage` starts a round then, for example
-  because you have all findings fixed in one go
-  ([setup](docs/setup.md#review-triage-on-request)). Without it, nothing
-  changes (#369).
+- With the repository variable `SDD_TRIAGE=on-request`, review triage no longer
+  starts by itself after a review or a reply. Add `sdd:re-triage` when you want a
+  round ([setup](docs/setup.md#review-triage-on-request)). Without the variable,
+  nothing changes (#369).
 
 ### Changed
 
-- The spec-conformance review that starts by itself after fixes is a
-  [follow-up](docs/process.md#the-next-review-after-fixes): it checks the earlier
-  findings, what the pull request changed since, and what that breaks. Anything
-  else is a note that doesn't block. Before, it reviewed everything again and
-  found new points in code that nobody had changed. The first review and
-  `sdd:re-review` stay complete. If you customized `sdd-spec-review.md`, take it
-  together with `tooling/ci/` (#368).
+- The spec-conformance review that starts by itself after fixes is now a
+  [follow-up](docs/process.md#the-next-review-after-fixes). It checks the earlier
+  findings, what the pull request changed since the last review, and what that
+  breaks. Anything else is a note in the review's text, which doesn't block the
+  merge, so read the notes before you merge. The first review and `sdd:re-review`
+  still check everything (#368).
 
 ## [2.2.1] - 2026-12-27
 
@@ -914,7 +921,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...HEAD
+[2.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...v2.1.0
