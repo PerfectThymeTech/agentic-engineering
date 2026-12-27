@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.3.0
+   to=refs/template/tags/v2.3.1
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -104,6 +104,21 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.3.0 to 2.3.1
+
+A patch release with one fix. In the merge queue, `SDD gates` could fail with
+"queue member doesn't merge cleanly" when pull requests ahead had changed
+neighbouring lines. Nothing was wrong with the pull request itself.
+
+The [upgrade steps](#upgrade-a-repository-created-from-the-template) are enough.
+No workflow, setting or label changed, so you can skip `gh aw compile`,
+**Spec Kit sync** and `setup-repo.sh`. Open pull requests need no update: in the
+merge queue, `SDD gates` uses the scripts of the queued commit, which contains
+the upgraded default branch.
+
+If a pull request fails with this message before you upgrade, wait until the
+ones ahead of it are merged. Then queue it again unchanged.
 
 ### 2.2.1 to 2.3.0
 
