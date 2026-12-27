@@ -8,13 +8,20 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-27
+
+This patch release fixes one bug in `SDD gates`. After upgrading, rerun checks
+that are red because of this bug. If the pull request changes `tooling/ci/`,
+update its branch from the upgraded default branch first. See the
+[upgrade notes from 2.2.0](docs/versioning.md#220-to-221).
+
 ### Fixed
 
 - `SDD gates` compares a pull request with its target branch as it is now. A
   branch that had merged a commit before it reached the default branch stayed
   red, because the commit's features counted as part of the pull request.
   Automatic continuation, the next review and the status block had the same
-  problem. Open pull requests get this without an update (#364).
+  problem (#364).
 
 ## [2.2.0] - 2026-12-26
 
@@ -889,7 +896,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1

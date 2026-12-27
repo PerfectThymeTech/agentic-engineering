@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.2.0
+   to=refs/template/tags/v2.2.1
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -104,6 +104,23 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.2.0 to 2.2.1
+
+A patch release with one fix. `SDD gates` could stay red with "must own exactly
+one feature directory" when a branch had merged a commit before it reached the
+default branch, for example from the merge queue.
+
+The [upgrade steps](#upgrade-a-repository-created-from-the-template) are enough.
+No workflow, setting or label changed, so you can skip `gh aw compile`,
+**Spec Kit sync** and `setup-repo.sh`.
+
+For open pull requests that don't change `tooling/ci/`, `SDD gates` uses the
+default branch's scripts. If a check is already red because of this bug, rerun
+it after the upgrade is merged; no branch update is needed. For pull requests
+that change `tooling/ci/`, `SDD gates` runs the scripts from the pull request's
+merge commit (or its head for a manually dispatched run). Update those
+branches from the upgraded default branch before running `SDD gates` again.
 
 ### 2.1.0 to 2.2.0
 
