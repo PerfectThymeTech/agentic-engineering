@@ -411,7 +411,7 @@ class RecordBoundary(ProjectCase):
         work = self.start_cycle(PERSON)
         first, second = question(work), question(work)
         wb.mark_asked(work, first, True)
-        wb.apply_answer(work, first, 5, None, PERSON)
+        wb.apply_answer(work, first, 5, "It decides the channel.", PERSON)
         wb.mark_asked(work, first, True)
         with self.assertRaises(wb.WorkbenchError):
             wb.mark_asked(work, second, True)

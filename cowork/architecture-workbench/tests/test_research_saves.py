@@ -710,8 +710,8 @@ class TechnicalRounds(ProjectCase):
     def ask(self, qid):
         return self.command("card", "--id", qid, "--mark-asked", "--format", "native")
 
-    def answer(self, qid, pos="2"):
-        self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human")
+    def answer(self, qid, pos="2", *args):
+        return self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human", *args)
 
     def test_two_rounds_with_pending_card_and_decision_restored(self):
         ids = self.questions(11)
@@ -721,8 +721,9 @@ class TechnicalRounds(ProjectCase):
             self.assertEqual(self.command("next")["ask"][0]["id"], qid)
             card = self.ask(qid)
             if qid == ids[4]:
-                self.answer(qid, "5")
-                self.assertEqual(self.resume()["nativeCard"], card)
+                explained = self.answer(qid, "5", "--text", "An example.")["card"]
+                self.assertEqual({**explained, "question": card["question"]}, card)
+                self.assertEqual(self.resume()["nativeCard"], explained)
                 self.assertEqual(self.command("next")["ask"][0]["id"], qid)
                 self.command("continue", "--by", self.lead, ok=False)
             self.answer(qid)
@@ -835,8 +836,9 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual(resumed["nativeCard"]["options"], original["options"])
         self.assertIn(known, resumed["nativeCard"]["message"])
         self.assertEqual(resumed["nativeCard"]["message"].count(fact), 1)
-        self.answer(qid, "5")
-        self.assertEqual(self.resume()["nativeCard"], result["card"])
+        explained = self.answer(qid, "5", "--text", "An example.")["card"]
+        self.assertEqual({**explained, "question": result["card"]["question"]}, result["card"])
+        self.assertEqual(self.resume()["nativeCard"], explained)
         self.answer(qid)
         current = self.reload()
         self.assertEqual(wb.question_budget(current)["roundAsked"], 1)

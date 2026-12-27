@@ -1347,6 +1347,11 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
     return question_budget(project, cycle, entry=entry)
 
 
+def _named_gaps(gaps: list[dict], owner: bool) -> str:
+    named = [f"{g['question']} ({g['id']}{', ' + (g['owner'] or UNASSIGNED_ROLE) if owner else ''})" for g in gaps[:5]]
+    return "; ".join(named) + (f"; and {len(gaps) - 5} more" if len(gaps) > 5 else "")
+
+
 def round_summary(project: Project, access: str) -> dict:
     cycle = project.open_cycle()
     if not cycle:
@@ -1368,13 +1373,19 @@ def round_summary(project: Project, access: str) -> dict:
                      "owner": (q.get("deferral") or {}).get("owner")
                      or (q.get("verifyWith") or {}).get("stakeholderRole")})
     decision = None
+    saved = "our answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
-        decision = {"question": "Stop here or continue with another technical round?",
-                    "options": ["Stop", "Continue"]}
+        title = "Stop here or continue with another technical round?"
+        decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead, False)),
+                                             ("Open for others", _named_gaps(customers, True)), ("Saved", f"Y{saved}")),
+                    "header": title, "message": "Nothing is approved or closed by this choice.",
+                    "options": ["Stop", "Continue"],
+                    "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",
+                                     "Continue": "Up to five more questions for you."}}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
             "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
-            "saveStatus": "pending: not committed"}
+            "saveStatus": f"pending: y{saved}"}
 
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
@@ -1900,6 +1911,12 @@ def card_sources(project: Project, question: dict) -> dict:
     return {"sources": sources, "sourceText": "\n".join(lines)}
 
 
+def _dialog_text(title: str, *points: tuple[str, object]) -> str:
+    """The question field, the only free text that Cowork's dialog shows: the title, then one line per point."""
+    lines = [(label, " ".join(str(value or "").split())) for label, value in points]
+    return "\n\n".join([title, *(f"{label}: {value}" for label, value in lines if value)])
+
+
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
     """The question card (§13.3). Positions and default never vary; `text` is the
     numbered fallback when Cowork can't show a choice list (A5)."""
@@ -1910,10 +1927,12 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
     _check_presentable(options)
     known, sides = card_context(project, question)
     shown = card_sources(project, question)
+    explanation = question.get("explanation")
     if fmt == "json":
         return {"question": question["id"], "title": question["title"], "topic": question.get("topic"),
                 "depthLevel": question.get("depthLevel"), "default": 1,
                 "prompt": question["title"], "why": question.get("whyItMatters", ""),
+                **({"explanation": explanation} if explanation else {}),
                 "allowFreeText": True, "explainCount": int(question.get("explainCount", 0)),
                 "choices": [{"pos": o["pos"], "kind": o["kind"], "label": o["label"],
                              "hint": (o.get("consequence") or sides.get(o.get("code", ""), "")) if o["kind"] == "option" else
@@ -1943,7 +1962,10 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
             named.append({"pos": option["pos"], "label": label, "description": description})
         instruction = ("Choose one option; nothing is approved until you do." if checkpoint else
                        "Choose the option that fits best, or describe another option in your own words.")
-        native = {"tool": "ask_user", "questionId": question["id"], "question": question["title"],
+        text = _dialog_text(question["title"], ("Explanation", explanation),
+                            ("Why it matters", question.get("whyItMatters")), ("What we know", known))
+        native = {"tool": "ask_user", "questionId": question["id"],
+                  "question": text + (f"\n\n{shown['sourceText']}" if shown else ""),
                   "header": question["title"],
                   "message": " ".join(p for p in (instruction, question.get("whyItMatters", ""),
                                                   f"What we know: {known}" if known else "") if p)
@@ -1958,6 +1980,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         return native
     if fmt == "text":
         lines = [f"{question['title']} ({question['id']}, {topic})",
+                 *([f"Explanation: {explanation}"] if explanation else []),
                  f"Why it matters: {question.get('whyItMatters', '')}", ""]
         if sides:
             lines.append(known)
@@ -1974,6 +1997,7 @@ def render_card(project: Project, question: dict, fmt: str = "markdown") -> str 
         return "\n".join(lines)
     lines = [f"**{question['id']} · {topic} · Level {question.get('depthLevel')}**",
              f"### {question['title']}", "",
+             *([f"**Explanation:** {explanation}"] if explanation else []),
              f"**Why this matters:** {question.get('whyItMatters', '')}"]
     lines.append(f"**What we know:** {known or 'Nothing recorded yet.'}")
     blocks = []
@@ -2090,7 +2114,11 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     pos = 1 if choice is None else choice
     if pos not in range(1, 7):
         raise WorkbenchError("choose a position from 1 to 6", EXIT_USAGE)
-    if pos != 6 and (text is not None or classification or record_assumption):
+    if pos == 5 and not (text or "").strip():
+        raise WorkbenchError(f"{question_id}: Explain needs the explanation. Repeat this command with --text "
+                             "\"<what the question means, an example, what each option leads to>\". Nothing was "
+                             "recorded and the card is still pending; don't ask the person again.", EXIT_USAGE)
+    if pos != 6 and ((text is not None and pos != 5) or classification or record_assumption):
         raise WorkbenchError("use choice 6 for free text; Skip cannot carry an answer or create an assumption")
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
@@ -2172,9 +2200,11 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["explainCount"] = int(question.get("explainCount", 0)) + 1
         question.setdefault("history", []).append(history_entry(cycle, f"explained ({question['explainCount']})",
                                                               by if is_named_person(by) else "workbench"))
-        question["status"] = "asked"
+        question["explanation"] = text.strip()
+        question.pop("presentationDigest", None)
         result["card"] = render_card(project, question, "native")
-        result["message"] = "Explain the question in plain language, then show the same six choices again."
+        question.update(status="asked", presentationDigest=_fingerprint(result["card"]))
+        result["message"] = "Show the returned card: it has the explanation and the same six choices."
         if question["explainCount"] >= SUGGEST_UNKNOWN_AFTER_EXPLAINS:
             result["suggestUnknown"] = True
             result["message"] += (" It has been explained twice: suggest choice 1, which marks it for "
@@ -9532,7 +9562,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
-    p.add_argument("--text", help="answer: the person's own words; stop: a note")
+    p.add_argument("--text", help="answer: the person's own words; with --choice 5 the explanation; stop: a note")
     p.add_argument("--by", default="user")
     p.add_argument("--classification", choices=FREE_TEXT_CLASSES)
     p.add_argument("--record-assumption", action="store_true")
