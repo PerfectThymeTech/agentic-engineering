@@ -13,6 +13,8 @@ and how to upgrade a repository created from the template.
 - In a pull request that upgrades a repository to a newer template version,
   review triage no longer changes the template's files. It rejects such a finding
   or asks you (#385).
+- `triage: reject` in a resolved thread needs no triage round anymore, also when
+  triage had fixed the finding and resolved the thread itself (#385).
 - The [upgrade steps](docs/versioning.md#upgrade-a-repository-created-from-the-template)
   keep the `.registry` entries of your own extensions and presets (#385).
 
