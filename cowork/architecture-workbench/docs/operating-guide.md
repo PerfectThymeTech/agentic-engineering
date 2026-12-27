@@ -195,6 +195,10 @@ If `cycle start` says that it could not rename a folder, repeat it with
 `--work` set to a new folder in the location it names. A temporary folder may
 not outlast the session, so save or hand off the cycle before the session ends.
 
+A command can also warn that a temporary folder could not be deleted. This
+doesn't change its result, so don't repeat it. Delete the folder that the
+warning names, because it can hold a private copy of the design.
+
 The whole set is added or nothing is. An altered, repeated or outdated set,
 or one for another record, is refused with the reason. Answers keep their
 respondent, time and response type. Delegated and scripted responses stay

@@ -322,8 +322,18 @@ write the record:
    the exact generated snapshot for partial retries; never use it as input.
    If the authoritative manifest and cycle identify this publication as
    committed, a local refresh or cleanup warning is **not** a pending cycle.
-   Do not repeat CP8 or publish again. Keep the stale local copy for comparison,
-   check `cycle status` and use a fresh work folder for the next cycle.
+   Do not repeat CP8 or publish again. If the local **refresh** failed, keep
+   both named folders for comparison, check `cycle status` and use a fresh
+   work folder for the next cycle. If only the temporary copy **could not be
+   deleted**, the working copy is current: ask the operator to delete the
+   named folder.
+
+   **A temporary folder that stays.** `cycle start`, `import`, `stage` and
+   `handoff`, `transfer apply` and a mediated rehearsal can warn that a
+   temporary folder could not be deleted. The result of the command counts
+   as usual, so don't repeat it. The folder can hold a private copy of the
+   design: name it to the operator, who deletes it. An error is different:
+   it always means that the command failed.
 
 ### Shared recovery barrier
 

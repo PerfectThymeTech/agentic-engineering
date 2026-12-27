@@ -59,6 +59,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `cycle start`, `import`, `stage` and `handoff` stop with nothing changed
   and name a checked folder to use instead. An earlier working copy is
   deleted only after the new one is in place.
+- When a temporary folder can't be deleted, a finished `cycle handoff` and
+  the other commands that use one keep their result and name the folder to
+  delete. They no longer fail or hide the real error. `cycle discard` still
+  fails if the working copy stays.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
