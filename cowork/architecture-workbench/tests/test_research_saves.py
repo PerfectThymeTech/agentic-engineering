@@ -774,6 +774,18 @@ class TechnicalRounds(ProjectCase):
         self.command("continue", "--by", self.lead, ok=False)
         self.assertEqual(self.command("stop", "--reason", "no-blocking-questions")["asked"], 10)
 
+    def test_continue_offers_the_size_of_the_round(self):
+        ids = self.questions(8)
+        self.command("start", "--round-size", "7")
+        for qid in ids[:7]:
+            self.ask(qid)
+            self.answer(qid)
+        summary = self.command("summary")
+        self.assertEqual(summary["decision"]["descriptions"]["Continue"], "Up to 7 more questions for you.")
+        saved = "Your answers are saved in the work folder, but not yet in the project record."
+        self.assertTrue(summary["decision"]["question"].endswith(f"Saved: {saved}"), summary)
+        self.assertEqual(summary["saveStatus"], f"pending: {saved}")
+
     def test_skip_early_stop_volunteered_fact_and_checkpoint_are_distinct(self):
         qid, volunteered, remaining = self.questions(3)
         gate = self.add_question(variant="demo", title="Which demo?", topic="TOP-process")

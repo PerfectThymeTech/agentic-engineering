@@ -1373,19 +1373,19 @@ def round_summary(project: Project, access: str) -> dict:
                      "owner": (q.get("deferral") or {}).get("owner")
                      or (q.get("verifyWith") or {}).get("stakeholderRole")})
     decision = None
-    saved = "our answers are saved in the work folder, but not yet in the project record."
+    saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
         decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead, False)),
-                                             ("Open for others", _named_gaps(customers, True)), ("Saved", f"Y{saved}")),
+                                             ("Open for others", _named_gaps(customers, True)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
                     "options": ["Stop", "Continue"],
                     "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",
-                                     "Continue": "Up to five more questions for you."}}
+                                     "Continue": f"Up to {budget['cap']} more questions for you."}}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
             "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
-            "saveStatus": f"pending: y{saved}"}
+            "saveStatus": f"pending: {saved}"}
 
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
