@@ -1,7 +1,7 @@
 ---
 feature: 381-save-answered-sparse-cycle
 issue: 381
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -47,3 +47,4 @@ as a person's answer or approval.
 - 2026-12-27 — clarify scan: no open question. Issue #381 as corrected on 2026-12-27 and the assigned scope settle the expected behavior, the protections, the opposite direction and the excluded migration; how to refresh was left to this design. No question was asked or answered for a person
 - 2026-12-27 — analyze pass 1: two LOW wording gaps in spec.md (the resume step of plan item 6 had no acceptance criterion; the interface fact omitted the command that is accepted again), both fixed before any approval. Pass 2 found none: AC-001 to AC-006 map to T001 and T002, AC-007 to T003, all of them to T004
 - 2026-12-27 — analyze passed after 2 passes; waiting for approval to implement
+- 2026-12-27 — design approved (spec, plan and tasks at c8287440) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/383#issuecomment-8124023868 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
