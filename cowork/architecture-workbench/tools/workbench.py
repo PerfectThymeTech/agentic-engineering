@@ -7592,7 +7592,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         marker["lastStep"] = 0
         _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
     except (WorkbenchError, OSError) as exc:
-        reason = _discard_folder(publication) if work is not original else None
+        reason = _discard_folder(publication)
         if reason:
             print(f"The unused copy {publication} could not be deleted ({reason}): delete that folder.",
                   file=sys.stderr)

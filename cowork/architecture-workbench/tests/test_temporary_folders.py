@@ -175,6 +175,21 @@ class TemporaryFolders(ProjectCase):
         self.assertIn("could not be deleted", err.getvalue())
         self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["commit"]["status"], "failed")
 
+    def test_a_partial_copy_that_stays_is_named(self):
+        review_and_pack(self.work)
+
+        def stop_partway(_source, target, **_options):
+            Path(target).mkdir()
+            (Path(target) / "partial.md").write_text("private", encoding="utf-8")
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        with (refused_removals(self.tmp), patch.object(wb.shutil, "copytree", stop_partway),
+              redirect_stderr(io.StringIO()) as err, self.assertRaisesRegex(OSError, "No space left on device")):
+            self.commit()
+        left, = self.work.root.parent.glob("wb-publish-*")
+        self.assertIn(f"The unused copy {left} could not be deleted", err.getvalue())
+        self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["commit"]["status"], "failed")
+
     def test_discarding_a_cycle_still_fails_when_its_copy_stays(self):
         with refused_removals(self.tmp), self.assertRaisesRegex(OSError, "Directory not empty"):
             self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
