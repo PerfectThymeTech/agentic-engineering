@@ -162,18 +162,16 @@ in every summary. Personal OneDrive is for tests only.
    Give the destination-first `question summary`, then wait for Stop or
    Continue when offered. No filler. Stop preserves gaps for follow-up;
    record `question stop` before review. Never design a target while sparse.
-   After the last answer repeat `assess --root <work> --handoff`, unless this
-   cycle already added DPs, and dispatch by the mode it saved. It changes
-   nothing if the evidence still fits. In drafts update `mode`, `sparse` and
-   `handoffAt` in the same way.
-   In discovery, draw only supported provisional context. For a one-line
-   brief without a design use `cycle provisional` in `modes.md` instead.
+   After the last answer, unless this cycle added DPs, refresh the handoff
+   and read its saved mode as described in `modes.md`.
+   In discovery, draw only supported provisional context. For a sparse
+   one-line brief without a design use `cycle provisional` in `modes.md`.
    Go to step 7. For
    `follow-up`, update the backlog then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If `assess` shows decision points whose blocking questions
-   are answered, or `candidate-design` mode, run **`arch-options`**: exactly
+   are answered, or a first design is allowed (`modes.md`), run **`arch-options`**: exactly
    three options per decision point. Check feasibility gaps with
    **`arch-research`**, revise options, then the person selects or defers (CP3).
    Only a material testable gap left after research warrants the **spike gate**:

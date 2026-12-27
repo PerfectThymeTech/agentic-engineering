@@ -56,10 +56,21 @@ so a project with rich context can leave discovery in its first cycle: run
 decision points. The rule numbers are stable identifiers, not priorities.
 
 Answers and withdrawn evidence can change the sparse flag or permit a first
-design. Repeat `assess --handoff` after clarification, before options or
-review. It updates the saved mode and flag only if they no longer fit. Once
-this cycle has added a decision point the handoff is fixed: restore current
-evidence, or discard the cycle and start again.
+design. After clarification and before options or review, run
+`assess --root <work> --handoff` in the working copy. In a draft, reassess
+using the mode rules above and update `mode`, `sparse` and `handoffAt` only
+if the sparse flag changed or the projection now permits a first design
+and the saved mode does not. Once this cycle has added a decision point
+the handoff is fixed: restore current evidence, or discard the cycle and
+start again.
+
+For dispatch, read the saved `mode` and `sparse` in
+`11-Cycle-History/<cycle>/cycle.json` in the working copy or draft. The
+output of `assess` is the current projection: it can show `follow-up`
+while a non-sparse `discovery` handoff stays unchanged. Use the projection
+for live routing, such as open blockers or existing decisions ready for
+review, not as proof of the saved mode. A first design needs a saved
+`candidate-design` handoff and current, non-sparse full L2 core coverage.
 
 Reconcile depth against current sources: `possibly-stale` and `superseded`
 items don't count. Sparse overrides any permission to design, even on a
