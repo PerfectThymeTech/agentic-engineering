@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.3.2] - 2026-12-27
+
+This patch release fixes two things in the reviews. A repair of one fault isn't
+blocked anymore because the fault breaks several requirements, and two reviews
+that run at the same time now lead to one triage round instead of two.
+
+The usual upgrade steps are enough unless you customized `sdd-spec-review.md`.
+See the [upgrade notes from 2.3.1](docs/versioning.md#231-to-232).
+
 ### Fixed
 
 - A repair of one fault stays lightweight when the fault breaks several approved
@@ -944,7 +953,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...HEAD
+[2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...v2.3.0
 [2.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...v2.2.1
