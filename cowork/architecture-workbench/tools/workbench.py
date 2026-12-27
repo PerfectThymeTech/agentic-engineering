@@ -1461,9 +1461,10 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
-    cap = SPARSE_MAX_QUESTIONS if sparse else None
-    remaining = max(0, cap - len(asked)) if cap is not None else None
     stop = entry.get("clarification") or {}
+    # A stop at the sparse limit stays true when the answers end the sparse context.
+    cap = SPARSE_MAX_QUESTIONS if sparse or stop.get("stopReason") == "cap-reached" else None
+    remaining = max(0, cap - len(asked)) if cap is not None else None
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
@@ -2471,6 +2472,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     if prefix == "DP":
         if project.open_cycle() and select_mode(project)["sparse"]:
             raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
+        entry = project.cycle_record(project.open_cycle()) if project.open_cycle() else None
+        if entry and not _new_decision_points(project, entry["id"]) and _handoff_outdated(project, entry):
+            raise WorkbenchError(HANDOFF_OUTDATED)
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -4120,6 +4124,8 @@ def _provisional_evidence(project: Project, entry: dict) -> dict:
             or item.get("freshness") != "current" or not source or source.get("status") != "included"
             or source.get("type") == "web-public" or source.get("type") != item.get("sourceType")):
         raise WorkbenchError("provisional brief needs current, attributed project evidence from an included source")
+    if entry.get("sparse") and _handoff_outdated(project, entry):
+        raise WorkbenchError(HANDOFF_OUTDATED)
     if (entry.get("mode") != "discovery" or not entry.get("handoff") or not entry.get("sparse")
             or not select_mode(project)["sparse"] or compute_maturity(project)["maturity"] >= "M2"
             or any(project.items(prefix) for prefix in ("DP", "OPT", "ADR", "DIA", "COMP", "FLW", "SPK", "DEM"))):
@@ -5929,6 +5935,22 @@ def _ready(record: Project) -> dict:
     return manifest
 
 
+HANDOFF_OUTDATED = ("the recorded mode and sparse flag no longer match the evidence: "
+                    "run `assess --root <work> --handoff`, then continue")
+
+
+def _new_decision_points(project: Project, cycle: str) -> bool:
+    return any(dp.get("createdCycle") == cycle for dp in project.items("DP"))
+
+
+def _handoff_outdated(project: Project, entry: dict) -> bool:
+    """The evidence moved on after the saved handoff, so its sparse flag or its mode no longer fits."""
+    now = select_mode(project)
+    return bool(entry.get("handoff")) and (
+        entry.get("sparse") != now["sparse"] or entry["mode"] not in MODES
+        or (now["mode"] == "candidate-design" and entry["mode"] != "candidate-design"))
+
+
 def _compatible_build(entry: dict) -> None:
     build = build_info()
     ids = [entry[k] for k in ("buildId", "checkedByBuild") if entry.get(k)]
@@ -6146,6 +6168,9 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
         phase, action = "handoff", "Continue the saved mode; do not repeat discovery or the handoff."
     else:
         phase, action = "intake", "Continue collecting existing sources before the discovery handoff."
+    if (phase not in ("awaiting-answer", "round-decision", "technical-round") and _handoff_outdated(work, entry)
+            and not _new_decision_points(work, entry["id"])):
+        action = f"First refresh the handoff: {HANDOFF_OUTDATED}. {action}"
     return {"mode": entry["mode"], "sparse": entry["sparse"], "phase": phase,
             "pendingCard": pending[0] if pending else None, "next": action,
             "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}
@@ -7077,11 +7102,14 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                 work, "CP5", adr["id"], adr["acceptedBy"]["by"], f"accepted {adr['id']}", cycle):
             raise WorkbenchError(f"{adr['id']}: missing new CP5")
     assessment = select_mode(work)
+    if entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES:
+        if _new_decision_points(work, cycle):
+            raise WorkbenchError("the evidence no longer supports the handoff behind this cycle's decision points: "
+                                 "restore current evidence, or discard the cycle and start again")
+        raise WorkbenchError(HANDOFF_OUTDATED)
     if entry.get("provisionalEvidence"):
         item = _provisional_evidence(work, entry)
         _source_permission(record, work, work.item(item["sourceId"]), cycle)
-    if entry.get("sparse") != assessment["sparse"] or entry["mode"] not in MODES:
-        raise WorkbenchError("record the effective mode and sparse flag at the post-discovery handoff")
     if assessment["sparse"]:
         if (entry["mode"] not in ("discovery", "review") or any(not record.item(i["id"]) for prefix in ("DP", "OPT", "ADR")
                 for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
@@ -7091,7 +7119,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if entry["mode"] != "candidate-design" or core_coverage(work, 2) < 1:
             raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
     elif not work.items("DP") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
-        raise WorkbenchError("discovery snapshot is stale; record the post-discovery handoff")
+        raise WorkbenchError(HANDOFF_OUTDATED)
     for prefix, folder in (("SPK", "07-Technical-Spikes"), ("DEM", "10-Demonstrations")):
         for path in work.path(folder).rglob("*"):
             if not path.is_file() or path.name == ".gitkeep" or path == work.path(PREFIX_REGISTER[prefix]):
@@ -8059,10 +8087,15 @@ def cmd_assess(args: argparse.Namespace) -> int:
         if not cycle or not project.exists(WORK_MARKER):
             raise WorkbenchError("record the post-discovery handoff in an open working copy")
         entry = project.cycle_record(cycle)
-        if entry.get("handoff") or any(dp.get("createdCycle") == cycle for dp in project.items("DP")):
-            raise WorkbenchError("record the handoff before creating decision points")
-        entry.update(mode=result["mode"], sparse=result["sparse"], handoff=True, handoffAt=iso(now_utc()))
-        project.save_cycle_record(entry)
+        if _new_decision_points(project, cycle):
+            raise WorkbenchError("the handoff can't change after this cycle created decision points")
+        if entry.get("handoff"):
+            _compatible_build(entry)
+        if not entry.get("handoff") or _handoff_outdated(project, entry):
+            entry.update(mode=result["mode"], sparse=result["sparse"], handoff=True, handoffAt=iso(now_utc()))
+            if not result["sparse"]:
+                entry.pop("provisionalEvidence", None)
+            project.save_cycle_record(entry)
     if project.manifest() is not None:
         result["maturityDetail"] = compute_maturity(project)
         result["allowedDepth"] = {t: level_str(a) if (a := allowed_level(project, t, bool(result.get("sparse"))))
