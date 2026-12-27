@@ -13,6 +13,11 @@ and how to upgrade a repository created from the template.
 - A repair of one fault stays lightweight when the fault breaks several approved
   requirements. The spec-conformance review used to block it, although
   `SDD gates` had selected that track (#376).
+- When both reviews of a pull request run at the same time, one triage round
+  handles the findings of both. Before, Copilot's findings got a round of their
+  own a few minutes earlier. The round also starts when the spec-conformance
+  review fails or is cancelled. If you customized `sdd-spec-review.md`, take it
+  together with `tooling/ci/` (#378).
 
 ## [2.3.1] - 2026-12-27
 
