@@ -5904,10 +5904,50 @@ def _check_work_belongs(record: Project, work: Project) -> None:
             raise WorkbenchError("the record is locked to a different working copy", EXIT_LOCKED)
 
 
+def _remove_tree(folder: Path) -> None:
+    """Delete a folder. A copy of a synced record can carry Windows' read-only flag, which blocks deletion."""
+    def unlock(remove, path, _error):
+        if os.name != "nt" or remove not in (os.unlink, os.rmdir) or os.path.islink(path):
+            raise
+        os.chmod(path, 0o700)
+        remove(path)
+
+    shutil.rmtree(folder, **{"onexc" if sys.version_info >= (3, 12) else "onerror": unlock})
+
+
+def _discard_folder(folder: Path) -> str | None:
+    """Delete a folder nobody needs any more. If it stays, return the reason: that never changes a result."""
+    reason = None
+    for attempt in range(MAX_WRITE_ATTEMPTS):
+        if attempt:
+            time.sleep(0.5 * attempt)
+        try:
+            _remove_tree(folder)
+            return None
+        except OSError as exc:
+            if not folder.exists():
+                return None
+            reason = exc.strerror or str(exc)
+    return reason
+
+
+@contextmanager
+def _temporary_folder(parent: Path | None = None):
+    """A temporary folder. If it can't be deleted, warn: its work is done or has already failed."""
+    folder = Path(tempfile.mkdtemp(dir=parent))
+    try:
+        yield folder
+    finally:
+        reason = _discard_folder(folder)
+        if reason:
+            print(f"The temporary folder {folder} could not be deleted ({reason}). This doesn't change the result: "
+                  "delete that folder if it is still there.", file=sys.stderr)
+
+
 def _remove_work(record: Project, work: Project) -> None:
     _require_removable(record, work)
     if work.root.exists():
-        shutil.rmtree(work.root)
+        _remove_tree(work.root)
 
 
 def _identity(manifest: dict) -> dict:
@@ -6012,7 +6052,7 @@ def _staging_folder(parent: Path):
     created = [p for p in (parent, *parent.parents) if not p.exists()]
     try:
         parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=parent) as temp:
+        with _temporary_folder(parent) as temp:
             yield temp
     except BaseException:
         for folder in created:
@@ -6075,12 +6115,10 @@ def _replace_folder(source: Path, target: Path, previous: Path) -> None:
 
 
 def _delete_previous(previous: Path) -> None:
-    if previous.exists():
-        try:
-            shutil.rmtree(previous)
-        except OSError as exc:
-            print(f"The new working copy is ready, but the earlier one in {previous} could not be deleted "
-                  f"({exc.strerror or exc}): delete that folder.", file=sys.stderr)
+    reason = _discard_folder(previous) if previous.exists() else None
+    if reason:
+        print(f"The new working copy is ready, but the earlier one in {previous} could not be deleted "
+              f"({reason}): delete that folder.", file=sys.stderr)
 
 
 @contextmanager
@@ -7506,8 +7544,10 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         marker["lastStep"] = 0
         _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
     except (WorkbenchError, OSError) as exc:
-        if work is not original and publication.is_dir():
-            shutil.rmtree(publication)
+        reason = _discard_folder(publication) if work is not original and publication.is_dir() else None
+        if reason:
+            print(f"The unused copy {publication} could not be deleted ({reason}): delete that folder.",
+                  file=sys.stderr)
         problems = getattr(exc, "details", None)
         errors = ([f"{k}: {v[0]}" for k, v in problems.items()] if isinstance(problems, dict) and problems
                   and all(isinstance(v, list) and v for v in problems.values()) else [str(exc)])
@@ -7634,10 +7674,14 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
                     f"11-Cycle-History/{cycle}/cycle-summary.md", f"11-Cycle-History/{cycle}/delta.md"):
             _write_bytes(original.path(rel), work.path(rel).read_bytes())
         original.save_cycle_record(entry)
-        shutil.rmtree(work.root)
     except OSError as exc:
-        warnings.append(f"{cycle} committed; local refresh or cleanup failed: {exc}. Do not republish. "
+        warnings.append(f"{cycle} committed; local refresh failed: {exc}. Do not republish. "
                         f"Keep {original.root} and {work.root} for comparison and use a fresh work folder next time.")
+    else:
+        reason = _discard_folder(work.root)
+        if reason:
+            warnings.append(f"{cycle} committed; the temporary copy {work.root} could not be deleted ({reason}). "
+                            "Do not republish: delete that folder.")
     links = [START_HERE, f"11-Cycle-History/{cycle}/cycle-summary.md", BACKLOG]
     return {"status": "committed", "cycle": cycle, "writtenFiles": len(written), "order": written, "warnings": warnings,
             "localVerified": True, "cloudVerified": False, "verifiedFiles": len(verified),
@@ -8452,7 +8496,7 @@ def prepare_mediated_update(record: Project, work: Project, target: dict, review
     if not shown or confirmation != {"checkpoint": "CP8", "source": "human", "by": operator,
                                      "decision": "confirm", "summary": shown}:
         raise WorkbenchError("explicit human CP8 for the displayed mediated summary is required")
-    with tempfile.TemporaryDirectory() as tmp:
+    with _temporary_folder() as tmp:
         candidate = Project(Path(tmp) / "record")
         pending = Project(Path(tmp) / "work")
         shutil.copytree(record.root, candidate.root, symlinks=True)
@@ -9135,7 +9179,7 @@ def apply_transfer(work: Project, data: dict, digest: str, confirmed_by: str) ->
         cycle = _check_transfer_target(work, data)
         _check_transfer_items(work, data)
         _check_staging_path(work.root, work.root)
-        with tempfile.TemporaryDirectory(dir=work.root.parent) as temp:
+        with _temporary_folder(work.root.parent) as temp:
             before = _tree_digests(work)
             staged = Project(Path(temp) / "tree")
             shutil.copytree(work.root, staged.root, ignore=_ignore_copy)
