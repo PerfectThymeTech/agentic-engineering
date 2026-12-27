@@ -2,10 +2,13 @@
 feature: 384-show-open-and-saved
 gate: analyze
 round: 2
-status: open
+status: answered
 ---
 
-# Open questions: approval
+# Questions: approval
+
+Answered: Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128912495)), decided by the
+Copilot app under @marvinbuss's standing instruction for plan approvals.
 
 Design revision: `c41b92b83792cffc18c1fdc0ebe9423064b1bf3b`. The answered questions P384a (Q1: A, Q2: A) are in
 the [spec](spec.md#clarifications) and the ledger.

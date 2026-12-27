@@ -1,7 +1,7 @@
 ---
 feature: 384-show-open-and-saved
 issue: 384
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -50,3 +50,4 @@ as a person's answer or approval.
 - 2026-12-27 — analyze pass 1: two LOW findings, both fixed before any approval: data-model.md told users not to use an earlier build, although that build ignores the optional field; the plan named one serial suite command, although the files may run in parallel. No conflict with the constitution
 - 2026-12-27 — analyze pass 2: no finding. AC-001 to AC-004 map to T001 and T002, AC-006 to AC-010 to T001 and T003, AC-005 to T001 and T004, all of them to T005. Checked in the code: a commit refuses pending cards, so no stored card digest crosses builds; transfers can't carry Explain; the brief is a review input and isn't changed
 - 2026-12-27 — analyze passed after 2 passes; waiting for approval of the design at c41b92b8
+- 2026-12-27 — design approved (spec, plan and tasks at c41b92b8) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/388#issuecomment-8128912495 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
