@@ -215,7 +215,8 @@ write the record:
    clock times with zone, not planned times or dates from source text.
    Give every new item the pending `createdCycle` and `createdAt`; retain
    earlier metadata. Set `handoff: true` and `handoffAt` alongside mode and
-   sparse at the post-discovery handoff, before options. Count only
+   sparse at the post-discovery handoff. Update all three after
+   clarification if the context changed, before options. Count only
    information questions asked live (`checkpoints.md`).
    Keep `08-Reviews/<cycle>/review.json` with its iteration history and
    actual routes. No reviewer or verifiable evidence: report the specific

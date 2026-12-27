@@ -430,8 +430,14 @@ class RecordBoundary(ProjectCase):
 class DecisionBoundary(ProjectCase):
     golden_name = "rich-context"
 
-    def test_one_sided_skip_blocks_selection(self):
+    def start_design(self):
         work = self.start_cycle(PERSON)
+        code, result = self.cli("assess", "--root", str(work.root), "--handoff")
+        self.assertEqual(code, 0, result)
+        return work
+
+    def test_one_sided_skip_blocks_selection(self):
+        work = self.start_design()
         dp = decision(work)
         gap = question(work, blocks=[dp])
         wb.mark_asked(work, gap)
@@ -441,7 +447,7 @@ class DecisionBoundary(ProjectCase):
             wb.select_option(work, dp, "OPT-001", PERSON)
 
     def test_cp3_card_and_mismatched_cp5(self):
-        work = self.start_cycle(PERSON)
+        work = self.start_design()
         dp = decision(work)
         gate = question(work, purpose="CP3", ref=dp, blocks=[dp])
         wb.mark_asked(work, gate)
@@ -463,7 +469,7 @@ class DecisionBoundary(ProjectCase):
         self.assertEqual(wb.select_mode(self.project)["mode"], "discovery")
 
     def test_skipped_cp3_is_not_a_selection(self):
-        work = self.start_cycle(PERSON)
+        work = self.start_design()
         dp = decision(work)
         gate = question(work, purpose="CP3", ref=dp, blocks=[dp])
         wb.mark_asked(work, gate)
