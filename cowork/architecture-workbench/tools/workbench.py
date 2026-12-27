@@ -2470,11 +2470,19 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item.setdefault("acceptedBy", None)
         item.setdefault("cycle", cycle)
     if prefix == "DP":
-        if project.open_cycle() and select_mode(project)["sparse"]:
-            raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
-        entry = project.cycle_record(project.open_cycle()) if project.open_cycle() else None
-        if entry and not _new_decision_points(project, entry["id"]) and _handoff_outdated(project, entry):
-            raise WorkbenchError(HANDOFF_OUTDATED)
+        open_cycle = project.open_cycle()
+        if open_cycle:
+            entry = project.cycle_record(open_cycle)
+            assessment = select_mode(project)
+            if not _new_decision_points(project, open_cycle) and _handoff_outdated(project, entry, assessment=assessment):
+                raise WorkbenchError(HANDOFF_OUTDATED)
+            if assessment["sparse"]:
+                raise WorkbenchError("sparse context: collect current evidence before proposing a target design")
+            if not entry.get("handoff"):
+                raise WorkbenchError("record the post-discovery handoff before creating decision points: "
+                                     "run `assess --root <work> --handoff`, then continue")
+            if not project.items("DP"):
+                _require_first_design_handoff(project, entry)
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -5952,6 +5960,11 @@ def _handoff_outdated(project: Project, entry: dict, *, assessment: dict | None 
             or (now["mode"] == "candidate-design" and entry["mode"] != "candidate-design"))
 
 
+def _require_first_design_handoff(project: Project, entry: dict) -> None:
+    if entry["mode"] != "candidate-design" or core_coverage(project, 2) < 1:
+        raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
+
+
 def _compatible_build(entry: dict) -> None:
     build = build_info()
     ids = [entry[k] for k in ("buildId", "checkedByBuild") if entry.get(k)]
@@ -7118,8 +7131,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                     d["type"] != "c4-context" or not d.get("provisional")) for d in work.items("DIA"))):
             raise WorkbenchError("sparse context: no target design, only provisional context")
     elif not record.items("DP") and work.items("DP"):
-        if entry["mode"] != "candidate-design" or core_coverage(work, 2) < 1:
-            raise WorkbenchError("first design needs L2 core coverage and a candidate-design handoff")
+        _require_first_design_handoff(work, entry)
     elif not entry.get("handoff") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
         raise WorkbenchError(HANDOFF_OUTDATED)
     for prefix, folder in (("SPK", "07-Technical-Spikes"), ("DEM", "10-Demonstrations")):

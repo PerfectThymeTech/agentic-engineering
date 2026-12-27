@@ -59,11 +59,14 @@ class SparseHandoff(ProjectCase):
         self.entry()
         self.assertEqual(wb.select_mode(self.work)["sparse"], freshness != "current")
 
-    def decision(self):
+    def decision_item(self):
         options = [wb._add_item(self.work, "OPT", {"decisionPoint": "DP-001", "name": name, "reversibility": "easy",
                                                    "status": "candidate"}) for name in "ABC"]
-        wb.add_item_with_rules(self.work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
-                                                 "options": options, "blockedBy": [], "status": "open"})
+        return {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
+                "options": options, "blockedBy": [], "status": "open"}
+
+    def decision(self):
+        wb.add_item_with_rules(self.work, "DP", self.decision_item())
         self.entry()
 
     def preflight(self):
@@ -196,6 +199,32 @@ class SparseHandoff(ProjectCase):
         self.decision()
         self.preflight()
 
+    def test_first_decision_point_needs_a_recorded_handoff(self):
+        self.answers("L1", "L2")
+        decision = self.decision_item()
+        with self.assertRaisesRegex(wb.WorkbenchError, "run `assess --root <work> --handoff`"):
+            wb.add_item_with_rules(self.work, "DP", decision)
+        self.assertFalse(self.work.items("DP"))
+        self.assertEqual(self.assess()["mode"], "candidate-design")
+        wb.add_item_with_rules(self.work, "DP", decision)
+        self.preflight()
+
+    def test_first_decision_point_needs_current_l2_coverage(self):
+        self.answers("L1", "L2")
+        saved = self.assess()
+        self.assertEqual(saved["mode"], "candidate-design")
+        wb.set_depth(self.work, "TOP-business", "L1", None, self.given[:1], None)
+        assessment = wb.select_mode(self.work)
+        self.assertEqual((assessment["mode"], assessment["sparse"]), ("follow-up", False))
+        decision = self.decision_item()
+        with self.assertRaisesRegex(wb.WorkbenchError, "first design needs L2 core coverage"):
+            wb.add_item_with_rules(self.work, "DP", decision)
+        self.assertFalse(self.work.items("DP"))
+        self.assertEqual(self.assess(), saved)
+        wb.set_depth(self.work, "TOP-business", "L2", None, self.given[:1], None)
+        wb.add_item_with_rules(self.work, "DP", decision)
+        self.preflight()
+
     def test_repeated_handoff_keeps_a_current_snapshot(self):
         self.answers("L1", "L2")
         before = self.assess()
@@ -206,14 +235,33 @@ class SparseHandoff(ProjectCase):
         self.assertIn("created decision points", str(result))
         self.assertEqual(self.entry(), before)
 
+    def test_repeated_handoff_can_project_a_different_mode_without_saving_it(self):
+        self.answers("L1")
+        for topic in self.core:
+            if topic not in ("TOP-business", "TOP-users", "TOP-scope"):
+                wb.set_depth(self.work, topic, "L0", None, self.given[:1], None)
+        saved = self.assess()
+        self.assertEqual((saved["mode"], saved["sparse"]), ("discovery", False))
+        for topic in self.core:
+            wb.set_depth(self.work, topic, "L1", None, self.given[:1], None)
+        code, result = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["mode"], "follow-up")
+        self.assertEqual(self.entry(), saved)
+
     def test_withdrawn_evidence_returns_the_cycle_to_discovery(self):
         self.answers("L1")
         self.assertFalse(self.assess()["sparse"])
         self.withdraw()
         with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
             self.preflight()
+        with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
+            wb.add_item_with_rules(self.work, "DP", {"title": "Hosting"})
         entry = self.assess()
         self.assertEqual((entry["mode"], entry["sparse"]), ("discovery", True))
+        with self.assertRaisesRegex(wb.WorkbenchError, "sparse context: collect current evidence"):
+            wb.add_item_with_rules(self.work, "DP", {"title": "Hosting"})
+        self.assertFalse(self.work.items("DP"))
         self.pack()
         deliver_review(self.work)
         self.save()
