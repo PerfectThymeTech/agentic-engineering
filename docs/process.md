@@ -225,7 +225,8 @@ After two rounds of fixes in a row, triage makes no more on its own until you
 decide a finding or someone else pushes. It still carries out your decisions.
 It never submits reviews and never rejects a person's comment by itself. A
 round answers at most 30 threads. If more are left, the next one starts by
-itself.
+itself. A repository can also start triage
+[only on request](setup.md#review-triage-on-request).
 
 You can reply and push while a round runs. A thread that changed is left out
 until the next round. If that thread's answer was a fix, no fix of the round is
