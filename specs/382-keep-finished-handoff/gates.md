@@ -15,8 +15,8 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 4
-updated: 2026-12-28
+review_rounds: 5
+updated: 2026-12-27
 ---
 
 # Gate ledger: 382-keep-finished-handoff
@@ -64,3 +64,4 @@ as a person's answer or approval.
 - 2026-12-28 — review fix after round 4: AC-006/T002 (4c039d38): a failed publication copy is always cleaned up, and a copy that stays is named while the original error survives; the new test failed without the fix. Decided under the standing instruction, not by @marvinbuss personally: no reservation of the folder first (pull request 387, discussion_r5068878656). Approved design and tasks unchanged, so no gate reopens
 - 2026-12-28 — T004: python -m unittest discover -s cowork/architecture-workbench/tests in one shared process on revision 4c039d38e2b391918aec6f97ba84f0b4d0b4551d: 425 tests, all passed, exit 0 (Windows, Python 3.13.14, 1655 s). lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exited with 0. Checked with a real directory junction on Windows: the refused removal makes no chmod call, keeps the original error and leaves the junction's target unchanged; a normal removal deletes the folder and keeps the target. Only this ledger changed after the run; no package was built or installed
 - 2026-12-28 — spec review of f3c40d99: its new point (cycle discard can report a working copy as removed when Python 3.14 can't read the folder) existed before this change and loses no data; it is tracked in issue 390
+- 2026-12-27 — review round 5: 1 applied, 0 rejected, 1 escalated. T004: the recorded 425-test shared-process Windows run is on 4c039d38; git diff confirms that only this ledger differs. Local rerun was denied. AC-006/T002: the partial-copy regression does not establish that a pre-existing destination is preserved; ownership is not established before cleanup at 1326ec51. No implementation, task, or approval changed.
