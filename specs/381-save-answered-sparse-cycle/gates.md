@@ -1,7 +1,7 @@
 ---
 feature: 381-save-answered-sparse-cycle
 issue: 381
-awaiting: agent
+awaiting: none
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -12,8 +12,8 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: done
-converge: pending
-converge_passes: 0
+converge: converged
+converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 0
 updated: 2026-12-27
@@ -54,3 +54,5 @@ as a person's answer or approval.
 - 2026-12-27 — T002: all nine cases pass with the unchanged test file; the build check for a pending cycle is untouched
 - 2026-12-27 — T003: skill lint passed; the five guidance files and the changelog describe one order, and no text forbids or omits the refresh
 - 2026-12-27 — T004: on the final code all 408 Workbench tests passed (9 files, one process per file, 4 workers), and lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exited with 0. Windows, Python 3.13; no package was built or installed
+- 2026-12-27 — scope comparison: issue #381 as corrected, the design approved at c8287440 and the full diff against 3be44b53 match. All seven plan items and AC-001 to AC-007 are implemented, only the planned files changed, and no impact was added; the evidence decision stays lightweight
+- 2026-12-27 — converge pass 1: Converged, no remaining work
