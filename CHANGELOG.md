@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- A repair of one fault stays lightweight when the fault breaks several approved
+  requirements. The spec-conformance review used to block it, although
+  `SDD gates` had selected that track (#376).
+
 ## [2.3.1] - 2026-12-27
 
 This patch release fixes one bug in `SDD gates` in the merge queue. The usual
