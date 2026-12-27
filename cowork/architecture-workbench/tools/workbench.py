@@ -6171,7 +6171,7 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
         phase, action = "intake", "Continue collecting existing sources before the discovery handoff."
     if (phase not in ("awaiting-answer", "round-decision", "technical-round") and _handoff_outdated(work, entry)
             and not _new_decision_points(work, entry["id"])):
-        action = f"First refresh the handoff: {HANDOFF_OUTDATED}. {action}"
+        action = f"{HANDOFF_OUTDATED}. Run `cycle start --resume` again to get the next step."
     return {"mode": entry["mode"], "sparse": entry["sparse"], "phase": phase,
             "pendingCard": pending[0] if pending else None, "next": action,
             "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}

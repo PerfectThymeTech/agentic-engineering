@@ -35,6 +35,12 @@ class SparseHandoff(ProjectCase):
         self.assertEqual(code, 0, result)
         return self.entry()
 
+    def resume(self):
+        code, state = self.cli("cycle", "start", "--record", str(self.root), "--work", str(self.work.root),
+                               "--user", PERSON, "--resume")
+        self.assertEqual(code, 0, state)
+        return state
+
     def answers(self, *levels):
         """Answers of the clarification: evidence on every core topic, then the topic depth."""
         self.given = [self.evidence(f"Answer {number}", self.core) for number in range(3)]
@@ -112,7 +118,14 @@ class SparseHandoff(ProjectCase):
         self.answers("L1")
         with self.assertRaisesRegex(wb.WorkbenchError, OUTDATED):
             self.preflight()
+        next_step = self.resume()["next"]
+        self.assertIn(OUTDATED, next_step)
+        self.assertNotIn("independent review of the provisional brief", next_step)
         self.assertNotIn("provisionalEvidence", self.assess())
+        state = self.resume()
+        self.assertEqual(state["phase"], "meeting")
+        self.assertIn("Verify the bound meeting pack", state["next"])
+        self.assertNotIn(OUTDATED, state["next"])
         self.pack()
         deliver_review(self.work)
         self.save()
@@ -188,11 +201,9 @@ class SparseHandoff(ProjectCase):
     def test_resume_names_the_refresh_first(self):
         self.assess()
         self.answers("L1")
-        code, state = self.cli("cycle", "start", "--record", str(self.root), "--work", str(self.work.root),
-                               "--user", PERSON, "--resume")
-        self.assertEqual(code, 0, state)
-        self.assertIn(OUTDATED, state["next"])
+        next_step = self.resume()["next"]
+        self.assertIn(OUTDATED, next_step)
+        self.assertNotIn("do not repeat discovery or the handoff", next_step)
+        self.assertIn("`cycle start --resume` again", next_step)
         self.assess()
-        code, state = self.cli("cycle", "start", "--record", str(self.root), "--work", str(self.work.root),
-                               "--user", PERSON, "--resume")
-        self.assertNotIn(OUTDATED, state["next"])
+        self.assertNotIn(OUTDATED, self.resume()["next"])
