@@ -58,6 +58,15 @@ class TemporaryFolders(ProjectCase):
     def commit(self):
         return wb.commit_cycle(self.project, wb.Project(self.work.root), OPERATOR)
 
+    def test_cleanup_distinguishes_inaccessible_and_missing_folders(self):
+        folder = self.tmp / "inaccessible"
+        folder.mkdir()
+        denied = PermissionError(errno.EACCES, "Permission denied")
+        with patch.object(wb, "_remove_tree", side_effect=denied), patch.object(wb.time, "sleep"):
+            with patch.object(Path, "lstat", side_effect=denied), patch.object(Path, "exists", return_value=False):
+                self.assertEqual(wb._discard_folder(folder), "Permission denied")
+            self.assertIsNone(wb._discard_folder(self.tmp / "missing"))
+
     def test_a_finished_handoff_survives_a_failed_cleanup(self):
         self.reviewed_private_cycle()
         with refused_removals(self.tmp) as refused:

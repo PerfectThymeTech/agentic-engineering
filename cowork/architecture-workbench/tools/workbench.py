@@ -5936,8 +5936,11 @@ def _discard_folder(folder: Path) -> str | None:
         if attempt:
             time.sleep(0.5 * attempt)
         try:
-            if folder.exists():
-                _remove_tree(folder)
+            try:
+                folder.lstat()
+            except FileNotFoundError:
+                return None
+            _remove_tree(folder)
             return None
         except OSError as exc:
             reason = exc.strerror or str(exc)
@@ -6150,7 +6153,7 @@ def _replace_folder(source: Path, target: Path, previous: Path) -> None:
 
 
 def _delete_previous(previous: Path) -> None:
-    reason = _discard_folder(previous) if previous.exists() else None
+    reason = _discard_folder(previous)
     if reason:
         print(f"The new working copy is ready, but the earlier one in {previous} could not be deleted "
               f"({reason}): delete that folder.", file=sys.stderr)
@@ -7585,7 +7588,7 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         marker["lastStep"] = 0
         _durable_replace(work.path(WORK_MARKER), dump_json(marker).encode("utf-8"))
     except (WorkbenchError, OSError) as exc:
-        reason = _discard_folder(publication) if work is not original and publication.is_dir() else None
+        reason = _discard_folder(publication) if work is not original else None
         if reason:
             print(f"The unused copy {publication} could not be deleted ({reason}): delete that folder.",
                   file=sys.stderr)
