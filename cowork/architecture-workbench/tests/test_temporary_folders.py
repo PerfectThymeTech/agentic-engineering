@@ -8,6 +8,7 @@ import stat
 import unittest
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import test_discovery_answers
@@ -30,6 +31,30 @@ def refused_removals(folder: Path, refusals: int | None = None):
 
     with patch.object(wb.shutil, "rmtree", refuse), patch.object(wb.time, "sleep"):
         yield refused
+
+
+class WindowsRemovalRetry(unittest.TestCase):
+    def test_a_junction_is_not_changed_when_removal_fails(self):
+        folder = Path("synthetic-work")
+        junction = str(folder / "junction")
+        denied = PermissionError(errno.EACCES, "Permission denied", junction)
+        tags = {"IO_REPARSE_TAG_SYMLINK": 0xA000000C, "IO_REPARSE_TAG_MOUNT_POINT": 0xA0000003}
+
+        def refuse(_folder, **handlers):
+            try:
+                raise denied
+            except PermissionError:
+                next(iter(handlers.values()))(os.rmdir, junction, None)
+
+        with (patch.object(os, "name", "nt"), patch.object(os.path, "islink", return_value=False),
+              patch.object(os, "lstat", return_value=SimpleNamespace(st_reparse_tag=tags["IO_REPARSE_TAG_MOUNT_POINT"])),
+              patch.multiple(stat, create=True, **tags), patch.object(os, "chmod") as chmod,
+              patch.object(os, "rmdir") as rmdir, patch.object(wb.shutil, "rmtree", side_effect=refuse)):
+            with self.assertRaises(PermissionError) as error:
+                wb._remove_tree(folder)
+            self.assertIs(error.exception, denied)
+            chmod.assert_not_called()
+            rmdir.assert_not_called()
 
 
 class TemporaryFolders(ProjectCase):

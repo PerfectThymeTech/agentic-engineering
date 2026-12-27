@@ -15,7 +15,7 @@ implement: done
 converge: converged
 converge_passes: 1
 converge_gap_passes: 0
-review_rounds: 2
+review_rounds: 4
 updated: 2026-12-27
 ---
 
@@ -60,3 +60,4 @@ as a person's answer or approval.
 - 2026-12-27 — converge pass 1: Converged, no remaining work; tests green
 - 2026-12-27 — review round 1: 1 applied, 0 rejected, 0 escalated. AC-001/T002: inaccessible temporary folders use the existing cleanup retry and warning path; a missing folder still succeeds silently. The added regression failed on 6134c89 with None instead of Permission denied. The matching patch ran 422 Workbench tests (418 passed, 4 skipped, 0 failed) on Linux/Python 3.14.4; skill lint, schema self-check and package check-only passed.
 - 2026-12-27 — review round 2: 1 applied, 0 rejected, 1 escalated. AC-004 and AC-006 (T002): e43364d already guarded both callers; the new regression failed in both subtests with the old probes and passed with the landed fix. On Linux/Python 3.14.4, focused discovery of test_temporary_folders.py and test_sparse_handoff.py ran 24 tests (23 passed, 1 Windows-only skip, 0 failures). Skill lint, schema self-check and package check-only passed. No behavior or approved design changed. T004 full shared-process discovery and its ledger entry remain open for the maintainer; the per-file runs do not substitute.
+- 2026-12-27 — review round 4: 1 applied, 0 rejected, 1 escalated. AC-007/T002: Windows removal retries skip junctions and symlinks before chmod; the simulated junction regression failed on 3e5579d25cca2 and passed on the matching patch. AC-006/T002: unconditional cleanup does not establish ownership of the copy destination; left open for an ownership-preserving fix. Approved design and tasks unchanged. T004: shared-process python -m unittest discover -s cowork/architecture-workbench/tests ran 424 tests on the matching patch (420 passed, 4 skipped, 0 failures; Linux/Python 3.14.4, no native Windows junction test). lint-artifacts.py --skills, validate-schemas.py --self-check and package-skills.py --layout both --check-only all exited 0.

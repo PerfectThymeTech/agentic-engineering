@@ -58,6 +58,7 @@ import os
 import posixpath
 import re
 import shutil
+import stat
 import sys
 import tempfile
 import time
@@ -5921,7 +5922,10 @@ def _check_work_belongs(record: Project, work: Project) -> None:
 def _remove_tree(folder: Path) -> None:
     """Delete a folder. A copy of a synced record can carry Windows' read-only flag, which blocks deletion."""
     def unlock(remove, path, _error):
-        if os.name != "nt" or remove not in (os.unlink, os.rmdir) or os.path.islink(path):
+        if os.name != "nt" or remove not in (os.unlink, os.rmdir):
+            raise
+        tag = getattr(os.lstat(path), "st_reparse_tag", 0)
+        if tag in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT):
             raise
         os.chmod(path, 0o700)
         remove(path)
