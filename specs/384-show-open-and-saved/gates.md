@@ -16,7 +16,7 @@ converge: pending
 converge_passes: 0
 converge_gap_passes: 0
 review_rounds: 0
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Gate ledger: 384-show-open-and-saved
@@ -57,3 +57,5 @@ as a person's answer or approval.
 - 2026-12-27 — regression {"requirement":"specs/169-stabilize-cowork-handoff/spec.md#FR-008","test":"cowork/architecture-workbench/tests/test_visible_state.py::VisibleState::test_the_dialog_shows_why_known_facts_and_sources","revision":"snapshot:b11dd0a9ab1f7b001a21f94987883b95c3eb1168cab3b67239e205cdcacaa779","expected":"A person reads explanations, sources, open points and the save state before choosing, and the pages of a committed cycle match its state.","actual":"A person reads explanations, sources, open points and the save state before choosing, and the pages of a committed cycle match its state.","result":"pass"}
 - 2026-12-27 — T002: test_visible_state.py is unchanged since T001. The named case and all cases for AC-001 to AC-004 pass; the cases for AC-005 to AC-010 still fail, as planned. test_contracts 65, test_discovery_answers 80, test_review_fixes 48 and test_golden_projects 9 tests pass on this code (Windows, Python 3.13)
 - 2026-12-27 — T003: all cases for AC-006 to AC-010 in test_visible_state.py pass; only the three texts of AC-005 (T004) are still missing. test_a_commit_confirms_cp8_only_in_the_summary commits a pack: brief and agenda keep their bytes, the read-back is verified, and only the summary gets the CP8 line. With this code test_contracts 65, test_golden_projects 9, test_discovery_answers 80, test_sparse_handoff 12, test_review_fixes 48, test_research_saves 54, test_workbench 56, test_1_3 43 and test_mediated 44 tests pass (Windows, Python 3.13)
+- 2026-12-28 — regression {"requirement":"specs/169-stabilize-cowork-handoff/spec.md#FR-008","test":"cowork/architecture-workbench/tests/test_visible_state.py::VisibleState::test_the_dialog_shows_why_known_facts_and_sources","revision":"snapshot:d3d0c67e003054cd3c45b95d6cac80bac186f8982ac7ca9f4f9b46ae5311fa91","expected":"A person reads explanations, sources, open points and the save state before choosing, and the pages of a committed cycle match its state.","actual":"A person reads explanations, sources, open points and the save state before choosing, and the pages of a committed cycle match its state.","result":"pass"}
+- 2026-12-28 — T004: all 13 cases of test_visible_state.py pass, the file is unchanged since T001. test_contracts 65, test_workbench 56, test_1_3 43, test_mediated 44 and test_review_fixes 48 tests pass with the new texts (Windows, Python 3.13). lint-artifacts.py --skills, validate-schemas.py --self-check and package-skills.py --layout both --check-only report ok. A search in skills/ and docs/ finds no second post of the sources and no --choice 5 without --text. The complete run on the final code follows in T005

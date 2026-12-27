@@ -629,8 +629,9 @@ signal, keep the same card pending. The person can type `Skip` (also
 accepted as `question answer --text Skip` on the pending ID). Never infer
 a click from silence. Read back the event, counts and role backlog before advancing. A skipped
 gate requires `question reopen` before a new answer. Silence leaves the
-original card pending. Explain returns the same native `card`; resume
-returns `nativeCard`. Repeats and gates never spend information slots.
+original card pending. Explain needs the explanation
+(`--choice 5 --text "<explanation>"`) and returns the same native `card`
+with it; resume returns `nativeCard`. Repeats and gates never spend information slots.
 
 Use a direct local commit only with a verified writable mapping and helper
 access. Otherwise use the [reviewed transfer](#one-reviewed-transfer-one-local-commit)

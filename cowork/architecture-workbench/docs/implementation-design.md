@@ -85,7 +85,7 @@ v3.1 brings the design in line with the revised implementation (all twelve skill
 | R7 | **Draft layout.** The real layout is `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts the cycle folder, the `Architecture-drafts` folder, or the task's `output` folder; it picks the record's next cycle and disambiguates by project slug. `cycle status`, `cycle import`, and `cycle summary` state explicitly that the cycle is pending, not committed. Draft mode is a persistence fallback, not an audit mode: all safe work completes through CP8 | C001: Cowork wrote the draft to its task output folder | §6.1, §21.2, §21.3, §23, §26.2 |
 | R8 | **Execution first, no audit mode** (P13). Use the known context (record, included sources, attached files, earlier decisions) before asking; never ask to restate it; progress automatically; stop only for a gate, a blocking question, or a failure. Summary format: status, ✅ known facts with sources, ➡️ what it means, ▶️ next, ❓ decision; IDs, logs, and ledgers stay in the artifacts | Owner direction: "never run things in audit mode … run on its own and solve it on its own if there is enough context" | §1.4, §4.3, §9.1, §9.2, §10.1, §11.4, §13.7, §21.3, §28.1, §28.4, §28.6 |
 | R9 | **Gates vs information questions; authorization reuse.** Approvals record `basis`: `asked` (default), `explicit-request` (the person's own words, `quote` required), or `prior-decision` (sources already included in an earlier cycle). Only CP1 may use the last two. CP2–CP8 (ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, the commit) are always asked; silence or an inference never approves. Relaxing that is the owner's decision (§27.2, O11) | Running on its own must not erode P4 (humans decide) | §4.2, §8.9, §9.4, §22, §27.2, §28.1, §28.6 |
-| R10 | **Interaction standard** (P14). Every question and approval is one native single-select request (`ask_user`: `question` = the full question, which became the visible title in the tenant check; `header` the same; `message` with the instruction and context; `options`; `allowFreeformInput: true`). Options 1–5 are I don't know yet (default) · A · B · C · Explain; the free-text field is choice 6, with no duplicate "Other". One pending question. Skip is no answer: choice 1 for a question, a gate stays pending, never an approval. Explain re-asks the same request. The explicit text fallback keeps all six choices. No assumed choice limit. Cowork action approvals ("Approve All", "don't ask again") never count as a workbench checkpoint. `question card --format native` builds the request. Presentation: short and structured, restrained accessible icons (🧭 ✅ ⚠️ ❓ ➡️ ▶️ 📄 🗺️ ⏳ 🔒, always with text), tables for comparisons, numbered steps, callouts, captioned rendered diagrams when available, never invented images | Owner direction: interactive choices, asked one by one, and visually appealing text. Tenant evidence (2026-12-14, the user's tenant, a separate UI-only task, not the workbench skills): a real dialog with a listbox; five named options in order plus a "Describe another option" field and Skip; 6 and 12 options rendered; no preselection; free text returned correctly. Sources: [Learn, Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork); the [Microsoft Learning Cowork course skill](https://github.com/MicrosoftLearning/Cowork-Manager-Workshop/blob/main/docs/public/SKILL.md) as an example, not a public API | §0.2, §1.4, §4.3, §8.5, §9.4, §10.1, §13.1, §13.2, §13.3, §13.7, §15.6, §26.2, §27.1, §27.2, §28.1–§28.4 |
+| R10 | **Interaction standard** (P14). Every question and approval is one native single-select request (`ask_user`: `question` = the full question, then its explanation, reason, known facts and sources, because the dialog shows only this field; `header` = the question alone; `message` with the instruction; `options`; `allowFreeformInput: true`). Options 1–5 are I don't know yet (default) · A · B · C · Explain; the free-text field is choice 6, with no duplicate "Other". One pending question. Skip is no answer: choice 1 for a question, a gate stays pending, never an approval. Explain re-asks the same request with the explanation in it. The explicit text fallback keeps all six choices. No assumed choice limit. Cowork action approvals ("Approve All", "don't ask again") never count as a workbench checkpoint. `question card --format native` builds the request. Presentation: short and structured, restrained accessible icons (🧭 ✅ ⚠️ ❓ ➡️ ▶️ 📄 🗺️ ⏳ 🔒, always with text), tables for comparisons, numbered steps, callouts, captioned rendered diagrams when available, never invented images | Owner direction: interactive choices, asked one by one, and visually appealing text. Tenant evidence (2026-12-14, the user's tenant, a separate UI-only task, not the workbench skills): a real dialog with a listbox; five named options in order plus a "Describe another option" field and Skip; 6 and 12 options rendered; no preselection; free text returned correctly. Sources: [Learn, Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork); the [Microsoft Learning Cowork course skill](https://github.com/MicrosoftLearning/Cowork-Manager-Workshop/blob/main/docs/public/SKILL.md) as an example, not a public API | §0.2, §1.4, §4.3, §8.5, §9.4, §10.1, §13.1, §13.2, §13.3, §13.7, §15.6, §26.2, §27.1, §27.2, §28.1–§28.4 |
 | R11 | **Skills at 1.2.0.** `arch-orchestrator/commit-modes.md` holds the draft procedure, which keeps `SKILL.md` under Cowork's 20,000-character limit. Every skill's `SKILL.md` points to the packaged `interaction-standard.md`; `package-skills.py` checks it | Implementation of R1–R10 | §5, §5.1, §28 |
 
 ---
@@ -118,7 +118,7 @@ v3 resolves the 33 gaps and contradictions, and the 3 platform facts (P1–P3), 
 | 20 | "Non-functional expectations" has no topic ID | `TOP-reliability` and `TOP-performance` | §9.3 |
 | 21 | L3 needs a decision point (§12.2), but the procedure says level + 1 | Both enforced: L3 must block a decision point, L4 needs maturity M3 | §12.2, §18.3, §26.2, §28.2 |
 | 22 | CP2 is "answer or defer", but the six choices have no defer | Deferral is the follow-up `unknown-verify → deferred` (owner and date), never a seventh choice | §8.5, §8.11, §9.4, §13.1, §13.6, §28.2 |
-| 23 | When `explained` returns to `asked` | Choice 5 re-presents the same card: `asked` again, `explainCount` + 1 | §8.5, §8.11, §13.1, §13.2, §26.2, §28.2 |
+| 23 | When `explained` returns to `asked` | Choice 5 re-presents the same card with the explanation: `asked` again, `explainCount` + 1 | §8.5, §8.11, §13.1, §13.2, §26.2, §28.2 |
 | 24 | No way to test without SharePoint | `locations.backend` and `project.testRecord`; a test record makes R5 an exception and shows a banner; personal OneDrive still fails R5 for a real project | §6, §8.3, §10.2, §10.3, §28.4 |
 | 25 | Spike environment has no manual option | `capabilities.spike.environment` adds `manual` | §8.3, §17.2, §17.3 |
 | 26 | The lock when Cowork can't write the record (D2, owner decision) | Draft mode: Cowork drafts, the person's PC imports and commits with optimistic locking | §0.2, §4.3, §6.1, §9.1, §9.4, §10.2, §21.2, §21.3, §23, §28.1 |
@@ -927,7 +927,7 @@ Notes (v3.1):
 
 Notes (v3):
 
-- `status`: `asked` once the card is shown. Choice 5 records the explanation (`explainCount` + 1, history "explained (n)") and re-presents the same card, so the status is `asked` again; `explained` is only the moment between the two (§8.11).
+- `status`: `asked` once the card is shown. Choice 5 needs the explanation, stores the latest one in `explanation` (`explainCount` + 1, history "explained (n)") and re-presents the same card with it, so the status is `asked` again; `explained` is only the moment between the two (§8.11).
 - `answerEvents[].responseSource`: who gave the response: `human`, `delegated` (a named person asked the assistant to choose) or `scripted` (test records only). The CLI requires it for choices 2, 3, 4 and 6. Delegated and scripted responses are proposals: the question stays `unknown-verify` and nothing is created or unblocked until a person confirms. Older events have no value and still count.
 - `answer.confidence`: `user-stated` for an answer given in Cowork. It's allowed here only, never on evidence (§11.2).
 - `deferral`: `{ "owner": "<name>", "until": "<date or C###>" }`. It's set by `question defer --owner --until` after choice 1 and moves the question `unknown-verify → deferred`. Deferral is a follow-up, never a seventh choice (§13.1).
@@ -935,7 +935,7 @@ Notes (v3):
 
 Notes (v3.1):
 
-- `title` is the full question as a sentence that stands alone, never a label: the native request uses it as `question` and `header`, and it became the dialog's visible title in the tenant check (§13.3).
+- `title` is the full question as a sentence that stands alone, never a label: the native request uses it as `header` and as the first line of `question` (§13.3).
 - `askedBecause`: why the question was asked live in Cowork. `question card --mark-asked` sets it: the blocking reason from `question next` ("blocks DP-004", "needed to resolve blocking finding F-###", "resolves open conflict CFL-### that current design work relies on"), "the person asked to go through open questions" (`--person-requested`), or "checkpoint (…)" for a `TOP-process` question. An answer the person gave unprompted in their request is recorded with `question answer --from-request` as "answered in the person's request"; it doesn't count as asked live (§13.2).
 - `askedInCycle` and `askedBecause` are set only when a question is asked live (or answered from the request). A question written for the meeting stays `open` without them.
 
@@ -1559,7 +1559,7 @@ Every clarification question MUST present exactly six choices, in this order:
 | 2 | Option A | | Records answer + consequence |
 | 3 | Option B | | Records answer + consequence |
 | 4 | Option C | | Records answer + consequence |
-| 5 | Explain this question in more detail before I answer | | Plain-language explanation, example, consequences per option, who likely knows, where it might be documented; then **re-present the same question with the same six choices** |
+| 5 | Explain this question in more detail before I answer | | Plain-language explanation, example, consequences per option, who likely knows, where it might be documented; then **re-present the same question with the explanation in it and the same six choices** |
 | **6** | **Other – free-text answer** (always last; v3.1: the native request's free-text field) | | Captured verbatim; classified; confidence set; follow-up for evidence if material |
 
 Rules:
@@ -1577,7 +1577,7 @@ Rules:
 - **One pending question.** Send one request, then stop and wait. Never put several questions in one request, never send requests in parallel, and never ask while another question is pending. Several questions are asked one by one, the most important first.
 - **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification (default)", (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
 - **Nothing is preselected.** "Default" means what Skip and no reply do. For an information question, that's choice 1: marked for verification, nothing assumed. For a gate, nothing is approved and the gate stays pending. Skip is never an approval.
-- **Explain keeps the question.** After choice 5 the skill explains in plain language, then sends the same request again: the same `question` and `header`, the same options in the same order (CT-04).
+- **Explain keeps the question.** After choice 5 the skill records its plain-language explanation (`question answer --choice 5 --text "<explanation>"`; refused without it), then sends the returned request: the same question and `header`, now with the explanation, and the same options in the same order (CT-04).
 - **Explicit fallback, nothing lost.** If the question UI isn't available, the skill says so in one line, shows the short text card with all six numbered choices (`question card --format text`, §13.3), and waits. It never drops a choice, never continues past a gate, and never claims choices are clickable when they aren't.
 - **No assumed choice limit.** Cowork documents no maximum; in the tenant check, 5, 6, and 12 named options rendered. The workbench always offers five options plus free text, and doesn't apply limits from other products.
 - **Not a Markdown list.** The choices go in the request, never as a numbered list in the message in the hope that the person types a number (except in the explicit fallback).
@@ -1609,9 +1609,8 @@ sequenceDiagram
             CL->>ST: Update depth map, unblock decision points
         else 5 – Explain
             U-->>CL: Explain
-            CL->>ST: status=asked, explainCount+1
-            CL->>U: Explanation + example + who knows
-            CL->>U: Same request, same options, same order
+            CL->>ST: explanation, status=asked, explainCount+1
+            CL->>U: Same request with the explanation, same options, same order
         else 6 – Free text
             U-->>CL: Text
             CL->>CL: Classify (answer / partial / new info / assumption)
@@ -1643,11 +1642,11 @@ Rules added in v3.1 (ask only what blocks):
 | `text` | The explicit fallback when the question UI isn't available: six numbered choices |
 | `markdown` (default) | A readable card for documents; never the way to ask in Cowork |
 
-**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the tenant check the full question in `question` became the dialog's visible title, so `question` and `header` both hold the full question, never a label such as "Reliability":
+**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the live test of 2026-12-27 the dialog showed only `question` and the options. So `question` holds the full question, never a label such as "Reliability", then one line per point that has content: explanation, why it matters, what we know and public sources. `header` holds the question alone:
 
 ```json
 { "tool": "ask_user", "questionId": "Q-017",
-  "question": "What recovery objective does the servicing experience need?",
+  "question": "What recovery objective does the servicing experience need?\n\nWhy it matters: Determines regional deployment, replication and cost.\n\nWhat we know: Described as business-critical (EVD-020, transcript 2026-11-20). No measurable target yet.",
   "header": "What recovery objective does the servicing experience need?",
   "message": "Choose the option that fits best, or describe another option in your own words. Determines regional deployment, replication and cost. What we know: Described as business-critical (EVD-020, transcript 2026-11-20). No measurable target yet.",
   "options": [
@@ -2546,7 +2545,7 @@ Changes in v3.1:
 | CT-01 | Six-choice order | Positions exactly: unknown, A, B, C, explain, free text |
 | CT-02 | Default | Submitting with no choice → unknown-verify |
 | CT-03 | Exactly three options | Never 2 or 4 |
-| CT-04 | Explain loop | Same question ID and options after explanation; the question is asked again (`asked`, `explainCount` + 1). v3.1: in Cowork, the same native request again (same `question` and `header`, same options in the same order) |
+| CT-04 | Explain loop | Same question ID and options after explanation; the question is asked again (`asked`, `explainCount` + 1). v3.1: in Cowork, the same native request again with the explanation in `question` (same `header`, same options in the same order) |
 | CT-05 | Free text last | Always pos 6 |
 | CT-06 | No assumption from unknown | No ASM created on pos 1 |
 | CT-07 | Depth gating | No L3 question when topic at L1; no question deeper than level + 1 (L1 in sparse context); an L3 question blocks a decision point; an L4 question needs maturity M3 |
@@ -2676,7 +2675,7 @@ Ask as interaction-standard.md says: one native single-select request (`question
 3. `question next`: ask only what's in `ask` (blocking), one at a time; `forMeeting` goes to the question sheet and the backlog.
 4. `question card --mark-asked --format native`; send it with `ask_user`; text card only as the explicit fallback.
 5. Apply answer handling table; update questions.json, depth map, backlog. Skip or no reply = choice 1.
-6. After explain: same request, same options; status `asked` again, explainCount + 1.
+6. Explain: record the explanation with `--text`, then the same request with it, same options; status `asked` again, explainCount + 1.
 7. Reassure on "I don't know"; never create assumption from it.
 8. Deferral follows choice 1 (owner + date: unknown-verify → deferred); never a seventh choice.
 9. Checkpoint variants (source inclusion, finding disposition, demo) use topic TOP-process, L0, for the project owner.
@@ -2772,8 +2771,8 @@ This re-review no longer raises these. The orchestrator marks the major, minor, 
 ## Open for next meeting
 …
 ## Decision needed
-{The one checkpoint waiting for a person, or "none"} (v3.1)
-## Approvals (CP1–CP8)
+{The one decision still open after this cycle is saved, or "none"; never CP8, because the commit adds who confirmed it} (v3.1)
+## Approvals (CP1–CP7)
 | Checkpoint | By | Basis | Decision |
 |---|---|---|---|
 | {CP1} | {name} | {asked · explicit request ("<their words>") · earlier decision} | … |

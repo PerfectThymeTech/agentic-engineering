@@ -63,6 +63,20 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   can be repeated until the cycle creates its first decision point, and the
   last review, `cycle preflight`, `handoff` and `commit` name it when the
   evidence no longer fits. The first decision point needs a fitting handoff.
+- Show everything a person needs to choose in the question itself: why it
+  matters, what is known, public sources and, after Explain, the
+  explanation. `question answer --choice 5` now needs `--text
+  "<explanation>"`. Stop or Continue names the open points and the save
+  status. Skills post the full target path before Cowork asks for a folder
+  or an upload.
+- Show open major findings under *Checkpoints waiting for a decision*, and
+  accept a corrected agenda as proof in the next review.
+- Keep committed pages correct: `render handoff` refuses a save status in
+  the brief, agenda, question sheet or slides, and a CP8 request on any
+  page. The commit adds who confirmed CP8 to the summary.
+- Refuse an option for a decision point that can't be created yet, so it
+  can't stay behind and block saving. In a draft, the message names the
+  fields in `cycle.json` instead of `assess --handoff`.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
