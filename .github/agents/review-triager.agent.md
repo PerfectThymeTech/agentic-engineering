@@ -97,6 +97,14 @@ finding that waits for a person, never holds back a fix that meets the rubric.
 - The fix is contained and you can verify it with the repository's tests or
   checks.
 
+**Template upgrades:** when the pull request changes `tooling/TEMPLATE_VERSION`
+and the repository isn't `PerfectThymeTech/agentic-engineering`, make no fixes
+on your own in `.github/`, `.specify/`, `docs/`, `tooling/` or `REVIEW.md`. You
+can't see which of these files the repository adapted, and a changed template
+file causes conflicts in the next upgrade. Reject the finding with the reason
+that the change belongs in the template. Escalate it instead if it would break
+this repository or is about the repository's own text.
+
 **Already fixed** when the head contains a fix for the finding, whoever made
 it. Record it as fixed, never as rejected: reply as for **Apply**, cite the
 commit, and resolve. It must meet **What verifies a fix**; otherwise escalate.
