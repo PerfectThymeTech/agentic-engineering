@@ -5936,11 +5936,10 @@ def _discard_folder(folder: Path) -> str | None:
         if attempt:
             time.sleep(0.5 * attempt)
         try:
-            _remove_tree(folder)
+            if folder.exists():
+                _remove_tree(folder)
             return None
         except OSError as exc:
-            if not folder.exists():
-                return None
             reason = exc.strerror or str(exc)
     return reason
 
