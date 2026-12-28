@@ -360,8 +360,10 @@ in the reviewer instructions:
    instructions define. Add an inline comment
    (`create_pull_request_review_comment`) on the affected line for every
    finding that needs a change, because the SDD review triage processes
-   review threads. If an open thread already covers a finding, link that thread
-   in the finding instead. If a maintainer already answered a finding with
+   review threads. In the review's text, name the file and line of such a
+   finding, but never link its new comment: leave out `temporary_id` and
+   `#aw_...` links, because gh-aw can't resolve them. If an open thread already
+   covers a finding, link that thread in the finding instead. If a maintainer already answered a finding with
    `triage: reject` in its thread, open or resolved, and the code it concerns
    hasn't changed since, the decision stands: don't report the finding again or
    count it in the verdict. The same goes for every decision that is settled

@@ -154,9 +154,9 @@ sources in `tooling/speckit/`, **Spec Kit sync** regenerates them when you push
 the upgrade branch.
 
 **A repair of one fault stays lightweight** when the fault breaks several
-approved requirements. Open pull requests need no update for this, because the
-review reads its rules from the default branch. If the spec-conformance review
-already blocks such a repair, add `sdd:re-review` after the upgrade is merged.
+approved requirements. Merge the upgraded default branch into open pull requests:
+until then, a review there can still use the old rules. If the spec-conformance
+review already blocks such a repair, add `sdd:re-review` after that update.
 **Restores** in its spec must name every requirement that the fault breaks.
 
 **One triage round for both reviews.** While a spec-conformance review runs,
