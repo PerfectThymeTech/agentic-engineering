@@ -10,6 +10,10 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- A feature can [build on another open pull request](docs/process.md#working-in-parallel).
+  In a draft, `SDD gates` only names the pull request to merge first, and
+  automatic continuation works. Write `Builds on #123` in the description, so
+  that reviewers don't report the other feature's files (#397).
 - The text of a spec-conformance review names the file and line of each finding
   without a dead `#aw_` link to its comment (#395).
 - The upgrade notes [from 2.3.1 to 2.3.2](docs/versioning.md#231-to-232) say that

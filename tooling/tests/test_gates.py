@@ -738,6 +738,7 @@ class SddGatesTest(unittest.TestCase):
             Path("entries.json").write_text(json.dumps([{"pullRequest": earlier}]))
             members = {"d" * 40: ["specs/007-login/spec.md"], "a" * 40: ["docs/new.md"]}
             with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
+                    patch.object(sdd_gates, "still_different", side_effect=lambda paths, *_: paths), \
                     patch.object(sdd_gates, "queue_members", return_value=members) as verify:
                 self.assertEqual(sdd_gates.main(), expected)
                 verify.assert_called_once()
@@ -783,6 +784,53 @@ class SddGatesTest(unittest.TestCase):
             git("update-ref", "refs/remotes/origin/main", tip)
             self.assertEqual(status_block.current_base({"ref": "main", "sha": stored}), base)
         self.assertEqual(status_block.current_base({"ref": "main", "sha": landed}), landed)
+
+    def test_a_feature_can_build_on_another_open_pull_request(self):
+        """#397: the other feature's unchanged directory is a note in a draft and blocks a ready pull request."""
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", *args], check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        def commit(*paths):
+            git("add", "--", *paths)
+            git("commit", "-q", "-m", "x")
+            return git("rev-parse", "HEAD")
+
+        def check(tip, *expected, ok, base=None, listed=True, **changes):
+            git("update-ref", "refs/remotes/origin/main", base or main)
+            head = git("rev-parse", "HEAD")
+            pulls = [{"number": 14, "body": "Closes #7", "head": {"sha": head}},
+                     {"number": 12, "body": "Closes #5", "head": {"sha": tip}}]
+            env = {**os.environ, "GITHUB_EVENT_NAME": "workflow_dispatch", "BASE_SHA": main, "BASE_REF": "main",
+                   "HEAD_SHA": head, "IS_DRAFT": "true", "PR_BODY": "Closes #7", "QUEUE_PR": "14",
+                   "GITHUB_REPOSITORY": "o/r", **changes}
+            env = {k: v for k, v in env.items() if k not in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "APPROVAL_HISTORY")}
+            with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()) as out, \
+                    patch.object(sdd_gates.auto_continue, "gh_pages", return_value=[pulls],
+                                 side_effect=None if listed else OSError("offline")):
+                self.assertEqual(sdd_gates.main(), int(not ok), out.getvalue())
+            for text in expected:
+                self.assertIn(text, out.getvalue())
+            return out.getvalue()
+
+        first, two = "Merge #12 first", "exactly one feature directory; found specs/005-other, specs/007-login"
+        main = commit(".specify")
+        shutil.copytree(self.feature, "specs/005-other")
+        built_on = commit("specs/005-other")
+        check(built_on, first, ok=True)  # Before the session wrote its own spec.
+        commit("specs/007-login")
+        self.assertIn("specs/007-login", check(built_on, first, ok=True))
+        check(built_on, first, ok=False, IS_DRAFT="false")
+        check("e" * 40, "Can't tell whether `specs/005-other`", ok=True)
+        check(built_on, "Can't tell whether `specs/005-other`", ok=False, listed=False, IS_DRAFT="false")
+        check(main, two, ok=False)  # The other branch doesn't have this directory.
+
+        squashed = git("commit-tree", f"{built_on}^{{tree}}", "-p", main, "-m", "x")
+        self.assertNotIn("specs/005-other", check(main, base=squashed, ok=True))
+
+        Path("specs/005-other/plan.md").write_text("Changed here", encoding="utf-8")
+        commit("specs/005-other")
+        check(built_on, two, ok=False)
 
     def test_existing_feature_must_be_closed_by_the_pull_request(self):
         paths = ["src/app.py", "specs/007-login/spec.md"]
