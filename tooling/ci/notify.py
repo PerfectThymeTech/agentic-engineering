@@ -391,7 +391,7 @@ def queue_body(people: list[str], base: str, removed: dict, suites: list[dict], 
     """A job that collects others fails after the one that caused it."""
     required = [s for s in suites if any(run["isRequired"] for run in s["checkRuns"])]
     failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run["url"], suite)
-              for suite in required or suites for run in suite["checkRuns"]]
+              for suite in required for run in suite["checkRuns"]]
     if failed:
         *_, name, url, suite = min(failed, key=lambda f: f[:3])
         name, run = one_line(name).replace("`", "'"), suite["workflowRun"]

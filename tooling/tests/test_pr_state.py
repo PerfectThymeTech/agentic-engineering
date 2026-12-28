@@ -861,10 +861,14 @@ class QueueNoticeTest(NoticeTestCase):
         self.assertIn("a required check didn't finish in time ([checks](https://github.com/o/r/commit/abc/checks))", body)
 
     def test_missing_failure_details_do_not_report_a_timeout(self):
-        body, = self.run_queue(reason="failed_checks", suites=[self.suite(1)])
-        self.assertIn("a required check failed, but its result was unavailable "
-                      "([checks](https://github.com/o/r/commit/abc/checks))", body)
-        self.assertIn("find out which required check failed", body)
+        optional_failure = ("Optional scan", "FAILURE", 10, False)
+        for runs in ((), (optional_failure,)):
+            with self.subTest(runs=runs):
+                body, = self.run_queue(reason="failed_checks", suites=[self.suite(1, *runs)])
+                self.assertIn("a required check failed, but its result was unavailable "
+                              "([checks](https://github.com/o/r/commit/abc/checks))", body)
+                self.assertIn("find out which required check failed", body)
+                self.assertNotIn("Optional scan", body)
 
     def test_finds_the_cause_past_the_first_page_of_both_suites_and_runs(self):
         suites = [self.suite(1, ("Another required check", "FAILURE", 31, True)),
