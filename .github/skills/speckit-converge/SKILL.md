@@ -155,6 +155,10 @@ expected outcome. Do not invent a command or waive other checks.
      starts? Is the old result still written or shown?
    - For every acceptance scenario and success criterion: which test fails if it
      breaks, also on its failure path?
+   - Where two parts of this project exchange data (apps, services, a build and
+     its server): which test runs both real sides? One test of the main flow is
+     enough. A stand-in is fine only for what the project doesn't own, and it
+     behaves like the real one where that matters.
 
    The selected checks must pass on
    the same inputs; for full coverage, **all applicable tests and linters**
