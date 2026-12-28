@@ -2,17 +2,17 @@
 feature: 390-confirm-discarded-copy
 issue: 390
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 0
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 1
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
 review_rounds: 1
@@ -59,3 +59,4 @@ as a person's answer or approval.
 - 2026-12-28 — converge pass 1: Converged, no remaining work; tests green
 - 2026-12-28 — review round 1: 2 applied, 0 rejected, 2 escalated
 - 2026-12-28 — review verification: test_temporary_folders.py on Linux/Python 3.14.4: 16 passed, one Windows-only skip; skill lint, schema self-check and package check passed. The full-suite shell loop was denied. Review fixes add coverage only; approved artifacts and runtime code are unchanged. Stage/preflight scope and the exact discard source remain open.
+- 2026-12-28 — gates reopened for two wording changes from review round 1: AC-002, the decision and the plan's table now name cycle stage and cycle preflight, which use the same check, and the spec names AC-008 of #382 as a further source for cycle discard. The same test covers both commands now. The tool, tasks.md and the scope record are unchanged
