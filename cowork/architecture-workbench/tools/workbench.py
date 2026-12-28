@@ -124,8 +124,6 @@ FOLDERS = (
     "10-Demonstrations",
     "11-Cycle-History",
 )
-# A transfer can lose folders that `init` leaves empty; lint doesn't require them.
-EMPTY_FOLDERS = ("01-Evidence/snapshots", "04-Diagrams/src", "04-Diagrams/rendered", "09-Meeting-Packs")
 
 MANIFEST = "00-Start-Here/project-manifest.json"
 START_HERE = "00-Start-Here/START-HERE.md"
@@ -2406,7 +2404,8 @@ def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = Non
     elif project.item(item["id"]) is not None or item["id"] in _reserved_ids(project):
         raise WorkbenchError(f"{item['id']} already exists; IDs are never reused", EXIT_USAGE)
     if prefix not in ("TOP", "C"):
-        item.update(createdCycle=cycle, createdAt=iso(now_utc()))
+        item.setdefault("createdCycle", cycle)
+        item.setdefault("createdAt", iso(now_utc()))
         touch(item, cycle)
     rel = PREFIX_REGISTER[prefix]
     errors = validate_item(item, rel)
@@ -3238,7 +3237,7 @@ def meeting_pack(project: Project) -> Path:
     instance = uuid.uuid4().hex
     rel = f"09-Meeting-Packs/{meeting['date']}-{slugify(meeting['title'])[:48] or 'meeting'}-{cycle}-{instance[:12]}"
     folder = project.path(rel)
-    folder.mkdir(parents=True, exist_ok=False)
+    folder.mkdir(exist_ok=False)
     write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
     write_text(folder / "meeting-outcome.md", "# Answers\n\n# Decisions\n\n# Actions\n")
     entry = project.cycle_record(cycle)
@@ -4867,14 +4866,14 @@ def render_handoff(project: Project) -> dict:
     return {"written": sorted(updates)}
 
 
-def lint_tree(project: Project, *, before_review: bool = False) -> dict:
+def lint_tree(project: Project) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
     manifest = project.manifest()
     if manifest is None:
         return {"ok": False, "problems": [f"{MANIFEST}: missing"], "warnings": []}
     for folder in FOLDERS:
-        if folder not in EMPTY_FOLDERS and not project.path(folder).is_dir():
+        if not project.path(folder).is_dir():
             problems.append(f"{folder}/: missing folder (§6.1)")
     known = project.all_ids() | {t for t, _, _ in TOPICS} | {PROCESS_TOPIC} | set(project.cycle_dirs())
     for rel in REGISTERS:
@@ -5111,7 +5110,6 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         if claimed is not None and claimed != budget["asked"]:
             warnings.append(f"11-Cycle-History/{open_cycle}/cycle.json: questions.asked is {claimed}, but "
                             f"{budget['asked']} were asked live; the commit records {budget['asked']}")
-        results: dict[str, list[tuple[str, str]]] = {}
         for stored in sorted(project.path(f"11-Cycle-History/{open_cycle}/envelopes").glob("*.json")):
             envelope = read_json(stored)
             rel = stored.relative_to(project.root).as_posix()
@@ -5121,17 +5119,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             checked = check_envelope(project, {k: v for k, v in envelope.items()})
             problems += [f"{rel}: {p}" for p in checked["problems"]]
             warnings += [f"{rel}: {w}" for w in checked["warnings"]]
-            if envelope.get("cycle") != open_cycle:
-                problems.append(f"{rel}: result of another cycle")
-            results.setdefault(str(envelope.get("skill")), []).append((rel, str(envelope.get("status"))))
-        for skill, stored_results in results.items():
-            *earlier, (last, status) = stored_results
-            if status not in ("failed", "blocked"):
-                warnings += [f"{rel}: this result of {skill} is {old}, but its latest one, {last}, is {status} "
-                             "and counts" for rel, old in earlier if old in ("failed", "blocked")]
-            elif not (before_review and skill == "arch-review"):
-                problems.append(f"{last}: the latest result of {skill} is {status}; fix or retry the step and "
-                                "record its new result")
+            if envelope.get("cycle") != open_cycle or envelope.get("status") in ("failed", "blocked"):
+                problems.append(f"{rel}: wrong cycle or unsuccessful envelope")
     for item in project.items("EVD"):
         if not _quote_matches(project, item):
             problems.append(f"{item['id']}: quote is not in the stored original")
@@ -6804,7 +6793,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
         if before_review:
-            history = _verify_rounds(work, latest_review(work), preparing=True) if marker["reviewFloor"] else []
+            history = _verify_rounds(work, latest_review(work)) if marker["reviewFloor"] else []
             return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"],
                     "recheckRequired": sorted(_rechecks(work, history))}
         write_json(work.root / WORK_MARKER, marker)
@@ -6981,8 +6970,7 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
         if preparing:
             return history
         raise WorkbenchError("unverified stage: obtain a fresh checked review before settling findings")
-    if not runs or not delivered or not preparing and (
-            runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok"):
+    if not runs or not delivered or runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok":
         raise WorkbenchError(f"{cycle}: missing or unsuccessful review handoff")
     delivered = [e for e in delivered if e["status"] == "ok"]
     runs = [s for s in runs if s["result"] == "ok"]
@@ -7311,7 +7299,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     for demo in work.items("DEM"):
         if demo.get("status") == "final-approved":
             _media_manifest(work, demo, published=True)
-    lint = lint_tree(work, before_review=stage_only or before_review)
+    lint = lint_tree(work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
     if entry["reviewIterations"]:
