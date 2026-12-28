@@ -69,7 +69,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   fails if the working copy stays.
 - When the working folder can't be read, `cycle discard`, `start`, `import`
   and `status` stop and say that the working copy may still be there. With
-  Python 3.14 they took it for a missing folder.
+  Python 3.14 they took it for a missing folder. The same applies to the
+  cycle files in it, so an unfinished working copy isn't deleted or replaced.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
