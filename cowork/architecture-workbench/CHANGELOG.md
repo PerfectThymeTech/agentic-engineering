@@ -63,6 +63,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   can be repeated until the cycle creates its first decision point, and the
   last review, `cycle preflight`, `handoff` and `commit` name it when the
   evidence no longer fits. The first decision point needs a fitting handoff.
+- When a temporary folder can't be deleted, a finished `cycle handoff` and
+  the other commands that use one keep their result and name the folder to
+  delete. They no longer fail or hide the real error. `cycle discard` still
+  fails if the working copy stays.
 - Show everything a person needs to choose in the question itself: why it
   matters, what is known, public sources and, after Explain, the
   explanation. `question answer --choice 5` now needs `--text
