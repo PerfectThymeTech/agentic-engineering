@@ -24,7 +24,7 @@ used synthetic data. Row 6 and 7 come from the project files of the test on
 | 4 | The question bank asks where AI models run and names three platforms | It asks which rules apply to the AI model |
 | 5 | A person must select one of three options, also when the answers already settle it | The Workbench selects, and a person can object |
 | 6 | "Should the finder use AI or agent behavior at all?" | It asks whether the solution has to understand or write free text, or to judge cases that rules can't describe, and decides |
-| 7 | The project notes say that the technology is "not decided yet by the technical lead", and each of these notes became a question | It treats such a note as a decision that it has to make |
+| 7 | The project notes list runtime and data store as "not decided yet by the technical lead", and both notes became questions | It treats such a note as a decision that it has to make |
 
 ```sdd-scope
 {
@@ -154,6 +154,8 @@ changes it and once with one that doesn't.
 
 ### Edge Cases
 
+- **A fact rules out a candidate**: it can't win, however well it does
+  otherwise. A prescribed technology rules out all others.
 - **Two candidates fit equally**: the one that is simpler to run wins, and the
   decision says so.
 - **Nobody mentions AI and rules are enough**: the Workbench shows no decision
@@ -169,8 +171,11 @@ changes it and once with one that doesn't.
 - **An existing project has a selection by a person**: it stays valid.
 - **A fact question has to name products**: allowed for licences that people
   have, tools that they use today and technologies that are prescribed.
-- **An accepted decision record gets an objection**: the accepted record stays
-  in force until a named person accepts its successor.
+- **An accepted decision record gets an objection**: the accepted record and its
+  comparison stay in force, and don't become provisional, until a named person
+  accepts its successor.
+- **Somebody objects in a first conversation with few facts**: their statement is
+  recorded with their name, and the brief says what follows from it.
 - **The helper isn't available** (chat-only draft): the decision text is the
   same, and it's marked as not yet recorded.
 

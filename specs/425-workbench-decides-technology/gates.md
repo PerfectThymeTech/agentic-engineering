@@ -2,10 +2,10 @@
 feature: 425-workbench-decides-technology
 issue: 425
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 1
-plan: done
-tasks: done
+plan: pending
+tasks: pending
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0

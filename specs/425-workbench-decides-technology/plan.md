@@ -19,7 +19,7 @@ Paths below are relative to `cowork/architecture-workbench/`.
 
 **Language/Version**: Python 3, standard library only, and Markdown skills, as today
 
-**Storage**: Local JSON and Markdown files; three optional fields, no new register
+**Storage**: Local JSON and Markdown files; five optional fields, no new register
 
 **Testing**: `unittest`. CI has no Workbench runner, so the tests run locally.
 
@@ -70,13 +70,20 @@ The AI platform, as an example of the format:
 | Data store | Existing system, SharePoint list, Microsoft Dataverse, Azure SQL Database | Own data or only existing data, how it's connected, who maintains it, who may see what, amount |
 | Integration | Ready-made connectors, Azure Service Bus or Event Grid, Azure API Management, own code | Whether the user waits, available interfaces, shared use, who maintains it |
 
-**Decision rule**: take the first candidate that no fact rules out and that
-the documentation confirms. If the first one of the AI platform remains, the
-others aren't looked at, and the decision is only shown when a person or a
-source brought up AI. A prescribed technology is a deciding fact and
-comes first (Q2). If nothing remains, name the facts that exclude each other
-and ask which of them can change. The list states no limits, prices or licence
-terms.
+**Decision rule**, the same for the model, the helper and the unit test:
+
+1. Facts rule out candidates. A prescribed technology rules out all others
+   (Q2), and "fixed rules are enough" (`QB-AI-01` C) rules out every AI
+   candidate. What the documentation contradicts is out, too.
+2. The weighted criteria compare those that remain. "Simple to run" is always
+   one of them, with the highest weight.
+3. The highest total wins. On a tie, the earlier one in the list wins.
+
+A need that makes a more complex technology necessary is written down as a
+fact that rules out the simpler one, not as a preference. If nothing remains,
+the Workbench names the facts that exclude each other and asks which of them
+can change. A decision without AI is only shown when a person or a source
+brought up AI. The list states no limits, prices or licence terms.
 
 ### 2. Questions (FR-001, FR-003, FR-004)
 
@@ -85,8 +92,14 @@ terms.
   answers and asks for the rest, the most separating one first.
 - A source that lists a technology as undecided names a decision for the
   Workbench, not a question. `arch-context` keeps the note as evidence.
-- It asks the person in the conversation first. If they don't know, the helper
-  hands the question over to a customer question for the meeting sheet.
+- It asks the person in the conversation first. If they don't know, the question
+  is handed over to a customer question for the meeting sheet.
+- **Hand-over**: `question follow-up` links an unanswered question to the one
+  that replaces it. `_question_chain` follows the link. All lists of open
+  questions, the counts and the check for blockers already use this function,
+  so the old question disappears from them and the decision waits for the new
+  one. Its status, answers, history and place in the round don't change. The
+  check for equal titles allows the same title for the customer question.
 - Texts that ask for a choice today change at their source:
   `interaction-standard.md` (technical rounds), `arch-clarify`,
   `question-contract.md`, `question.template.md`, `arch-discovery`,
@@ -116,32 +129,44 @@ Unchanged although they name products, because they ask for facts:
 
 - `arch-options` still compares exactly three options with weighted criteria.
   Then it decides with `option select --reason`. The recommendation must name
-  the same option, as the helper checks today. On a tie it adds the criterion
-  "simpler to run".
+  the winner of the decision rule. The three options are the best candidates;
+  if fewer than three remain, ruled-out ones fill up and name the facts that
+  rule them out (`ruledOutBy`). The helper compares totals only among the
+  others.
+- A decision point says that it is about technology (`kind: technology`). The
+  helper sets this itself when an option names a technology of the list or an
+  Azure, Microsoft 365 or Power Platform product. The Workbench can decide only
+  these; every other decision point needs a person at CP3.
 - The selection stores `by: workbench` and the reason, but no card and no CP3
   approval. All checks that need a person's card today accept this form only
   with a matching digest and reason. `workbench` is added to the names that
   never count as a person.
 - With an open fact or a conditional recommendation the decision is
-  provisional. When the fact arrives, the Workbench decides again. `adr
-  accept` refuses a provisional decision.
+  provisional. The checks separate "correctly recorded" from "final": a
+  provisional decision can be saved, and only a final one can be accepted.
+  When a fact arrives or the comparison or recommendation changes, the check
+  asks for a new decision.
 - In a first conversation with few facts, the Workbench writes the provisional
   direction as text into the conversation and the brief. The helper keeps
   refusing decision points there.
 - CP3 stays for decisions that aren't about technology. The helper refuses a
-  new CP3 card when an option names a technology of the list or whether to use
-  AI. For information
-  questions it only warns, because a fact question may name one.
+  new CP3 card for a technology decision. For information questions it only
+  warns, because a fact question may name a technology.
 
 ### 4. Objections and prescribed technologies (FR-007, FR-008; Q2)
 
 - An objection and its outcome are stored together in one call, also when the
   decision stays. If it changes, the Workbench first updates the comparison.
 - A technology that a person names becomes a driver of type `constraint` with
-  their words as evidence, as for any statement in a request. It gets the
-  highest weight as a criterion.
-- After an accepted decision record, a change becomes a proposed replacement
-  as today and needs CP5.
+  their words as evidence, as for any statement in a request. It rules out all
+  other candidates.
+- After an accepted decision record, the comparison stays as it was accepted,
+  as today. The Workbench changes only the recommendation and gives the new
+  reason. That becomes a proposed replacement, which can be provisional and
+  needs CP5. The accepted decision stays in force and is never provisional.
+- In a first conversation there is no decision point yet. The objection is
+  recorded as the person's statement in the evidence, and the brief says what
+  follows from it. A later decision point takes it over with name and time.
 
 ### 5. Existing projects (FR-013)
 
@@ -168,11 +193,12 @@ stages of the other examples, `facts.md` with the answers for the live test and
 | --- | --- | --- |
 | `handbook-helper` | 300 employees with Microsoft 365 Copilot licences ask about rules that are in SharePoint. It only answers. An office manager looks after it | Agent in Microsoft 365 Copilot |
 | `service-desk` | 900 employees without these licences report IT problems in Teams. It opens and updates tickets in fixed steps. Two people who configure tools look after it | Copilot Studio |
-| `bike-library` | 37 volunteer mechanics, 2 coordinators, one clinic a week. When a mechanic cancels, a backup is found by skill and availability. One simple list that a coordinator maintains, no IT team, no paid service without the board. The notes list six technologies as undecided, as in the live test | No AI, Power Automate, SharePoint list |
+| `bike-library` | 37 volunteer mechanics, 2 coordinators, one clinic a week. When a mechanic cancels, a backup is found by skill and availability. One simple list that a coordinator maintains, no IT team, no paid service without the board. The notes list seven open points, among them runtime and data store, as in the live test | No AI, Power Automate, SharePoint list |
 | `claims-check` | Customers and clerks check damage claims in an insurer's portal. Own rules with open steps, a certain model in one region, closed network, own developers | Microsoft Foundry |
 
-A unit test reads the candidate tables, applies the decision rule to the facts
-of each example and expects the technologies. It proves that list, question bank
+A unit test reads the candidate tables, rules out candidates by the facts of
+each example and expects the earliest remaining one, because the examples have
+no other needs than their facts. It proves that list, question bank
 and examples fit together. Whether the model does the same is shown by the live
 test, with two new checks in `run-golden.py evaluate`: the expected technology
 was decided by the Workbench, or named as the provisional direction while the
@@ -211,7 +237,8 @@ Accessible use: Every point starts with a text label. Nothing depends on color, 
 ## Delivery
 
 One pull request in two steps with separate commits: first the list and the
-questions (T001 and T002), then the decision (T003 to T006). A pull request for
+questions (T009, T001 and T002), then the decision (T003, T010 and T004 to
+T006). A pull request for
 the questions alone would leave a state in which CP3 still asks for the
 technology that the questions avoid. If the diff without test data becomes
 larger than about 1,500 lines, I'll propose the split after T002.
@@ -224,12 +251,23 @@ larger than about 1,500 lines, I'll propose the split after T002.
 | Record the decision under the person's name, or as a delegated answer | Not honest: nobody chose it |
 | Use the recommendation as the decision, without a selection | Decision records, diagrams and checks need a selection, so each of them would need its own exception |
 | A register or command for decisions and objections | The decision point already holds the selection and its history |
-| A field that marks a decision point as technology | Someone has to set it. The candidate names already show it |
+| Recognize a technology decision only by product names | Misses technologies that aren't in the list. The names only set the mark |
 | Let the helper choose the candidate | Facts come in free text and documentation changes; choosing needs judgment. The unit test uses the rule only for the examples |
 | Ask first whether AI is wanted | It's the same choice in other words; the need answers it |
+| Let the order of the list decide alone | Amount, cost and load differ by degree and need weights |
+| Let the totals decide alone | A technology that can't meet a fixed requirement could win |
+| Set replaced questions to obsolete | Breaks the backlog page and the stored rounds; following a link changes one function |
 | Remove CP3 | Decisions about rules and risks belong to people (Q1) |
 | Refuse every question that names a product | Questions about licences and prescribed technologies need names |
 | Put product limits in the list | They become outdated; `arch-research` reads them when needed |
+
+## Limits
+
+- If none of the three options of an accepted decision fits any more, the
+  Workbench can only propose one of the other two, as today. New options for an
+  accepted decision are outside this change.
+- The single-skill package already has the maximum of 20 files. Its copy of the
+  shared list becomes a part of the question bank file.
 
 ## Project Structure
 
@@ -242,8 +280,8 @@ cowork/architecture-workbench/
   skills/arch-orchestrator/                  # SKILL.md, checkpoints.md, modes.md
   skills/arch-adr/, arch-meeting/, arch-discovery/, arch-research/, arch-review/
   tools/workbench.py                         # selection, CP3 card, warning, hand-over, pages
-  tools/package-skills.py                    # counts all shared files
-  schemas/option.schema.json, question.schema.json
+  tools/package-skills.py                    # counts all files, checks both layouts
+  schemas/option.schema.json
   tests/test_technology_decisions.py         # new
   tests/golden.py, test_golden_projects.py
   tests/golden-projects/{handbook-helper,service-desk,claims-check,bike-library}/   # new
