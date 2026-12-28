@@ -278,11 +278,13 @@ open:
 | A finished draft to mark ready | Pull request |
 | A review that only a person can start now | Pull request |
 | A merge conflict | Pull request ([conflict scans](#conflict-scans-and-recovery)) |
+| A check that failed in the merge queue | Pull request |
 
 GitHub notifies you only about new comments. So a new question, approval
-request, finished draft or conflict replaces the comment, and everything else
-edits it. More escalated threads don't notify you again while earlier ones
-wait. Once nothing is open on an open pull request, its comment disappears.
+request, finished draft, conflict or failed check in the queue replaces the
+comment, and everything else edits it. More escalated threads don't notify you
+again while earlier ones wait. Once nothing is open on an open pull request,
+its comment disappears.
 
 No notice comes for a question that you answered in a comment after the last
 push, or for a conflict while a Copilot session runs there: the session merges
