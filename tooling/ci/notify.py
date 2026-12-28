@@ -390,14 +390,20 @@ def conflict_body(people: list[str], base: str, head_sha: str) -> str:
 def queue_body(people: list[str], base: str, removed: dict, suites: list[dict], checks_url: str) -> str:
     """A job that collects others fails after the one that caused it."""
     required = [s for s in suites if any(run["isRequired"] for run in s["checkRuns"])]
-    failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run["url"], suite)
-              for suite in required for run in suite["checkRuns"]]
+    timed_out = removed["reason"] == "checks_timed_out"
+    failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run, suite)
+              for suite in required for run in suite["checkRuns"]
+              if not timed_out or run["conclusion"] == "TIMED_OUT"]
     if failed:
-        *_, name, url, suite = min(failed, key=lambda f: f[:3])
-        name, run = one_line(name).replace("`", "'"), suite["workflowRun"]
-        cause = f"[`{name}`]({url}) failed" + (f" ([run]({run['url']}))" if run else "")
-        fix = f"fix the check \"{name}\", which failed in the merge queue: {url}"
-    elif removed["reason"] == "checks_timed_out":
+        *_, name, check, suite = min(failed, key=lambda f: f[:3])
+        name, url, run = one_line(name).replace("`", "'"), check["url"], suite["workflowRun"]
+        status = {"TIMED_OUT": "timed out", "STARTUP_FAILURE": "failed to start"}.get(check["conclusion"], "failed")
+        cause = f"[`{name}`]({url}) {status}" + (f" ([run]({run['url']}))" if run else "")
+        if status == "failed":
+            fix = f'fix the check "{name}", which failed in the merge queue: {url}'
+        else:
+            fix = f'find out why the check "{name}" {status} in the merge queue: {url}'
+    elif timed_out:
         cause = f"a required check didn't finish in time ([checks]({checks_url}))"
         fix = "find out why a required check didn't finish"
     else:

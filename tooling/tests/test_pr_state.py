@@ -855,10 +855,14 @@ class QueueNoticeTest(NoticeTestCase):
                 self.assertIn("A question", left)
 
     def test_a_gate_can_be_the_cause_and_a_check_can_stay_silent(self):
-        body, = self.run_queue(suites=[self.suite(1, ("SDD gates", "FAILURE", 24, True))])
+        failing_suite = self.suite(1, ("SDD gates", "FAILURE", 24, True))
+        body, = self.run_queue(suites=[failing_suite])
         self.assertIn("[`SDD gates`](https://github.com/o/r/runs/124) failed", body)
-        body, = self.run_queue(reason="checks_timed_out", suites=[self.suite(1)])
-        self.assertIn("a required check didn't finish in time ([checks](https://github.com/o/r/commit/abc/checks))", body)
+        for suite in (self.suite(1), failing_suite):
+            with self.subTest(suite=suite):
+                body, = self.run_queue(reason="checks_timed_out", suites=[suite])
+                self.assertIn("a required check didn't finish in time "
+                              "([checks](https://github.com/o/r/commit/abc/checks))", body)
 
     def test_missing_failure_details_do_not_report_a_timeout(self):
         optional_failure = ("Optional scan", "FAILURE", 10, False)
@@ -869,6 +873,19 @@ class QueueNoticeTest(NoticeTestCase):
                               "([checks](https://github.com/o/r/commit/abc/checks))", body)
                 self.assertIn("find out which required check failed", body)
                 self.assertNotIn("Optional scan", body)
+
+    def test_names_a_timeout_instead_of_an_earlier_failure_for_timeout_removals(self):
+        ci = self.suite(2, ("Project checks", "TIMED_OUT", 21, True), ("Lint", "FAILURE", 15, False))
+        body, = self.run_queue(reason="checks_timed_out", suites=[ci])
+        self.assertIn("[`Project checks`](https://github.com/o/r/runs/221) timed out "
+                      "([run](https://github.com/o/r/actions/runs/2))", body)
+        self.assertIn('find out why the check "Project checks" timed out', body)
+
+    def test_names_a_startup_failure(self):
+        ci = self.suite(2, ("Project checks", "STARTUP_FAILURE", 21, True))
+        body, = self.run_queue(suites=[ci])
+        self.assertIn("[`Project checks`](https://github.com/o/r/runs/221) failed to start", body)
+        self.assertIn('find out why the check "Project checks" failed to start', body)
 
     def test_finds_the_cause_past_the_first_page_of_both_suites_and_runs(self):
         suites = [self.suite(1, ("Another required check", "FAILURE", 31, True)),
