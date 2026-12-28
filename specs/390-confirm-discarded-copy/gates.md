@@ -2,15 +2,15 @@
 feature: 390-confirm-discarded-copy
 issue: 390
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 0
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 1
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -60,3 +60,6 @@ as a person's answer or approval.
 - 2026-12-28 — review round 1: 2 applied, 0 rejected, 2 escalated
 - 2026-12-28 — review verification: test_temporary_folders.py on Linux/Python 3.14.4: 16 passed, one Windows-only skip; skill lint, schema self-check and package check passed. The full-suite shell loop was denied. Review fixes add coverage only; approved artifacts and runtime code are unchanged. Stage/preflight scope and the exact discard source remain open.
 - 2026-12-28 — gates reopened for two wording changes from review round 1: AC-002, the decision and the plan's table now name cycle stage and cycle preflight, which use the same check, and the spec names AC-008 of #382 as a further source for cycle discard. The same test covers both commands now. The tool, tasks.md and the scope record are unchanged
+- 2026-12-28 — clarify rescan: no open question; both changes answer the two threads that triage handed back
+- 2026-12-28 — analyze pass 2: no unresolved finding. AC-002 now names every caller of the check, and each one has a test case; the plan's table agrees; T001 to T003 cover it without a new task
+- 2026-12-28 — changed design approved by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/410#discussion_r5076134703 and https://github.com/PerfectThymeTech/agentic-engineering/pull/410#discussion_r5076134862 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
