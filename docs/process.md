@@ -255,9 +255,10 @@ itself, so add a reply.
 
 [Who decided](../REVIEW.md#who-decided) says whose replies count, also when an
 agent posts your decisions for you. The agent first resolves every thread that
-you rejected or that is fixed, then posts all replies in one review. The next
-spec-conformance review checks a fixed finding in the code and can report it
-again.
+you rejected or whose fix you've verified, then posts all replies in one
+review. It leaves threads open when triage still needs to verify the fix. The
+next spec-conformance review checks a fixed finding in the code and can report
+it again.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch and wait until the pull request's
