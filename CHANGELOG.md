@@ -8,6 +8,18 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-28
+
+In this minor release, pull requests say more often why they stand still: when a
+check failed in the merge queue, when a draft has a merge conflict, and when a
+review or triage round failed. A feature can also build on another open pull
+request, and `triage: fixed` says that a finding was right.
+
+You need no new setting, secret, label or permission. After the upgrade, merge
+the default branch into open pull requests. A review or triage run now has a
+limit of 400 AI credits. See the
+[upgrade notes from 2.3.3](docs/versioning.md#233-to-240).
+
 ### Added
 
 - `triage: fixed <commit or reason>` says that a finding was right and is fixed.
@@ -1021,7 +1033,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
 [2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1
