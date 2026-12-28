@@ -11,7 +11,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 2: Fix
 
-- [ ] T002 Fix FR-011 (`specs/233-cowork-research-shared-saves/spec.md#FR-011`) in `tools/workbench.py` as planned in items 1 and 2 and the table (AC-001 to AC-004), then rerun `cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_discard_does_not_report_an_unreadable_copy_as_removed`. Add one sentence to `CHANGELOG.md`. Verify: the named test and all other cases of the file pass with Python 3.13 and 3.14, with the test file unchanged since T001.
+- [X] T002 Fix FR-011 (`specs/233-cowork-research-shared-saves/spec.md#FR-011`) in `tools/workbench.py` as planned in items 1 and 2 and the table (AC-001 to AC-004), then rerun `cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_discard_does_not_report_an_unreadable_copy_as_removed`. Add one sentence to `CHANGELOG.md`. Verify: the named test and all other cases of the file pass with Python 3.13 and 3.14, with the test file unchanged since T001.
 
 ## Phase 3: Finish
 

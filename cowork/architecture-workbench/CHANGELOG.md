@@ -67,6 +67,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the other commands that use one keep their result and name the folder to
   delete. They no longer fail or hide the real error. `cycle discard` still
   fails if the working copy stays.
+- When the working folder can't be read, `cycle discard`, `start`, `import`
+  and `status` stop and say that the working copy may still be there. With
+  Python 3.14 they took it for a missing folder.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
