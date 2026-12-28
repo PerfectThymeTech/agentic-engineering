@@ -48,12 +48,12 @@ exactly three neutral options for positions 2-4.
 ### QB-CST-03 · Which relevant licences do the target users already have?
 
 - **Why it matters:** Existing licences can make a platform nearly free at the margin or add large per-user cost; licensing often decides the build approach.
-- **Ask when:** L0 answered: the topic applies and Microsoft 365 or Copilot services are in scope.
+- **Ask when:** L0 answered: the topic applies and people use the solution.
 - **Options:**
-  - **A. Microsoft 365 plus Microsoft 365 Copilot licences for the target users**: ➕ Copilot extensibility available at low marginal cost · ➖ only licensed users benefit · → build as Copilot agents or extensions; licence coverage drives rollout
-  - **B. Microsoft 365 without Copilot licences**: ➕ broad base of users with identity and collaboration · ➖ agent usage is billed per use or needs new licences · → pay-as-you-go agent billing or a licence purchase in the business case
-  - **C. Mixed, or users without Microsoft licences (external, frontline)**: ➕ reaches every user group · ➖ licence gaps need alternative channels · → custom app or consumption-based services for unlicensed users
-- **Explain (choice 5):** Licences people already have can make some designs much cheaper. For example, if everyone has Microsoft 365 Copilot, an agent inside Copilot may cost little extra; if not, each use may be billed.
+  - **A. Microsoft 365 plus Microsoft 365 Copilot licences for the target users**: ➕ functions that need this licence add little cost · ➖ only people with a licence benefit · → solutions that need this licence stay possible; coverage limits who can use them
+  - **B. Microsoft 365 without Copilot licences**: ➕ broad base of users with sign-in and collaboration · ➖ AI functions are billed per use or need new licences · → cost per use or new licences belong in the business case
+  - **C. Mixed, or users without Microsoft licences (external, frontline)**: ➕ reaches every user group · ➖ gaps between the groups · → the solution must work without these licences, or for some groups only
+- **Explain (choice 5):** Licences that people already have can make some solutions much cheaper. If everybody has a certain licence, its functions cost little extra; if not, each use may be billed. The answer changes the cost comparison, not what you have to buy.
 - **Likely knows:** Finance / procurement, Platform / infrastructure owner
 - **Look for evidence in:** Licence inventory, Microsoft agreements, admin center reports
 - **Typically blocks:** Channel choice; platform choice; business case
@@ -101,15 +101,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-cost` · L3 Design detail
 
-### QB-CST-07 · How should AI consumption cost be controlled?
+### QB-CST-07 · What should happen when the use of AI costs more than planned?
 
-- **Why it matters:** Model calls are often the largest and most variable cost line; the control approach shapes model routing, quotas, and capacity.
+- **Why it matters:** AI is often the largest and least predictable cost. The answer decides how use is limited and how capacity is bought.
 - **Ask when:** L2 answered (QB-CST-05) and a decision point on models or capacity depends on it.
 - **Options:**
-  - **A. Pay-as-you-go with quotas and budget alerts**: ➕ no commitment; cost follows use · ➖ unpredictable at scale; throttling risk · → per-app quotas and budgets; alerts on spend anomalies
-  - **B. Prepaid or provisioned capacity (capacity packs, provisioned throughput)**: ➕ predictable cost and performance · ➖ paid even when idle · → capacity sizing for peak; spill-over strategy
-  - **C. Route to smaller models by default; larger models only when needed**: ➕ lower cost per request · ➖ routing logic and quality evaluation per tier · → model router with evaluation-based thresholds
-- **Explain (choice 5):** Each AI answer costs a little. We can pay per use with limits, buy capacity in advance, or use cheaper models for simple questions and expensive ones only for hard questions.
+  - **A. Limit the use until the next month**: ➕ cost never exceeds the limit · ➖ some people have to wait · → limits per user or team, and warnings before they are reached
+  - **B. The cost must be the same every month**: ➕ fixed budget and stable speed · ➖ paid even when nobody uses it · → capacity is bought in advance and planned for the peak
+  - **C. Keep going, but use cheaper answers for simple questions**: ➕ nobody has to stop · ➖ quality must be checked for each kind of question · → simple and hard questions are treated differently
+- **Explain (choice 5):** Each AI answer costs a little. When many people use it, you can set a limit, pay a fixed amount, or save on the simple questions. The answer decides how the solution controls its cost.
 - **Likely knows:** Finance / procurement, AI / data science lead
 - **Look for evidence in:** Cost reports from pilots, model pricing, capacity plans
 - **Typically blocks:** Model selection; capacity model; gateway design

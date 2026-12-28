@@ -45,15 +45,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Persona documents, user research, HR role catalogs, process maps
 - **Typically blocks:** Channel choice; UX pattern; device support
 
-### QB-USR-03 · Where should users meet the solution?
+### QB-USR-03 · Where do people work when they need the solution?
 
-- **Why it matters:** The channel determines hosting model, identity flow, UI capabilities, and much of the delivery effort.
+- **Why it matters:** People use what is where they already work. The place decides how they sign in, what they see and how much has to be built.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. Inside Microsoft 365 surfaces (Teams, Outlook, Microsoft 365 Copilot Chat)**: ➕ no new app to adopt; single sign-on · ➖ bound by host UI and platform limits · → build as agent or app extension; host platform governance applies
-  - **B. A dedicated web or mobile app**: ➕ full control of the experience · ➖ adoption effort; more to build and operate · → own front end, hosting, CDN, and app identity registration
-  - **C. Embedded in an existing business application, portal, or phone line**: ➕ meets users in their current workflow · ➖ depends on that application's extensibility and owner · → integration with the host app's SDK or telephony; owner coordination
-- **Explain (choice 5):** Users already have places they work in. We can bring the solution into Teams or Outlook, give them a new app, or add it to a tool they already use, like the CRM or the intranet.
+  - **A. In Microsoft 365 (for example Teams, Outlook or SharePoint)**: ➕ nothing new to open; people are already signed in · ➖ limits of these tools apply · → the solution appears in the tools that people have open
+  - **B. In a browser or on a phone, without Microsoft 365**: ➕ free design of the user interface · ➖ people must learn and open something new · → own pages with their own sign-in
+  - **C. In a business application, a portal or on the phone line**: ➕ people stay in their usual workflow · ➖ depends on that system and its owner · → built into that system; its owner must be involved
+- **Explain (choice 5):** For example, office staff have Teams open all day, customers come through a website, and service staff work in one business application. The answer decides where the solution appears.
 - **Likely knows:** Product owner, End-user representative, Service owner
 - **Look for evidence in:** Digital workplace strategy, intranet roadmap, app catalog, user surveys
 - **Typically blocks:** Hosting model; front-end architecture; identity flow

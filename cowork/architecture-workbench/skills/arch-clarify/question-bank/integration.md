@@ -37,7 +37,7 @@ exactly three neutral options for positions 2-4.
 - **Why it matters:** The system type sets the available connectors, protocols, network paths, and authentication options.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. Microsoft cloud services (Microsoft 365, Dynamics 365, Power Platform)**: ➕ native connectors and shared identity · ➖ bound to Microsoft API limits and throttling · → Microsoft Graph or Dataverse APIs; delegated or app permissions in Entra ID
+  - **A. Microsoft cloud services (Microsoft 365, Dynamics 365, Power Platform)**: ➕ native connectors and shared identity · ➖ bound to Microsoft API limits and throttling · → uses the interfaces that these services offer; sign-in with the organization's accounts
   - **B. Other SaaS applications (for example ITSM, CRM, or HR SaaS)**: ➕ modern APIs are usually available · ➖ separate identity and vendor rate limits · → OAuth app registrations or connectors per vendor; vendor quotas in the capacity plan
   - **C. On-premises or legacy systems (mainframe, on-premises ERP, databases, file shares)**: ➕ unlocks core business data · ➖ network access, old protocols, and limited capacity · → hybrid connectivity (gateway, VPN, ExpressRoute) or an API facade
 - **Explain (choice 5):** Which systems are involved: Microsoft products such as Outlook or Dynamics, other cloud products your company subscribes to, or systems running in your own data center?
@@ -45,18 +45,31 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Application inventory, CMDB, integration catalog, architecture diagrams
 - **Typically blocks:** Connector strategy; hybrid connectivity
 
-### QB-INT-03 · How should the solution be coupled in time to the other systems?
+### QB-INT-03 · When must the other system have the information?
 
-- **Why it matters:** Synchronous, event-driven, or batch coupling sets latency, failure propagation, and operational complexity.
+- **Why it matters:** This decides whether the solution waits for the other system, tells it later or collects changes.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. Synchronous request and response while the user waits**: ➕ immediate results; simple mental model · ➖ the slowest or least available system sets our quality · → timeouts, retries, and circuit breakers per call
-  - **B. Asynchronous messages or events**: ➕ decoupled, resilient to outages · ➖ eventual consistency; harder to trace · → message broker or event service; correlation IDs and dead-letter handling
-  - **C. Scheduled batch or file transfer**: ➕ simple and robust for bulk data · ➖ data is only as fresh as the last run · → scheduled jobs, file landing zones, reconciliation reports
-- **Explain (choice 5):** Must the other system answer right now while the user waits, can it be told "please do this" and report back later, or is a nightly exchange enough?
+  - **A. Immediately, while the user waits**: ➕ the result is visible at once · ➖ a slow or stopped system stops the user, too · → direct calls with time limits and clear messages
+  - **B. Soon after; the user doesn't wait**: ➕ works on when the other system is busy or down · ➖ the result comes a little later · → changes are passed on in the background and followed up
+  - **C. At fixed times, for example every night**: ➕ simple for large amounts · ➖ only as current as the last run · → scheduled transfers with a check afterwards
+- **Explain (choice 5):** Must the other system answer while the user waits, can it be told "please do this" and report later, or is an exchange every night enough? The answer decides how the systems are connected.
 - **Likely knows:** Integration owner
 - **Look for evidence in:** Integration standards, existing interface specifications, middleware catalog
 - **Typically blocks:** Integration pattern; latency budget
+
+### QB-INT-11 · How much happens between the start and the result?
+
+- **Why it matters:** A few fixed steps can run in a tool that people configure. Own calculations or constant work need a technical service.
+- **Ask when:** L0 answered: the topic applies, or the solution runs steps on its own.
+- **Options:**
+  - **A. A few fixed steps, such as read, compare, notify and save**: ➕ quick to set up and to change · ➖ reaches its limits with complex rules · → a configured sequence is enough
+  - **B. Many steps with conditions, approvals or waiting times**: ➕ long procedures stay traceable · ➖ needs careful design and tests · → needs a procedure that remembers its state
+  - **C. Own calculations, or work that runs almost all the time**: ➕ no limits for logic and speed · ➖ needs developers and operation · → needs own code on a technical service
+- **Explain (choice 5):** Sending a message when a form arrives is a few steps. An order with several approvals is a long procedure. Calculating routes for a whole fleet is own calculation. The answer decides what runs the solution.
+- **Likely knows:** Product owner, Integration owner
+- **Look for evidence in:** Process descriptions, current manual steps, number of cases
+- **Typically blocks:** Runtime; who maintains it
 
 ## `TOP-integration` · L2 Constraint
 
@@ -101,28 +114,28 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-integration` · L3 Design detail
 
-### QB-INT-07 · How should integration failures be handled?
+### QB-INT-07 · What should happen when another system is not available?
 
-- **Why it matters:** The failure strategy decides consistency guarantees, user experience during outages, and operational effort.
+- **Why it matters:** The answer decides what users see, whether anything can get lost and how much has to be built.
 - **Ask when:** L2 answered and a decision point on write paths or reliability depends on it.
 - **Options:**
-  - **A. Fail fast and tell the user**: ➕ simple and transparent · ➖ user must retry; no automatic recovery · → timeouts and clear error messages; no queueing
-  - **B. Queue and retry with idempotency and dead-letter handling**: ➕ survives temporary outages · ➖ delayed results; duplicate protection required · → durable queue, idempotency keys, dead-letter monitoring
-  - **C. Compensating steps for multi-system changes (saga)**: ➕ keeps systems consistent across partial failures · ➖ complex to design and test · → orchestration with compensation logic and state tracking
+  - **A. Tell the user; they try again later**: ➕ simple and clear · ➖ the user has to remember it · → clear messages; nothing is kept
+  - **B. Keep the request and carry it out later**: ➕ nothing gets lost · ➖ the result comes later; nothing may happen twice · → requests are kept, repeated and watched
+  - **C. Undo the steps that are already done**: ➕ all systems stay consistent · ➖ a lot to design and test · → each step needs a way back, and the state is recorded
 - **Explain (choice 5):** If the ERP is down when a user submits a request, should we tell them to try later, keep the request and send it when the ERP is back, or undo the steps already done in other systems?
 - **Likely knows:** Integration owner, Enterprise architect
 - **Look for evidence in:** Integration standards, incident history, middleware runbooks
 - **Typically blocks:** Integration pattern; reliability design
 
-### QB-INT-08 · Where should integration logic live?
+### QB-INT-08 · Who else will use the same connections to these systems?
 
-- **Why it matters:** Placement decides reuse, governance, skills needed, and how agents discover and call tools.
+- **Why it matters:** Connections that others use need common rules, limits and somebody who looks after them.
 - **Ask when:** L2 answered and a decision point on integration components depends on it.
 - **Options:**
-  - **A. Low-code connectors and flows (for example Power Automate, Logic Apps, Copilot Studio connectors)**: ➕ fast, maintainable by citizen developers · ➖ limits on complex logic and throughput · → connector governance and data loss prevention policies
-  - **B. A central API layer (for example Azure API Management) exposing reusable APIs or tool servers**: ➕ reuse, security policies, and quotas in one place · ➖ platform team dependency · → APIs or MCP servers published once and consumed by agents and apps
-  - **C. Custom code inside the solution (functions or containers)**: ➕ full control and flexibility · ➖ more code to own; less reuse · → solution-specific integration services with their own pipeline and monitoring
-- **Explain (choice 5):** Integrations can be built by configuring ready-made connectors, as shared company APIs that others can reuse, or as custom code just for this solution.
+  - **A. Only this solution**: ➕ least effort · ➖ others can't reuse it · → the connection belongs to this solution
+  - **B. Several solutions in the organization**: ➕ built once and used by all · ➖ somebody must look after it for everybody · → one shared access point with common rules and limits
+  - **C. Partners outside the organization, too**: ➕ partners can connect in the same way · ➖ higher demands on protection and stability · → a shared access point with sign-in for partners, limits and versions
+- **Explain (choice 5):** If three projects need customer data, each can build its own connection, or all use the same one. The answer decides whether a shared access point is worth the effort.
 - **Likely knows:** Integration owner, Enterprise architect, Platform / infrastructure owner
 - **Look for evidence in:** Integration strategy, API management catalog, Power Platform governance
 - **Typically blocks:** Component design; tool exposure for agents
