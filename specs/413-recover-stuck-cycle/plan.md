@@ -31,7 +31,10 @@ Code changes are only in `cowork/architecture-workbench/tools/workbench.py`.
    result of each skill. The message names the skill and the remedy. If the
    latest result is not a failure, each earlier failure of that skill becomes
    one of the existing `warnings`. Warnings block nothing: only problems decide
-   whether the check passes. They also appear in the cycle summary.
+   whether the check passes. They also appear in the cycle summary. "Latest"
+   goes by the number in front of the file name, so 100 comes after 99. One
+   helper returns the results in that order wherever the last one counts. File
+   names stay as they are.
 2. **A failed review can be retried.** Two checks refuse that today:
    - `lint_tree`, when it runs before a review or for `cycle stage`. An
      optional argument, off by default, lets a failed `arch-review` pass there.
@@ -40,6 +43,11 @@ Code changes are only in `cowork/architecture-workbench/tools/workbench.py`.
      for a successful last review. The check before the last review
      (`cycle preflight --before-review`) uses it in the same way. All receipts
      and counts of the earlier rounds are still verified.
+
+   A review can also fail after it wrote its outcome. That outcome has no
+   receipt, so it doesn't use up its round: the next attempt builds on the
+   earlier rounds that the outcome lists, and those are verified like any other.
+   There are still at most three rounds.
 3. **Empty folders.** `lint_tree` no longer requires `01-Evidence/snapshots`,
    `04-Diagrams/src`, `04-Diagrams/rendered` and `09-Meeting-Packs`, the four
    that `init` leaves empty. `meeting_pack` creates its parent folder.
@@ -65,8 +73,6 @@ folders and items keep their format and no recovery command is needed.
 ## What stays as it is
 
 - Commit, final check and import still need a successful last review.
-- Files are numbered per cycle and sorted by name, so "latest" is right for up
-  to 99 results in one cycle.
 - `needs-user-input` doesn't block today and doesn't block after the change.
 - A lost diagram source, meeting file or evidence snapshot is still found by
   its own check. A lost rendered image isn't found today either.
@@ -89,8 +95,9 @@ attempt, that the zip is copied back and uploaded, and that a failed step is
 retried without a restart.
 
 Checks: The named test fails before the fix because the retry of a failed
-review is refused, and passes after it. The other four new tests cover AC-001,
-AC-002, AC-004 and AC-005 and the drafts of AC-003. AC-006 is text and is
+review is refused, and passes after it. The other six new tests cover AC-001
+(also for results 99 and 100), AC-002, AC-004, AC-005, the drafts of AC-003 and
+a review that failed after it wrote its outcome. AC-006 is text and is
 checked by reading. Then the full Workbench suite, `lint-artifacts.py --skills`,
 `validate-schemas.py --self-check` and
 `package-skills.py --layout both --check-only` run locally, because CI has no

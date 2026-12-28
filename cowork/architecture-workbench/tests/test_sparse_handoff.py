@@ -389,6 +389,30 @@ class SparseHandoff(ProjectCase):
             deliver_review(self.work)
         self.assertEqual(self.save()["reviewIterations"], 3)
 
+    def test_results_count_in_the_order_of_their_numbers(self):
+        self.assess()
+        self.pack()
+        folder = self.work.path("11-Cycle-History/C001/envelopes")
+        for older, latest in (("failed", "ok"), ("ok", "failed")):
+            with self.subTest(latest=latest):
+                shutil.rmtree(folder, ignore_errors=True)
+                filler = self.work.path(self.record_result("arch-visualize", "ok"))
+                for number in range(2, 99):
+                    shutil.copyfile(filler, folder / f"{number:02d}-arch-visualize.json")
+                self.assertIn("/99-", self.record_result("arch-context", older))
+                last = self.record_result("arch-context", latest)
+                self.assertIn("/100-", last)
+                found = " ".join(self.problems())
+                self.assertEqual(found.count(f"{last}: the latest result of arch-context is failed"),
+                                 int(latest == "failed"), found)
+                self.assertEqual("the latest result" in found, latest == "failed", found)
+        (folder / "99-arch-context.json").unlink()
+        (folder / "100-arch-context.json").unlink()
+        for number in (1, 2):
+            self.assertEqual(deliver_review(self.work)["iteration"], number)
+        self.assertTrue((folder / "100-arch-review.json").is_file())
+        self.assertEqual(self.save()["reviewIterations"], 2)
+
     def test_a_draft_with_a_failed_review_is_ready_for_the_retry(self):
         self.assess()
         self.pack()
