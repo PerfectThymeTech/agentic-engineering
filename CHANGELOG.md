@@ -17,8 +17,17 @@ and how to upgrade a repository created from the template.
   over both new sections and drop "Constitution violations are always blocking"
   (#421).
 
+- `.github/copilot-instructions.md` has a section for your project's own working
+  rules, which upgrades keep. Write there once what you repeat in approvals, so
+  that `@copilot approve` is enough. If you adapted the file, add the section
+  above the block of the agents' rules (#423).
+
 ### Changed
 
+- After each task, the implementing agent runs the project's quick check and the
+  tests that the task names, and leaves the full suite to CI. It also merges the
+  default branch before the first task, and never a commit of the merge queue
+  (#423).
 - Reviewers list every place of the same mistake in one finding, and whoever fixes
   it fixes all places together (#422).
 - Review triage reads the constitution and `REVIEW.md` from the base branch, as the

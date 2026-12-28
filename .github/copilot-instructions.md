@@ -88,6 +88,18 @@ non-negotiable.
 - Helper scripts use Bash and Python 3 (standard library only). Run them from
   the repository root.
 
+## This project's working rules
+
+This section belongs to the project: template upgrades keep it. Add the rules
+that you would otherwise repeat in every approval. The SDD agents follow them.
+They can't weaken a rule of the constitution or skip a gate.
+
+Also name your commands here: the quick check after each task, and the full suite
+that converge runs when CI isn't finished. The second one must run every test,
+because converge accepts no partial run.
+
+<!-- Example, not a rule yet: "Quick check: `make check`. Full suite: `make test`." -->
+
 <!-- sdd-agents:start -->
 <!-- Template upgrades replace this block, through sdd-agents:end, as a unit (docs/versioning.md). Keep your own instructions outside it. -->
 ## SDD agents' rules
@@ -250,6 +262,13 @@ a repair.
   session on GitHub Actions ends at its time limit (59 minutes, setup
   included), and work you haven't pushed is lost. Refresh the pull request
   status block with `/speckit-agentic-pr` after each phase.
+- Test what you changed. After each task, run the project's quick check (named in
+  *This project's working rules*, otherwise its linter) and the tests that the
+  task names. Leave the full suite to CI, unless CI has none. Only converge needs
+  its result: a finished green run for the pushed head counts, otherwise run the
+  suite there yourself.
+- Choose the simplest test that proves the behavior. Put cases with the same
+  setup into one table.
 - Respect the session budget: run `gates.py budget --feature-dir <dir>`
   before each task and before each clarify, analyze, or converge round. When
   it exits non-zero, pause cleanly: merge the default branch,
@@ -259,14 +278,15 @@ a repair.
   call and adds a ⏱️ stop notice to the tool's result under the reserve:
   pause the same way as soon as you see it. Otherwise go on with the next
   phase, and with converge when every task is done.
-- Keep the branch mergeable. When you resume a branch, and before you end a
-  session that pushed, merge the default branch: `git fetch origin main` and
-  `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
+- Keep the branch mergeable. When you resume a branch, before the first task,
+  and before the last push of a session, merge the default branch:
+  `git fetch origin main` and `git merge --no-edit origin/main`. Never merge a
+  commit from a `gh-readonly-queue/*` branch. A cloud agent's clone is shallow, so
   run `git fetch --unshallow origin` first when
   `git rev-parse --is-shallow-repository` prints `true`; never merge with
   `--allow-unrelated-histories`. Never rebase or force-push. Resolve
-  conflicts, then re-run the tests. GitHub runs no pull request checks while
-  a pull request conflicts with its base.
+  conflicts, then rerun the tests that they affect. GitHub runs no pull request
+  checks while a pull request conflicts with its base.
 - Never end a session with uncommitted changes or a stale pull request
   status block: commit and push the ledger too, and refresh the status block
   with `/speckit-agentic-pr`.

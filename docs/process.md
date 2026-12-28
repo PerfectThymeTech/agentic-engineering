@@ -137,7 +137,10 @@ stage 4. CRITICAL and HIGH findings must be fixed. The check repeats until
 nothing is open.
 
 Then the agent asks for your approval. Read the plan and the agent's own
-decisions, and comment `@copilot approve`, or describe what to change. On
+decisions, and comment `@copilot approve`, or describe what to change. You don't
+need to repeat how the agent works: put your project's own rules once under
+*This project's working rules* in
+[`copilot-instructions.md`](../.github/copilot-instructions.md). On
 GitHub.com, first pick **Claude Opus 5.6** and **High** in the comment box's
 model picker. No code is written before you approve.
 
