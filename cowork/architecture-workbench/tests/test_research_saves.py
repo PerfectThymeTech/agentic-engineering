@@ -710,8 +710,8 @@ class TechnicalRounds(ProjectCase):
     def ask(self, qid):
         return self.command("card", "--id", qid, "--mark-asked", "--format", "native")
 
-    def answer(self, qid, pos="2"):
-        self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human")
+    def answer(self, qid, pos="2", *args):
+        return self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human", *args)
 
     def test_two_rounds_with_pending_card_and_decision_restored(self):
         ids = self.questions(11)
@@ -721,8 +721,9 @@ class TechnicalRounds(ProjectCase):
             self.assertEqual(self.command("next")["ask"][0]["id"], qid)
             card = self.ask(qid)
             if qid == ids[4]:
-                self.answer(qid, "5")
-                self.assertEqual(self.resume()["nativeCard"], card)
+                explained = self.answer(qid, "5", "--text", "An example.")["card"]
+                self.assertEqual({**explained, "question": card["question"]}, card)
+                self.assertEqual(self.resume()["nativeCard"], explained)
                 self.assertEqual(self.command("next")["ask"][0]["id"], qid)
                 self.command("continue", "--by", self.lead, ok=False)
             self.answer(qid)
@@ -772,6 +773,18 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual((result["ask"], result["roundState"]), ([], "complete"))
         self.command("continue", "--by", self.lead, ok=False)
         self.assertEqual(self.command("stop", "--reason", "no-blocking-questions")["asked"], 10)
+
+    def test_continue_offers_the_size_of_the_round(self):
+        ids = self.questions(8)
+        self.command("start", "--round-size", "7")
+        for qid in ids[:7]:
+            self.ask(qid)
+            self.answer(qid)
+        summary = self.command("summary")
+        self.assertEqual(summary["decision"]["descriptions"]["Continue"], "Up to 7 more questions for you.")
+        saved = "Your answers are saved in the work folder, but not yet in the project record."
+        self.assertTrue(summary["decision"]["question"].endswith(f"Saved: {saved}"), summary)
+        self.assertEqual(summary["saveStatus"], f"pending: {saved}")
 
     def test_skip_early_stop_volunteered_fact_and_checkpoint_are_distinct(self):
         qid, volunteered, remaining = self.questions(3)
@@ -835,8 +848,9 @@ class TechnicalRounds(ProjectCase):
         self.assertEqual(resumed["nativeCard"]["options"], original["options"])
         self.assertIn(known, resumed["nativeCard"]["message"])
         self.assertEqual(resumed["nativeCard"]["message"].count(fact), 1)
-        self.answer(qid, "5")
-        self.assertEqual(self.resume()["nativeCard"], result["card"])
+        explained = self.answer(qid, "5", "--text", "An example.")["card"]
+        self.assertEqual({**explained, "question": result["card"]["question"]}, result["card"])
+        self.assertEqual(self.resume()["nativeCard"], explained)
         self.answer(qid)
         current = self.reload()
         self.assertEqual(wb.question_budget(current)["roundAsked"], 1)

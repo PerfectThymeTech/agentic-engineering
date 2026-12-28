@@ -174,9 +174,8 @@ again in each session.
 
 **Still unverified:** exclusive ownership through the connector, recovery of
 an interrupted connector save, independent confirmation of one, and one save
-of several files. Whether a session shows the full card message, only Yes and
-No on a two-option card, and the source text right before a card also needs a
-live check. `mediated check` therefore stays `unsupported`, and the synced
+of several files. Only Yes and No on a two-option card also needs a live
+check. `mediated check` therefore stays `unsupported`, and the synced
 desktop handoff stays the recommended route.
 
 **Tenant check:** ask Cowork to create `test.md` and `test.json` in a scratch
@@ -208,6 +207,12 @@ the task folder and the connector separately.
   maximum. Asking for free text off still showed the field. No option was
   preselected. The full question in `question` became the dialog's visible
   title.
+- **Observed in a live test** (2026-12-27, Workbench 2.0.0 candidate,
+  synthetic data): the dialog showed `question` and the options, but not
+  `message`. Text that the agent was told to post before the dialog was
+  sometimes missing. Cowork's own prompts for a folder or an upload didn't
+  show the full path or the file names. A maximum length of `question` isn't
+  documented; check a card with an explanation and several sources live.
 - The 1.3.1 candidate needs its own runtime verification. For that
   evaluation select standard Claude Opus 5.5 and verify the displayed
   model per task before submitting and on each resume. Stop if uncertain,
@@ -216,7 +221,8 @@ the task folder and the connector separately.
 **What the workbench does:** every question and approval is one native
 single-select request (`skills/_shared/interaction-standard.md`, packaged
 into every skill; `workbench.py question card --format native` builds it):
-the full question as `question`, five options in contract order, and free
+the full question with its explanation, reason, known facts and public
+sources as `question`, five options in contract order, and free
 text as choice 6, with no duplicate "Other". Skip is recorded with
 `question answer --skip` (choice 1 for a question; nothing approved for a
 gate). Silence leaves the card pending. **Fallback, explicit:** if the
@@ -225,7 +231,8 @@ text` with all six numbered choices. Do not count this as native UI proof.
 
 **Tenant check:** run `contract-tests/six-choice-order.test.md` and
 `default-unknown.test.md` with the verified 1.3.1 skills: one dialog per question,
-five options plus the free-text field, the same dialog after "Explain", Skip
+five options plus the free-text field, the same dialog with the explanation
+after "Explain", Skip
 recorded as choice 1 (questions) or pending (gates).
 
 ## A6: Workspaces — verify in tenant

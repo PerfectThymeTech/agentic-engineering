@@ -10,7 +10,7 @@ contract tests CT-01 to CT-07 check it.
 | 2 | Option A | | Records the answer and its consequence |
 | 3 | Option B | | Records the answer and its consequence |
 | 4 | Option C | | Records the answer and its consequence |
-| 5 | Explain this question in more detail before I answer | | Plain-language explanation, an example, the consequence of each option, who likely knows, where it might be documented; then the **same question with the same six choices** |
+| 5 | Explain this question in more detail before I answer | | Plain-language explanation, an example, the consequence of each option, who likely knows, where it might be documented; then the **same question with the explanation in it and the same six choices** |
 | **6** | **Other – free-text answer** (always last) | | Captured verbatim, classified, confidence set; follow-up for evidence if it matters |
 
 ## Rules
@@ -71,7 +71,7 @@ contract tests CT-01 to CT-07 check it.
 | Skip, empty submission, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated|scripted>` |
-| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again (§8.11: asked → explained → asked) | `question answer --id Q --choice 5` |
+| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation (§8.11: asked → explained → asked). Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |
 | 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class> --response-source <human|delegated|scripted>` |
 | Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request --response-source <human|delegated|scripted>` |
 
@@ -172,7 +172,7 @@ table for confirmation of a correction after re-review.
 | CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
 | CT-02 | Returned Skip → `unknown-verify` | `question answer --skip` on the pending ID, then read back `answerEvents` |
 | CT-03 | Exactly three options | schema; `question add` |
-| CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5` returns the same card |
+| CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5 --text "<explanation>"` returns the same card with the explanation |
 | CT-05 | Free text is always position 6 | schema |
 | CT-06 | No assumption from choice 1 | `question answer`; `add --prefix ASM` refuses; `lint` |
 | CT-07 | No question deeper than allowed: level + 1, L3 blocks a DP, L4 from M3 | `question next` filter; `question card` refuses; review QQ-03 |
