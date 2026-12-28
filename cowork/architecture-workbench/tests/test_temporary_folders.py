@@ -236,6 +236,24 @@ class TemporaryFolders(ProjectCase):
         self.assertIn("it may still be there", err)
         self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
+    def test_discard_stops_when_the_removability_check_fails(self):
+        before = tree(self.root), tree(self.work.root)
+        require_removable = wb._require_removable
+
+        def deny_during_removability_check(record, work):
+            with unreadable(work.root, refusals=1):
+                require_removable(record, work)
+
+        with patch.object(wb, "_require_removable", deny_during_removability_check):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+        error = json.loads(err)["error"]
+        self.assertIn(self.work.root.as_posix(), error)
+        self.assertIn("Permission denied", error)
+        self.assertIn("it may still be there", error)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
     def test_discard_stops_when_the_final_folder_check_fails(self):
         before = tree(self.root), tree(self.work.root)
         require_removable = wb._require_removable
