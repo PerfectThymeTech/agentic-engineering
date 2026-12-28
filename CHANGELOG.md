@@ -8,6 +8,28 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The converge pass and `REVIEW.md` now also ask what happens when something
+  changes while the code waits, and which test fails if an acceptance scenario
+  breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
+- New tests that depend on time, focus, a connection or load run at least 10
+  times before the commit. The process guide says
+  [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
+  (#403).
+
+## [2.4.0] - 2026-12-28
+
+In this minor release, pull requests say more often why they stand still: when a
+check failed in the merge queue, when a draft has a merge conflict, and when a
+review or triage round failed. A feature can also build on another open pull
+request, and `triage: fixed` says that a finding was right.
+
+You need no new setting, secret, label or permission. After the upgrade, merge
+the default branch into open pull requests. A review or triage run now has a
+limit of 400 AI credits. See the
+[upgrade notes from 2.3.3](docs/versioning.md#233-to-240).
+
 ### Added
 
 - `triage: fixed <commit or reason>` says that a finding was right and is fixed.
@@ -19,13 +41,6 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
-- The converge pass and `REVIEW.md` now also ask what happens when something
-  changes while the code waits, and which test fails if an acceptance scenario
-  breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
-- New tests that depend on time, focus, a connection or load run at least 10
-  times before the commit. The process guide says
-  [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
-  (#403).
 - The spec-conformance review and review triage no longer open an issue when they
   fail. The pull request says so instead, also when the agent failed or never
   started, or when the review reached its daily AI limit (#405).
@@ -50,6 +65,9 @@ and how to upgrade a repository created from the template.
 - A draft with a merge conflict no longer stands still. When no Copilot session
   runs there, automatic continuation starts the next one, or you get the usual
   conflict notice (#398).
+- When a check fails in the merge queue and GitHub removes the pull request, a 🔔
+  names the check that failed first and what to do. It goes away once you queue
+  the pull request again or push to it (#400).
 
 ## [2.3.3] - 2026-12-28
 
@@ -1025,7 +1043,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...HEAD
+[2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
 [2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1

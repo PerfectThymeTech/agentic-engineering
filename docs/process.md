@@ -287,7 +287,8 @@ request to the queue.
 
 - The **merge queue** runs the required checks again on the latest default
   branch plus everything ahead in the queue, then squash-merges. A pull request
-  that fails there leaves the queue and stays open.
+  that fails there leaves the queue and stays open. A 🔔 names the failed check
+  and what to do.
 - You can select **Merge when ready** before the checks finish. GitHub then
   queues the pull request once they pass. **Disable auto-merge** or **Remove
   from queue** takes it back.

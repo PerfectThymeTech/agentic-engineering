@@ -2,7 +2,8 @@
 """Tell people when SDD work starts waiting on them (sdd-gates.yml and the intake workflows).
 
 A pull request has one notice comment with a section for each open item:
-questions, an approval, escalated threads, a merge conflict, or a finished draft.
+questions, an approval, escalated threads, a merge conflict, a failed check in the
+merge queue, or a finished draft.
 A hint about outdated review automation joins them, but never comes alone.
 GitHub notifies people only about new comments, so something new replaces the
 comment, and every other change edits it. When nothing is open, the comment is
@@ -26,6 +27,12 @@ Commands:
       `sdd:review` and `gates.py check --require merge` passes for
       LEDGER_DIR): ask the requester and the maintainers to select **Ready for
       review**, if the evaluated head is still live. PHASE and LEDGER_DIR come from the environment.
+  queue --number N
+      When the merge queue removed the pull request because of a check: mention
+      the requester and the maintainers once per removal, and name the job that
+      failed first. The section goes away once the pull request has a new commit,
+      is queued again or is no longer open. Reads the live state on every SDD
+      gates run, also in the queue, because GitHub can send the event late.
   conflict [--number N | --branch=REF]
       For open pull requests from this repository, also drafts, that
       conflict with their base branch (the one numbered N, those from or
@@ -118,7 +125,7 @@ NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
 # A section of the notice comment: its text up to its marker.
-SECTION_RE = re.compile(r"(.*?<!-- sdd-notify:(waiting|done|conflict|harness)\b[^>]*-->)\s*", re.S)
+SECTION_RE = re.compile(r"(.*?<!-- sdd-notify:(waiting|done|conflict|queue|harness)\b[^>]*-->)\s*", re.S)
 SAFE_VALUE_RE = re.compile(r"[^A-Za-z0-9:._|,=+-]")
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s+#(\d+)\b", re.I)
 
@@ -385,6 +392,30 @@ def conflict_body(people: list[str], base: str, head_sha: str) -> str:
         "", marker("conflict", head=head_sha)])
 
 
+def queue_body(people: list[str], base: str, removed: dict) -> str:
+    """`removed` is the removal event of QUEUE_QUERY. Name a job only from the run of a required check. A job that
+    collects others fails after the one that caused it."""
+    commit, timed_out = removed["beforeCommit"], removed["reason"] == "checks_timed_out"
+    failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run["url"], run["conclusion"], suite)
+              for suite in commit["checkSuites"]["nodes"] if any(r["isRequired"] for r in suite["checkRuns"]["nodes"])
+              for run in suite["checkRuns"]["nodes"] if not timed_out or run["conclusion"] == "TIMED_OUT"]
+    if failed:
+        *_, name, url, conclusion, suite = min(failed, key=lambda f: f[:3])
+        name, run = one_line(name).replace("`", "'"), suite["workflowRun"]
+        problem = {"TIMED_OUT": "timed out", "STARTUP_FAILURE": "failed to start"}.get(conclusion, "failed")
+        cause = f"[`{name}`]({url}) {problem}" + (f" ([run]({run['url']}))" if run else "")
+        fix = f'the check "{name}", which {problem} in the merge queue: {url}'
+    else:
+        problem, url = "didn't finish in time" if timed_out else "failed", f"{commit['url']}/checks"
+        cause = f"a required check {problem} ([checks]({url}))"
+        fix = f"the required check that {problem} in the merge queue: {url}"
+    return "\n".join([
+        f"🔔 {mention_line(people)}: the merge queue removed this pull request, because {cause}.",
+        "If that has nothing to do with this change, select **Merge when ready** again. Otherwise ask Copilot with "
+        f"one comment: `@copilot merge {base} into this branch and fix {fix}`.",
+        "", marker("queue", removed=removed["createdAt"])])
+
+
 def closing_issue(body: str) -> str:
     """The first issue the PR body closes (`Closes #N` or `Closes: #N`), or ''."""
     match = CLOSES_RE.search(body or "")
@@ -594,6 +625,46 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
         pr = gh_json(f"repos/{repo}/pulls/{args.number}")  # A conflict can have appeared during these reads.
     publish(repo, args.number, {"waiting": body, **updated, **conflict_resolved(pr)}, new)
     print(f"Notified {', '.join(people)}." if new else "Updated the notice.")
+    return 0
+
+
+# The last of these events tells whether a removal still stands. One page of checks is enough: only failed ones count.
+QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    state
+    timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, PULL_REQUEST_COMMIT,
+                                       HEAD_REF_FORCE_PUSHED_EVENT]) {
+      nodes { ... on RemovedFromMergeQueueEvent {
+        createdAt reason
+        beforeCommit { url checkSuites(first: 50) { nodes {
+          workflowRun { url }
+          checkRuns(first: 50, filterBy: {checkType: LATEST, conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, CANCELLED]}) {
+            nodes { name conclusion completedAt url isRequired(pullRequestNumber: $number) }
+          }
+        } } }
+      } }
+    }
+  } }
+}"""
+
+
+def cmd_queue(repo: str, args: argparse.Namespace) -> int:
+    owner, name = repo.split("/", 1)
+    pr = json.loads(gh("api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={args.number}",
+                       "-f", f"query={QUEUE_QUERY}"))["data"]["repository"]["pullRequest"]
+    removed = (pr["timelineItems"]["nodes"] or [{}])[-1]
+    if pr["state"] != "OPEN" or removed.get("reason") not in ("failed_checks", "checks_timed_out"):
+        publish(repo, args.number, {"queue": None})
+        print("No failed check in the merge queue waits on a person.")
+        return 0
+    comments = gh_list(f"repos/{repo}/issues/{args.number}/comments?per_page=100")
+    if marker("queue", removed=removed["createdAt"]) in read_notice(comments)[1].get("queue", ""):
+        print("The notice already says so.")
+        return 0
+    live = gh_json(f"repos/{repo}/pulls/{args.number}")
+    if people := recipients(repo, live):
+        publish(repo, args.number, {"queue": queue_body(people, live["base"]["ref"], removed)}, new=True)
+        print(f"Told {', '.join(people)} that the merge queue removed the pull request.")
     return 0
 
 
@@ -1275,6 +1346,8 @@ def main(argv: list[str] | None = None) -> int:
     ready.add_argument("--number", required=True)
     ready.add_argument("--requester", default="")
     ready.add_argument("--issue", default="")
+    queue = sub.add_parser("queue", help="say which check made the merge queue remove the pull request")
+    queue.add_argument("--number", required=True)
     conflict = sub.add_parser("conflict")
     scope = conflict.add_mutually_exclusive_group()
     scope.add_argument("--number", help="check only this pull request")
@@ -1299,7 +1372,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "conflict":
         return cmd_conflict(os.environ.get("GITHUB_REPOSITORY", ""), args)
     repo = os.environ["GITHUB_REPOSITORY"]
-    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "harness": cmd_harness,
+    commands = {"waiting": cmd_waiting, "ready": cmd_ready, "queue": cmd_queue, "harness": cmd_harness,
                 "held": cmd_held, "diverted": cmd_diverted, "denied": cmd_denied,
                 "continue-stopped": cmd_continue_stopped}
     return commands[args.command](repo, args)
