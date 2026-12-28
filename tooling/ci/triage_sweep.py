@@ -305,7 +305,9 @@ def _kind(comment: dict) -> str:
     return word if word in ("apply", "reject", "fixed", "explain") else "instructions"
 
 
-# --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md, changed by #335, #385 and #401) ---
+# --- The direct decision rule ---
+# The original #283 contract is in specs/283-direct-review-decisions/contracts/decision-rule.md.
+# Later changes: #335, #385, and #401 (`triage: fixed`; see "Answer an escalation" in docs/process.md).
 
 PR_URL = re.compile(r"https://[^#\s]+/pull/[1-9][0-9]*")
 
