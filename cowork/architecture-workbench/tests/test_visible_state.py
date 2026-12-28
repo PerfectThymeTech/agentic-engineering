@@ -171,13 +171,15 @@ class VisibleState(ProjectCase):
         pages = {"brief": work.path(wb.BRIEF), "summary": summary,
                  **{name: self.pages / f"{name}.md" for name in ("agenda", "question-sheet", "slide-outline")}}
         status, request = "**Maturity:** M1 (computed; not committed)", "CP8: confirm this summary after the import."
-        lines = [(name, line) for name in pages for line in (status, request) if (name, line) != ("summary", status)]
-        for name, line in [*lines, ("agenda", "| CP8 | pending |"), ("brief", "**Status:** pending: not committed")]:
+        lines = [(name, line) for name in pages for line in (status, request)]
+        for name, line in [*lines, ("agenda", "| CP8 | pending |"), ("brief", "**Status:** pending: not committed"),
+                           ("summary", "Notes: pending: not committed")]:
             with self.subTest(page=name, line=line):
                 original = pages[name].read_bytes()
                 pages[name].write_bytes(original + f"\n{line}\n".encode())
                 problems = wb.check_handoff(work)["problems"]
                 pages[name].write_bytes(original)
+                self.assertEqual(len(problems), 1, problems)
                 problem, = problems
                 self.assertTrue(problem.startswith(pages[name].relative_to(work.root).as_posix()), problem)
                 self.assertIn(line, problem)
@@ -209,16 +211,21 @@ class VisibleState(ProjectCase):
 
     def test_a_commit_confirms_cp8_only_in_the_summary(self):
         work = self.drafted()
+        path = work.path("11-Cycle-History/C001/cycle-summary.md")
+        note = "Supplier example: pending: not committed to a delivery date."
+        wb.write_text(path, path.read_text("utf-8") +
+                      f"\n**Status:** drafted, pending: not committed (draft folder: ./drafts/C001)\n\n{note}\n")
         wb.summarize_cycle(self.record, work)
         paths = [wb.BRIEF, *(page.relative_to(work.root).as_posix() for page in self.pages.glob("*.md"))]
         shown = {rel: work.path(rel).read_bytes() for rel in paths}
-        wb.commit_cycle(self.record, work, PERSON)
+        self.assertTrue(wb.commit_cycle(self.record, work, PERSON)["localVerified"])
         record = wb.Project(self.record.root)
         self.assertEqual({rel: record.path(rel).read_bytes() for rel in paths}, shown)
         summary = record.path("11-Cycle-History/C001/cycle-summary.md").read_text("utf-8")
         date = record.require_manifest()["lastPublication"]["cp8"]["at"][:10]
-        self.assertIn("committed", summary)
-        self.assertNotIn("not committed", summary)
+        self.assertIn("# C001 - committed\n", summary)
+        self.assertIn("**Status:** committed (draft folder: ./drafts/C001)\n", summary)
+        self.assertIn(note, summary)
         self.assertEqual(re.findall(r"(?m)^CP8.*$", summary), [f"CP8: commit summary confirmed by {PERSON} on {date}"])
         self.assertTrue(wb.lint_tree(record)["ok"], wb.lint_tree(record)["problems"])
 

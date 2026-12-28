@@ -4712,18 +4712,26 @@ def _link_problems(project: Project, rel: str, text: str) -> list[str]:
 
 SAVE_STATE = re.compile(r"(?:\bpending:\s*|\b(?:computed|draft(?:ed)?|c\d{3,}(?: is)?)\W{1,5}|^\W*status\W{1,5})"
                         r"not (?:yet )?committed\b(?! to (?!the (?:project )?record\b))", re.I)
+SUMMARY_PENDING_STATUS = re.compile(
+    r"^((?:\*\*Status:\*\*|Status:)[ \t]*)(?:drafted,[ \t]*)?pending:[ \t]*not committed"
+    r"([ \t]*(?:\(draft folder: [^\r\n]+\)[ \t]*)?)$", re.I | re.M)
 CP8_REQUEST = re.compile(r"\bcp8\b[\s:|()\u2013\u2014-]{1,5}(?:(?:is|still) )*"
                          r"(?:confirm|pending|awaiting|needed|required|not confirmed)\b|"
                          r"\b(?:confirm|pending|awaiting|needs?|requires?)(?: the| final| your)* cp8\b|"
                          r"\bconfirm\b[^.|]{0,40}\(cp8\b", re.I)
 
 
-def _save_state_problems(rel: str, text: str) -> list[str]:
+def _save_state_problems(rel: str, text: str, *, summary: bool) -> list[str]:
     """A commit changes only the status of the summary, so any other line about it would be wrong afterwards."""
     problems = []
+    status_seen = False
     for line in text.splitlines():
         plain = line.replace("*", "").replace("`", "")
-        stated = not rel.endswith("/cycle-summary.md") and SAVE_STATE.search(plain)
+        if summary and not status_seen and (status := SUMMARY_PENDING_STATUS.fullmatch(line)):
+            status_seen = True
+            stated = SAVE_STATE.search(status[2].replace("*", "").replace("`", ""))
+        else:
+            stated = SAVE_STATE.search(plain)
         if stated or CP8_REQUEST.search(plain):
             problems.append(f"{rel}: remove the {'save status' if stated else 'CP8 request'}, because a commit doesn't "
                             f"update it here; say it in the chat: {line.strip()[:160]}")
@@ -4805,7 +4813,7 @@ def check_handoff(project: Project) -> dict:
             problems.append(str(exc))
         authored = _authored_text(text)
         if rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/") and Path(rel).name in HANDOFF_MEETING_PAGES):
-            problems.extend(_save_state_problems(rel, authored))
+            problems.extend(_save_state_problems(rel, authored, summary=rel == summary))
         problems.extend(_authored_problems(project, rel, authored))
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
@@ -7599,7 +7607,12 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
         work.save_cycle_record(entry)
         summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
         text = summary.read_text(encoding="utf-8") if summary.exists() else _generated_summary(work, entry)
-        text = re.sub(r"(?:drafted,\s*)?pending:\s*not committed", "committed", text, flags=re.I)
+        heading = f"# {cycle} - committed\n"
+        text = text.replace(f"{HANDOFF_START}\n# {cycle} - pending: not committed\n",
+                            f"{HANDOFF_START}\n{heading}", 1)
+        state, marker_end, authored = text.partition(HANDOFF_END)
+        if marker_end:
+            text = state + marker_end + SUMMARY_PENDING_STATUS.sub(r"\g<1>committed\g<2>", authored, count=1)
         if review["carriedConsequences"]:
             details = "\n".join(f"- {f['id']} ({f['severity']}): {f['consequence']}"
                                 for f in review["carriedConsequences"])
@@ -7610,7 +7623,6 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
                 text += f"- {d['id']}: {d['disposition']} by {d['by']}. {d['note'] or ''} {d['consequence']}\n"
         if "committed" not in text.lower():
             text += f"\n**Record status:** {cycle} committed.\n"
-        heading = f"# {cycle} - committed\n"
         confirmed = f"CP8: commit summary confirmed by {_plain(confirmed_by)} on {stamp[:10]}\n"
         text = text.replace(heading, heading + confirmed, 1) if heading in text else f"{text}\n{confirmed}"
         for resolved in auto_resolutions(work, cycle):
