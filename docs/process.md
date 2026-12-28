@@ -248,7 +248,7 @@ itself, so add a reply.
 | Reply | Meaning |
 | --- | --- |
 | `triage: apply` | Make the recommended change, or check the fix that you pushed |
-| `triage: fixed <commit or reason>` | The finding was right and is fixed. Resolve the thread before you reply, and it's done without a triage round. In an open thread, triage checks the fix first, as for `apply` |
+| `triage: fixed <commit or reason>` | The finding was right and is fixed. Leave the thread open if you want triage to verify the fix, as for `apply`. If the thread is already resolved, the reply is handled without a triage round |
 | `triage: reject <reason>` | The finding is wrong or not wanted: don't change anything. This is final. Resolve the thread before you reply, and it's done without a triage round. A fix that triage already pushed stays until you revert it or ask for that with `triage: <instructions>` |
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
@@ -261,9 +261,10 @@ again.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch and wait until the pull request's
-checks have passed. Then resolve the thread and reply `triage: fixed <commit>`,
-or reply `triage: apply`, and triage checks the fix and closes it. To start
-another round yourself, add `sdd:re-triage`.
+checks have passed. To have triage verify the fix and close the thread, leave it
+open and reply `triage: fixed <commit>` or `triage: apply`. If you've verified
+the fix yourself, you can resolve the thread and reply `triage: fixed <commit>`
+without starting a round. To start another round yourself, add `sdd:re-triage`.
 
 You can also fix findings yourself, or ask with `@copilot`.
 
