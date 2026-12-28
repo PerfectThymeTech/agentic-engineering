@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The converge pass and `REVIEW.md` now also ask what happens when something
+  changes while the code waits, and which test fails if an acceptance scenario
+  breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
+- New tests that depend on time, focus, a connection or load run at least 10
+  times before the commit. The process guide says
+  [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
+  (#403).
+
 ## [2.4.0] - 2026-12-28
 
 In this minor release, pull requests say more often why they stand still: when a

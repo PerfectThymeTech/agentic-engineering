@@ -275,6 +275,10 @@ Rerun the failed jobs once. If the same build or test step fails again, comment
 `@copilot repair CI` with links to the failed jobs. The agent adds a regression
 test and fixes the cause without weakening the checks.
 
+If the failure has nothing to do with the change, for example a test that fails
+at random, queue the pull request again and file a bug with links to the run and
+the test. The bug first asks whether the product or the test is at fault.
+
 ## 9. Merge
 
 When the checks are green and every thread is resolved, a maintainer selects

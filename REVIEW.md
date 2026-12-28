@@ -21,7 +21,11 @@ Copilot code review, and the spec-conformance reviewer agent.
   `SDD gates` makes sure that one merges first.
 - **Tests.** Each functional requirement touched by the pull request has a test
   that would fail without the change. Flag tests that only restate the
-  implementation.
+  implementation. Ask for every acceptance scenario and success criterion:
+  which test fails if it breaks, also on its failure path?
+- **Changes during a wait.** Ask for every place that waits (request, storage,
+  timer): what if the role, the selection, the page or the stored data changes
+  meanwhile, or a newer request starts? Is the old result still written or shown?
 - **Security.** Flag secrets, overly broad tokens or workflow permissions,
   Actions that aren't pinned to a full commit SHA (with a `# vX.Y.Z`
   comment), and unvalidated untrusted input.
