@@ -11,7 +11,9 @@
 **Input**: Issue #411, "cycle discard can delete a partly written commit when a cycle file can't be read"
 
 Restores FR-011 of `specs/233-cowork-research-shared-saves`: fail closed on
-conflicts, incomplete verification or ambiguous outcomes.
+conflicts, incomplete verification or ambiguous outcomes. For `cycle discard`,
+AC-008 of `specs/382-keep-finished-handoff` applies as well: it fails if the
+copy can't be removed.
 
 ## Observed and expected
 

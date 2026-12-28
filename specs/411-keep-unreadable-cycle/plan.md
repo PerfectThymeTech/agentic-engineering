@@ -36,7 +36,9 @@ A working copy is deleted or replaced in these places only:
 | `cycle start` | `_stage` replaces the copy and deletes the old one | `_pending_cycle` |
 | `cycle import` | `_stage`, as above | `_pending_cycle` |
 
-`_pending_cycle` comes from issue #390 and has one more caller, `cycle status`.
+`_pending_cycle` comes from issue #390. `cycle status` calls it, too. So do
+`cycle stage` and `cycle preflight`, but they accept only a new or empty folder
+and refuse any other before they ask for a cycle, so nothing changes for them.
 
 ## Bounded change
 
