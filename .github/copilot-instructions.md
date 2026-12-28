@@ -278,7 +278,9 @@ workflow, which follows `.github/agents/review-triager.agent.md`. It applies,
 rejects, or escalates each thread. When a person asks you to address review
 comments yourself, follow the same rubric and reply format, and also:
 
-1. Fix the code, or explain in a reply why a comment doesn't apply.
+1. Fix the code, or explain in a reply why a comment doesn't apply. First look
+   for the same mistake in the rest of the pull request's own change, fix all
+   places together and name them in the reply.
 2. If the fix changes behavior, update `spec.md`, `plan.md`, or `tasks.md`
    first. That reopens gates as described above.
 3. Run the affected tests. Don't run `/speckit-converge` again unless step 2

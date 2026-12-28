@@ -75,6 +75,7 @@ changes in GitHub even if all workflow runs passed.
 
    Keep your own versions of the constitution
    (`.specify/memory/constitution.md`), `.github/CODEOWNERS`,
+   your entries under *How this project reads its rules* in `REVIEW.md`,
    the URLs in `.github/ISSUE_TEMPLATE/config.yml`, and anything under
    `specs/`. The template's own features (`specs/NNN-*`) and assessments
    (`.specify/assessments/NNN-*`) are its history, not part of the harness:

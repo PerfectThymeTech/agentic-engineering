@@ -8,8 +8,25 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- `REVIEW.md` says what BLOCKING, MAJOR and MINOR mean. A missing test for
+  behavior that is right is MAJOR, no longer BLOCKING. In the new section
+  *How this project reads its rules*, you record which reading of an unclear rule
+  applies, so that reviews don't raise it again. If you adapted `REVIEW.md`, take
+  over both new sections and drop "Constitution violations are always blocking"
+  (#421).
+
 ### Changed
 
+- Reviewers list every place of the same mistake in one finding, and whoever fixes
+  it fixes all places together (#422).
+- Review triage reads the constitution and `REVIEW.md` from the base branch, as the
+  spec-conformance review does. A pull request can't change the rules for its own
+  findings (#421).
+- The converge pass and `REVIEW.md` also ask which test runs both real sides where
+  two parts of the project exchange data. If you adapted `REVIEW.md`, take over
+  *Parts that work together* (#424).
 - The converge pass and `REVIEW.md` now also ask what happens when something
   changes while the code waits, and which test fails if an acceptance scenario
   breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
