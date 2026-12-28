@@ -88,6 +88,30 @@ class WindowsRemovalRetry(unittest.TestCase):
             rmdir.assert_not_called()
 
 
+@contextmanager
+def failed_look(folder: Path, number: int):
+    """Let only the n-th look at the folder itself fail, the way Python does it: `stat()` and the listing
+    raise, `exists()` and `is_dir()` raise or say False depending on the version. Yields the number of looks."""
+    looks = [0]
+
+    def failing(check, on_failure):
+        def look(path, *args, **kwargs):
+            if isinstance(path, (str, Path)) and Path(path) == folder:
+                looks[0] += 1
+                if looks[0] == number:
+                    return on_failure(path)
+            return check(path, *args, **kwargs)
+        return look
+
+    def refuse(path):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    with (patch.object(os, "stat", failing(os.stat, refuse)), patch.object(Path, "iterdir", failing(Path.iterdir, refuse)),
+          patch.object(os.path, "exists", failing(os.path.exists, lambda _path: False)),
+          patch.object(os.path, "isdir", failing(os.path.isdir, lambda _path: False))):
+        yield looks
+
+
 class TemporaryFolders(ProjectCase):
     def setUp(self):
         super().setUp()
@@ -300,6 +324,39 @@ class TemporaryFolders(ProjectCase):
                 self.assertIn("Permission denied", error)
                 self.assertIn("it may still be there", error)
                 self.assertEqual(tree(self.tmp), before)
+
+    def assert_every_failed_look_warns(self, folder: Path, *command):
+        for number in range(1, 30):
+            before = tree(self.tmp)
+            with self.subTest(command=command, look=number), failed_look(folder, number) as looks:
+                code, out, err = self.run_cli("cycle", *command, "--record", self.root, "--work", folder,
+                                              "--user", OPERATOR)
+                if looks[0] < number:
+                    self.assertGreater(number, 1)
+                    return
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+                error = json.loads(err)["error"]
+                self.assertIn(f"{folder.as_posix()} can't be checked (Permission denied)", error)
+                self.assertIn("it may still be there", error)
+                self.assertEqual(tree(self.tmp), before)
+        self.fail(f"{command} never finished")
+
+    def test_every_failed_look_at_the_working_folder_gives_the_same_warning(self):
+        for command in ("status", "start", "discard"):
+            self.assert_every_failed_look_warns(self.work.root, command)
+
+    def test_every_failed_look_at_a_new_working_folder_gives_the_same_warning(self):
+        self.reviewed_private_cycle()
+        code, _, err = self.handoff()
+        self.assertEqual(code, wb.EXIT_OK, err)
+        draft = "--draft", self.output
+        for command in (("start",), ("import", *draft), ("stage", *draft), ("preflight", *draft)):
+            folder = (self.tmp / f"new-{command[0]}").resolve()
+            folder.mkdir()
+            self.assert_every_failed_look_warns(folder, *command)
+            code, _, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", folder,
+                                        "--user", OPERATOR)
+            self.assertEqual(code, wb.EXIT_OK, err)
 
     def test_discarding_a_missing_copy_still_succeeds(self):
         wb.shutil.rmtree(self.work.root)

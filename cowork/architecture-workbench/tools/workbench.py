@@ -5946,8 +5946,21 @@ def _work_mode(work: Project) -> int:
     except (FileNotFoundError, NotADirectoryError):
         return 0
     except OSError as exc:
-        raise WorkbenchError(f"the working copy {work.root.as_posix()} can't be checked ({exc.strerror or exc}): it "
-                             "may still be there. Restore access to that folder, then run the command again.") from exc
+        raise _unreadable_work(work, exc) from exc
+
+
+def _unreadable_work(work: Project, exc: OSError) -> WorkbenchError:
+    return WorkbenchError(f"the working copy {work.root.as_posix()} can't be checked ({exc.strerror or exc}): it "
+                          "may still be there. Restore access to that folder, then run the command again.")
+
+
+def _work_is_free(work: Project) -> bool:
+    """Whether the working folder is missing or empty."""
+    mode = _work_mode(work)
+    try:
+        return not mode or (stat.S_ISDIR(mode) and not any(work.root.iterdir()))
+    except OSError as exc:
+        raise _unreadable_work(work, exc) from exc
 
 
 def _pending_cycle(work: Project) -> str | None:
@@ -5959,12 +5972,7 @@ def _removable_work(record: Project, work: Project) -> bool:
     may be replaced. A record (of this or any other project) never carries the
     marker, so it's never removed."""
     root = work.root
-    mode = _work_mode(work)
-    if not mode:
-        return True
-    if not stat.S_ISDIR(mode):
-        return False
-    if not any(root.iterdir()):
+    if _work_is_free(work):
         return True
     marker = root / WORK_MARKER
     if not marker.is_file():
@@ -6259,7 +6267,7 @@ def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome:
 def _replace_folder(source: Path, target: Path, previous: Path) -> None:
     """Publish a finished working copy. An earlier one stays in `previous`."""
     outcome = "nothing was started"
-    if target.exists():
+    if _work_mode(Project(target)):
         _move_folder(target, previous, target, "--work", outcome)
     try:
         _move_folder(source, target, target, "--work", outcome)
@@ -6682,9 +6690,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user)
-                                 or ((mode := _work_mode(Project(wrk)))
-                                     and (not stat.S_ISDIR(mode) or any(wrk.iterdir())))):
+    if (isolated or preview) and (take_over or not is_named_person(user) or not _work_is_free(work)):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
