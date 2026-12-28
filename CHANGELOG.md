@@ -21,6 +21,9 @@ and how to upgrade a repository created from the template.
 
 - Reviewers list every place of the same mistake in one finding, and whoever fixes
   it fixes all places together (#422).
+- Review triage reads the constitution and `REVIEW.md` from the base branch, as the
+  spec-conformance review does. A pull request can't change the rules for its own
+  findings (#421).
 - The converge pass and `REVIEW.md` also ask which test runs both real sides where
   two parts of the project exchange data. If you adapted `REVIEW.md`, take over
   *Parts that work together* (#424).

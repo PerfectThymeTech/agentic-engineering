@@ -171,9 +171,10 @@ line, describe the concrete failure, and suggest a fix.
 
 This section belongs to the project: template upgrades keep its entries. When
 reviewers read a rule in different ways, a maintainer adds the reading that
-applies here: the quoted sentence, its meaning, and a link to the decision. An
-entry on the default branch is settled for every pull request. It only chooses
-between two possible readings. It can't weaken or replace a rule; that takes a
-change of the constitution.
+applies here: the quoted sentence, its meaning, and a link to the decision. Once
+an entry is on the default branch, it's settled for every pull request. Never use
+one that the pull request itself proposes. An entry only chooses between two
+possible readings. It can't weaken or replace a rule; that takes a change of the
+constitution.
 
 No entries yet.
