@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.3.3] - 2026-12-28
+
+This patch release fixes the reviews in three places. Pull requests in a stack
+are reviewed like any other, triage leaves the template's files alone when you
+upgrade, and it no longer objects again to a decision that you confirmed.
+
+You need no new setting, secret or label. In the upgrade pull request itself,
+answer findings in template files yourself, because your old triage still runs
+there. See the [upgrade notes from 2.3.2](docs/versioning.md#232-to-233).
+
 ### Fixed
 
 - In a pull request that upgrades a repository to a newer template version,
@@ -18,9 +28,10 @@ and how to upgrade a repository created from the template.
 - The [upgrade steps](docs/versioning.md#upgrade-a-repository-created-from-the-template)
   keep the `.registry` entries of your own extensions and presets (#385).
 - A pull request with another one stacked on it is reviewed and triaged like any
-  other. Its spec-conformance review and triage rounds were skipped without a
-  message, even when the pull request on top was already merged or closed, and
-  `sdd:re-review` and `triage:` replies had no effect (#389).
+  other. Before, its spec-conformance review and triage rounds could be skipped
+  without naming the stack as the reason, even when the pull request on top was
+  already merged or closed. `sdd:re-review` and `triage:` replies then had no
+  effect (#389).
 - Review triage accepts a decision that you confirm. It may question
   `triage: apply` or your instructions once. After that, it carries them out, or
   closes the thread if a verified fix is already there, and names its doubt in
@@ -971,7 +982,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...HEAD
+[2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
 [2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...v2.3.0
