@@ -851,6 +851,12 @@ class QueueNoticeTest(NoticeTestCase):
         body, = self.run_queue(reason="checks_timed_out", suites=[self.suite(1)])
         self.assertIn("a required check didn't finish in time ([checks](https://github.com/o/r/commit/abc/checks))", body)
 
+    def test_missing_failure_details_do_not_report_a_timeout(self):
+        body, = self.run_queue(reason="failed_checks", suites=[self.suite(1)])
+        self.assertIn("a required check failed, but its result was unavailable "
+                      "([checks](https://github.com/o/r/commit/abc/checks))", body)
+        self.assertIn("find out which required check failed", body)
+
     def test_the_gate_runs_after_every_removal_but_a_merge_and_in_the_queue(self):
         workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
         self.assertRegex(workflow, r"(?m)^    types: \[opened, .*\bdequeued\]$")

@@ -393,12 +393,17 @@ def queue_body(people: list[str], base: str, removed: dict, checks_url: str) -> 
     required = [s for s in suites if any(run["isRequired"] for run in s["checkRuns"]["nodes"])]
     failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run["url"], suite)
               for suite in required or suites for run in suite["checkRuns"]["nodes"]]
-    cause, fix = f"a required check didn't finish in time ([checks]({checks_url}))", "find out why a required check didn't finish"
     if failed:
         *_, name, url, suite = min(failed, key=lambda f: f[:3])
         name, run = one_line(name).replace("`", "'"), suite["workflowRun"]
         cause = f"[`{name}`]({url}) failed" + (f" ([run]({run['url']}))" if run else "")
         fix = f"fix the check \"{name}\", which failed in the merge queue: {url}"
+    elif removed["reason"] == "checks_timed_out":
+        cause = f"a required check didn't finish in time ([checks]({checks_url}))"
+        fix = "find out why a required check didn't finish"
+    else:
+        cause = f"a required check failed, but its result was unavailable ([checks]({checks_url}))"
+        fix = "find out which required check failed"
     return "\n".join([
         f"🔔 {mention_line(people)}: the merge queue removed this pull request, because {cause}.",
         "If that has nothing to do with this change, select **Merge when ready** again. Otherwise ask Copilot with "
