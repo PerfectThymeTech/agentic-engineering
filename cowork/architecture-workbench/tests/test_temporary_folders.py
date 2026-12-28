@@ -239,6 +239,33 @@ class TemporaryFolders(ProjectCase):
                 self.assertIn("it may still be there", err)
             self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
+    def test_discard_keeps_a_partly_written_commit_it_cannot_read(self):
+        entry = self.work.cycle_record("C001")
+        entry["commit"]["status"] = "partial"
+        self.work.save_cycle_record(entry)
+        before = tree(self.root), tree(self.work.root)
+        history = self.work.path("11-Cycle-History")
+        for path in (history, history / "C001", history / "C001" / "cycle.json"):
+            for command in ("discard", "status"):
+                with self.subTest(path=path.name, command=command), unreadable(path, refusals=1):
+                    code, out, err = self.run_cli("cycle", command, "--record", self.root, "--work", self.work.root,
+                                                  "--user", OPERATOR)
+                    self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+                    self.assertIn(f"{path.as_posix()} can't be checked (Permission denied)", err)
+                self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_start_keeps_a_copy_whose_cycle_it_cannot_read(self):
+        wb.release_lock(wb.Project(self.root), OPERATOR)
+        before = tree(self.root), tree(self.work.root)
+        for option in ((), ("--discard",)):
+            with (self.subTest(option=option),
+                  unreadable(self.work.path("11-Cycle-History/C001/cycle.json"), refusals=1)):
+                code, out, err = self.run_cli("cycle", "start", "--record", self.root, "--work", self.work.root,
+                                              "--user", OPERATOR, *option)
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+                self.assertIn("can't be checked (Permission denied)", err)
+            self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
     def test_discarding_a_missing_copy_still_succeeds(self):
         wb.shutil.rmtree(self.work.root)
         code, out, _ = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
