@@ -6,7 +6,7 @@ import json
 import os
 import stat
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -228,6 +228,24 @@ class TemporaryFolders(ProjectCase):
         self.assertIn("Permission denied", err)
         self.assertIn(self.work.root.as_posix(), json.loads(err)["error"])
         self.assertIn("it may still be there", err)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_discard_stops_when_the_final_folder_check_fails(self):
+        before = tree(self.root), tree(self.work.root)
+        require_removable = wb._require_removable
+
+        def deny_after_removability_check(record, work):
+            require_removable(record, work)
+            stack.enter_context(unreadable(work.root, refusals=1))
+
+        with ExitStack() as stack, patch.object(wb, "_require_removable", deny_after_removability_check):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+        error = json.loads(err)["error"]
+        self.assertIn(self.work.root.as_posix(), error)
+        self.assertIn("Permission denied", error)
+        self.assertIn("it may still be there", error)
         self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
     def test_one_failed_check_never_hides_an_open_cycle(self):
