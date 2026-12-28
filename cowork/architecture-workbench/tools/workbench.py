@@ -5628,13 +5628,20 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     else:
         lines.append("No open blocking findings.")
     pending = _pending_gates(project)
-    asked = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
-    major = [f for f in open_findings(project, ("major",)) if f["id"] not in asked]
+    major = {f["id"]: f for f in open_findings(project, ("major",))}
     lines += ["", "## Checkpoints waiting for a decision", ""]
     if pending or major:
         lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |"]
-        lines += [f"| {q['id']} | {_cell(q.get('title'))} | {q.get('status')} |" for q in pending]
-        lines += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in major]
+        listed = set()
+        for q in pending:
+            title = _cell(q.get("title"))
+            ref = q.get("ref")
+            if q.get("variant") == "finding-disposition" and ref in major:
+                title = f"CP6 ({ref}): {title}"
+                listed.add(ref)
+            lines.append(f"| {q['id']} | {title} | {q.get('status')} |")
+        lines += [f"| {ref} | CP6: {_cell(f['description'])} | {f['disposition']} |"
+                  for ref, f in major.items() if ref not in listed]
     else:
         lines.append("None.")
     counts: dict[str, int] = {}

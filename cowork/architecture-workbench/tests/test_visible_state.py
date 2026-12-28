@@ -143,9 +143,12 @@ class VisibleState(ProjectCase):
         row, = [line for line in self.waiting().splitlines() if fid in line]
         self.assertIn("CP6", row)
         self.assertIn("Scope is unclear", row)
-        wb.add_item_with_rules(self.project, "Q", {
-            "variant": "finding-disposition", "ref": fid, "title": f"How should we handle {fid}?", "whyItMatters": "Scope."})
-        self.assertEqual(sum(fid in line for line in self.waiting().splitlines()), 1)
+        title = "How should we resolve the scope gap?"
+        qid = wb.add_item_with_rules(self.project, "Q", {
+            "variant": "finding-disposition", "ref": fid, "title": title, "whyItMatters": "Scope."})["id"]
+        row, = [line for line in self.waiting().splitlines() if qid in line or fid in line]
+        for value in (qid, fid, "CP6", title):
+            self.assertIn(value, row)
 
     # AC-007
     def drafted(self):
