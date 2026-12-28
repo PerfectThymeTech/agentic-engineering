@@ -28,7 +28,10 @@ Code changes are only in `cowork/architecture-workbench/tools/workbench.py`.
 
 1. **The latest result counts.** `lint_tree` still checks every stored result
    for its cycle and content. `failed` and `blocked` count only for the latest
-   result of each skill. The message names the skill and the remedy.
+   result of each skill. The message names the skill and the remedy. If the
+   latest result is not a failure, each earlier failure of that skill becomes
+   one of the existing `warnings`. Warnings block nothing: only problems decide
+   whether the check passes. They also appear in the cycle summary.
 2. **A failed review can be retried.** Two checks refuse that today:
    - `lint_tree`, when it runs before a review or for `cycle stage`. An
      optional argument, off by default, lets a failed `arch-review` pass there.

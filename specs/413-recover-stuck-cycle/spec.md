@@ -60,7 +60,8 @@ Cowork as written.
 
 - **AC-001**: Given a saved failure of a step, when a later result of the same
   step is successful, then the check passes, the cycle can be committed, and
-  the failed result is still in the history.
+  the failed result is still in the history. The check names that result in a
+  warning that blocks nothing.
 - **AC-002**: Given a step whose latest result is `failed` or `blocked`, then
   the check fails, names the step and says what to do, also if other steps
   succeeded afterwards.
@@ -93,7 +94,8 @@ Cowork as written.
 - **Same step = same skill.** If a skill fails for one purpose and then
   succeeds for another, the failure counts as settled. The instructions
   therefore ask to retry the failed step before the same skill is used for
-  something else. A more exact rule would need a new field in every result.
+  something else, and the warning keeps the failure visible. A more exact rule
+  would need a new field in every result.
 - **The tool sets the time** instead of refusing a wrong one. That needs no
   allowance for clock differences and no second attempt.
 - **The creation cycle is set in the same way**, although the issue names only
