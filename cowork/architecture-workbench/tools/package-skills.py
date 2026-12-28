@@ -20,7 +20,8 @@ schemas in one file), so it stays within the companion-file limit.
 Checks (strictest documented Cowork limits, see docs/platform-verification.md):
 name 1-64 characters, kebab-case, equal to the folder name, not a built-in
 skill name; description 1-1024 characters; metadata.version semver;
-SKILL.md at most 20,000 characters; at most 20 companion files; at most 5 MB
+SKILL.md at most 20,000 characters; at most 20 companion files, also in both
+generated layouts; at most 5 MB
 per file and 10 MB per skill; no hidden files; safe file names; every
 supporting file the SKILL.md names exists; no dependency on Copilot Chat
 (CT-14).
@@ -34,6 +35,7 @@ import json
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -120,7 +122,7 @@ def yaml_problems(text: str) -> list[str]:
     return problems
 
 
-def check_skill(folder: Path, bundled: int = 2 + len(SHARED_FILES)) -> list[str]:
+def check_skill(folder: Path) -> list[str]:
     """Problems that would stop the skill from loading in Cowork, Copilot CLI, or VS Code."""
     problems = []
     skill_md = folder / "SKILL.md"
@@ -151,6 +153,7 @@ def check_skill(folder: Path, bundled: int = 2 + len(SHARED_FILES)) -> list[str]
         problems.append(f"SKILL.md has {len(text)} characters (max {MAX_SKILL_MD_CHARS})")
     files = [p for p in folder.rglob("*") if p.is_file()]
     companions = [p for p in files if p != skill_md]
+    bundled = 2 + len(list(SHARED_DIR.glob("*.md")))
     if len(companions) + bundled > MAX_COMPANIONS:
         problems.append(f"{len(companions)} companion files + {bundled} bundled exceed {MAX_COMPANIONS}")
     total = 0
@@ -192,11 +195,11 @@ def schema_bundle(target: Path) -> str:
     return json.dumps(bundle, indent=1, ensure_ascii=False) + "\n"
 
 
-def add_scripts(target: Path) -> None:
+def add_scripts(target: Path, shared_files: list[Path] | None = None) -> None:
     scripts = target / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "workbench.py", scripts / "workbench.py")
-    for shared in sorted(SHARED_DIR.glob("*.md")):
+    for shared in sorted(SHARED_DIR.glob("*.md")) if shared_files is None else shared_files:
         (target / shared.name).write_text(shared.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
     (scripts / "schemas.bundle.json").write_text(schema_bundle(target), encoding="utf-8", newline="\n")
 
@@ -265,12 +268,11 @@ def build_single(out: Path) -> Path:
               "platforms without skill composition (assumptions A1, A2).\n"
               f"metadata:\n  author: PerfectThymeTech/agentic-engineering\n  source: cowork/architecture-workbench\n"
               f"  version: {version}\n---\n\n")
-    note = ("> **Single-skill package.** Every sub-skill this orchestrator names (`arch-context`, `arch-clarify`, "
-            "...) isn't a separate skill here. To run one, read `references/<sub-skill>.md` and follow it. Files "
-            "a sub-skill names (templates, conventions) are sections at the end of the same reference file, "
-            "titled with their original path. This skill's own supporting files are "
-            "`references/arch-orchestrator-<file>.md`, and the question bank is "
-            "`references/arch-clarify-question-bank.md`.\n\n")
+    note = ("> **Single-skill package.** To run a sub-skill that this orchestrator names, read "
+            "`references/<sub-skill>.md` and follow it. The files it names are sections at the end of that file, "
+            "titled with their original path. This skill's own files are `references/arch-orchestrator-<file>.md`. "
+            "The question bank is `references/arch-clarify-question-bank.md` and ends with "
+            "`technology-decisions.md`.\n\n")
     (target / "SKILL.md").write_text(header + note + _body(text), encoding="utf-8", newline="\n")
     for path in sorted(p for p in orchestrator.rglob("*") if p.is_file() and p.name != "SKILL.md"):
         name = "arch-orchestrator-" + path.relative_to(orchestrator).as_posix().replace("/", "-")
@@ -291,9 +293,12 @@ def build_single(out: Path) -> Path:
             chunks.append(f"\n\n## File: {rel}\n\n{body}")
         (references / f"{folder.name}.md").write_text("".join(chunks), encoding="utf-8", newline="\n")
         if bank:
+            # This layout is at the file limit, so further shared files become part of the bank.
+            bank += [f"\n\n<!-- {p.name} -->\n\n" + p.read_text(encoding="utf-8")
+                     for p in sorted(SHARED_DIR.glob("*.md")) if p.name not in SHARED_FILES]
             (references / f"{folder.name}-question-bank.md").write_text(
                 "# arch-clarify question bank (all files)\n" + "".join(bank), encoding="utf-8", newline="\n")
-    add_scripts(target)
+    add_scripts(target, [SHARED_DIR / name for name in SHARED_FILES])
     archive = out / f"arch-workbench-single-{version}.zip"
     zip_folder(target, archive)
     return archive
@@ -313,6 +318,19 @@ def check_package(folder: Path) -> list[str]:
     return problems
 
 
+def check_layouts(layout: str) -> list[str]:
+    """Check the generated folders without leaving a package behind."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out, folders = Path(tmp), []
+        if layout in ("multi", "both"):
+            build_multi(out)
+            folders += sorted(p for p in (out / "multi").iterdir() if p.is_dir())
+        if layout in ("single", "both"):
+            build_single(out)
+            folders.append(out / "single" / "arch-workbench")
+        return [problem for folder in folders for problem in check_package(folder)]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", default=str(WORKBENCH_ROOT / "dist"))
@@ -320,6 +338,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     problems = check_all()
+    if not problems and args.check_only:
+        oversized = check_layouts(args.layout)
+        problems = {"(layouts)": oversized} if oversized else {}
     if problems or args.check_only:
         print(json.dumps({"ok": not problems, "problems": problems}, indent=2))
         return 1 if problems else 0
