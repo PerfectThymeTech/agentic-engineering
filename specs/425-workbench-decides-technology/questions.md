@@ -1,12 +1,26 @@
 ---
 feature: 425-workbench-decides-technology
-gate: clarify
-round: 1
-status: answered
-presentation_id: P425a
+gate: analyze
+round: 4
+status: open
 ---
 
-# Questions: clarify round 1
+# Open question: approval
+
+Design revision: `44bebd44ea58de362340edd54c85478da0f8435f`.
+
+## Q15: Implementation approval
+
+**Question:** Do you approve the spec, plan, and tasks for implementation? Approving also confirms these decisions from analyze: Q6: the shared list is part of the question bank file in the single-skill package (file limit); Q7: a replaced question keeps its status and points to the new one (backlog and rounds stay correct); Q8: an accepted comparison stays frozen, only the recommendation changes (keeps accepted records valid); Q9: the Workbench decides only technology decisions (no way around CP3); Q10: facts rule out first, then the weighted total decides, on a tie the simpler one (no contradiction); Q11: an objection in a first conversation is stored as the person's statement (no decision point yet); Q12: own task for the way from provisional to accepted; Q13: two existing hosting tests are converted; Q14: two test files learn the new example names.
+
+Why it matters: implementation starts automatically once you approve.
+
+| Option | Description |
+| --- | --- |
+| A | Approve: start implementation |
+| B | Request changes (describe them, or name a decision to overturn) |
+
+# Clarify round 1 (answered, P425a)
 
 Answered on 2026-12-29: `P425a Q1: A, Q2: A, Q3: B, Q4: A, Q5: B`. The
 [ledger](gates.md) records who decided, and the [spec](spec.md#clarifications)
@@ -14,8 +28,6 @@ contains the answers. The presented options stay below unchanged.
 
 Artifact revision: base `1b5be2eabfd177435fa602651f2e866d3fbcdaf0` with the uncommitted first version of
 [spec.md](spec.md). No earlier presentations.
-
-## Ready
 
 ## Q1: Which decisions the Workbench makes
 
@@ -99,11 +111,3 @@ Why it matters: the process requires one unless a person says that it isn't need
 
 Depends on: none. Covers: documentation evidence.
 Scope, premises and consequences: none for the behavior.
-
-## Blocked
-
-None.
-
-## Settled
-
-None.

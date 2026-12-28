@@ -1,13 +1,13 @@
 ---
 feature: 425-workbench-decides-technology
 issue: 425
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 0
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,17 @@ as a person's answer or approval.
 - 2026-12-29 — scope addition with the answers, from the same source: whether AI is needed is a technology decision, too; bike library as fourth example; identity questions ask for the need. Added from the live test files: a source that lists a technology as undecided is not a question
 - 2026-12-29 — clarify passed after 1 round(s); the fresh scan found one contradiction about showing a decision without AI, fixed from the answers, and no remaining question
 - 2026-12-29 — plan created or updated; tasks created or updated for the answers
+- 2026-12-29 — analyze pass 1: 10 findings (6 HIGH, 3 MEDIUM, 1 LOW), 9 from an independent read-only check of the plan against the helper code and 1 from the coverage pass. Each had one recommended fix. The coordinating agent asked on 2026-12-29 to settle such findings by their recommendation, under @marvinbuss's standing instruction; not his personal decisions
+- 2026-12-29 — decision Q6 (F1, HIGH): the shared list becomes part of the question bank file in the single-skill package, and --check-only checks both layouts (T009) - that layout already has the maximum of 20 files
+- 2026-12-29 — decision Q7 (F2, HIGH): question follow-up hands over an unanswered question and _question_chain follows the link; the old status stays - supersededBy alone is ignored and obsolete breaks the backlog
+- 2026-12-29 — decision Q8 (F3, HIGH): after acceptance the comparison stays frozen as today and only the recommendation changes; the accepted decision is never provisional - other changes would invalidate it before CP5
+- 2026-12-29 — decision Q9 (F4, HIGH): the Workbench can decide only decision points marked as technology; all others need a person at CP3 - otherwise the command could bypass CP3 for a risk
+- 2026-12-29 — decision Q10 (F5, HIGH): facts and prescribed technologies rule candidates out first, then the weighted total decides, on a tie the simpler one - order and totals could contradict each other
+- 2026-12-29 — decision Q11 (F6, HIGH): an objection in a first conversation is recorded as the person's statement in the evidence - there is no decision point yet
+- 2026-12-29 — decision Q12 (F7, MEDIUM): own task T010 for the way from provisional to accepted
+- 2026-12-29 — decision Q13 (F8, MEDIUM): two existing tests with a CP3 card about hosting become decisions of the Workbench (T003)
+- 2026-12-29 — decision Q14 (F9, MEDIUM): T006 updates the two test files that expect exactly four example projects
+- 2026-12-29 — F10 (LOW), a wrong count, corrected: the bike library notes list seven open points, two of them technologies, not six technologies
+- 2026-12-29 — the fixes added edge cases to the spec, so clarify, plan and tasks were reset; a fresh scan found no open question and no changed answer
+- 2026-12-29 — analyze pass 2: two LOW findings about wording, fixed; pass 3: no finding
+- 2026-12-29 — analyze passed after 3 pass(es); waiting for approval of the design at 44bebd44
