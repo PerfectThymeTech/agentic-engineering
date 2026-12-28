@@ -113,6 +113,8 @@ class HandoffTest(unittest.TestCase):
         elif "/actions/runs?branch=" in path and "&event=dynamic" in path:
             session = dict(self.run_info, status="in_progress" if self.seconds < 0 else "completed")
             data = [{"workflow_runs": [session, *self.other_runs]}]
+        elif path == "repos/o/r/actions/runs/50" and cmd[-1] == ".run_started_at":
+            data = "2026-12-15T11:55:00Z"
         elif "/actions/workflows/sdd-continuation-wait.yml/runs" in path:
             data = [{"workflow_runs": [{"id": 90, "display_title": f"SDD continuation: PR #14 {self.handoff()}",
                                         "head_branch": "main", "event": "workflow_dispatch"}] if self.waits else []}]
@@ -180,6 +182,21 @@ class HandoffTest(unittest.TestCase):
             self.assertIsNone(scan())
         self.recheck()
         self.assertEqual((scan(), len(self.posts)), ("", 1), "the next session is about to start")
+
+    def test_conflict_assessment_uses_the_remaining_deadline_for_every_read(self):
+        self.seconds = 1
+        self.comments = [self.comment("@copilot continue")]
+        reads = []
+
+        def github(cmd, *, timeout, **kwargs):
+            reads.append((cmd, timeout))
+            self.advance(1)
+            return self.github(cmd, timeout=timeout, **kwargs)
+
+        with patch.dict(os.environ, GITHUB_RUN_ID="50"), patch.object(subprocess, "run", side_effect=github):
+            self.assertIsNone(continuation_wait.during_conflict("o/r", self.pr, 12))
+        self.assertIn("repos/o/r/collaborators/owner/permission", reads[-1][0])
+        self.assertEqual([timeout for _, timeout in reads], list(range(11, 11 - len(reads), -1)))
 
     def test_timeout_duplicate_and_rerun_do_not_extend_the_wait(self):
         self.seconds = -1500

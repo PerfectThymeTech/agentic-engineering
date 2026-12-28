@@ -701,6 +701,8 @@ class ConflictState(NamedTuple):
 class ConflictScan:
     """One budget for discovery, shared polling rounds and publication."""
 
+    NOTICE_RESERVE_SECONDS = 15
+
     def __init__(self, repo: str, branch: str | None = None):
         self.repo = repo
         self.branch = branch
@@ -805,8 +807,8 @@ class ConflictScan:
         import continuation_wait  # here: some workflows check out only this file
 
         try:
-            return continuation_wait.during_conflict(self.repo, self.pr, self.deadline)
-        except (subprocess.CalledProcessError, ValueError, LookupError, TypeError) as err:
+            return continuation_wait.during_conflict(self.repo, self.pr, self.deadline - self.NOTICE_RESERVE_SECONDS)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError) as err:
             print(f"::warning::Couldn't check whether Copilot works on #{self.pr['number']} or continues: {err}")
             return None
 

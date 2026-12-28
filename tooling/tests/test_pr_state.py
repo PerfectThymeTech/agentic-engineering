@@ -90,6 +90,8 @@ class ConflictNoticeTest(CheckoutTestCase):
                 listed.append(path)
             if responses and path in responses:
                 response = responses[path]
+                if isinstance(response, subprocess.TimeoutExpired):
+                    self.now += kwargs["timeout"] - cost
                 if isinstance(response, Exception):
                     raise response
                 return response
@@ -309,7 +311,7 @@ class ConflictNoticeTest(CheckoutTestCase):
         posted, _ = self.run_conflict({7: [pull()]}, cost=10)
         self.assertEqual(len(posted), 1)
         for path, at, timeout in self.calls:
-            self.assertEqual(timeout, 480 - at, path)
+            self.assertEqual(timeout, (465 if "/actions/runs?" in path else 480) - at, path)
         posted, _ = self.run_conflict({7: [pull()], 8: [pull(8)]}, cost=240)
         self.assertEqual(posted, [])
         self.assertEqual(len(self.calls), 2)
@@ -321,6 +323,15 @@ class ConflictNoticeTest(CheckoutTestCase):
         self.run_conflict({7: [pull()]}, responses={"repos/o/r/pulls/7": subprocess.TimeoutExpired("gh", 480)})
         self.assert_incomplete("deadline")
         self.assertIn("#7", self.output)
+
+    def test_continuation_timeout_leaves_time_for_the_conflict_notice(self):
+        path = "repos/o/r/actions/runs?branch=copilot%2Fx&event=dynamic&per_page=100"
+        posted, _ = self.run_conflict({7: [pull()]}, responses={path: subprocess.TimeoutExpired("gh", 465)})
+        self.assertEqual([endpoint for endpoint, _ in posted], ["repos/o/r/issues/7/comments"])
+        self.assertIn("Couldn't check whether Copilot", self.output)
+        self.assertIn(("repos/o/r/issues/7/comments", 465, 15), self.calls)
+        self.assertEqual(self.start, "")
+        self.assertEqual(self.code, 0)
 
     def test_a_refused_comment_doesnt_stop_the_scan(self):
         posted, _ = self.run_conflict({7: [pull()], 8: [pull(number=8)]}, fail=(7,))
@@ -379,7 +390,8 @@ class ConflictNoticeTest(CheckoutTestCase):
                 self.assertEqual(posted, [])
                 self.assert_incomplete("#7")
                 self.assertEqual(listed.count("repos/o/r/issues/7/comments?per_page=100"), 2)
-                self.assertTrue(all(at < 480 and timeout == 480 - at for _, at, timeout in self.calls))
+                self.assertTrue(all(at < 480 and timeout == 480 - at for p, at, timeout in self.calls
+                                    if "/actions/runs?" not in p))
                 if cost:
                     self.assertIn("deadline", self.output)
 

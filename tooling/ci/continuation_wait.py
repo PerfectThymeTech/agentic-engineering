@@ -57,10 +57,10 @@ def write_output(line: str) -> None:
         output.write(line + "\n")
 
 
-def assess(repo: str, pr: dict) -> tuple[dict, dict, list[dict]]:
-    trusted = continuation.comment_trust(continuation.write_checker(repo, os.environ.get("BLOCKED_USERS", ""),
-                                                                    strict=True))
-    return continuation.assess(repo, pr, trusted, continuation.run_started(repo))
+def assess(repo: str, pr: dict, *, deadline: float | None = None) -> tuple[dict, dict, list[dict]]:
+    trusted = continuation.comment_trust(continuation.write_checker(
+        repo, os.environ.get("BLOCKED_USERS", ""), strict=True, deadline=deadline))
+    return continuation.assess(repo, pr, trusted, continuation.run_started(repo, deadline=deadline), deadline=deadline)
 
 
 def during_conflict(repo: str, pr: dict, deadline: float) -> str | None:
@@ -70,7 +70,7 @@ def during_conflict(repo: str, pr: dict, deadline: float) -> str | None:
     if any(run["status"] != "completed" for run in sessions):
         return continuation.handoff_key(pr, sessions[-1])
     if continuation.enabled(os.environ.get("SDD_AUTO_CONTINUE")):
-        decision, *_ = assess(repo, pr)
+        decision, *_ = assess(repo, pr, deadline=deadline)
         if decision.get("expected"):
             return "sweep" if decision["action"] == "relay" else ""
     return None
