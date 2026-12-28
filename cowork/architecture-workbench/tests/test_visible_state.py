@@ -191,6 +191,22 @@ class VisibleState(ProjectCase):
                 agenda.write_bytes(original)
                 self.assertEqual(problems, [])
 
+    def test_non_meeting_decision_pages_allow_save_and_checkpoint_notes(self):
+        work = self.drafted()
+        option_page = "03-Options/DP-001-assessment.md"
+        options = [wb._add_item(work, "OPT", {"decisionPoint": "DP-001", "name": name, "reversibility": "easy",
+                                              "status": "candidate"}) for name in ("A", "B", "C")]
+        wb._add_item(work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"], "options": options,
+                                  "blockedBy": [], "status": "open", "file": option_page})
+        adr = "05-Decisions/ADR-001-hosting.md"
+        wb.add_item_with_rules(work, "ADR", {"title": "Hosting", "file": adr, "decisionPoint": "DP-001"})
+        note = "Publication requires CP8.\n\n**Status:** pending: not committed\n"
+        wb.write_text(work.path(adr), "# Hosting\n\n" + note)
+        wb.render_handoff(work)
+        with work.path(option_page).open("a", encoding="utf-8") as page:
+            page.write("\n## Process notes\n\n" + note)
+        self.assertEqual(wb.check_handoff(work)["problems"], [])
+
     def test_a_commit_confirms_cp8_only_in_the_summary(self):
         work = self.drafted()
         wb.summarize_cycle(self.record, work)

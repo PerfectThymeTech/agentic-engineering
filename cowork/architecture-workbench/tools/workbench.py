@@ -4426,6 +4426,7 @@ def meeting_gaps(project: Project, pack: Path) -> list[str]:
 
 HANDOFF_START = "<!-- workbench:state -->"
 HANDOFF_END = "<!-- /workbench:state -->"
+HANDOFF_MEETING_PAGES = ("agenda.md", "question-sheet.md", "slide-outline.md")
 OPTION_PAGE = "<!-- workbench:generated-option -->"
 
 
@@ -4655,7 +4656,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     if not pack:
         return docs
     folder = pack.relative_to(project.root).as_posix()
-    agenda, sheet, slides = [f"{folder}/{name}.md" for name in ("agenda", "question-sheet", "slide-outline")]
+    agenda, sheet, slides = [f"{folder}/{name}" for name in HANDOFF_MEETING_PAGES]
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     reviewed = read_json(review) if review.is_file() else {}
@@ -4730,7 +4731,7 @@ def _save_state_problems(rel: str, text: str) -> list[str]:
 
 
 def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
-    problems = _save_state_problems(rel, text)
+    problems = []
     budget = question_budget(project)
     counts = {"must drivers": _must_count(project), "open questions": budget["openInformation"],
               "open information questions": budget["openInformation"], "meeting items": budget["meetingItems"]}
@@ -4787,6 +4788,7 @@ def check_handoff(project: Project) -> dict:
         docs = _handoff_documents(project, cycle)
     except WorkbenchError as exc:
         return {"ok": False, "problems": [str(exc)]}
+    summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     for rel, state in docs.items():
         path = project.path(rel)
         if not path.is_file():
@@ -4794,14 +4796,17 @@ def check_handoff(project: Project) -> dict:
             continue
         text = path.read_bytes().decode("utf-8")
         problems.extend(_link_problems(project, rel, text))
-        if rel.endswith("/cycle-summary.md") and not text.startswith(HANDOFF_START):
+        if rel == summary and not text.startswith(HANDOFF_START):
             problems.append(f"{rel}: lead with decision status and blockers")
         try:
             if _managed_text(text, state, rel) != text:
                 problems.append(f"{rel}: stale generated state; render handoff before review")
         except WorkbenchError as exc:
             problems.append(str(exc))
-        problems.extend(_authored_problems(project, rel, _authored_text(text)))
+        authored = _authored_text(text)
+        if rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/") and Path(rel).name in HANDOFF_MEETING_PAGES):
+            problems.extend(_save_state_problems(rel, authored))
+        problems.extend(_authored_problems(project, rel, authored))
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
