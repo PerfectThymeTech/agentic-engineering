@@ -729,19 +729,37 @@ class SddGatesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "merge cleanly"):
             verify(base, first, (conflict, first))
 
-    def test_merge_queue_preserves_attributed_paths_for_evaluation(self):
-        revision = "a" * 40
-        paths = ["docs/new.md"]
-        env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
-               "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "1", "QUEUE_BASE_REF": "main",
-               "APPROVAL_HISTORY": revision}
+    def test_the_queue_counts_the_same_changes_as_the_pull_requests_own_run(self):
+        """#397: the branch still has a squash-merged feature, and the group's commit hides a change that the base has, too."""
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", *args], check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        def commit(text, *directories):
+            Path("shared.py").write_text(text, encoding="utf-8")
+            git("add", "--", "shared.py", *directories)
+            git("commit", "-q", "-m", "x")
+            return git("rev-parse", "HEAD")
+
+        fork = commit("a\n1\n2\n3\nb\n")
+        shutil.copytree(self.feature, "specs/005-other")
+        commit("a\n1\n2\n3\nb\n", "specs/005-other")
+        own = commit("A\n1\n2\n3\nb\n", "specs/007-login")
+        git("checkout", "-q", fork)
+        git("checkout", own, "--", "specs/005-other")
+        base = commit("A\n1\n2\n3\nB\n", "specs/005-other")
+        group = git("commit-tree", git("merge-tree", "--write-tree", base, own), "-p", base, "-m", "x")
+        self.assertEqual(git("diff", "--name-only", base, group, "--", "shared.py"), "")
+        env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": group, "BASE_SHA": base, "APPROVAL_HISTORY": own,
+               "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "14", "QUEUE_BASE_REF": "main"}
         Path("entries.json").write_text("[]", encoding="utf-8")
-        with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
-                patch.object(sdd_gates, "queue_members", return_value={revision: paths}), \
-                patch.object(sdd_gates, "still_different", return_value=[]), \
-                patch.object(sdd_gates, "evaluate", wraps=sdd_gates.evaluate) as evaluate:
-            self.assertEqual(sdd_gates.main(), 0)
-        self.assertEqual(evaluate.call_args.args[0], paths)
+        member = sdd_gates._changed(fork, own)
+        with patch.dict(os.environ, env), patch.object(sdd_gates, "queue_members", return_value={own: member}), \
+                patch.object(sdd_gates, "evaluate", side_effect=InterruptedError) as evaluate, \
+                self.assertRaises(InterruptedError):
+            sdd_gates.main()
+        self.assertEqual(evaluate.call_args.args[0],
+                         ["shared.py", *(p for p in member if p.startswith("specs/007-login/"))])
 
     def test_earlier_exemption_only_skips_its_own_ledger_after_attribution(self):
         env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
@@ -752,6 +770,7 @@ class SddGatesTest(unittest.TestCase):
             Path("entries.json").write_text(json.dumps([{"pullRequest": earlier}]))
             members = {"d" * 40: ["specs/007-login/spec.md"], "a" * 40: ["docs/new.md"]}
             with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
+                    patch.object(sdd_gates, "still_different", side_effect=lambda paths, *_: paths), \
                     patch.object(sdd_gates, "queue_members", return_value=members) as verify:
                 self.assertEqual(sdd_gates.main(), expected)
                 verify.assert_called_once()

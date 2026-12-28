@@ -597,8 +597,9 @@ def main() -> int:
                 return 1
             os.environ["BASE_SHA"] = base  # for gates.py
         paths = listed_files(listed) if listed else changed_files(base, head)
-        if not listed:
-            paths = still_different(paths, base, head)
+    if not listed:
+        # In the queue, compare the pull request's own head, like its own run: the group's commit combines changes.
+        paths = still_different(paths, base, own_head or head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
