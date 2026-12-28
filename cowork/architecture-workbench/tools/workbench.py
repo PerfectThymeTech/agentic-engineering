@@ -1348,8 +1348,17 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
     return question_budget(project, cycle, entry=entry)
 
 
-def _named_gaps(gaps: list[dict], owner: bool) -> str:
-    named = [f"{g['question']} ({g['id']}{', ' + (g['owner'] or UNASSIGNED_ROLE) if owner else ''})" for g in gaps[:5]]
+def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
+    named = []
+    for gap in gaps[:5]:
+        ref = gap["id"]
+        detail = ref
+        if roles is not None:
+            role, owner = roles.get(ref), gap["owner"]
+            detail += f", {role or owner or UNASSIGNED_ROLE}"
+            if role and owner and owner != role:
+                detail += f", assigned to {owner}"
+        named.append(f"{gap['question']} ({detail})")
     return "; ".join(named) + (f"; and {len(gaps) - 5} more" if len(gaps) > 5 else "")
 
 
@@ -1368,17 +1377,20 @@ def round_summary(project: Project, access: str) -> dict:
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
     lead, customers = [], []
+    roles = {}
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
+        role = (q.get("verifyWith") or {}).get("stakeholderRole")
+        if gaps is customers and role:
+            roles[q["id"]] = role
         gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
-                     "owner": (q.get("deferral") or {}).get("owner")
-                     or (q.get("verifyWith") or {}).get("stakeholderRole")})
+                     "owner": (q.get("deferral") or {}).get("owner") or role})
     decision = None
     saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead, False)),
-                                             ("Open for others", _named_gaps(customers, True)), ("Saved", saved)),
+        decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead)),
+                                             ("Open for others", _named_gaps(customers, roles)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
                     "options": ["Stop", "Continue"],
                     "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",

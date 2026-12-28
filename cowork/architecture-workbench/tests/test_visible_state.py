@@ -98,6 +98,10 @@ class VisibleState(ProjectCase):
         mine = [self.add_question(title=f"Which option fits scenario {n}?", audience="technical-lead") for n in range(12)]
         theirs = self.add_question(title="How long are records kept?", audience="customer",
                                    verifyWith={"stakeholderRole": "Compliance lead", "targetMeeting": "TBD"})
+        deferred = self.add_question(title="Where are records kept?", audience="customer",
+                                     verifyWith={"stakeholderRole": "Records manager", "targetMeeting": "TBD"})
+        self.project.item(deferred).update(status="deferred", deferral={"owner": "Alex Smith", "until": "C002"})
+        self.project.save_register(wb.PREFIX_REGISTER["Q"])
         self.question("start")
         for qid in mine[:5]:
             self.ask(qid)
@@ -108,7 +112,9 @@ class VisibleState(ProjectCase):
         self.assertTrue(lead.startswith(f"Open for you: Which option fits scenario 5? ({mine[5]})"), lead)
         self.assertEqual([qid in lead for qid in mine[5:]], [True] * 5 + [False] * 2)
         self.assertTrue(lead.endswith("and 2 more"), lead)
-        self.assertEqual(others, f"Open for others: How long are records kept? ({theirs}, Compliance lead)")
+        self.assertEqual(others, f"Open for others: How long are records kept? ({theirs}, Compliance lead); "
+                         f"Where are records kept? ({deferred}, Records manager, assigned to Alex Smith)")
+        self.assertEqual(summary["customerGaps"][1]["owner"], "Alex Smith")
         self.assertEqual(saved, "Saved: Your answers are saved in the work folder, but not yet in the project record.")
         self.assertEqual((summary["decision"]["header"], summary["decision"]["options"]), (title, ["Stop", "Continue"]))
         self.assertIn("not yet in the project record", summary["saveStatus"])
