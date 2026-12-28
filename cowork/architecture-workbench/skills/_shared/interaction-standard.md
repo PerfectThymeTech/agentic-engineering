@@ -29,10 +29,11 @@ findings with sources, open lead gaps and customer follow-ups separately.
 Name who gave each finding, when, the response type and whether it is
 partial. List `proposals` apart from findings: a delegated or scripted
 response stays an open gap until a person confirms it.
-State the pending save status separately from the round decision.
 
 Only if `decision` is present, use one native process control with
-**Stop** and **Continue**, no default. This navigation control is not a
+**Stop** and **Continue**, no default. Send its `question`, `header`,
+`message` and `descriptions` unchanged: the question names the open points
+and the save status. This navigation control is not a
 registered information or approval card. Do not pad it with six choices.
 If unavailable, ask for the word Stop or Continue. Skip, cancellation,
 silence or an unclear answer leaves the decision pending. Only an explicit
@@ -61,14 +62,14 @@ Cowork skills request it with the `ask_user` tool.
   and hope the person types a number. The choices go in the question request.
 - **Request shape.** The Microsoft Learning Cowork course skill uses these
   fields; use the fields your `ask_user` tool actually exposes. In a tenant
-  check (Cowork web, 2026-12-14), the full question in `question` became the
-  dialog's visible title, so put the full question there (and in `header`):
+  live test (Cowork, 2026-12-27) the dialog showed only `question` and the
+  options, so everything the person needs to choose goes in `question`:
 
   | Field | What goes in it |
   | --- | --- |
-  | `question` | The full question, as a sentence that stands alone: "Where should the servicing agents use the assistant?" (never a label such as "Channel") |
-  | `header` | The same full question |
-  | `message` | Short: what to choose ("Choose the option that fits best, or describe another option in your own words."), the facts that matter with their sources, and what the answer changes |
+  | `question` | First the full question, as a sentence that stands alone: "Where should the servicing agents use the assistant?" (never a label such as "Channel"). Then one line per point that has content: explanation, why it matters, what we know, public sources |
+  | `header` | The full question alone |
+  | `message` | Short: what to choose ("Choose the option that fits best, or describe another option in your own words."). It may stay hidden, so nothing may appear only here |
   | `options` | The choices below, each a short complete sentence with a one-line description of its consequence |
   | `allowFreeformInput` | `true` |
 
@@ -79,10 +80,9 @@ Cowork skills request it with the `ask_user` tool.
   positions and Skip handling local. Never pass the register's six rows,
   the Markdown template, or text fallback as the native options. Without
   Python, use this same field mapping and save the pending card first.
-- **Show public sources before the choice.** When the card returns
-  `sourceText`, post it unchanged as visible text immediately before the
-  card. The picker may not display the whole message. It names each public
-  source and its address, or why one is withheld. Never send it as an
+- **Public sources are part of the question.** The card's `question` names
+  each public source and its address, or why one is withheld. Send it
+  unchanged and don't post the sources again. Never send them as an
   option, shorten an address or show a withheld one.
 - **The six choices for registered cards, in order.** Options 1–5 are: (1) "I don't know yet –
   mark for verification (default)"; (2–4) the three options; (5) "Explain
@@ -123,10 +123,11 @@ Cowork skills request it with the `ask_user` tool.
   content answer. If the person says "you choose", that is `delegated`: a
   proposal under their name, not their answer. Say that it stays open until
   a person confirms it. Never relabel it to finish a round.
-- **Explain keeps the question.** After choice 5, explain in plain language,
-  then ask the same question again: the same `header`, the same options in
-  the same order (contract test CT-04). Use the returned native `card`
-  or resume's `nativeCard`, not handwritten options. Count one information
+- **Explain keeps the question.** After choice 5, record it with your
+  explanation in plain language: `question answer --root <work> --id Q-###
+  --choice 5 --text "<explanation>"`. Then send the returned native `card`
+  (or resume's `nativeCard`): it shows the explanation, the same `header`
+  and the same options in the same order (contract test CT-04). Count one information
   question, not the number of repeats.
 - **Persist before advancing.** On the private working copy, read back
   `questions.json`, the cycle counts and the backlog. If the helper is

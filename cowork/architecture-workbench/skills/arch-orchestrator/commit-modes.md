@@ -201,7 +201,8 @@ write the record:
    task's output folder as `<project-slug>/Architecture-drafts/<cycle>/`. In
    a Cowork task that synced folder is
    `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`
-   (the C001 test run's layout). Tell the person the exact folder. The draft
+   (the C001 test run's layout). Before the first file, post the full target
+   path and the file names: Cowork's own prompt shows neither. The draft
    has the record's layout; write only the files you create or change, each
    in full, at its record path.
 3. Write `11-Cycle-History/<cycle>/cycle.json` in the draft first:
@@ -300,7 +301,10 @@ write the record:
    PC summary and explicitly confirmed, they separately run
    `cycle commit --record "<record>" --work "<work>" --confirmed-by "<real name>"`.
    Changes invalidate the summary. Never supply CP8 in the draft or a command batch.
-6. Until `cycle commit` succeeds, say "drafted, pending: not committed".
+6. Until `cycle commit` succeeds, say "drafted, pending: not committed" in
+   the chat. It updates the summary's status and adds who confirmed CP8. A
+   save status in the brief or pack would become wrong, so `render handoff`
+   refuses it.
    `localVerified: true` means each file was checked, the manifest went last
    and the final local inventory matched. Report **Committed locally; cloud
    sync unverified**. Wait for sync, check conflicts and independently

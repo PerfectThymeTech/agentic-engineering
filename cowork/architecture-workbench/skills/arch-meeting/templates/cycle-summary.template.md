@@ -22,9 +22,9 @@ Carried-forward findings: {F-### … or none}
 {Meeting date and title}: {top items}. Pack: `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`.
 
 ## Decision needed
-{The one checkpoint waiting for a person (for example CP8: confirm this summary), or "none"}
+{The one decision that is still open after this cycle is saved, or "none". Never CP8: the commit adds who confirmed it.}
 
-## Approvals (CP1–CP8)
+## Approvals (CP1–CP7)
 | Checkpoint | By | Basis | Decision |
 | --- | --- | --- | --- |
 | {CP1} | {name} | {asked · explicit request ("<their words>") · earlier decision} | {…} |

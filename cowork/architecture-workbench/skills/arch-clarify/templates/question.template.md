@@ -7,6 +7,7 @@ from `questions.json`; never re-order or drop a choice.
 **{Q-###} · {Topic name} · Level {L#}**
 ### {Full question ending with a question mark?}
 
+**Explanation:** {Only after choice 5: the explanation the person asked for.}
 **Why this matters:** {One or two sentences on the architecture stake.}
 **What we know:** {What the evidence says so far, with EVD-### IDs, or "Nothing recorded yet."}
 **Blocks:** {DP-### title}
@@ -22,8 +23,8 @@ from `questions.json`; never re-order or drop a choice.
 
 The detailed card (`--format markdown`) is for artifacts and the explanation
 (choice 5). In Cowork, ask the same question as one native single-select
-request (`--format native`: the full question as `question`, five named
-options in order with choice 1 as the default, `allowFreeformInput` for
+request (`--format native`: the full question with the context below it as
+`question`, five named options in order with choice 1 as the default, `allowFreeformInput` for
 choice 6; see `interaction-standard.md`).
 
 Text fallback (assumption A5), only when a choice list can't be shown
@@ -31,6 +32,7 @@ Text fallback (assumption A5), only when a choice list can't be shown
 
 ```text
 {Full question?} ({Q-###}, {Topic name})
+Explanation: {Only after choice 5.}
 Why it matters: {One sentence.}
 
 1. I don't know yet – mark for verification (default)
