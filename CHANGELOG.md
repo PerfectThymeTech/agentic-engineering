@@ -8,12 +8,24 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The spec-conformance review and review triage no longer open an issue when they
+  fail. The pull request says so instead, also when the agent failed or never
+  started, or when the review reached its daily AI limit (#405).
+
 ### Fixed
 
 - A feature can [build on another open pull request](docs/process.md#working-in-parallel).
   In a draft, `SDD gates` only names the pull request to merge first, and
   automatic continuation works. Write `Builds on #123` in the description, so
   that reviewers don't report the other feature's files (#397).
+- Cancelled reviews and triage rounds use up less of the daily AI limit. gh-aw
+  counts the most that one run may use when it has no usage data. That is now 400
+  credits instead of 1,000, and no run may use more (#399).
+- The [setup guide](docs/setup.md#one-source-for-the-agents-rules) says where the
+  profiles of the reviewer and review triage load from, and that open pull
+  requests need the default branch merged to use a change (#406).
 - The text of a spec-conformance review names the file and line of each finding
   without a dead `#aw_` link to its comment (#395).
 - The upgrade notes [from 2.3.1 to 2.3.2](docs/versioning.md#231-to-232) say that
