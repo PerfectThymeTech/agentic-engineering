@@ -72,6 +72,10 @@ In this section, `gates.py <subcommand>` means
    before changing behavior. Confirm failure for the specified reason;
    an unrelated error or unexpected pass is not a reproduction. Run the
    same unchanged test after the linked fix and again on the final code.
+   Run a new test that depends on time, focus, a connection or load at least
+   10 times before the commit, also while other tests are running. Repeat only
+   such tests, not the suite. If a run fails, fix the cause: a longer wait or a
+   retry isn't a fix.
 
    Stage the checked files first. For each observation use `gates.py log`
    with **one** message: `reproduction ` or `regression ` followed by one

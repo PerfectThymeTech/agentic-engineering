@@ -19,6 +19,13 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- The converge pass and `REVIEW.md` now also ask what happens when something
+  changes while the code waits, and which test fails if an acceptance scenario
+  breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
+- New tests that depend on time, focus, a connection or load run at least 10
+  times before the commit. The process guide says
+  [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
+  (#403).
 - The spec-conformance review and review triage no longer open an issue when they
   fail. The pull request says so instead, also when the agent failed or never
   started, or when the review reached its daily AI limit (#405).
