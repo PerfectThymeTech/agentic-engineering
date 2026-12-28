@@ -401,7 +401,9 @@ When two pull requests change the same code, merge one first. The other then
 conflicts, and GitHub runs no checks on it until that's resolved. A 🔔 tells
 you what to do: comment
 `@copilot merge main into this branch and resolve the conflicts`, or resolve
-them yourself. If no 🔔 comes,
+them yourself. No 🔔 comes while a Copilot session runs, because the session
+merges `main` itself. If the conflict is still there when it ends, automatic
+continuation starts the next session, or the 🔔 comes then. If neither happens,
 [run the scan by hand](setup.md#conflict-scans-and-recovery).
 
 After an upgrade or another change to the review automation on `main`, merge

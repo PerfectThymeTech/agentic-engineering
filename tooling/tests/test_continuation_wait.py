@@ -92,7 +92,7 @@ class HandoffTest(unittest.TestCase):
     def github(self, cmd, **kwargs):
         self.assertEqual(cmd[0], "gh")
         path = next((s for s in cmd if s.startswith("repos/")), "")
-        if cmd[1:4] == ["workflow", "run", "sdd-triage-sweep.yml"]:
+        if cmd[1:4] in (["workflow", "run", "sdd-triage-sweep.yml"], ["workflow", "run", "sdd-conflicts.yml"]):
             self.rechecks.append(cmd)
             data = ""
         elif cmd[1:4] == ["api", "--method", "POST"]:
@@ -161,6 +161,25 @@ class HandoffTest(unittest.TestCase):
         self.assertEqual(len(self.rechecks), 1)
         workflow = (ROOT / ".github/workflows/sdd-continuation-wait.yml").read_text(encoding="utf-8")
         self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", workflow)[1]) * 60, continuation_wait.WAIT_SECONDS)
+
+    def test_a_conflicted_draft_continues_after_its_session_without_sdd_gates(self):
+        """#398: the conflict scan starts the wait, the wait starts the scan again, and that one starts the sweep."""
+        def scan():
+            return continuation_wait.during_conflict("o/r", self.pr, 1200)
+
+        self.pr["mergeable"] = False
+        key = scan()
+        self.assertRegex(key, r"^[0-9a-f]{64}$")
+        self.waits.append([f"handoff={key}"])
+        self.assertEqual(self.wait(), 0)
+        self.assertEqual([cmd[3] for cmd in self.rechecks], ["sdd-conflicts.yml"])
+        self.assertEqual((scan(), self.posts), ("sweep", []), "only the sweep posts")
+        with patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "off"}):
+            self.assertIsNone(scan())
+        with patch.dict(self.pr, {"labels": [{"name": "sdd:needs-input"}]}):
+            self.assertIsNone(scan())
+        self.recheck()
+        self.assertEqual((scan(), len(self.posts)), ("", 1), "the next session is about to start")
 
     def test_timeout_duplicate_and_rerun_do_not_extend_the_wait(self):
         self.seconds = -1500
