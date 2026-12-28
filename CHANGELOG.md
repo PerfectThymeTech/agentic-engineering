@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- `triage: fixed <commit or reason>` says that a finding was right and is fixed.
+  Resolve the thread first, and it's done at once: no triage round starts and
+  `SDD gates` checks again. Until now, only `triage: reject` did that, so many
+  correct findings were recorded as rejected. If you adapted `REVIEW.md` or the
+  human gates in `.github/copilot-instructions.md`, take over the new sentences
+  (#401).
+
 ### Changed
 
 - The spec-conformance review and review triage no longer open an issue when they

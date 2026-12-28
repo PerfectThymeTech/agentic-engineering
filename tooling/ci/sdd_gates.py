@@ -373,10 +373,11 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
         parts = []
         if escalated:
             parts.append(f"{escalated} escalated to a human: reply in the thread with "
-                         "`triage: apply` or `triage: reject <reason>`, or resolve it and rerun this check. "
-                         "Resolving doesn't replace a change that a `triage:` reply asked for")
+                         "`triage: apply` or `triage: reject <reason>`. If it's already fixed, resolve the thread "
+                         "and reply `triage: fixed <commit>`")
         if waiting:
-            parts.append(f"{waiting} open: fix and resolve them, or add `sdd:re-triage` to start review triage"
+            parts.append(f"{waiting} open: fix them, resolve the threads and reply `triage: fixed <commit>`, or add "
+                         "`sdd:re-triage` to start review triage"
                          if os.environ.get("SDD_TRIAGE", "").lower() == "on-request" else
                          f"{waiting} waiting for triage: the SDD review triage handles them, or add `sdd:re-triage`")
         problems.append(f"{unresolved} review thread(s) still open or undecided ({'; '.join(parts)}).")

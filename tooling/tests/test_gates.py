@@ -2370,7 +2370,7 @@ esac
         spec = (ROOT / ".github/workflows/sdd-spec-review.lock.yml").read_text(encoding="utf-8")
         self.assertRegex(spec, r"- name: Start the SDD review triage\n +if: always\(\) && vars\.SDD_TRIAGE != 'on-request'\n")
         sweep = TriageSweepTest()
-        for value, action, text in (("On-Request", "skip", "1 open: fix and resolve them, or add `sdd:re-triage`"),
+        for value, action, text in (("On-Request", "skip", "1 open: fix them, resolve the threads and reply `triage: fixed <commit>`, or add `sdd:re-triage`"),
                                     ("sometimes", "dispatch", "1 waiting for triage: the SDD review triage handles them")):
             with self.subTest(value), patch.dict(os.environ, {"SDD_TRIAGE": value}):
                 self.assertEqual(sweep.plan()[0], action)

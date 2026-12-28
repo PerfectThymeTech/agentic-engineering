@@ -130,8 +130,13 @@ The **SDD review triage** Automation processes every unresolved review thread
 - **Escalated**: the comment would change requirements, scope, the plan, or
   the constitution; is ambiguous; or a person wrote it and triage disagrees.
   The thread stays open, and the PR gets `sdd:needs-input`. Answer in the
-  thread with `triage: apply`, or resolve it and reply
-  `triage: reject <reason>`. If nothing is left to do, only resolve it.
+  thread with `triage: apply` or one of these:
+  - `triage: fixed <commit or reason>`: the finding was right and is fixed.
+    Resolve the thread first only if you've verified the fix; otherwise leave
+    it open for triage to verify. A later review still checks the code and may
+    report it again.
+  - `triage: reject <reason>`: the finding is wrong or not wanted. Resolve the
+    thread first. That's final.
 
 To be handled well, put each finding in an inline comment on the affected
 line, describe the concrete failure, and suggest a fix.
