@@ -11,7 +11,8 @@
 **Input**: Issue #390, "cycle discard can report a working copy as removed when its folder can't be read"
 
 Restores FR-011 of `specs/233-cowork-research-shared-saves`: fail closed on
-conflicts, incomplete verification or ambiguous outcomes.
+conflicts, incomplete verification or ambiguous outcomes. For `cycle discard`,
+AC-008 of `specs/382-keep-finished-handoff` applies as well.
 
 ## Observed and expected
 
@@ -66,7 +67,9 @@ working copy may still be there.
 - **AC-002**: Given an open cycle and a folder check that fails only once, when
   `cycle discard`, `cycle start` (with or without `--discard`) or
   `cycle status` runs, then it fails with the same message instead of treating
-  the cycle as missing. `cycle import` uses the same check.
+  the cycle as missing. `cycle import`, `cycle stage` and `cycle preflight` use
+  the same check: if they can't read the folder, they fail with that message
+  and change nothing.
 - **AC-003**: Given a working copy that is really missing, then `cycle discard`
   still succeeds as today.
 - **AC-004**: The behavior is the same with Python 3.13 and 3.14.
@@ -80,6 +83,6 @@ working copy may still be there.
 
 ## Decisions
 
-- `cycle start`, `import` and `status` are included although the issue names
-  only `cycle discard`: they use the same line of code, and leaving the wrong
-  answer in three of four places would only move the problem.
+- `cycle start`, `import`, `stage`, `preflight` and `status` are included
+  although the issue names only `cycle discard`: they use the same check, and
+  leaving the wrong answer in the other places would only move the problem.

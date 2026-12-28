@@ -15,7 +15,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 3: Finish
 
-- [ ] T003 Run the complete local checks on the final code (AC-001 to AC-004): every test file in `cowork/architecture-workbench/tests`, one process per file, and `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only` from `cowork/architecture-workbench/tools/`. Verify: every command exits with 0; record the counts in the ledger.
+- [X] T003 Run the complete local checks on the final code (AC-001 to AC-004): every test file in `cowork/architecture-workbench/tests`, one process per file, and `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only` from `cowork/architecture-workbench/tools/`. Verify: every command exits with 0; record the counts in the ledger.
 
 ## Dependencies
 

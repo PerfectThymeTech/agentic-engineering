@@ -34,9 +34,12 @@ Code changes are only in `cowork/architecture-workbench/tools/workbench.py`.
 
 | Place | Now | After |
 | --- | --- | --- |
-| Open cycle in `cycle discard`, `start`, `import` and `status` | Unreadable counts as no cycle | Item 2 |
+| Open cycle in `cycle discard`, `start`, `import`, `stage`, `preflight` and `status` | Unreadable counts as no cycle | Item 2 |
 | `_removable_work`: may this folder be replaced? | Unreadable counts as missing, so yes | Item 1 |
 | `_remove_work`: is there something to delete? | Unreadable counts as missing, so nothing to do | Item 1 |
+
+`cycle stage` and `cycle preflight` stay in, because leaving them out would need
+an extra special case.
 
 The check fails before anything is deleted, so nothing needs to be undone.
 

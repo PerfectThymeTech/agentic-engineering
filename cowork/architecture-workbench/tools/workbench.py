@@ -722,7 +722,7 @@ class Project:
         return ids
 
     # Cycles ---------------------------------------------------------------
-    # `strict` fails instead of leaving out a cycle whose folder or file can't be checked.
+    # `strict` fails instead of leaving out a cycle whose folder or file can't be read.
     def cycle_dirs(self, strict: bool = False) -> list[str]:
         def is_dir(path: Path) -> bool:
             return stat.S_ISDIR(_checked_mode(path)) if strict else path.is_dir()
@@ -730,8 +730,13 @@ class Project:
         history = self.path("11-Cycle-History")
         if not is_dir(history):
             return []
-        return sorted((d.name for d in history.iterdir() if CYCLE_RE.match(d.name) and is_dir(d)),
-                      key=cycle_number)
+        try:
+            entries = list(history.iterdir())
+        except OSError as exc:
+            if strict:
+                raise _unreadable(history, exc) from exc
+            raise
+        return sorted((d.name for d in entries if CYCLE_RE.match(d.name) and is_dir(d)), key=cycle_number)
 
     def cycle_record(self, cycle: str, strict: bool = False) -> dict | None:
         path = self.path(f"11-Cycle-History/{cycle}/cycle.json")
@@ -5950,12 +5955,25 @@ def _checked_mode(path: Path, name: str = "") -> int:
     except (FileNotFoundError, NotADirectoryError):
         return 0
     except OSError as exc:
-        raise WorkbenchError(f"{name}{path.as_posix()} can't be checked ({exc.strerror or exc}): it may still be "
-                             "there. Restore access to it, then run the command again.") from exc
+        raise _unreadable(path, exc, name) from exc
+
+
+def _unreadable(path: Path, exc: OSError, name: str = "") -> WorkbenchError:
+    return WorkbenchError(f"{name}{path.as_posix()} can't be checked ({exc.strerror or exc}): it may still be "
+                          "there. Restore access to it, then run the command again.")
 
 
 def _work_mode(work: Project) -> int:
     return _checked_mode(work.root, "the working copy ")
+
+
+def _work_is_free(work: Project) -> bool:
+    """Whether the working folder is missing or empty."""
+    mode = _work_mode(work)
+    try:
+        return not mode or (stat.S_ISDIR(mode) and not any(work.root.iterdir()))
+    except OSError as exc:
+        raise _unreadable(work.root, exc, "the working copy ") from exc
 
 
 def _pending_cycle(work: Project) -> str | None:
@@ -5967,12 +5985,7 @@ def _removable_work(record: Project, work: Project) -> bool:
     may be replaced. A record (of this or any other project) never carries the
     marker, so it's never removed."""
     root = work.root
-    mode = _work_mode(work)
-    if not mode:
-        return True
-    if not stat.S_ISDIR(mode):
-        return False
-    if not any(root.iterdir()):
+    if _work_is_free(work):
         return True
     marker = root / WORK_MARKER
     if not marker.is_file():
@@ -6267,7 +6280,7 @@ def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome:
 def _replace_folder(source: Path, target: Path, previous: Path) -> None:
     """Publish a finished working copy. An earlier one stays in `previous`."""
     outcome = "nothing was started"
-    if target.exists():
+    if _work_mode(Project(target)):
         _move_folder(target, previous, target, "--work", outcome)
     try:
         _move_folder(source, target, target, "--work", outcome)
@@ -6690,8 +6703,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user)
-                                 or (wrk.exists() and (not wrk.is_dir() or any(wrk.iterdir())))):
+    if (isolated or preview) and (take_over or not is_named_person(user) or not _work_is_free(work)):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
