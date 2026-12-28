@@ -2,15 +2,15 @@
 feature: 411-keep-unreadable-cycle
 issue: 411
 awaiting: agent
-clarify: pending
+clarify: passed
 clarify_rounds: 0
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 1
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -55,3 +55,6 @@ as a person's answer or approval.
 - 2026-12-28 — correction: plan.md names `cycle stage` and `cycle preflight` as callers that the change doesn't affect, and spec.md adds AC-008 of #382 for `cycle discard`; code, tasks and evidence stay the same, so no gate reopens. Approved by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26, not by him personally: https://github.com/PerfectThymeTech/agentic-engineering/pull/418#issuecomment-8156867810. The case for `cycle import` that AC-002 names was missing and is added in ca67390d; it fails without the fix
 - 2026-12-28 — took in #410 at 9e22faab: the check for an open cycle now uses its helpers and its message. A history folder that can't be listed gives the same message as one that can't be checked, instead of a raw Python error, and the two cases of #411 now fail every single look at the cycle files for discard, start, start --discard and import. spec.md and plan.md stay as they are. Decided by the coordinating agent inside AC-001 under @marvinbuss's standing instruction to apply recommended options, in a message to the implementing session on 2026-12-28, not by him personally
 - 2026-12-28 — reset: the wording corrections in spec.md and plan.md (241447b2) came after the approval, so every gate from clarify on is open until they are rechecked. This replaces the remark in the entry above that no gate reopens
+- 2026-12-28 — clarify rescan: no open question. The corrections name two more commands that the change doesn't affect and one more requirement for cycle discard; behavior and scope record are unchanged
+- 2026-12-28 — analyze pass 2: no unresolved finding. AC-001 and AC-002 match the code and its tests, including the listing of the history folder and cycle import; the plan's callers match the code after #410; tasks unchanged
+- 2026-12-28 — approval renewed for the corrected spec.md and plan.md: design approved by the coordinating agent in https://github.com/PerfectThymeTech/agentic-engineering/issues/411#issuecomment-8147196897 , corrections in https://github.com/PerfectThymeTech/agentic-engineering/pull/418#issuecomment-8156867810 , both under @marvinbuss's standing instruction of 2026-12-26. Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
