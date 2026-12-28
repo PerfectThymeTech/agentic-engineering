@@ -2284,6 +2284,18 @@ esac
                 self.assertEqual(sweep.plan()[0], action)
                 self.assertIn(text, sdd_gates.review_problems(False, 1, 0, False)[0], "an open finding still blocks")
 
+    def test_review_workflows_do_not_filter_stacked_pull_requests(self):
+        workflows = ROOT / ".github/workflows"
+        for workflow in ("sdd-review-triage", "sdd-spec-review"):
+            with self.subTest(workflow=workflow, file="source"):
+                source = (workflows / f"{workflow}.md").read_text(encoding="utf-8")
+                pull_request = source.split("\n  pull_request:\n", 1)[1].split("\n  workflow_dispatch:", 1)[0]
+                self.assertRegex(pull_request, r"(?m)^    max-stack: -1$")
+            with self.subTest(workflow=workflow, file="lock"):
+                lock = (workflows / f"{workflow}.lock.yml").read_text(encoding="utf-8")
+                self.assertIsNone(re.search(r"\bgithub\.event\.pull_request\.stack\b", lock),
+                                  "compiled workflow gates reviews on stack position")
+
     def test_changes_requested_without_inline_comments_block_until_a_decision_is_carried_out(self):
         result, posted, calls = self.start_triage([self.review("\u2705 Conforms", run=76, rid=4)], [self.review()])
         self.assertEqual(result.returncode, 0, result.stderr)
