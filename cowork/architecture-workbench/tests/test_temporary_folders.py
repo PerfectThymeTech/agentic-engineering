@@ -6,7 +6,7 @@ import json
 import os
 import stat
 import unittest
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -33,6 +33,37 @@ def refused_removals(folder: Path, refusals: int | None = None):
         yield refused
 
 
+@contextmanager
+def refused_stats(folder: Path, refusals: int | None = None):
+    read, left = os.stat, [refusals]
+
+    def refuse(path, *args, **kwargs):
+        if isinstance(path, (str, Path)) and Path(path).is_relative_to(folder) and left[0] != 0:
+            if left[0] is not None:
+                left[0] -= 1
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read(path, *args, **kwargs)
+
+    with patch.object(os, "stat", refuse):
+        yield
+
+
+@contextmanager
+def unreadable(folder: Path, refusals: int | None = None):
+    """Simulate Python 3.14: `exists()` and `is_dir()` say False for read errors."""
+    def answers(check):
+        def answer(path, **kwargs):
+            try:
+                return check(path.stat(**kwargs).st_mode)
+            except OSError:
+                return False
+        return answer
+
+    with (refused_stats(folder, refusals), patch.object(Path, "exists", answers(lambda mode: True)),
+          patch.object(Path, "is_dir", answers(stat.S_ISDIR))):
+        yield
+
+
 class WindowsRemovalRetry(unittest.TestCase):
     def test_a_junction_is_not_changed_when_removal_fails(self):
         folder = Path("synthetic-work")
@@ -55,6 +86,30 @@ class WindowsRemovalRetry(unittest.TestCase):
             self.assertIs(error.exception, denied)
             chmod.assert_not_called()
             rmdir.assert_not_called()
+
+
+@contextmanager
+def failed_look(folder: Path, number: int):
+    """Let only the n-th look at the folder itself fail, the way Python does it: `stat()` and the listing
+    raise, `exists()` and `is_dir()` raise or say False depending on the version. Yields the number of looks."""
+    looks = [0]
+
+    def failing(check, on_failure):
+        def look(path, *args, **kwargs):
+            if isinstance(path, (str, Path)) and Path(path) == folder:
+                looks[0] += 1
+                if looks[0] == number:
+                    return on_failure(path)
+            return check(path, *args, **kwargs)
+        return look
+
+    def refuse(path):
+        raise PermissionError(errno.EACCES, "Permission denied", str(path))
+
+    with (patch.object(os, "stat", failing(os.stat, refuse)), patch.object(Path, "iterdir", failing(Path.iterdir, refuse)),
+          patch.object(os.path, "exists", failing(os.path.exists, lambda _path: False)),
+          patch.object(os.path, "isdir", failing(os.path.isdir, lambda _path: False))):
+        yield looks
 
 
 class TemporaryFolders(ProjectCase):
@@ -193,6 +248,121 @@ class TemporaryFolders(ProjectCase):
     def test_discarding_a_cycle_still_fails_when_its_copy_stays(self):
         with refused_removals(self.tmp), self.assertRaisesRegex(OSError, "Directory not empty"):
             self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
+
+    def test_discard_does_not_report_an_unreadable_copy_as_removed(self):
+        before = tree(self.root), tree(self.work.root)
+        with unreadable(self.work.root):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+        self.assertIn("Permission denied", err)
+        self.assertIn(self.work.root.as_posix(), json.loads(err)["error"])
+        self.assertIn("it may still be there", err)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_discard_stops_when_the_removability_check_fails(self):
+        before = tree(self.root), tree(self.work.root)
+        require_removable = wb._require_removable
+
+        def deny_during_removability_check(record, work):
+            with unreadable(work.root, refusals=1):
+                require_removable(record, work)
+
+        with patch.object(wb, "_require_removable", deny_during_removability_check):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+        error = json.loads(err)["error"]
+        self.assertIn(self.work.root.as_posix(), error)
+        self.assertIn("Permission denied", error)
+        self.assertIn("it may still be there", error)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_discard_stops_when_the_final_folder_check_fails(self):
+        before = tree(self.root), tree(self.work.root)
+        require_removable = wb._require_removable
+
+        def deny_after_removability_check(record, work):
+            require_removable(record, work)
+            stack.enter_context(unreadable(work.root, refusals=1))
+
+        with ExitStack() as stack, patch.object(wb, "_require_removable", deny_after_removability_check):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+        error = json.loads(err)["error"]
+        self.assertIn(self.work.root.as_posix(), error)
+        self.assertIn("Permission denied", error)
+        self.assertIn("it may still be there", error)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_one_failed_check_never_hides_an_open_cycle(self):
+        before = tree(self.root), tree(self.work.root)
+        folders = "--record", self.root, "--work", self.work.root, "--user", OPERATOR
+        for command in (("discard",), ("start",), ("start", "--discard"), ("status",)):
+            with self.subTest(command=command), unreadable(self.work.root, refusals=1):
+                code, out, err = self.run_cli("cycle", *command, *folders)
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+                self.assertIn("it may still be there", err)
+            self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_a_draft_is_not_taken_into_an_unreadable_working_folder(self):
+        self.reviewed_private_cycle()
+        code, _, err = self.handoff()
+        self.assertEqual(code, wb.EXIT_OK, err)
+        for command in ("import", "stage", "preflight"):
+            with self.subTest(command=command):
+                target = (self.tmp / command).resolve()
+                target.mkdir()
+                before = tree(self.tmp)
+                with refused_stats(target, refusals=1):
+                    code, out, err = self.run_cli("cycle", command, "--record", self.root, "--work", target,
+                                                  "--draft", self.output, "--user", OPERATOR)
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+                error = json.loads(err)["error"]
+                self.assertIn(target.as_posix(), error)
+                self.assertIn("Permission denied", error)
+                self.assertIn("it may still be there", error)
+                self.assertEqual(tree(self.tmp), before)
+
+    def assert_every_failed_look_warns(self, folder: Path, *command):
+        for number in range(1, 30):
+            before = tree(self.tmp)
+            with self.subTest(command=command, look=number), failed_look(folder, number) as looks:
+                code, out, err = self.run_cli("cycle", *command, "--record", self.root, "--work", folder,
+                                              "--user", OPERATOR)
+                if looks[0] < number:
+                    self.assertGreater(number, 1)
+                    return
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+                error = json.loads(err)["error"]
+                self.assertIn(f"{folder.as_posix()} can't be checked (Permission denied)", error)
+                self.assertIn("it may still be there", error)
+                self.assertEqual(tree(self.tmp), before)
+        self.fail(f"{command} never finished")
+
+    def test_every_failed_look_at_the_working_folder_gives_the_same_warning(self):
+        for command in ("status", "start", "discard"):
+            self.assert_every_failed_look_warns(self.work.root, command)
+
+    def test_every_failed_look_at_a_new_working_folder_gives_the_same_warning(self):
+        self.reviewed_private_cycle()
+        code, _, err = self.handoff()
+        self.assertEqual(code, wb.EXIT_OK, err)
+        draft = "--draft", self.output
+        for command in (("start",), ("import", *draft), ("stage", *draft), ("preflight", *draft)):
+            folder = (self.tmp / f"new-{command[0]}").resolve()
+            folder.mkdir()
+            self.assert_every_failed_look_warns(folder, *command)
+            code, _, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", folder,
+                                        "--user", OPERATOR)
+            self.assertEqual(code, wb.EXIT_OK, err)
+
+    def test_discarding_a_missing_copy_still_succeeds(self):
+        wb.shutil.rmtree(self.work.root)
+        code, out, _ = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                    "--user", OPERATOR)
+        self.assertEqual((code, json.loads(out)["note"]), (wb.EXIT_OK, "the working copy was removed"))
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to delete a read-only folder")
     def test_a_copy_of_a_read_only_folder_is_deleted_after_the_commit(self):
