@@ -226,6 +226,7 @@ class TemporaryFolders(ProjectCase):
                                           "--user", OPERATOR)
         self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
         self.assertIn("Permission denied", err)
+        self.assertIn(self.work.root.as_posix(), json.loads(err)["error"])
         self.assertIn("it may still be there", err)
         self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
