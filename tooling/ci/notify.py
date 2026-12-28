@@ -107,6 +107,10 @@ CODEOWNERS = Path(".github/CODEOWNERS")
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
 NOTIFIER = "github-actions[bot]"
 COMMENT_LIMIT = 60000  # GitHub allows 65536; the rest is for the notice's other sections.
+FIXED_THREAD_GUIDANCE = (
+    "If it's already fixed, reply `triage: fixed <commit>`. Resolve the thread first only if you've verified the fix; "
+    "otherwise leave it open for triage to verify"
+)
 # SDD gates' job has five minutes; review enrichment must leave time for the waiting post itself.
 ENRICH_SECONDS = 60
 REVIEW_READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError)
@@ -313,8 +317,7 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
     if needs_help:
         lines += ["", "  To decide, or to change a decision, reply in each thread with "
                   "`triage: apply`, `triage: reject <reason>` or `triage: <instructions>`. "
-                  "If it's already fixed, resolve the thread and reply `triage: fixed <commit>`. "
-                  "Ask `triage: explain <question>` for detail without deciding"]
+                  f"{FIXED_THREAD_GUIDANCE}. Ask `triage: explain <question>` for detail without deciding"]
     return "\n".join(lines)
 
 
@@ -345,7 +348,7 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
                        "For an undecided thread, reply inline with "
                        "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>` "
                        "(`triage: explain <question>` for more detail first). "
-                       "If it's already fixed, resolve it and reply `triage: fixed <commit>`")
+                       f"{FIXED_THREAD_GUIDANCE}")
     return reasons
 
 

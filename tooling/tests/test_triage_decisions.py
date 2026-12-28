@@ -105,6 +105,15 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("[E33](https://github.com/octo/repo/pull/14#discussion_r33)", text)
         self.assertEqual(text.count("  - "), 3)
 
+    def test_notices_keep_unverified_fixes_open_for_triage(self):
+        notices = {"thread list": self.guidance(),
+                   "summary": "\n".join(notify.waiting_reasons("", False, 1, False))}
+        for kind, text in notices.items():
+            with self.subTest(kind=kind):
+                self.assertIn("`triage: fixed <commit>`", text)
+                self.assertIn("Resolve the thread first only if you've verified the fix", text)
+                self.assertIn("leave it open for triage to verify", text)
+
     def test_notice_reports_pending_triage_and_resolution_without_requesting_replay(self):
         owner = {"__typename": "User", "login": "owner"}
         url = "https://github.com/octo/repo/pull/14#discussion_r77"
