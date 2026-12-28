@@ -816,8 +816,17 @@ class SddGatesTest(unittest.TestCase):
         first, two = "Merge #12 first", "exactly one feature directory; found specs/005-other, specs/007-login"
         main = commit(".specify")
         shutil.copytree(self.feature, "specs/005-other")
-        built_on = commit("specs/005-other")
+        Path("src").mkdir()
+        inherited = Path("src/other.py")
+        inherited.write_text("value = 1\n", encoding="utf-8")
+        built_on = commit("specs/005-other", str(inherited))
         check(built_on, first, ok=True)  # Before the session wrote its own spec.
+        Path("src/login.py").write_text("value = 2\n", encoding="utf-8")
+        commit("src/login.py")
+        check(built_on, first, "Behavior changes without a feature spec: `src/login.py`.", ok=False)
+        inherited.write_text("value = 3\n", encoding="utf-8")
+        commit(str(inherited))
+        check(built_on, first, "Behavior changes without a feature spec: `src/login.py`, `src/other.py`.", ok=False)
         commit("specs/007-login")
         self.assertIn("specs/007-login", check(built_on, first, ok=True))
         check(built_on, first, ok=False, IS_DRAFT="false")

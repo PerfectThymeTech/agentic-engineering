@@ -89,23 +89,40 @@ def feature_dirs(paths: list[str]) -> list[str]:
     return sorted(dirs)
 
 
-def builds_on(repo: str, number: int, base: str, head: str) -> Callable[[str], Optional[int]]:
-    """Finds the open pull request whose branch made every change to a feature directory in `base..head`: its
-    number, 0 when there is none, or None when GitHub or the checkout can't tell."""
-    def find(feature_dir: str) -> Optional[int]:
+SourceAttribution = Callable[[list[str], list[str]], tuple[dict[str, Optional[int]], list[str]]]
+
+
+def builds_on(repo: str, number: int, base: str, head: str) -> SourceAttribution:
+    """Return the source PR for each directory (0 for none, None if unknown) and non-inherited behavior paths."""
+    def find(dirs: list[str], behavioral: list[str]) -> tuple[dict[str, Optional[int]], list[str]]:
+        if not dirs:
+            return {}, behavioral
         try:
             pulls = [p for page in auto_continue.gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for p in page]
         except (OSError, ValueError, subprocess.SubprocessError):
-            return None
-        found: Optional[int] = 0
-        for pull in pulls:
-            if pull["number"] != number and closes_feature(feature_dir, closing_issues(pull["body"])):
-                changed_here = _git("rev-list", "-1", head, f"^{base}", f"^{pull['head']['sha']}", "--", feature_dir)
+            return dict.fromkeys(dirs), behavioral
+        sources: dict[str, Optional[int]] = dict.fromkeys(dirs, 0)
+        inherited_heads = set()
+        for directory in dirs:
+            for pull in pulls:
+                if pull["number"] == number or not closes_feature(directory, closing_issues(pull["body"])):
+                    continue
+                tip = pull["head"]["sha"]
+                changed_here = _git("rev-list", "-1", head, f"^{base}", f"^{tip}", "--", directory)
                 if changed_here == "":
-                    return pull["number"]
+                    sources[directory] = pull["number"]
+                    inherited_heads.add(tip)
+                    break
                 if changed_here is None:
-                    found = None
-        return found
+                    sources[directory] = None
+
+        if behavioral and 0 not in sources.values():
+            # Attribute only paths the dependency itself changed and that still match its tree.
+            inherited = set()
+            for tip in sorted(inherited_heads):
+                inherited.update(set(changed_files(base, tip)) - set(_changed(tip, head)))
+            behavioral = [p for p in behavioral if p not in inherited]
+        return sources, behavioral
     return find
 
 
@@ -406,7 +423,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
              references: Optional[set[int]] = None, approval_history: str = "HEAD", queue_head: str = "",
              review: Callable[[], tuple[bool, str]] = lambda: (True, REVIEWS_NOT_LOADED),
-             source: Callable[[str], Optional[int]] = lambda feature_dir: 0) -> dict:
+             source: SourceAttribution = lambda dirs, behavioral: ({}, behavioral)) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -420,6 +437,11 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
     def fail(message: str) -> None:
         result["ok"] = False
         result["messages"].append(message)
+
+    def missing_spec(behavior_paths: list[str]) -> None:
+        shown = ", ".join(f"`{p}`" for p in behavior_paths[:10])
+        fail(f"Behavior changes without a feature spec: {shown}. Link an issue and run "
+             "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason.")
 
     for problem in review_problems(draft, unresolved, escalated, triage_running):
         fail(problem)
@@ -446,14 +468,13 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         ledgers, kind, allowed = assessments, "assessment", references
     elif not dirs:
         if behavioral:
-            shown = ", ".join(f"`{p}`" for p in behavioral[:10])
-            fail(f"Behavior changes without a feature spec: {shown}. Link an issue and run "
-                 "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason.")
+            missing_spec(behavioral)
         else:
             result["messages"].append("No behavior changes and no feature directory: nothing to gate.")
         return result
     else:
-        sources = {d: source(d) for d in dirs if closes and not closes_feature(d, closes)}
+        other_dirs = [d for d in dirs if closes and not closes_feature(d, closes)]
+        sources, own_behavioral = source(other_dirs, behavioral if other_dirs == dirs else [])
         for d, number in sources.items():
             if number is None:
                 message = f"Can't tell whether `{d}` comes from another open pull request. Rerun this check."
@@ -464,6 +485,8 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
             result["messages"].append(message) if draft else fail(message)
         dirs = result["features"] = [d for d in dirs if sources.get(d, 0) == 0]
         if not dirs:
+            if own_behavioral:
+                missing_spec(own_behavioral)
             return result
         if len(dirs) > 1:
             fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ". Another "
