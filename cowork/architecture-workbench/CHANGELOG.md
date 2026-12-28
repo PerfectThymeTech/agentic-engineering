@@ -81,9 +81,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Refuse an option for a decision point that can't be created yet, so it
   can't stay behind and block saving. In a draft, the message names the
   fields in `cycle.json` instead of `assess --handoff`.
-- When the working folder can't be read, `cycle discard`, `start`, `import`
-  and `status` stop and say that the working copy may still be there. With
-  Python 3.14 they took it for a missing folder.
+- When the working folder can't be read, `cycle discard`, `cycle start`,
+  `cycle import`, `cycle stage`, `cycle preflight` and `cycle status` stop
+  and say that the working copy may still be there. With Python 3.14 they
+  took it for a missing folder.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
