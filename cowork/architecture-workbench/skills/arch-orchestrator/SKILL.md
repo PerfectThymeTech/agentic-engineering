@@ -244,15 +244,12 @@ After **every** sub-skill, save its result envelope as JSON and run
 `workbench.py envelope check --root <work> <file> --record` even on private
 copies. Export logged receipts. Without Python save unverified envelopes in
 `11-Cycle-History/<cycle>/envelopes/`.
-Non-fatal conditions, such as no diagram renderer, go in the
-envelope's `warnings` with status `ok`; `errors` are failures only. A
-problem (for example the reviewer writing outside `08-Reviews/`, a route
-that doesn't match the finding type, or an `ok` envelope with errors) means
-you stop that branch, fix or retry it, and say so in the summary. A
-sub-skill that returns `failed` is handled the same way (§23).
-The latest result of each skill counts: a later success settles an earlier
-failure, and lint then only warns. Keep the failed envelope, and retry
-before you use that skill for something else.
+Non-fatal conditions, such as no diagram renderer, go in `warnings` with
+status `ok`; `errors` are failures only. On a problem (such as a review file
+outside `08-Reviews/`, a route that doesn't match the finding type, an `ok`
+envelope with errors, or a `failed` result, §23), stop that branch, fix or
+retry it, and say so in the summary. Retry before using that skill for
+something else: its next success settles the failure.
 
 **Checkpoint questions** (CP1 source inclusion, CP6 finding disposition, the
 demo question) use the reserved topic `TOP-process`: they're for the project
