@@ -3,6 +3,7 @@
 import datetime as dt
 import json
 import shutil
+from unittest.mock import patch
 
 from support import ProjectCase, deliver_review, forward, wb
 from test_temporary_folders import refused_removals
@@ -91,6 +92,23 @@ class SparseHandoff(ProjectCase):
                     "summary": f"Synthetic result: {status}", "routes": [], "userPrompts": [], "errors": errors,
                     "stateChanges": [], "writes": []}
         return wb.record_envelope(self.work, envelope, wb.check_envelope(self.work, envelope))["stored"]
+
+    def fail_final_review_archive(self):
+        archive = self.work.path("11-Cycle-History/C001/reviews/3")
+        write = wb._write_bytes
+
+        def fail_report(target, data):
+            if target == archive / "review-report.md":
+                raise OSError("interrupted review archive")
+            write(target, data)
+
+        with patch.object(wb, "_write_bytes", side_effect=fail_report):
+            with self.assertRaisesRegex(OSError, "interrupted review archive"):
+                deliver_review(self.work, scope="affected")
+        self.assertTrue((archive / "review.json").is_file())
+        self.assertFalse((archive / "review-report.md").exists())
+        self.record_result("arch-review", "failed")
+        self.assertEqual(self.entry()["reviewIterations"], 2)
 
     def lint(self):
         return wb.lint_tree(wb.Project(self.work.root))
@@ -389,6 +407,39 @@ class SparseHandoff(ProjectCase):
             deliver_review(self.work)
         self.assertEqual(self.save()["reviewIterations"], 3)
 
+    def test_an_interrupted_archive_does_not_spend_the_final_review(self):
+        self.assess()
+        self.pack()
+        for _ in range(2):
+            deliver_review(self.work)
+        history = self.work.path("11-Cycle-History/C001")
+        past = {path: path.read_bytes() for folder in ("reviews", "envelopes")
+                for path in (history / folder).rglob("*") if path.is_file()}
+        self.fail_final_review_archive()
+        with self.assertRaises(wb.WorkbenchError) as refused:
+            wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertIn("the latest result of arch-review is failed", str(refused.exception.details))
+        retry = deliver_review(self.work)
+        self.assertEqual((retry["iteration"], retry["scope"]), (3, "full"))
+        for path, content in past.items():
+            self.assertEqual(path.read_bytes(), content)
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            deliver_review(self.work)
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_a_saved_receipt_counts_even_if_the_cycle_update_failed(self):
+        self.assess()
+        self.pack()
+        for _ in range(2):
+            deliver_review(self.work)
+        with patch.object(self.work, "save_cycle_record", side_effect=OSError("interrupted cycle update")):
+            with self.assertRaisesRegex(OSError, "interrupted cycle update"):
+                deliver_review(self.work, prepare=False)
+        self.record_result("arch-review", "failed")
+        self.assertEqual(self.entry()["reviewIterations"], 2)
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            wb.write_review(self.work, "affected", None, wb.VERSION)
+
     def test_results_count_in_the_order_of_their_numbers(self):
         self.assess()
         self.pack()
@@ -418,8 +469,7 @@ class SparseHandoff(ProjectCase):
         self.pack()
         deliver_review(self.work)
         deliver_review(self.work)
-        wb.write_review(self.work, "full", "abandoned attempt", wb.VERSION)
-        self.record_result("arch-review", "failed")
+        self.fail_final_review_archive()
         drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
         shutil.copytree(self.work.root, drafts[0])
         with self.assertRaises(wb.WorkbenchError) as refused:

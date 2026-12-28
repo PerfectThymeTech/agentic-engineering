@@ -6959,21 +6959,34 @@ def _envelopes(project: Project, cycle: str) -> list[Path]:
                   key=lambda path: (path.name.partition("-")[0].zfill(9), path.name))
 
 
-def _review_for_preparation(work: Project, cycle: str) -> dict:
-    """The review that the next round builds on. A review that failed after it wrote
-    review.json has no receipt and doesn't use up its round: the round before it counts."""
-    path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-    review = read_json(path) if path.is_file() else {}
-    if not isinstance(review, dict):
-        raise WorkbenchError("invalid review history")
+def _can_retry_review(work: Project, cycle: str, iteration: int) -> bool:
     entry = work.cycle_record(cycle) or {}
     marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
     received = max(entry.get("reviewIterations", 0), marker.get("reviewFloor", 0))
     results = [s["result"] for s in entry.get("skillsRun", []) if s["skill"] == "arch-review"]
+    if (iteration != received + 1 or not results or results[-1] not in ("failed", "blocked")
+            or results.count("ok") > received):
+        return False
+    # The archive can exist before its receipt, and the receipt before the cycle record is saved.
+    for path in _envelopes(work, cycle):
+        envelope = read_json(path)
+        if schemas().validate(envelope, "result-envelope"):
+            raise WorkbenchError(f"{cycle}: invalid handoff envelope")
+        if (envelope["skill"] == "arch-review" and envelope["status"] == "ok"
+                and (envelope.get("reviewReceipt") or {}).get("iteration", 0) >= iteration):
+            return False
+    return True
+
+
+def _review_for_preparation(work: Project, cycle: str) -> dict:
+    """Use the previous round if the latest outcome is a failed, unreceipted attempt."""
+    path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    review = read_json(path) if path.is_file() else {}
+    if not isinstance(review, dict):
+        raise WorkbenchError("invalid review history")
     prior = review.get("priorReviews", [])
-    if (results and results[-1] in ("failed", "blocked") and results.count("ok") <= received
-            and review.get("iteration") == len(prior) + 1 == received + 1
-            and not _round_folder(work, cycle, received + 1).exists()):
+    iteration = len(prior) + 1
+    if review.get("iteration") == iteration and _can_retry_review(work, cycle, iteration):
         return {**prior[-1], "priorReviews": prior[:-1]} if prior else {}
     return review
 
@@ -7907,7 +7920,8 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     if previous >= MAX_REVIEW_ITERATIONS:
         raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
-    if _round_folder(project, cycle, previous + 1).exists():
+    if (_round_folder(project, cycle, previous + 1).exists()
+            and not _can_retry_review(project, cycle, previous + 1)):
         raise WorkbenchError("review archive already exists; restore the recorded review instead of resetting it")
     open_ids = {f["id"] for f in open_findings(project)}
     refs: dict[str, list[str]] = {}
@@ -8034,9 +8048,10 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
         for name, key in (("review.json", "review"), ("review-report.md", "report")):
             source = project.path(f"{REVIEWS_DIR}/{cycle}/{name}")
             target = archive / name
-            if target.exists() and _digest(target) != receipt[key]:
-                raise WorkbenchError("preserve archived review evidence; never replace a logged round")
-            if not target.exists():
+            exists = target.exists()
+            if not exists or _digest(target) != receipt[key]:
+                if exists and not _can_retry_review(project, cycle, receipt["iteration"]):
+                    raise WorkbenchError("preserve archived review evidence; never replace a logged round")
                 _write_bytes(target, source.read_bytes())
             if _digest(target) != receipt[key]:
                 raise WorkbenchError("review changed while recording; restore the reviewed files")
