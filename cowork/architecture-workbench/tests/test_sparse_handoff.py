@@ -1,6 +1,9 @@
 """A cycle stays saveable when its evidence changes after the discovery handoff."""
 
+import json
+
 from support import ProjectCase, deliver_review, forward, wb
+from test_temporary_folders import refused_removals
 
 PERSON = "Marvin Buss"
 OUTDATED = "run `assess --root <work> --handoff`, then continue"
@@ -12,6 +15,9 @@ class SparseHandoff(ProjectCase):
     def setUp(self):
         super().setUp()
         self.work = self.start_cycle(PERSON)
+        self.first_round()
+
+    def first_round(self):
         source = wb.add_item_with_rules(self.work, "SRC", {"type": "user", "title": "Round 1", "status": "proposed"})
         self.source = source["id"]
         wb.record_approval(self.work, "CP1", PERSON, "included as requested", [self.source], "explicit-request",
@@ -123,6 +129,24 @@ class SparseHandoff(ProjectCase):
         self.assertIn(evidence, saved_question["currentEvidence"])
         self.assertEqual((saved_evidence["statement"], saved_evidence["freshness"], saved_evidence["answerEvent"]),
                          (statement, "current", saved_question["answerEvents"][0]["id"]))
+
+    def test_refreshed_handoff_is_handed_off_when_a_temporary_folder_stays(self):
+        self.cli("cycle", "discard", "--record", str(self.root), "--work", str(self.work.root), "--user", PERSON)
+        wb.start_cycle(wb.Project(self.copy_tree("private-base")), wb.Project(self.work.root), PERSON, None,
+                       False, False, False)
+        self.entry()
+        self.first_round()
+        self.assertTrue(self.assess()["sparse"])
+        self.answers("L1")
+        self.assertFalse(self.assess()["sparse"])
+        self.pack()
+        deliver_review(self.work)
+        output = self.tmp / "out" / "handoff"
+        with refused_removals(self.tmp) as refused:
+            code, result = self.cli("cycle", "handoff", "--record", str(self.root), "--work", str(self.work.root),
+                                    "--draft", str(output), "--user", PERSON)
+        self.assertEqual((code, bool(refused)), (0, True), result)
+        self.assertFalse(json.loads((output / "11-Cycle-History" / "C001" / "cycle.json").read_text("utf-8"))["sparse"])
 
     def test_last_review_is_recorded_after_answers_end_the_sparse_context(self):
         self.assess()
