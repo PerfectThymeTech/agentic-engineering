@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- The text of a spec-conformance review names the file and line of each finding
+  without a dead `#aw_` link to its comment (#395).
+- The upgrade notes [from 2.3.1 to 2.3.2](docs/versioning.md#231-to-232) say that
+  open pull requests need the upgraded default branch for the new review rules.
+  They said the opposite (#395).
+
 ## [2.3.3] - 2026-12-28
 
 This patch release fixes the reviews in three places. Pull requests in a stack
