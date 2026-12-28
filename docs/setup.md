@@ -239,9 +239,10 @@ gh variable set SDD_TRIAGE --body on-request
 ```
 
 Then only the `sdd:re-triage` label starts a round, also to carry out a
-`triage:` reply. Open findings still block the merge. Fix them and resolve their
-threads, or add the label. Everything else, such as the next review and
-automatic continuation, works as before. `auto` is the default.
+`triage:` reply. Open findings still block the merge. Fix them, resolve their
+threads and reply `triage: fixed <commit>`, or add the label. Everything else,
+such as the next review and automatic continuation, works as before. `auto` is
+the default.
 
 ## Daily AI credit budget
 

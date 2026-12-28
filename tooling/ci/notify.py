@@ -313,6 +313,7 @@ def escalation_reason(repo: str, number: int, notified: list[str], threads: list
     if needs_help:
         lines += ["", "  To decide, or to change a decision, reply in each thread with "
                   "`triage: apply`, `triage: reject <reason>` or `triage: <instructions>`. "
+                  "If it's already fixed, resolve the thread and reply `triage: fixed <commit>`. "
                   "Ask `triage: explain <question>` for detail without deciding"]
     return "\n".join(lines)
 
@@ -343,7 +344,8 @@ def waiting_reasons(phase: str, awaiting_human: bool, escalated: int, needs_info
         reasons.append(f"{escalated} escalated review thread(s). Open the PR's escalated conversations. "
                        "For an undecided thread, reply inline with "
                        "`triage: apply`, `triage: reject <reason>`, or `triage: <instructions>` "
-                       "(`triage: explain <question>` for more detail first)")
+                       "(`triage: explain <question>` for more detail first). "
+                       "If it's already fixed, resolve it and reply `triage: fixed <commit>`")
     return reasons
 
 

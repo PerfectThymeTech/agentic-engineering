@@ -242,24 +242,28 @@ until the next round. If that thread's answer was a fix, no fix of the round is
 pushed. If the branch moved, the whole round starts again on the new commit.
 
 **Answer an escalation** in its own thread. A comment on the pull request
-decides nothing. If nothing is left to do, for example because the finding is
-fixed, resolve the thread instead and rerun `SDD gates`.
+decides nothing. If you only resolve a thread, `SDD gates` doesn't notice it by
+itself, so add a reply.
 
 | Reply | Meaning |
 | --- | --- |
 | `triage: apply` | Make the recommended change, or check the fix that you pushed |
-| `triage: reject <reason>` | Don't change anything. This is final. Resolve the thread before you reply, and it's done without a triage round. A fix that triage already pushed stays until you revert it or ask for that with `triage: <instructions>` |
+| `triage: fixed <commit or reason>` | The finding was right and is fixed. Resolve the thread before you reply, and it's done without a triage round. In an open thread, triage checks the fix first, as for `apply` |
+| `triage: reject <reason>` | The finding is wrong or not wanted: don't change anything. This is final. Resolve the thread before you reply, and it's done without a triage round. A fix that triage already pushed stays until you revert it or ask for that with `triage: <instructions>` |
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
 
 [Who decided](../REVIEW.md#who-decided) says whose replies count, also when an
 agent posts your decisions for you. The agent first resolves every thread that
-you rejected, then posts all replies in one review.
+you rejected or that is fixed, then posts all replies in one review. The next
+spec-conformance review checks a fixed finding in the code and can report it
+again.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
 to change. Push the change to the same branch and wait until the pull request's
-checks have passed. Then reply `triage: apply` in the thread, and triage
-closes it. To start another round yourself, add `sdd:re-triage`.
+checks have passed. Then resolve the thread and reply `triage: fixed <commit>`,
+or reply `triage: apply`, and triage checks the fix and closes it. To start
+another round yourself, add `sdd:re-triage`.
 
 You can also fix findings yourself, or ask with `@copilot`.
 
@@ -358,10 +362,11 @@ smaller. Fixes from review don't undo convergence.
 
 A thread also counts as handled when its own reviewer or a person with write
 access resolved it, with one exception: a `triage: apply` or
-`triage: <instructions>` in it still blocks until triage has carried it out.
+`triage: <instructions>` in it still blocks until triage has carried it out, or
+until you reply `triage: fixed` or `triage: reject`.
 Copilot closing its own valid finding as "won't fix" doesn't count, because
-accepting a risk is a person's decision. A person's `triage: reject` settles a
-resolved thread, whoever resolved it.
+accepting a risk is a person's decision. A person's `triage: fixed` or
+`triage: reject` settles a resolved thread, whoever resolved it.
 
 The newest `triage:` reply counts. Triage's answer links the decision that it
 carried out, for example:
