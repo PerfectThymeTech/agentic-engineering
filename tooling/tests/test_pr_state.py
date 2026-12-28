@@ -802,6 +802,72 @@ class HarnessNoticeTest(NoticeTestCase):
                 self.assertIn(message, self.out)
 
 
+class QueueNoticeTest(NoticeTestCase):
+    """#400: the merge queue removed the pull request because of a check."""
+
+    def run_queue(self, reason="failed_checks", suites=(), comments=(), state="OPEN", at="2026-12-28T06:21:50Z"):
+        # The last event isn't a removal once the pull request has a new commit or is queued again.
+        event = {"createdAt": at, "reason": reason, "beforeCommit": {
+            "url": "https://github.com/o/r/commit/abc", "checkSuites": {"nodes": list(suites)}}} if reason else {}
+        answer = {"data": {"repository": {"pullRequest": {"state": state, "timelineItems": {"nodes": [event]}}}}}
+        return self.run_notice(["queue", "--number", "7"], {"graphql": answer, "repos/o/r/pulls/7": pull()},
+                               {self.COMMENTS + "?per_page=100": comments})
+
+    @staticmethod
+    def suite(run_id, *runs):
+        return {"workflowRun": {"url": f"https://github.com/o/r/actions/runs/{run_id}"}, "checkRuns": {"nodes": [
+            {"name": name, "conclusion": conclusion, "completedAt": f"2026-12-28T06:{minute}:00Z", "isRequired": required,
+             "url": f"https://github.com/o/r/runs/{run_id}{minute}"} for name, conclusion, minute, required in runs]}}
+
+    def test_names_the_check_that_failed_first_next_to_what_else_is_open(self):
+        # allegro#474, plus an optional workflow that failed earlier and a job that the first failure cancelled.
+        ci = self.suite(2, ("Project checks", "FAILURE", 21, True), ("Runtime tests", "FAILURE", 15, False),
+                        ("Browser tests", "CANCELLED", 14, False))
+        suites = [self.suite(1, ("Optional scan", "FAILURE", 10, False)), self.suite(3), ci]
+        waiting = self.announced(notify.waiting_body(["carol"], ["A question"], "sdd:needs-input"))
+        body, = self.run_queue(suites=suites, comments=[waiting])
+        self.assertTrue(body.startswith("🔔 @carol @alice: the merge queue removed this pull request, because "
+                                        "[`Runtime tests`](https://github.com/o/r/runs/215) failed "
+                                        "([run](https://github.com/o/r/actions/runs/2))."), body)
+        self.assertIn("select **Merge when ready** again", body)
+        self.assertIn("`@copilot merge main into this branch and fix the check \"Runtime tests\"", body)
+        self.assertIn("A question", body)
+        self.assertEqual(self.edits, [("DELETE", None)], "one comment stays")
+
+        self.assertEqual(self.run_queue(suites=suites, comments=[self.announced(body)]), [], "once per removal")
+        self.assertEqual(self.edits, [])
+        self.assertEqual(len(self.run_queue(suites=suites, comments=[self.announced(body)], at="2026-12-28T09:00:00Z")), 1)
+        for change in ({"reason": None}, {"reason": "manual"}, {"reason": "merged"}, {"state": "MERGED"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.run_queue(comments=[self.announced(body)], **change), [])
+                (method, left), = self.edits
+                self.assertEqual(method, "PATCH")
+                self.assertNotIn("merge queue", left)
+                self.assertIn("A question", left)
+
+    def test_says_what_happened_to_a_required_check_and_never_blames_an_optional_one(self):
+        gate, optional = ("SDD gates", "FAILURE", 24, True), ("Optional scan", "FAILURE", 10, False)
+        checks = "([checks](https://github.com/o/r/commit/abc/checks))"
+        for reason, runs, expected in (
+                ("failed_checks", [gate], "[`SDD gates`](https://github.com/o/r/runs/124) failed ([run]"),
+                ("failed_checks", [("CI", "STARTUP_FAILURE", 21, True)], "[`CI`](https://github.com/o/r/runs/121) failed to start"),
+                ("failed_checks", [optional], f"a required check failed {checks}"),
+                ("checks_timed_out", [], f"a required check didn't finish in time {checks}"),
+                ("checks_timed_out", [gate], f"a required check didn't finish in time {checks}"),
+                ("checks_timed_out", [("CI", "TIMED_OUT", 25, True), gate], "[`CI`](https://github.com/o/r/runs/125) timed out")):
+            with self.subTest(reason=reason, runs=runs):
+                body, = self.run_queue(reason=reason, suites=[self.suite(1, *runs)])
+                self.assertIn(expected, body)
+
+    def test_the_gate_runs_after_every_removal_but_a_merge_and_in_the_queue(self):
+        workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^    types: \[opened, .*\bdequeued\]$")
+        # A skipped required check counts as passed, so a manual removal must not skip it.
+        self.assertIn("\n    if: github.event.reason != 'MERGE'\n", workflow.split("\n  gates:\n")[1].split("\n    steps:\n")[0])
+        step = workflow.split("- name: Say which check failed in the merge queue\n")[1].split("\n\n  start:\n")[0]
+        self.assertIn("        if: ${{ !cancelled() && steps.pr.outputs.same_repo == 'true' }}\n", step)
+
+
 class HeldRunsNoticeTest(NoticeTestCase):
     def run_held(self, pr=None, runs=(), comments=(), agent_token="true", started=()):
         """Runs `notify.py held` for triage's push PUSHED on #7 with the given held (and all started) runs."""

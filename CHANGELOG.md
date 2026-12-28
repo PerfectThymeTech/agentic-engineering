@@ -43,6 +43,9 @@ and how to upgrade a repository created from the template.
 - A draft with a merge conflict no longer stands still. When no Copilot session
   runs there, automatic continuation starts the next one, or you get the usual
   conflict notice (#398).
+- When a check fails in the merge queue and GitHub removes the pull request, a 🔔
+  names the check that failed first and what to do. It goes away once you queue
+  the pull request again or push to it (#400).
 
 ## [2.3.3] - 2026-12-28
 
