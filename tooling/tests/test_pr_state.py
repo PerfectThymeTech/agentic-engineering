@@ -805,19 +805,28 @@ class HarnessNoticeTest(NoticeTestCase):
 class QueueNoticeTest(NoticeTestCase):
     """#400: the merge queue removed the pull request because of a check."""
 
-    def run_queue(self, reason="failed_checks", suites=(), comments=(), state="OPEN", at="2026-12-28T06:21:50Z"):
+    def run_queue(self, reason="failed_checks", suites=(), comments=(), state="OPEN", at="2026-12-28T06:21:50Z",
+                  suites_after=None, extra_pages=()):
         # The last event isn't a removal once the pull request has a new commit or is queued again.
         event = {"createdAt": at, "reason": reason, "beforeCommit": {
-            "url": "https://github.com/o/r/commit/abc", "checkSuites": {"nodes": list(suites)}}} if reason else {}
+            "id": "commit", "url": "https://github.com/o/r/commit/abc",
+            "checkSuites": self.page(suites, suites_after)}} if reason else {}
         answer = {"data": {"repository": {"pullRequest": {"state": state, "timelineItems": {"nodes": [event]}}}}}
-        return self.run_notice(["queue", "--number", "7"], {"graphql": answer, "repos/o/r/pulls/7": pull()},
+        reads = {"graphql": iter([answer, *extra_pages]), "repos/o/r/pulls/7": pull()}
+        return self.run_notice(["queue", "--number", "7"], reads,
                                {self.COMMENTS + "?per_page=100": comments})
 
     @staticmethod
-    def suite(run_id, *runs):
-        return {"workflowRun": {"url": f"https://github.com/o/r/actions/runs/{run_id}"}, "checkRuns": {"nodes": [
-            {"name": name, "conclusion": conclusion, "completedAt": f"2026-12-28T06:{minute}:00Z", "isRequired": required,
-             "url": f"https://github.com/o/r/runs/{run_id}{minute}"} for name, conclusion, minute, required in runs]}}
+    def page(nodes, after=None):
+        return {"nodes": list(nodes), "pageInfo": {"hasNextPage": after is not None, "endCursor": after}}
+
+    @classmethod
+    def suite(cls, run_id, *runs, after=None):
+        nodes = [{"name": name, "conclusion": conclusion, "completedAt": f"2026-12-28T06:{minute}:00Z",
+                  "isRequired": required, "url": f"https://github.com/o/r/runs/{run_id}{minute}"}
+                 for name, conclusion, minute, required in runs]
+        return {"id": f"suite-{run_id}", "workflowRun": {"url": f"https://github.com/o/r/actions/runs/{run_id}"},
+                "checkRuns": cls.page(nodes, after)}
 
     def test_names_the_check_that_failed_first_next_to_what_else_is_open(self):
         # allegro#474, plus an optional workflow that failed earlier and a job that the first failure cancelled.
@@ -856,6 +865,24 @@ class QueueNoticeTest(NoticeTestCase):
         self.assertIn("a required check failed, but its result was unavailable "
                       "([checks](https://github.com/o/r/commit/abc/checks))", body)
         self.assertIn("find out which required check failed", body)
+
+    def test_finds_the_cause_past_the_first_page_of_both_suites_and_runs(self):
+        suites = [self.suite(1, ("Another required check", "FAILURE", 31, True)),
+                  *(self.suite(run_id) for run_id in range(2, 51))]
+        ci = self.suite(51, *((f"Parallel job {i}", "FAILURE", 21, False) for i in range(50)), after="run-cursor")
+        runs = self.suite(51, ("Project checks", "FAILURE", 24, True), ("Runtime tests", "FAILURE", 15, False))
+        body, = self.run_queue(suites=suites, suites_after="suite-cursor", extra_pages=[
+            {"data": {"node": {"checkSuites": self.page([ci])}}},
+            {"data": {"node": {"checkRuns": runs["checkRuns"]}}},
+        ])
+        self.assertIn("[`Runtime tests`](https://github.com/o/r/runs/5115) failed "
+                      "([run](https://github.com/o/r/actions/runs/51))", body)
+        queries = [call for call in self.calls if call[:2] == ("api", "graphql")]
+        self.assertEqual(len(queries), 3)
+        self.assertIn("id=commit", queries[1])
+        self.assertIn("suiteAfter=suite-cursor", queries[1])
+        self.assertIn("id=suite-51", queries[2])
+        self.assertIn("runAfter=run-cursor", queries[2])
 
     def test_the_gate_runs_after_every_removal_but_a_merge_and_in_the_queue(self):
         workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
