@@ -51,9 +51,10 @@ non-negotiable.
   (`.github/agents/review-triager.agent.md`): it applies, rejects, or
   escalates each one. Never resolve an escalated thread without a person's
   decision. To post one for them, first resolve the threads they rejected or
-  that are fixed, then send all `triage:` replies in one review. Write
-  `triage: fixed <commit>` when the finding was right and is fixed, and
-  `triage: reject <reason>` only when it's wrong or not wanted.
+  whose fix they verified, then send all `triage:` replies in one review. Write
+  `triage: fixed <commit>` when the finding was right and is fixed (leave the
+  thread open if triage should verify the fix), and `triage: reject <reason>`
+  only when it's wrong or not wanted.
 
 ## Working in parallel
 
