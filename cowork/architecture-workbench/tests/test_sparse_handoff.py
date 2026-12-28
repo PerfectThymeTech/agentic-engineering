@@ -335,11 +335,13 @@ class SparseHandoff(ProjectCase):
         self.record_result("arch-visualize", "ok")
         self.assertIn("arch-context", " ".join(self.problems()))
         self.assertNotIn(failed, " ".join(self.lint()["warnings"]))
+        self.record_result("arch-context", "blocked")
+        self.assertIn("arch-context is blocked", " ".join(self.problems()))
         self.record_result("arch-context", "ok")
         self.assertEqual(self.problems(), [])
         self.assertEqual(len([w for w in self.lint()["warnings"] if failed in w]), 1)
         deliver_review(self.work)
-        self.assertEqual([run["result"] for run in self.save()["skillsRun"]], ["failed", "ok", "ok", "ok"])
+        self.assertEqual([run["result"] for run in self.save()["skillsRun"]], ["failed", "ok", "blocked", "ok", "ok"])
         self.assertEqual(wb.read_json(self.project.path(failed))["status"], "failed")
 
     def test_a_failed_review_can_be_retried_in_every_round(self):
@@ -365,6 +367,9 @@ class SparseHandoff(ProjectCase):
         self.record_result("arch-review", "failed")
         drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
         shutil.copytree(self.work.root, drafts[0])
+        with self.assertRaises(wb.WorkbenchError) as refused:
+            wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertIn("the latest result of arch-review is failed", f"{refused.exception} {refused.exception.details}")
         self.record_result("arch-context", "failed")
         shutil.copytree(self.work.root, drafts[1])
         wb.discard_cycle(self.project, self.work, PERSON)
