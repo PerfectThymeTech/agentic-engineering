@@ -392,10 +392,16 @@ the check. Another triage round doesn't help.
 
 Many features can move at once, because each has its own issue number,
 directory, branch, and pull request, and its requester answers there. `SDD
-gates` rejects a pull request that touches another feature's directory. Shared
+gates` rejects a pull request that edits another feature's directory. Shared
 files (the constitution, `.specify/`, `tooling/`, `.github/`) change only in
 their own pull requests, unless changing them is what the approved feature is
 about.
+
+A feature can build on another open pull request. Merge that one's branch into
+yours, don't edit its feature directory, and write `Builds on #123` in the
+description, so that reviewers leave its files alone. As long as yours is a
+draft, `SDD gates` only names the other pull request. A ready one stays blocked
+until the other has merged and you merge `main` into yours.
 
 When two pull requests change the same code, merge one first. The other then
 conflicts, and GitHub runs no checks on it until that's resolved. A 🔔 tells

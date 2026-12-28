@@ -61,6 +61,7 @@ RELAY_RE = re.compile(r"<!-- sdd-auto-continue:relay((?: [a-z]+=\S*)*) -->")
 MANUAL_RE = re.compile(r"^ {0,3}@copilot(?:\+\S+)?\s+continue\b", re.I)
 MODEL_RE = re.compile(r"^ {0,3}@copilot(\+[\w.:/-]*\w)", re.I)
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 LEDGER_PATH_RE = re.compile(r"^specs/[^/]+/gates\.md$")
 # gates.py's pause hint, which the status block replaces while continuation is on.
 MANUAL_HINT = ("To continue, comment `@copilot continue` on the pull request "
@@ -345,8 +346,23 @@ def pr_comments(repo: str, number: int, *, deadline: float | None = None) -> lis
     return [c for page in pages for c in page]
 
 
+def closing_issues(body: str) -> set[int]:
+    return {int(n) for n in CLOSING_RE.findall(body or "")}
+
+
+def closes_feature(feature_dir: str, closes: set[int]) -> bool:
+    number = re.match(r"specs/(\d+)-", feature_dir)
+    return bool(number) and int(number[1]) in closes
+
+
+def own_features(dirs: list[str], closes: set[int]) -> list[str]:
+    """The directories of the issues the pull request closes, or all of them when it closes none of theirs."""
+    return [d for d in dirs if closes_feature(d, closes)] or dirs
+
+
 def ledger_dir(repo: str, pr: dict, *, deadline: float | None = None) -> str:
-    """The pull request's one feature directory (the gates.md it adds or changes), or ''."""
+    """The pull request's own feature directory (the gates.md it adds or changes), or ''. It can include the
+    directory of another pull request that it builds on."""
     def ledgers(files: list[dict]) -> set[str]:
         return {Path(f["filename"]).parent.as_posix() for f in files if LEDGER_PATH_RE.match(f.get("filename") or "")}
 
@@ -368,7 +384,8 @@ def ledger_dir(repo: str, pr: dict, *, deadline: float | None = None) -> str:
                         repo, ledger, head, deadline=deadline):
                     changed.add(directory)
         dirs &= changed
-    return dirs.pop() if len(dirs) == 1 else ""
+    own = own_features(sorted(dirs), closing_issues(pr.get("body") or ""))
+    return own[0] if len(own) == 1 else ""
 
 
 def read_file(repo: str, path: str, ref: str, *, deadline: float | None = None) -> str:
