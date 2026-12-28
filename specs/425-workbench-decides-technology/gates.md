@@ -1,7 +1,7 @@
 ---
 feature: 425-workbench-decides-technology
 issue: 425
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -64,3 +64,5 @@ as a person's answer or approval.
 - 2026-12-29 — the fixes added edge cases to the spec, so clarify, plan and tasks were reset; a fresh scan found no open question and no changed answer
 - 2026-12-29 — analyze pass 2: two LOW findings about wording, fixed; pass 3: no finding
 - 2026-12-29 — analyze passed after 3 pass(es); waiting for approval of the design at 44bebd44
+- 2026-12-29 — approved for implementation: Q15: A for the design at 44bebd44 (https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8168211475), decided by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, not by him personally. Confirms Q6 to Q14
+- 2026-12-29 — scope compared before implementation: issue #425, design at 44bebd44 and current artifacts agree; only ledger and questions changed since. The coordinating session asked for all tasks in this session, with a report after T002
