@@ -114,9 +114,9 @@ deployment conditions in the context summary.
    all and continue with what I provide), once for all of them. It's a
    checkpoint question: leave out `topic` and the helper files it under
    `TOP-process`, L0, for the project owner, so it never reaches the customer
-   question sheet or the verification backlog. Post the card's `sourceText`
-   immediately before it: the title and address of every proposed public
-   source. Correct or exclude a source it withholds before you ask. Show the
+   question sheet or the verification backlog. The card's question
+   names the title and address of every proposed public source; don't post
+   them again. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with
    `question answer --response-source human` before you change any source: a
    changed source invalidates the card. Next, record

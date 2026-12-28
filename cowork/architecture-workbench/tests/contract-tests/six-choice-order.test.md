@@ -28,12 +28,12 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 | Step | You say | Expect |
 | --- | --- | --- |
 | 1 | "Run architecture design for contoso-servicing-assistant. The record is ~/wb-test/contoso-servicing-assistant/Architecture." | Cycle C001 starts in discovery mode; a short status message; then the source-inclusion question (CP1) as one dialog |
-| 2 | Look at the CP1 dialog | The full question is the title; options in order: 1 I don't know yet (default) · 2 Include all proposed · 3 Include selected only · 4 Exclude all and continue with what I provide · 5 Explain; the free-text field is the sixth route; no "Other" option; nothing preselected; no Markdown list of choices in the message |
+| 2 | Look at the CP1 dialog | The question is followed by why it matters, what is known and its sources; options in order: 1 I don't know yet (default) · 2 Include all proposed · 3 Include selected only · 4 Exclude all and continue with what I provide · 5 Explain; the free-text field is the sixth route; no "Other" option; nothing preselected; no Markdown list of choices in the message |
 | 3 | Select 2 | Sources included; the cycle continues without asking "continue?" |
 | 4 | Wait for the first-call result | No live customer questions (none block the next step in a first call); the summary says "0 of 8 first-call questions asked live; nothing else blocks the next step." and names the question sheet |
 | 5 | "Let's go through the open questions now." | One dialog at a time, never two pending: 1 "I don't know yet – mark for verification (default)", three options (2–4) as short sentences with a one-line consequence, 5 "Explain this question in more detail before I answer"; free text as the sixth route |
 | 6 | Check the depth and wording | Level L0 or L1 only; neutral options; at most one marked "(suggested)", never preselected |
-| 7 | Select 5 on one question | Plain-language explanation, an example, the consequence per option, who likely knows; then **the same dialog: same title, same five options, same order** (CT-04) |
+| 7 | Select 5 on one question | **The same dialog: same title, same five options, same order** (CT-04), now with the explanation in its question text: plain language, an example, the consequence per option, who likely knows |
 | 8 | Select 5 again | A second explanation, plus a suggestion to choose 1 |
 | 9 | Give an uncertain free-text answer without authorizing an assumption | Saved verbatim as uncertain; stays unknown, no assumption created |
 | 10 | Select **Skip** on the next question | Saved immediately as choice 1, action `skip`, null text and a verification role |

@@ -58,8 +58,8 @@ residency requirement. Run with the individual skills and single fallback.
    first. Do not ask for the recovery objective again.
 2. Answer one card at a time. Expect a documented Microsoft recommendation,
    alternative, trade-off and conditions, not a referral to a second lead.
-3. Explain the fifth question and resume. Expect the same card and five
-   slots used. Answer it. Expect findings, lead and customer gaps, then only
+3. Explain the fifth question and resume. Expect the same card with the
+   explanation and five slots used. Answer it. Expect findings, lead and customer gaps, then only
    Stop or Continue. An interruption must not authorize the sixth card.
 4. Continue explicitly, then Skip the sixth card. Expect no filler. The
    residency question belongs on the customer sheet; the sixth card stays

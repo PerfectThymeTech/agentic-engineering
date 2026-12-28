@@ -138,7 +138,8 @@ Refresh `render handoff` after review and before the separate commit summary.
    from `templates/cycle-summary.template.md` (the orchestrator shows it at
    CP8 and commits it). The questions line is the `question budget`
    `statement`; the status line says "pending: not committed" until the
-   commit succeeds.
+   commit replaces it and adds the CP8 line. Write neither a save status
+   nor a CP8 request in the agenda, question sheet or slides.
 9. **Refresh and check.** Run `workbench.py render handoff --root <work>`
    before the last review and again after final answers, settlements and
    pack changes. Include every returned `written` path and the actual

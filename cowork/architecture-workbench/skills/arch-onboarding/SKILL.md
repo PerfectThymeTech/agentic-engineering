@@ -90,7 +90,8 @@ Only proceed below for a verified empty, writable new destination.
    Initialize through the original Team library, not a shortcut. For an
    existing `OneDrive - <organization>` shortcut, use the independent
    mapping and access checks in `readiness-checklist.md` before reopening.
-4. **Create the tree.**
+4. **Create the tree.** First post the full target path and the names of
+   the files. Cowork's own prompt for a folder or an upload shows neither.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
@@ -151,7 +152,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A4 SharePoint writes | Create the tree locally (or as a download) and ask the person to upload it to the library; readiness R6 stays failed until they confirm |
+| A4 SharePoint writes | Create the tree locally (or as a download), post the full target path and the file names, and ask the person to upload it to the library; readiness R6 stays failed until they confirm |
 | A6 Workspaces | Record an R8 exception; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
 | A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
