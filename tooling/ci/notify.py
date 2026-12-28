@@ -107,7 +107,7 @@ import time
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
-from typing import Callable, Iterator, NamedTuple
+from typing import Callable, NamedTuple
 from urllib.parse import quote
 
 CODEOWNERS = Path(".github/CODEOWNERS")
@@ -387,32 +387,27 @@ def conflict_body(people: list[str], base: str, head_sha: str) -> str:
         "", marker("conflict", head=head_sha)])
 
 
-def queue_body(people: list[str], base: str, removed: dict, suites: list[dict], checks_url: str) -> str:
-    """A job that collects others fails after the one that caused it."""
-    required = [s for s in suites if any(run["isRequired"] for run in s["checkRuns"])]
-    timed_out = removed["reason"] == "checks_timed_out"
-    failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run, suite)
-              for suite in required for run in suite["checkRuns"]
-              if not timed_out or run["conclusion"] == "TIMED_OUT"]
+def queue_body(people: list[str], base: str, removed: dict) -> str:
+    """`removed` is the removal event of QUEUE_QUERY. Name a job only from the run of a required check. A job that
+    collects others fails after the one that caused it."""
+    commit, timed_out = removed["beforeCommit"], removed["reason"] == "checks_timed_out"
+    failed = [(run["conclusion"] == "CANCELLED", run["completedAt"] or "~", run["name"], run["url"], run["conclusion"], suite)
+              for suite in commit["checkSuites"]["nodes"] if any(r["isRequired"] for r in suite["checkRuns"]["nodes"])
+              for run in suite["checkRuns"]["nodes"] if not timed_out or run["conclusion"] == "TIMED_OUT"]
     if failed:
-        *_, name, check, suite = min(failed, key=lambda f: f[:3])
-        name, url, run = one_line(name).replace("`", "'"), check["url"], suite["workflowRun"]
-        status = {"TIMED_OUT": "timed out", "STARTUP_FAILURE": "failed to start"}.get(check["conclusion"], "failed")
-        cause = f"[`{name}`]({url}) {status}" + (f" ([run]({run['url']}))" if run else "")
-        if status == "failed":
-            fix = f'fix the check "{name}", which failed in the merge queue: {url}'
-        else:
-            fix = f'find out why the check "{name}" {status} in the merge queue: {url}'
-    elif timed_out:
-        cause = f"a required check didn't finish in time ([checks]({checks_url}))"
-        fix = "find out why a required check didn't finish"
+        *_, name, url, conclusion, suite = min(failed, key=lambda f: f[:3])
+        name, run = one_line(name).replace("`", "'"), suite["workflowRun"]
+        problem = {"TIMED_OUT": "timed out", "STARTUP_FAILURE": "failed to start"}.get(conclusion, "failed")
+        cause = f"[`{name}`]({url}) {problem}" + (f" ([run]({run['url']}))" if run else "")
+        fix = f'the check "{name}", which {problem} in the merge queue: {url}'
     else:
-        cause = f"a required check failed, but its result was unavailable ([checks]({checks_url}))"
-        fix = "find out which required check failed"
+        problem, url = "didn't finish in time" if timed_out else "failed", f"{commit['url']}/checks"
+        cause = f"a required check {problem} ([checks]({url}))"
+        fix = f"the required check that {problem} in the merge queue: {url}"
     return "\n".join([
         f"🔔 {mention_line(people)}: the merge queue removed this pull request, because {cause}.",
         "If that has nothing to do with this change, select **Merge when ready** again. Otherwise ask Copilot with "
-        f"one comment: `@copilot merge {base} into this branch and {fix}`.",
+        f"one comment: `@copilot merge {base} into this branch and fix {fix}`.",
         "", marker("queue", removed=removed["createdAt"])])
 
 
@@ -628,82 +623,30 @@ def cmd_waiting(repo: str, args: argparse.Namespace) -> int:
     return 0
 
 
-QUEUE_RUNS = """fragment QueueRuns on CheckSuite {
-  checkRuns(first: 50, after: $runAfter,
-            filterBy: {checkType: LATEST, conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, CANCELLED]}) {
-    pageInfo { hasNextPage endCursor }
-    nodes { name conclusion completedAt url isRequired(pullRequestNumber: $number) }
-  }
-}"""
-
-QUEUE_SUITES = """fragment QueueSuites on CheckSuiteConnection {
-  pageInfo { hasNextPage endCursor }
-  nodes { id workflowRun { url } ...QueueRuns }
-}""" + "\n" + QUEUE_RUNS
-
-# The last of these events tells whether a removal still stands.
-QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!, $runAfter: String) {
+# The last of these events tells whether a removal still stands. One page of checks is enough: only failed ones count.
+QUEUE_QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     state
     timelineItems(last: 1, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, ADDED_TO_MERGE_QUEUE_EVENT, PULL_REQUEST_COMMIT,
                                        HEAD_REF_FORCE_PUSHED_EVENT]) {
       nodes { ... on RemovedFromMergeQueueEvent {
         createdAt reason
-        beforeCommit { id url checkSuites(first: 50) { ...QueueSuites } }
+        beforeCommit { url checkSuites(first: 50) { nodes {
+          workflowRun { url }
+          checkRuns(first: 50, filterBy: {checkType: LATEST, conclusions: [FAILURE, TIMED_OUT, STARTUP_FAILURE, CANCELLED]}) {
+            nodes { name conclusion completedAt url isRequired(pullRequestNumber: $number) }
+          }
+        } } }
       } }
     }
   } }
-}""" + "\n" + QUEUE_SUITES
-
-QUEUE_SUITES_QUERY = """query($id: ID!, $number: Int!, $suiteAfter: String!, $runAfter: String) {
-  node(id: $id) { ... on Commit { checkSuites(first: 50, after: $suiteAfter) { ...QueueSuites } } }
-}""" + "\n" + QUEUE_SUITES
-
-QUEUE_RUNS_QUERY = """query($id: ID!, $number: Int!, $runAfter: String!) {
-  node(id: $id) { ... on CheckSuite { ...QueueRuns } }
-}""" + "\n" + QUEUE_RUNS
-
-
-def queue_graphql(query: str, number: str, *fields: str) -> dict:
-    response = json.loads(gh("api", "graphql", "-F", f"number={number}", "-f", f"query={query}", *fields))
-    if response.get("errors"):
-        raise ValueError("GitHub returned errors reading merge queue checks")
-    return response["data"]
-
-
-def queue_check_pages(page: dict, load: Callable[[str], dict]) -> Iterator[dict]:
-    cursors = set()
-    while True:
-        yield from page["nodes"]
-        info = page["pageInfo"]
-        if not info["hasNextPage"]:
-            return
-        cursor = info["endCursor"]
-        if not cursor or cursor in cursors:
-            raise ValueError("Merge queue check pagination cursor did not advance")
-        cursors.add(cursor)
-        page = load(cursor)
-
-
-def queue_check_suites(commit: dict, number: str) -> list[dict]:
-    def more_suites(cursor: str) -> dict:
-        return queue_graphql(QUEUE_SUITES_QUERY, number, "-f", f"id={commit['id']}",
-                             "-f", f"suiteAfter={cursor}")["node"]["checkSuites"]
-
-    def more_runs(suite_id: str, cursor: str) -> dict:
-        return queue_graphql(QUEUE_RUNS_QUERY, number, "-f", f"id={suite_id}",
-                             "-f", f"runAfter={cursor}")["node"]["checkRuns"]
-
-    suites = []
-    for suite in queue_check_pages(commit["checkSuites"], more_suites):
-        runs = list(queue_check_pages(suite["checkRuns"], lambda cursor: more_runs(suite["id"], cursor)))
-        suites.append({**suite, "checkRuns": runs})
-    return suites
+}"""
 
 
 def cmd_queue(repo: str, args: argparse.Namespace) -> int:
     owner, name = repo.split("/", 1)
-    pr = queue_graphql(QUEUE_QUERY, args.number, "-f", f"owner={owner}", "-f", f"name={name}")["repository"]["pullRequest"]
+    pr = json.loads(gh("api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"number={args.number}",
+                       "-f", f"query={QUEUE_QUERY}"))["data"]["repository"]["pullRequest"]
     removed = (pr["timelineItems"]["nodes"] or [{}])[-1]
     if pr["state"] != "OPEN" or removed.get("reason") not in ("failed_checks", "checks_timed_out"):
         publish(repo, args.number, {"queue": None})
@@ -715,10 +658,7 @@ def cmd_queue(repo: str, args: argparse.Namespace) -> int:
         return 0
     live = gh_json(f"repos/{repo}/pulls/{args.number}")
     if people := recipients(repo, live):
-        commit = removed["beforeCommit"]
-        body = queue_body(people, live["base"]["ref"], removed, queue_check_suites(commit, args.number),
-                          f"{commit['url']}/checks")
-        publish(repo, args.number, {"queue": body}, new=True)
+        publish(repo, args.number, {"queue": queue_body(people, live["base"]["ref"], removed)}, new=True)
         print(f"Told {', '.join(people)} that the merge queue removed the pull request.")
     return 0
 

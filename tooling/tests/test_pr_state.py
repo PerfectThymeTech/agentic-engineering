@@ -805,28 +805,19 @@ class HarnessNoticeTest(NoticeTestCase):
 class QueueNoticeTest(NoticeTestCase):
     """#400: the merge queue removed the pull request because of a check."""
 
-    def run_queue(self, reason="failed_checks", suites=(), comments=(), state="OPEN", at="2026-12-28T06:21:50Z",
-                  suites_after=None, extra_pages=()):
+    def run_queue(self, reason="failed_checks", suites=(), comments=(), state="OPEN", at="2026-12-28T06:21:50Z"):
         # The last event isn't a removal once the pull request has a new commit or is queued again.
         event = {"createdAt": at, "reason": reason, "beforeCommit": {
-            "id": "commit", "url": "https://github.com/o/r/commit/abc",
-            "checkSuites": self.page(suites, suites_after)}} if reason else {}
+            "url": "https://github.com/o/r/commit/abc", "checkSuites": {"nodes": list(suites)}}} if reason else {}
         answer = {"data": {"repository": {"pullRequest": {"state": state, "timelineItems": {"nodes": [event]}}}}}
-        reads = {"graphql": iter([answer, *extra_pages]), "repos/o/r/pulls/7": pull()}
-        return self.run_notice(["queue", "--number", "7"], reads,
+        return self.run_notice(["queue", "--number", "7"], {"graphql": answer, "repos/o/r/pulls/7": pull()},
                                {self.COMMENTS + "?per_page=100": comments})
 
     @staticmethod
-    def page(nodes, after=None):
-        return {"nodes": list(nodes), "pageInfo": {"hasNextPage": after is not None, "endCursor": after}}
-
-    @classmethod
-    def suite(cls, run_id, *runs, after=None):
-        nodes = [{"name": name, "conclusion": conclusion, "completedAt": f"2026-12-28T06:{minute}:00Z",
-                  "isRequired": required, "url": f"https://github.com/o/r/runs/{run_id}{minute}"}
-                 for name, conclusion, minute, required in runs]
-        return {"id": f"suite-{run_id}", "workflowRun": {"url": f"https://github.com/o/r/actions/runs/{run_id}"},
-                "checkRuns": cls.page(nodes, after)}
+    def suite(run_id, *runs):
+        return {"workflowRun": {"url": f"https://github.com/o/r/actions/runs/{run_id}"}, "checkRuns": {"nodes": [
+            {"name": name, "conclusion": conclusion, "completedAt": f"2026-12-28T06:{minute}:00Z", "isRequired": required,
+             "url": f"https://github.com/o/r/runs/{run_id}{minute}"} for name, conclusion, minute, required in runs]}}
 
     def test_names_the_check_that_failed_first_next_to_what_else_is_open(self):
         # allegro#474, plus an optional workflow that failed earlier and a job that the first failure cancelled.
@@ -854,56 +845,19 @@ class QueueNoticeTest(NoticeTestCase):
                 self.assertNotIn("merge queue", left)
                 self.assertIn("A question", left)
 
-    def test_a_gate_can_be_the_cause_and_a_check_can_stay_silent(self):
-        failing_suite = self.suite(1, ("SDD gates", "FAILURE", 24, True))
-        body, = self.run_queue(suites=[failing_suite])
-        self.assertIn("[`SDD gates`](https://github.com/o/r/runs/124) failed", body)
-        for suite in (self.suite(1), failing_suite):
-            with self.subTest(suite=suite):
-                body, = self.run_queue(reason="checks_timed_out", suites=[suite])
-                self.assertIn("a required check didn't finish in time "
-                              "([checks](https://github.com/o/r/commit/abc/checks))", body)
-
-    def test_missing_failure_details_do_not_report_a_timeout(self):
-        optional_failure = ("Optional scan", "FAILURE", 10, False)
-        for runs in ((), (optional_failure,)):
-            with self.subTest(runs=runs):
-                body, = self.run_queue(reason="failed_checks", suites=[self.suite(1, *runs)])
-                self.assertIn("a required check failed, but its result was unavailable "
-                              "([checks](https://github.com/o/r/commit/abc/checks))", body)
-                self.assertIn("find out which required check failed", body)
-                self.assertNotIn("Optional scan", body)
-
-    def test_names_a_timeout_instead_of_an_earlier_failure_for_timeout_removals(self):
-        ci = self.suite(2, ("Project checks", "TIMED_OUT", 21, True), ("Lint", "FAILURE", 15, False))
-        body, = self.run_queue(reason="checks_timed_out", suites=[ci])
-        self.assertIn("[`Project checks`](https://github.com/o/r/runs/221) timed out "
-                      "([run](https://github.com/o/r/actions/runs/2))", body)
-        self.assertIn('find out why the check "Project checks" timed out', body)
-
-    def test_names_a_startup_failure(self):
-        ci = self.suite(2, ("Project checks", "STARTUP_FAILURE", 21, True))
-        body, = self.run_queue(suites=[ci])
-        self.assertIn("[`Project checks`](https://github.com/o/r/runs/221) failed to start", body)
-        self.assertIn('find out why the check "Project checks" failed to start', body)
-
-    def test_finds_the_cause_past_the_first_page_of_both_suites_and_runs(self):
-        suites = [self.suite(1, ("Another required check", "FAILURE", 31, True)),
-                  *(self.suite(run_id) for run_id in range(2, 51))]
-        ci = self.suite(51, *((f"Parallel job {i}", "FAILURE", 21, False) for i in range(50)), after="run-cursor")
-        runs = self.suite(51, ("Project checks", "FAILURE", 24, True), ("Runtime tests", "FAILURE", 15, False))
-        body, = self.run_queue(suites=suites, suites_after="suite-cursor", extra_pages=[
-            {"data": {"node": {"checkSuites": self.page([ci])}}},
-            {"data": {"node": {"checkRuns": runs["checkRuns"]}}},
-        ])
-        self.assertIn("[`Runtime tests`](https://github.com/o/r/runs/5115) failed "
-                      "([run](https://github.com/o/r/actions/runs/51))", body)
-        queries = [call for call in self.calls if call[:2] == ("api", "graphql")]
-        self.assertEqual(len(queries), 3)
-        self.assertIn("id=commit", queries[1])
-        self.assertIn("suiteAfter=suite-cursor", queries[1])
-        self.assertIn("id=suite-51", queries[2])
-        self.assertIn("runAfter=run-cursor", queries[2])
+    def test_says_what_happened_to_a_required_check_and_never_blames_an_optional_one(self):
+        gate, optional = ("SDD gates", "FAILURE", 24, True), ("Optional scan", "FAILURE", 10, False)
+        checks = "([checks](https://github.com/o/r/commit/abc/checks))"
+        for reason, runs, expected in (
+                ("failed_checks", [gate], "[`SDD gates`](https://github.com/o/r/runs/124) failed ([run]"),
+                ("failed_checks", [("CI", "STARTUP_FAILURE", 21, True)], "[`CI`](https://github.com/o/r/runs/121) failed to start"),
+                ("failed_checks", [optional], f"a required check failed {checks}"),
+                ("checks_timed_out", [], f"a required check didn't finish in time {checks}"),
+                ("checks_timed_out", [gate], f"a required check didn't finish in time {checks}"),
+                ("checks_timed_out", [("CI", "TIMED_OUT", 25, True), gate], "[`CI`](https://github.com/o/r/runs/125) timed out")):
+            with self.subTest(reason=reason, runs=runs):
+                body, = self.run_queue(reason=reason, suites=[self.suite(1, *runs)])
+                self.assertIn(expected, body)
 
     def test_the_gate_runs_after_every_removal_but_a_merge_and_in_the_queue(self):
         workflow = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
