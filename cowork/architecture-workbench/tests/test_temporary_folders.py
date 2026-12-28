@@ -333,6 +333,21 @@ class TemporaryFolders(ProjectCase):
         history = self.work.path("11-Cycle-History")
         return history, history / "C001", history / "C001" / "cycle.json"
 
+    def test_next_cycle_id_preserves_errors_from_non_cycle_entries(self):
+        entry = self.project.path("11-Cycle-History/notes.txt")
+        entry.touch()
+        is_dir = Path.is_dir
+
+        def refuse_entry(path):
+            if path == entry:
+                # Python 3.13 propagates this stat error from is_dir().
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return is_dir(path)
+
+        with patch.object(Path, "is_dir", refuse_entry), self.assertRaises(PermissionError) as error:
+            wb.next_id(self.project, "C")
+        self.assertEqual(error.exception.filename, str(entry))
+
     def assert_every_failed_look_at_the_cycle_warns(self, *command):
         roots = {self.root: self.tmp / "saved-record", self.work.root: self.tmp / "saved-work"}
         for path in self.cycle_paths():

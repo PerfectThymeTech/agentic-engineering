@@ -724,19 +724,20 @@ class Project:
     # Cycles ---------------------------------------------------------------
     # `strict` fails instead of leaving out a cycle whose folder or file can't be read.
     def cycle_dirs(self, strict: bool = False) -> list[str]:
-        def is_dir(path: Path) -> bool:
-            return stat.S_ISDIR(_checked_mode(path)) if strict else path.is_dir()
-
         history = self.path("11-Cycle-History")
-        if not is_dir(history):
+        if not strict:
+            if not history.is_dir():
+                return []
+            return sorted((d.name for d in history.iterdir() if d.is_dir() and CYCLE_RE.match(d.name)),
+                          key=cycle_number)
+        if not stat.S_ISDIR(_checked_mode(history)):
             return []
         try:
             entries = list(history.iterdir())
         except OSError as exc:
-            if strict:
-                raise _unreadable(history, exc) from exc
-            raise
-        return sorted((d.name for d in entries if CYCLE_RE.match(d.name) and is_dir(d)), key=cycle_number)
+            raise _unreadable(history, exc) from exc
+        return sorted((d.name for d in entries if CYCLE_RE.match(d.name) and stat.S_ISDIR(_checked_mode(d))),
+                      key=cycle_number)
 
     def cycle_record(self, cycle: str, strict: bool = False) -> dict | None:
         path = self.path(f"11-Cycle-History/{cycle}/cycle.json")
