@@ -89,14 +89,13 @@ class WindowsRemovalRetry(unittest.TestCase):
 
 
 @contextmanager
-def failed_look(folder: Path, number: int):
-    """Let only the n-th look at the folder itself fail, the way Python does it: `stat()` and the listing
-    raise, `exists()` and `is_dir()` raise or say False depending on the version. Yields the number of looks."""
+def failed_look(target: Path, number: int):
+    """Fail only the n-th metadata check, listing or read of the target. Yields the number of looks."""
     looks = [0]
 
     def failing(check, on_failure):
         def look(path, *args, **kwargs):
-            if isinstance(path, (str, Path)) and Path(path) == folder:
+            if isinstance(path, (str, Path)) and Path(path) == target:
                 looks[0] += 1
                 if looks[0] == number:
                     return on_failure(path)
@@ -107,6 +106,7 @@ def failed_look(folder: Path, number: int):
         raise PermissionError(errno.EACCES, "Permission denied", str(path))
 
     with (patch.object(os, "stat", failing(os.stat, refuse)), patch.object(Path, "iterdir", failing(Path.iterdir, refuse)),
+          patch.object(Path, "read_text", failing(Path.read_text, refuse)),
           patch.object(os.path, "exists", failing(os.path.exists, lambda _path: False)),
           patch.object(os.path, "isdir", failing(os.path.isdir, lambda _path: False))):
         yield looks

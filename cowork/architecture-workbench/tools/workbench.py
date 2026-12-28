@@ -742,7 +742,12 @@ class Project:
         path = self.path(f"11-Cycle-History/{cycle}/cycle.json")
         if not (_checked_mode(path) if strict else path.exists()):
             return None
-        data = read_json(path)
+        try:
+            data = read_json(path)
+        except OSError as exc:
+            if strict:
+                raise _unreadable(path, exc) from exc
+            raise
         return data if isinstance(data, dict) else None
 
     def save_cycle_record(self, record: dict) -> None:
