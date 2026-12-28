@@ -276,6 +276,10 @@ write the record:
    python workbench.py cycle handoff --record "<idle base>" --work "<reviewed private work>" --draft "<new folder>" --user "<operator>"
    ```
 
+   In Cowork, use a new folder under `/tmp` for `--draft`. Then zip it and
+   copy the zip into the workspace right away: uploads read only the
+   workspace, and `/tmp` may not outlast the session.
+
    This checks the exact changed files with a temporary import. It excludes
    the private marker, locks and generated record pages. It transfers no CP8
    and does not release an existing lock. Review the inventory and transfer

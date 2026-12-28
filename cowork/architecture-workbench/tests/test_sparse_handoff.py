@@ -1,6 +1,9 @@
-"""A cycle stays saveable when its evidence changes after the discovery handoff."""
+"""A cycle stays saveable when its evidence changes, a step fails, or a folder is lost."""
 
+import datetime as dt
 import json
+import shutil
+from unittest.mock import patch
 
 from support import ProjectCase, deliver_review, forward, wb
 from test_temporary_folders import refused_removals
@@ -82,6 +85,36 @@ class SparseHandoff(ProjectCase):
         pack = wb.meeting_pack(self.work)
         for name in ("agenda.md", "question-sheet.md", "slide-outline.md"):
             wb.write_text(pack / name, "\n".join(["# Scope", *(q["id"] for q in self.work.items("Q"))]))
+
+    def record_result(self, skill, status):
+        errors = [{"code": "refused", "message": "The step was refused."}] if status == "failed" else []
+        envelope = {"skill": skill, "version": wb.skill_versions()[skill], "cycle": "C001", "status": status,
+                    "summary": f"Synthetic result: {status}", "routes": [], "userPrompts": [], "errors": errors,
+                    "stateChanges": [], "writes": []}
+        return wb.record_envelope(self.work, envelope, wb.check_envelope(self.work, envelope))["stored"]
+
+    def fail_final_review_archive(self):
+        archive = self.work.path("11-Cycle-History/C001/reviews/3")
+        write = wb._write_bytes
+
+        def fail_report(target, data):
+            if target == archive / "review-report.md":
+                raise OSError("interrupted review archive")
+            write(target, data)
+
+        with patch.object(wb, "_write_bytes", side_effect=fail_report):
+            with self.assertRaisesRegex(OSError, "interrupted review archive"):
+                deliver_review(self.work, scope="affected")
+        self.assertTrue((archive / "review.json").is_file())
+        self.assertFalse((archive / "review-report.md").exists())
+        self.record_result("arch-review", "failed")
+        self.assertEqual(self.entry()["reviewIterations"], 2)
+
+    def lint(self):
+        return wb.lint_tree(wb.Project(self.work.root))
+
+    def problems(self):
+        return self.lint()["problems"]
 
     def save(self):
         wb.summarize_cycle(self.project, self.work)
@@ -311,3 +344,175 @@ class SparseHandoff(ProjectCase):
         self.assertIn("`cycle start --resume` again", next_step)
         self.assess()
         self.assertNotIn(OUTDATED, self.resume()["next"])
+
+    def test_a_successful_retry_settles_a_failed_result(self):
+        self.assess()
+        self.pack()
+        failed = self.record_result("arch-context", "failed")
+        self.assertIn("arch-context", " ".join(self.problems()))
+        self.record_result("arch-visualize", "ok")
+        self.assertIn("arch-context", " ".join(self.problems()))
+        self.assertNotIn(failed, " ".join(self.lint()["warnings"]))
+        self.record_result("arch-context", "blocked")
+        self.assertIn("arch-context is blocked", " ".join(self.problems()))
+        self.record_result("arch-context", "ok")
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(len([w for w in self.lint()["warnings"] if failed in w]), 1)
+        deliver_review(self.work)
+        self.assertEqual([run["result"] for run in self.save()["skillsRun"]], ["failed", "ok", "blocked", "ok", "ok"])
+        self.assertEqual(wb.read_json(self.project.path(failed))["status"], "failed")
+
+    def test_a_failed_review_can_be_retried_in_every_round(self):
+        self.assess()
+        self.pack()
+        for number in (1, 2, 3):
+            with self.subTest(round=number):
+                self.record_result("arch-review", "failed")
+                self.assertIn("arch-review", " ".join(self.problems()))
+                if number == 3:
+                    self.record_result("arch-context", "failed")
+                    with self.assertRaises(wb.WorkbenchError):
+                        deliver_review(self.work)
+                    self.record_result("arch-context", "ok")
+                self.assertEqual(deliver_review(self.work)["iteration"], number)
+                self.assertEqual(self.problems(), [])
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_a_failed_review_outcome_does_not_spend_a_round(self):
+        self.assess()
+        self.pack()
+        past = {}
+        for number in (1, 2, 3):
+            with self.subTest(round=number):
+                partial = wb.write_review(self.work, "full", "abandoned attempt", wb.VERSION)
+                self.assertEqual(partial["iteration"], number)
+                self.record_result("arch-review", "failed")
+                with self.assertRaises(wb.WorkbenchError) as refused:
+                    wb.summarize_cycle(self.project, self.work)
+                self.assertIn("the latest result of arch-review is failed", str(refused.exception.details))
+                if number == 2:
+                    report = self.work.path("11-Cycle-History/C001/reviews/1/review-report.md")
+                    wb.write_text(report, "Changed report")
+                    with self.assertRaisesRegex(wb.WorkbenchError, "handoff receipt for round 1"):
+                        wb.write_review(self.work, "full", None, wb.VERSION)
+                    report.write_bytes(past[report])
+                result = deliver_review(self.work)
+                self.assertEqual(result["iteration"], number)
+                self.assertEqual([r["trigger"] for r in result["priorReviews"]], [None] * (number - 1))
+                for path, content in past.items():
+                    self.assertEqual(path.read_bytes(), content)
+                folder = self.work.path(f"11-Cycle-History/C001/reviews/{number}")
+                past.update((path, path.read_bytes()) for path in folder.iterdir())
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            deliver_review(self.work)
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_an_interrupted_archive_does_not_spend_the_final_review(self):
+        self.assess()
+        self.pack()
+        for _ in range(2):
+            deliver_review(self.work)
+        history = self.work.path("11-Cycle-History/C001")
+        past = {path: path.read_bytes() for folder in ("reviews", "envelopes")
+                for path in (history / folder).rglob("*") if path.is_file()}
+        self.fail_final_review_archive()
+        with self.assertRaises(wb.WorkbenchError) as refused:
+            wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertIn("the latest result of arch-review is failed", str(refused.exception.details))
+        retry = deliver_review(self.work)
+        self.assertEqual((retry["iteration"], retry["scope"]), (3, "full"))
+        for path, content in past.items():
+            self.assertEqual(path.read_bytes(), content)
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            deliver_review(self.work)
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_a_saved_receipt_counts_even_if_the_cycle_update_failed(self):
+        self.assess()
+        self.pack()
+        for _ in range(2):
+            deliver_review(self.work)
+        with patch.object(self.work, "save_cycle_record", side_effect=OSError("interrupted cycle update")):
+            with self.assertRaisesRegex(OSError, "interrupted cycle update"):
+                deliver_review(self.work, prepare=False)
+        self.record_result("arch-review", "failed")
+        self.assertEqual(self.entry()["reviewIterations"], 2)
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            wb.write_review(self.work, "affected", None, wb.VERSION)
+
+    def test_results_count_in_the_order_of_their_numbers(self):
+        self.assess()
+        self.pack()
+        folder = self.work.path("11-Cycle-History/C001/envelopes")
+        for older, latest in (("failed", "ok"), ("ok", "failed")):
+            with self.subTest(latest=latest):
+                shutil.rmtree(folder, ignore_errors=True)
+                filler = self.work.path(self.record_result("arch-visualize", "ok"))
+                for number in range(2, 99):
+                    shutil.copyfile(filler, folder / f"{number:02d}-arch-visualize.json")
+                self.assertIn("/99-", self.record_result("arch-context", older))
+                last = self.record_result("arch-context", latest)
+                self.assertIn("/100-", last)
+                found = " ".join(self.problems())
+                self.assertEqual(found.count(f"{last}: the latest result of arch-context is failed"),
+                                 int(latest == "failed"), found)
+                self.assertEqual("the latest result" in found, latest == "failed", found)
+        (folder / "99-arch-context.json").unlink()
+        (folder / "100-arch-context.json").unlink()
+        for number in (1, 2):
+            self.assertEqual(deliver_review(self.work)["iteration"], number)
+        self.assertTrue((folder / "100-arch-review.json").is_file())
+        self.assertEqual(self.save()["reviewIterations"], 2)
+
+    def test_a_draft_with_a_failed_review_is_ready_for_the_retry(self):
+        self.assess()
+        self.pack()
+        deliver_review(self.work)
+        deliver_review(self.work)
+        self.fail_final_review_archive()
+        drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
+        shutil.copytree(self.work.root, drafts[0])
+        with self.assertRaises(wb.WorkbenchError) as refused:
+            wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertIn("the latest result of arch-review is failed", f"{refused.exception} {refused.exception.details}")
+        self.record_result("arch-context", "failed")
+        shutil.copytree(self.work.root, drafts[1])
+        wb.discard_cycle(self.project, self.work, PERSON)
+        stage = ["--work", str(self.tmp / "staged")]
+        for draft, action, options, expected in (
+                (drafts[0], "preflight", ["--before-review"], True), (drafts[0], "preflight", [], False),
+                (drafts[1], "preflight", ["--before-review"], False), (drafts[1], "stage", stage, False),
+                (drafts[0], "stage", stage, True)):
+            with self.subTest(draft=draft.name, action=action, options=options):
+                code, result = self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft),
+                                        "--user", PERSON, *options)
+                self.assertEqual(code == 0, expected, result)
+        staged = wb.Project(self.tmp / "staged")
+        self.assertEqual(deliver_review(staged)["iteration"], 3)
+
+    def test_a_lost_empty_folder_does_not_stop_the_cycle(self):
+        for tree in (self.root, self.work.root):
+            for folder in ("01-Evidence/snapshots", "04-Diagrams/src", "04-Diagrams/rendered", "09-Meeting-Packs"):
+                (tree / folder).rmdir()
+        self.assertEqual(self.problems(), [])
+        self.assess()
+        self.pack()
+        deliver_review(self.work)
+        self.save()
+        shutil.rmtree(self.work.root / "02-Requirements")
+        self.assertIn("02-Requirements/: missing folder", " ".join(self.problems()))
+
+    def test_the_tool_sets_when_an_item_was_created(self):
+        self.assess()
+        self.pack()
+        for hours in (-24, 1):
+            before = wb.iso(wb.now_utc())
+            risk = wb.add_item_with_rules(self.work, "RSK", {
+                "title": "Queue", "statement": "The queue may grow.", "description": "The queue may grow.",
+                "severity": "low", "likelihood": "low", "impact": "low", "owner": "Owner", "status": "open",
+                "createdAt": wb.iso(wb.now_utc() + dt.timedelta(hours=hours)), "createdCycle": "C009"})["id"]
+            item = self.work.item(risk)
+            self.assertTrue(before <= item["createdAt"] <= wb.iso(wb.now_utc()), item["createdAt"])
+            self.assertEqual(item["createdCycle"], "C001")
+        deliver_review(self.work)
+        self.save()
