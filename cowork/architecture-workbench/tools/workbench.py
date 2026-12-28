@@ -124,6 +124,8 @@ FOLDERS = (
     "10-Demonstrations",
     "11-Cycle-History",
 )
+# A transfer can lose folders that `init` leaves empty; lint doesn't require them.
+EMPTY_FOLDERS = ("01-Evidence/snapshots", "04-Diagrams/src", "04-Diagrams/rendered", "09-Meeting-Packs")
 
 MANIFEST = "00-Start-Here/project-manifest.json"
 START_HERE = "00-Start-Here/START-HERE.md"
@@ -2404,8 +2406,7 @@ def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = Non
     elif project.item(item["id"]) is not None or item["id"] in _reserved_ids(project):
         raise WorkbenchError(f"{item['id']} already exists; IDs are never reused", EXIT_USAGE)
     if prefix not in ("TOP", "C"):
-        item.setdefault("createdCycle", cycle)
-        item.setdefault("createdAt", iso(now_utc()))
+        item.update(createdCycle=cycle, createdAt=iso(now_utc()))
         touch(item, cycle)
     rel = PREFIX_REGISTER[prefix]
     errors = validate_item(item, rel)
@@ -2953,12 +2954,8 @@ def route_for(finding_type: str) -> dict:
 
 
 def review_iterations(project: Project) -> int:
-    """Review iterations used in the open cycle (§9.1 loop guard), from its review.json."""
-    path = project.path(f"{REVIEWS_DIR}/{project.current_cycle()}/review.json")
-    if not path.exists():
-        return 0
-    data = read_json(path)
-    return int(data.get("iteration", 0)) if isinstance(data, dict) else 0
+    """Review iterations used in the open cycle (§9.1 loop guard)."""
+    return int(_review_for_preparation(project, project.current_cycle()).get("iteration", 0))
 
 
 def route_plan(project: Project, exclude: set[str] | frozenset = frozenset()) -> dict:
@@ -3237,7 +3234,7 @@ def meeting_pack(project: Project) -> Path:
     instance = uuid.uuid4().hex
     rel = f"09-Meeting-Packs/{meeting['date']}-{slugify(meeting['title'])[:48] or 'meeting'}-{cycle}-{instance[:12]}"
     folder = project.path(rel)
-    folder.mkdir(exist_ok=False)
+    folder.mkdir(parents=True, exist_ok=False)
     write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
     write_text(folder / "meeting-outcome.md", "# Answers\n\n# Decisions\n\n# Actions\n")
     entry = project.cycle_record(cycle)
@@ -4658,8 +4655,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     folder = pack.relative_to(project.root).as_posix()
     agenda, sheet, slides = [f"{folder}/{name}" for name in HANDOFF_MEETING_PAGES]
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
-    review = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-    reviewed = read_json(review) if review.is_file() else {}
+    reviewed = _review_for_preparation(project, cycle)
     findings = [f"- {f['id']} ({f['severity']}; owner: {_plain(f.get('owner') or 'unassigned')}; "
                 f"route: {f['suggestedRoute']}): {_plain(f['consequence'])}"
                 for f in open_findings(project, ("blocking", "major"))]
@@ -4866,14 +4862,14 @@ def render_handoff(project: Project) -> dict:
     return {"written": sorted(updates)}
 
 
-def lint_tree(project: Project) -> dict:
+def lint_tree(project: Project, *, before_review: bool = False) -> dict:
     problems: list[str] = []
     warnings: list[str] = []
     manifest = project.manifest()
     if manifest is None:
         return {"ok": False, "problems": [f"{MANIFEST}: missing"], "warnings": []}
     for folder in FOLDERS:
-        if not project.path(folder).is_dir():
+        if folder not in EMPTY_FOLDERS and not project.path(folder).is_dir():
             problems.append(f"{folder}/: missing folder (§6.1)")
     known = project.all_ids() | {t for t, _, _ in TOPICS} | {PROCESS_TOPIC} | set(project.cycle_dirs())
     for rel in REGISTERS:
@@ -5110,7 +5106,8 @@ def lint_tree(project: Project) -> dict:
         if claimed is not None and claimed != budget["asked"]:
             warnings.append(f"11-Cycle-History/{open_cycle}/cycle.json: questions.asked is {claimed}, but "
                             f"{budget['asked']} were asked live; the commit records {budget['asked']}")
-        for stored in sorted(project.path(f"11-Cycle-History/{open_cycle}/envelopes").glob("*.json")):
+        results: dict[str, list[tuple[str, str]]] = {}
+        for stored in _envelopes(project, open_cycle):
             envelope = read_json(stored)
             rel = stored.relative_to(project.root).as_posix()
             if not isinstance(envelope, dict):
@@ -5119,8 +5116,17 @@ def lint_tree(project: Project) -> dict:
             checked = check_envelope(project, {k: v for k, v in envelope.items()})
             problems += [f"{rel}: {p}" for p in checked["problems"]]
             warnings += [f"{rel}: {w}" for w in checked["warnings"]]
-            if envelope.get("cycle") != open_cycle or envelope.get("status") in ("failed", "blocked"):
-                problems.append(f"{rel}: wrong cycle or unsuccessful envelope")
+            if envelope.get("cycle") != open_cycle:
+                problems.append(f"{rel}: result of another cycle")
+            results.setdefault(str(envelope.get("skill")), []).append((rel, str(envelope.get("status"))))
+        for skill, stored_results in results.items():
+            *earlier, (last, status) = stored_results
+            if status not in ("failed", "blocked"):
+                warnings += [f"{rel}: this result of {skill} is {old}, but its latest one, {last}, is {status} "
+                             "and counts" for rel, old in earlier if old in ("failed", "blocked")]
+            elif not (before_review and skill == "arch-review"):
+                problems.append(f"{last}: the latest result of {skill} is {status}; fix or retry the step and "
+                                "record its new result")
     for item in project.items("EVD"):
         if not _quote_matches(project, item):
             problems.append(f"{item['id']}: quote is not in the stored original")
@@ -6789,11 +6795,12 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
                 "reviewIndependence": "unverified"}
     if isolated or before_review:
         marker = read_json(work.root / WORK_MARKER)
-        marker["reviewFloor"] = review_iterations(work)
+        review = _review_for_preparation(work, cycle)
+        marker["reviewFloor"] = review.get("iteration", 0)
         if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
         if before_review:
-            history = _verify_rounds(work, latest_review(work)) if marker["reviewFloor"] else []
+            history = _verify_rounds(work, review, preparing=True) if marker["reviewFloor"] else []
             return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"],
                     "recheckRequired": sorted(_rechecks(work, history))}
         write_json(work.root / WORK_MARKER, marker)
@@ -6946,6 +6953,44 @@ def _round_folder(work: Project, cycle: str, iteration: int) -> Path:
     return work.path(f"11-Cycle-History/{cycle}/reviews/{iteration}")
 
 
+def _envelopes(project: Project, cycle: str) -> list[Path]:
+    """The stored results of a cycle in the order of their numbers: 99 comes before 100."""
+    return sorted(project.path(f"11-Cycle-History/{cycle}/envelopes").glob("*.json"),
+                  key=lambda path: (path.name.partition("-")[0].zfill(9), path.name))
+
+
+def _can_retry_review(work: Project, cycle: str, iteration: int) -> bool:
+    entry = work.cycle_record(cycle) or {}
+    marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
+    received = max(entry.get("reviewIterations", 0), marker.get("reviewFloor", 0))
+    results = [s["result"] for s in entry.get("skillsRun", []) if s["skill"] == "arch-review"]
+    if (iteration != received + 1 or not results or results[-1] not in ("failed", "blocked")
+            or results.count("ok") > received):
+        return False
+    # The archive can exist before its receipt, and the receipt before the cycle record is saved.
+    for path in _envelopes(work, cycle):
+        envelope = read_json(path)
+        if schemas().validate(envelope, "result-envelope"):
+            raise WorkbenchError(f"{cycle}: invalid handoff envelope")
+        if (envelope["skill"] == "arch-review" and envelope["status"] == "ok"
+                and (envelope.get("reviewReceipt") or {}).get("iteration", 0) >= iteration):
+            return False
+    return True
+
+
+def _review_for_preparation(work: Project, cycle: str) -> dict:
+    """Use the previous round if the latest outcome is a failed, unreceipted attempt."""
+    path = work.path(f"{REVIEWS_DIR}/{cycle}/review.json")
+    review = read_json(path) if path.is_file() else {}
+    if not isinstance(review, dict):
+        raise WorkbenchError("invalid review history")
+    prior = review.get("priorReviews", [])
+    iteration = len(prior) + 1
+    if review.get("iteration") == iteration and _can_retry_review(work, cycle, iteration):
+        return {**prior[-1], "priorReviews": prior[:-1]} if prior else {}
+    return review
+
+
 def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> list[dict]:
     """Match *each* flat history entry to the exact outcome, report and receipt from that round."""
     cycle = work.current_cycle()
@@ -6960,7 +7005,7 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
     floor = marker.get("reviewFloor", 0)
     if len(history) < floor:
         raise WorkbenchError("cannot reset staged review history")
-    envelopes = [read_json(p) for p in sorted(work.path(f"11-Cycle-History/{cycle}/envelopes").glob("*.json"))]
+    envelopes = [read_json(p) for p in _envelopes(work, cycle)]
     if any(schemas().validate(e, "result-envelope") for e in envelopes):
         raise WorkbenchError(f"{cycle}: invalid handoff envelope")
     delivered = [e for e in envelopes if e.get("skill") == "arch-review"]
@@ -6970,7 +7015,8 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
         if preparing:
             return history
         raise WorkbenchError("unverified stage: obtain a fresh checked review before settling findings")
-    if not runs or not delivered or runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok":
+    if not runs or not delivered or not preparing and (
+            runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok"):
         raise WorkbenchError(f"{cycle}: missing or unsuccessful review handoff")
     delivered = [e for e in delivered if e["status"] == "ok"]
     runs = [s for s in runs if s["result"] == "ok"]
@@ -6992,6 +7038,8 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
         _check_review_delivery(cycle, envelope, revision, report.read_text(encoding="utf-8"))
     receipt = delivered[-1]["reviewReceipt"]
     current = work.path(f"{REVIEWS_DIR}/{cycle}")
+    if preparing and read_json(current / "review.json") != review:
+        return history  # a failed attempt lies there; the rounds before it are verified above
     if (not (current / "review-report.md").is_file() or _digest(current / "review-report.md") != receipt["report"]
             or _digest(current / "review.json") != receipt["review"]):
         raise WorkbenchError(f"{cycle}: current review report or outcome differs from the logged receipt")
@@ -7299,7 +7347,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     for demo in work.items("DEM"):
         if demo.get("status") == "final-approved":
             _media_manifest(work, demo, published=True)
-    lint = lint_tree(work)
+    lint = lint_tree(work, before_review=stage_only or before_review)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
     if entry["reviewIterations"]:
@@ -7867,11 +7915,13 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     orchestrator settles them afterwards (`finding settle`). The outcome and the
     routes already leave out the non-blocking ones."""
     cycle = project.current_cycle()
-    previous = review_iterations(project)
+    old = _review_for_preparation(project, cycle)
+    previous = int(old.get("iteration", 0))
     if previous >= MAX_REVIEW_ITERATIONS:
         raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
-    if _round_folder(project, cycle, previous + 1).exists():
+    if (_round_folder(project, cycle, previous + 1).exists()
+            and not _can_retry_review(project, cycle, previous + 1)):
         raise WorkbenchError("review archive already exists; restore the recorded review instead of resetting it")
     open_ids = {f["id"] for f in open_findings(project)}
     refs: dict[str, list[str]] = {}
@@ -7898,7 +7948,6 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
-    old = read_json(path) if path.exists() else {}
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
     if max(current_entry.get("reviewIterations", 0), marker.get("reviewFloor", 0)) > previous:
@@ -7999,9 +8048,10 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
         for name, key in (("review.json", "review"), ("review-report.md", "report")):
             source = project.path(f"{REVIEWS_DIR}/{cycle}/{name}")
             target = archive / name
-            if target.exists() and _digest(target) != receipt[key]:
-                raise WorkbenchError("preserve archived review evidence; never replace a logged round")
-            if not target.exists():
+            exists = target.exists()
+            if not exists or _digest(target) != receipt[key]:
+                if exists and not _can_retry_review(project, cycle, receipt["iteration"]):
+                    raise WorkbenchError("preserve archived review evidence; never replace a logged round")
                 _write_bytes(target, source.read_bytes())
             if _digest(target) != receipt[key]:
                 raise WorkbenchError("review changed while recording; restore the reviewed files")
