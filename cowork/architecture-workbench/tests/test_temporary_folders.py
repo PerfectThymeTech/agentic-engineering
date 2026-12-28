@@ -239,6 +239,18 @@ class TemporaryFolders(ProjectCase):
                 self.assertIn("it may still be there", err)
             self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
+    def test_import_stops_after_one_failed_working_folder_check(self):
+        self.reviewed_private_cycle()
+        code, _, err = self.handoff()
+        self.assertEqual(code, wb.EXIT_OK, err)
+        before = tree(self.tmp)
+        with unreadable(self.work.root, refusals=1):
+            code, out, err = self.run_cli("cycle", "import", "--record", self.root, "--work", self.work.root,
+                                          "--draft", self.output, "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
+        self.assertIn("it may still be there", err)
+        self.assertEqual(tree(self.tmp), before)
+
     def test_discarding_a_missing_copy_still_succeeds(self):
         wb.shutil.rmtree(self.work.root)
         code, out, _ = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
