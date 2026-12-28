@@ -31,6 +31,9 @@ and how to upgrade a repository created from the template.
 - The upgrade notes [from 2.3.1 to 2.3.2](docs/versioning.md#231-to-232) say that
   open pull requests need the upgraded default branch for the new review rules.
   They said the opposite (#395).
+- A draft with a merge conflict no longer stands still. When no Copilot session
+  runs there, automatic continuation starts the next one, or you get the usual
+  conflict notice (#398).
 
 ## [2.3.3] - 2026-12-28
 

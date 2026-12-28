@@ -27,12 +27,14 @@ Commands:
       LEDGER_DIR): ask the requester and the maintainers to select **Ready for
       review**, if the evaluated head is still live. PHASE and LEDGER_DIR come from the environment.
   conflict [--number N | --branch=REF]
-      For open pull requests from this repository, drafts excluded, that
+      For open pull requests from this repository, also drafts, that
       conflict with their base branch (the one numbered N, those from or
       into the exact branch REF, or all when neither selector is given):
       mention the requester and the maintainers once per conflict, and say how
-      to resolve it. The next scan or SDD gates run after it's resolved
-      removes that section. GitHub doesn't run pull_request
+      to resolve it. While a Copilot session runs, or when automatic
+      continuation can go on, write the output `start` instead (pairs of a
+      pull request and `sweep` or a handoff key, continuation_wait.py). The
+      next scan or SDD gates run after it's resolved removes that section. GitHub doesn't run pull_request
       workflows on a conflicted pull request, so CI and SDD gates stay silent
       until then (sdd-conflicts.yml). Incomplete scans fail with instructions
       for running a full check manually. If GitHub still hasn't computed a
@@ -108,7 +110,6 @@ COMMENT_LIMIT = 60000  # GitHub allows 65536; the rest is for the notice's other
 # SDD gates' job has five minutes; review enrichment must leave time for the waiting post itself.
 ENRICH_SECONDS = 60
 REVIEW_READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, LookupError, TypeError, AttributeError)
-AGENT_PATH = "dynamic/copilot-swe-agent/copilot"  # Copilot cloud agent's Actions runs, as in auto_continue.py
 NOT_PEOPLE = {"copilot", "copilot-swe-agent", "github-actions", "ghost"}
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 MARKER_RE = re.compile(r"<!-- sdd-notify:(?P<kind>\S+)(?P<attrs>(?: [a-z]+=\S*)*) -->")
@@ -443,18 +444,6 @@ def publish(repo: str, number: str, updates: dict[str, str | None], new: bool = 
         print(f"::warning::Couldn't remove an outdated notice on #{number}.")
 
 
-def copilot_running(repo: str, branch: str, timeout: float | None = None) -> bool:
-    """Whether a Copilot session works on the branch. Its Actions run tells; the timeline's start events don't,
-    because code reviews also write them and never a finish. A failed read never holds back a notice."""
-    try:
-        runs = gh_json(f"repos/{repo}/actions/runs?branch={quote(branch, safe='')}&event=dynamic&per_page=100",
-                       timeout=timeout)["workflow_runs"]
-        return any(run["path"] == AGENT_PATH and run["status"] != "completed" for run in runs)
-    except (subprocess.CalledProcessError, ValueError, LookupError, TypeError) as err:
-        print(f"::warning::Couldn't check for a running Copilot session on {branch}: {err}")
-        return False
-
-
 def answered(repo: str, pr: dict, people: list[str]) -> bool:
     """Whether one of `people` had the last word: a comment after the head commit and every other comment."""
     comments = [c for c in gh_list(f"repos/{repo}/issues/{pr['number']}/comments?per_page=100")
@@ -672,7 +661,7 @@ def valid_branch_ref(ref: object) -> bool:
 
 def conflict_eligible(repo: str, pr: dict, branch: str | None) -> bool | None:
     """Only explicit exclusions can skip a PR without a fresh read."""
-    if pr.get("state") == "closed" or pr.get("draft") is True:
+    if pr.get("state") == "closed":
         return False
     head = pr.get("head")
     source = head.get("repo") if isinstance(head, dict) else None
@@ -689,9 +678,7 @@ def conflict_eligible(repo: str, pr: dict, branch: str | None) -> bool | None:
             return None
         if branch not in (head_ref, base_ref):
             return False
-    if pr.get("state") == "open" and pr.get("draft") is False:
-        return True
-    return None
+    return True if pr.get("state") == "open" else None
 
 
 def readable_comment(comment: dict) -> bool:
@@ -714,6 +701,8 @@ class ConflictState(NamedTuple):
 class ConflictScan:
     """One budget for discovery, shared polling rounds and publication."""
 
+    NOTICE_RESERVE_SECONDS = 15
+
     def __init__(self, repo: str, branch: str | None = None):
         self.repo = repo
         self.branch = branch
@@ -722,6 +711,7 @@ class ConflictScan:
         self.team = None
         self.pending: dict[str, int] = {}  # PR number → publication preparations
         self.unknown: set[str] = set()  # PR numbers whose last read found no mergeability yet
+        self.start: list[str] = []  # what the workflow starts instead of a notice
 
     def remaining(self) -> float:
         left = self.deadline - time.monotonic()
@@ -808,8 +798,19 @@ class ConflictScan:
             raise ValueError
         if pr["body"] is not None and not isinstance(pr["body"], str):
             raise ValueError
+        self.pr = pr
         return ConflictState(head["ref"], head["sha"], base["ref"], base["sha"],
                              closing_issue(pr["body"] or ""), author)
+
+    def following(self) -> str | None:
+        """A failed read never holds back a notice."""
+        import continuation_wait  # here: some workflows check out only this file
+
+        try:
+            return continuation_wait.during_conflict(self.repo, self.pr, self.deadline - self.NOTICE_RESERVE_SECONDS)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, LookupError, TypeError) as err:
+            print(f"::warning::Couldn't check whether Copilot works on #{self.pr['number']} or continues: {err}")
+            return None
 
     def poll(self, number: str) -> bool:
         """Retry unresolved reads and changed preparations, never an attempted write."""
@@ -831,11 +832,12 @@ class ConflictScan:
             comments, complete = self.pages(f"repos/{self.repo}/issues/{number}/comments?per_page=100")
             if not complete or not all(map(readable_comment, comments)):
                 raise ValueError
+            if (following := self.following()) is not None:
+                self.start += [f"{number}={following}"] if following else []
+                print(f"#{number}: no notice, because Copilot works on the branch or continues soon.")
+                return True
             if "conflict" in read_notice(comments)[1]:
                 print(f"#{number}: already notified about this conflict.")
-                return True
-            if copilot_running(self.repo, conflict.head_ref, self.remaining()):
-                print(f"#{number}: Copilot is working on the branch and merges `{conflict.base_ref}` itself.")
                 return True
             stage = "recipients"
             if self.team is None:
@@ -920,7 +922,12 @@ class ConflictScan:
 
 
 def cmd_conflict(repo: str, args: argparse.Namespace) -> int:
-    return ConflictScan(repo, args.branch).run(args.number)
+    scan = ConflictScan(repo, args.branch)
+    code = scan.run(args.number)
+    if scan.start and os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(f"start={' '.join(scan.start)}\n")
+    return code
 
 
 # --- Older review automation (`harness`) ---------------------------------------
