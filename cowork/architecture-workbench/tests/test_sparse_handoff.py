@@ -360,10 +360,41 @@ class SparseHandoff(ProjectCase):
                 self.assertEqual(self.problems(), [])
         self.assertEqual(self.save()["reviewIterations"], 3)
 
+    def test_a_failed_review_outcome_does_not_spend_a_round(self):
+        self.assess()
+        self.pack()
+        past = {}
+        for number in (1, 2, 3):
+            with self.subTest(round=number):
+                partial = wb.write_review(self.work, "full", "abandoned attempt", wb.VERSION)
+                self.assertEqual(partial["iteration"], number)
+                self.record_result("arch-review", "failed")
+                with self.assertRaises(wb.WorkbenchError) as refused:
+                    wb.summarize_cycle(self.project, self.work)
+                self.assertIn("the latest result of arch-review is failed", str(refused.exception.details))
+                if number == 2:
+                    report = self.work.path("11-Cycle-History/C001/reviews/1/review-report.md")
+                    wb.write_text(report, "Changed report")
+                    with self.assertRaisesRegex(wb.WorkbenchError, "handoff receipt for round 1"):
+                        wb.write_review(self.work, "full", None, wb.VERSION)
+                    report.write_bytes(past[report])
+                result = deliver_review(self.work)
+                self.assertEqual(result["iteration"], number)
+                self.assertEqual([r["trigger"] for r in result["priorReviews"]], [None] * (number - 1))
+                for path, content in past.items():
+                    self.assertEqual(path.read_bytes(), content)
+                folder = self.work.path(f"11-Cycle-History/C001/reviews/{number}")
+                past.update((path, path.read_bytes()) for path in folder.iterdir())
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used 3 review iterations"):
+            deliver_review(self.work)
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
     def test_a_draft_with_a_failed_review_is_ready_for_the_retry(self):
         self.assess()
         self.pack()
         deliver_review(self.work)
+        deliver_review(self.work)
+        wb.write_review(self.work, "full", "abandoned attempt", wb.VERSION)
         self.record_result("arch-review", "failed")
         drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
         shutil.copytree(self.work.root, drafts[0])
@@ -382,6 +413,8 @@ class SparseHandoff(ProjectCase):
                 code, result = self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft),
                                         "--user", PERSON, *options)
                 self.assertEqual(code == 0, expected, result)
+        staged = wb.Project(self.tmp / "staged")
+        self.assertEqual(deliver_review(staged)["iteration"], 3)
 
     def test_a_lost_empty_folder_does_not_stop_the_cycle(self):
         for tree in (self.root, self.work.root):
