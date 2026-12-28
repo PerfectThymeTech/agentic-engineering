@@ -5938,16 +5938,41 @@ def _check_work_location(record: Project, work: Project) -> None:
 WORK_MARKER = ".workbench-work.json"
 
 
+def _work_mode(work: Project) -> int:
+    """The working copy's file mode, 0 if it doesn't exist. `exists()` and `is_dir()` don't tell
+    a missing folder from an unreadable one: Python 3.14 answers False for both."""
+    try:
+        return work.root.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    except OSError as exc:
+        raise _unreadable_work(work, exc) from exc
+
+
+def _unreadable_work(work: Project, exc: OSError) -> WorkbenchError:
+    return WorkbenchError(f"the working copy {work.root.as_posix()} can't be checked ({exc.strerror or exc}): it "
+                          "may still be there. Restore access to that folder, then run the command again.")
+
+
+def _work_is_free(work: Project) -> bool:
+    """Whether the working folder is missing or empty."""
+    mode = _work_mode(work)
+    try:
+        return not mode or (stat.S_ISDIR(mode) and not any(work.root.iterdir()))
+    except OSError as exc:
+        raise _unreadable_work(work, exc) from exc
+
+
+def _pending_cycle(work: Project) -> str | None:
+    return work.open_cycle() if stat.S_ISDIR(_work_mode(work)) else None
+
+
 def _removable_work(record: Project, work: Project) -> bool:
     """Only an empty folder, or a working copy whose marker names this record,
     may be replaced. A record (of this or any other project) never carries the
     marker, so it's never removed."""
     root = work.root
-    if not root.exists():
-        return True
-    if not root.is_dir():
-        return False
-    if not any(root.iterdir()):
+    if _work_is_free(work):
         return True
     marker = root / WORK_MARKER
     if not marker.is_file():
@@ -6041,7 +6066,7 @@ def _temporary_folder(parent: Path | None = None):
 
 def _remove_work(record: Project, work: Project) -> None:
     _require_removable(record, work)
-    if work.root.exists():
+    if _work_mode(work):
         _remove_tree(work.root)
 
 
@@ -6242,7 +6267,7 @@ def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome:
 def _replace_folder(source: Path, target: Path, previous: Path) -> None:
     """Publish a finished working copy. An earlier one stays in `previous`."""
     outcome = "nothing was started"
-    if target.exists():
+    if _work_mode(Project(target)):
         _move_folder(target, previous, target, "--work", outcome)
     try:
         _move_folder(source, target, target, "--work", outcome)
@@ -6429,7 +6454,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     _check_work_location(record, work)
     record_manifest = _ready(record)
     _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
-    pending = work.open_cycle() if work.root.is_dir() else None
+    pending = _pending_cycle(work)
     if pending:
         if _published(record, work, pending) and not discard:
             return _published_result(pending)
@@ -6495,7 +6520,7 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
     _guard_record(record)
     _mapping_access(record, record.require_manifest(), user=user, write=True, inspect_tree=True)
     _check_work_location(record, work)
-    pending = work.open_cycle() if work.root.is_dir() else None
+    pending = _pending_cycle(work)
     if pending:
         entry = work.cycle_record(pending) or {}
         moved_on = bool(entry.get("baseCycle")) and record.require_manifest()["state"]["currentCycle"] != \
@@ -6665,8 +6690,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user)
-                                 or (wrk.exists() and (not wrk.is_dir() or any(wrk.iterdir())))):
+    if (isolated or preview) and (take_over or not is_named_person(user) or not _work_is_free(work)):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
@@ -6706,7 +6730,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     expected = cycle_id(max([cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(current)]) + 1)
     if cycle != expected:
         raise WorkbenchError(f"the draft's cycle is {cycle}, but the record's next cycle is {expected}", EXIT_USAGE)
-    pending = work.open_cycle() if work.root.is_dir() else None
+    pending = _pending_cycle(work)
     if pending:
         raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
                              EXIT_UNCOMMITTED, {"cycle": pending})
@@ -9464,7 +9488,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
     elif args.action == "start":
         emit(start_cycle(record, work, args.user, args.trigger, args.take_over, args.resume, args.discard))
     elif args.action == "status":
-        pending = work.open_cycle() if work.root.is_dir() else None
+        pending = _pending_cycle(work)
         current = record.require_manifest()["state"]["currentCycle"]
         lock = lock_status(record)
         if _published(record, work, pending):
