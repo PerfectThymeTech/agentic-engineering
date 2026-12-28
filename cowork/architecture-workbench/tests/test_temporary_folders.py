@@ -255,15 +255,19 @@ class TemporaryFolders(ProjectCase):
                 self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
     def test_start_keeps_a_copy_whose_cycle_it_cannot_read(self):
+        self.reviewed_private_cycle()
+        self.assertEqual(self.handoff()[0], 0)
+        wb.shutil.rmtree(self.work.root)
+        self.work = self.start_cycle(OPERATOR)
         wb.release_lock(wb.Project(self.root), OPERATOR)
         before = tree(self.root), tree(self.work.root)
-        for option in ((), ("--discard",)):
-            with (self.subTest(option=option),
-                  unreadable(self.work.path("11-Cycle-History/C001/cycle.json"), refusals=1)):
-                code, out, err = self.run_cli("cycle", "start", "--record", self.root, "--work", self.work.root,
-                                              "--user", OPERATOR, *option)
+        record = self.work.path("11-Cycle-History/C001/cycle.json")
+        for command in (("start",), ("start", "--discard"), ("import", "--draft", self.output)):
+            with self.subTest(command=command[:2]), unreadable(record, refusals=1):
+                code, out, err = self.run_cli("cycle", *command, "--record", self.root, "--work", self.work.root,
+                                              "--user", OPERATOR)
                 self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
-                self.assertIn("can't be checked (Permission denied)", err)
+                self.assertIn(f"{record.as_posix()} can't be checked (Permission denied)", err)
             self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
     def test_discarding_a_missing_copy_still_succeeds(self):
