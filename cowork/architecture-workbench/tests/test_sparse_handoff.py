@@ -1,6 +1,8 @@
-"""A cycle stays saveable when its evidence changes after the discovery handoff."""
+"""A cycle stays saveable when its evidence changes, a step fails, or a folder is lost."""
 
+import datetime as dt
 import json
+import shutil
 
 from support import ProjectCase, deliver_review, forward, wb
 from test_temporary_folders import refused_removals
@@ -82,6 +84,19 @@ class SparseHandoff(ProjectCase):
         pack = wb.meeting_pack(self.work)
         for name in ("agenda.md", "question-sheet.md", "slide-outline.md"):
             wb.write_text(pack / name, "\n".join(["# Scope", *(q["id"] for q in self.work.items("Q"))]))
+
+    def record_result(self, skill, status):
+        errors = [{"code": "refused", "message": "The step was refused."}] if status == "failed" else []
+        envelope = {"skill": skill, "version": wb.skill_versions()[skill], "cycle": "C001", "status": status,
+                    "summary": f"Synthetic result: {status}", "routes": [], "userPrompts": [], "errors": errors,
+                    "stateChanges": [], "writes": []}
+        return wb.record_envelope(self.work, envelope, wb.check_envelope(self.work, envelope))["stored"]
+
+    def lint(self):
+        return wb.lint_tree(wb.Project(self.work.root))
+
+    def problems(self):
+        return self.lint()["problems"]
 
     def save(self):
         wb.summarize_cycle(self.project, self.work)
@@ -311,3 +326,81 @@ class SparseHandoff(ProjectCase):
         self.assertIn("`cycle start --resume` again", next_step)
         self.assess()
         self.assertNotIn(OUTDATED, self.resume()["next"])
+
+    def test_a_successful_retry_settles_a_failed_result(self):
+        self.assess()
+        self.pack()
+        failed = self.record_result("arch-context", "failed")
+        self.assertIn("arch-context", " ".join(self.problems()))
+        self.record_result("arch-visualize", "ok")
+        self.assertIn("arch-context", " ".join(self.problems()))
+        self.assertNotIn(failed, " ".join(self.lint()["warnings"]))
+        self.record_result("arch-context", "ok")
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(len([w for w in self.lint()["warnings"] if failed in w]), 1)
+        deliver_review(self.work)
+        self.assertEqual([run["result"] for run in self.save()["skillsRun"]], ["failed", "ok", "ok", "ok"])
+        self.assertEqual(wb.read_json(self.project.path(failed))["status"], "failed")
+
+    def test_a_failed_review_can_be_retried_in_every_round(self):
+        self.assess()
+        self.pack()
+        for number in (1, 2, 3):
+            with self.subTest(round=number):
+                self.record_result("arch-review", "failed")
+                self.assertIn("arch-review", " ".join(self.problems()))
+                if number == 3:
+                    self.record_result("arch-context", "failed")
+                    with self.assertRaises(wb.WorkbenchError):
+                        deliver_review(self.work)
+                    self.record_result("arch-context", "ok")
+                self.assertEqual(deliver_review(self.work)["iteration"], number)
+                self.assertEqual(self.problems(), [])
+        self.assertEqual(self.save()["reviewIterations"], 3)
+
+    def test_a_draft_with_a_failed_review_is_ready_for_the_retry(self):
+        self.assess()
+        self.pack()
+        deliver_review(self.work)
+        self.record_result("arch-review", "failed")
+        drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
+        shutil.copytree(self.work.root, drafts[0])
+        self.record_result("arch-context", "failed")
+        shutil.copytree(self.work.root, drafts[1])
+        wb.discard_cycle(self.project, self.work, PERSON)
+        stage = ["--work", str(self.tmp / "staged")]
+        for draft, action, options, expected in (
+                (drafts[0], "preflight", ["--before-review"], True), (drafts[0], "preflight", [], False),
+                (drafts[1], "preflight", ["--before-review"], False), (drafts[1], "stage", stage, False),
+                (drafts[0], "stage", stage, True)):
+            with self.subTest(draft=draft.name, action=action, options=options):
+                code, result = self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft),
+                                        "--user", PERSON, *options)
+                self.assertEqual(code == 0, expected, result)
+
+    def test_a_lost_empty_folder_does_not_stop_the_cycle(self):
+        for tree in (self.root, self.work.root):
+            for folder in ("01-Evidence/snapshots", "04-Diagrams/src", "04-Diagrams/rendered", "09-Meeting-Packs"):
+                (tree / folder).rmdir()
+        self.assertEqual(self.problems(), [])
+        self.assess()
+        self.pack()
+        deliver_review(self.work)
+        self.save()
+        shutil.rmtree(self.work.root / "02-Requirements")
+        self.assertIn("02-Requirements/: missing folder", " ".join(self.problems()))
+
+    def test_the_tool_sets_when_an_item_was_created(self):
+        self.assess()
+        self.pack()
+        for hours in (-24, 1):
+            before = wb.iso(wb.now_utc())
+            risk = wb.add_item_with_rules(self.work, "RSK", {
+                "title": "Queue", "statement": "The queue may grow.", "description": "The queue may grow.",
+                "severity": "low", "likelihood": "low", "impact": "low", "owner": "Owner", "status": "open",
+                "createdAt": wb.iso(wb.now_utc() + dt.timedelta(hours=hours)), "createdCycle": "C009"})["id"]
+            item = self.work.item(risk)
+            self.assertTrue(before <= item["createdAt"] <= wb.iso(wb.now_utc()), item["createdAt"])
+            self.assertEqual(item["createdCycle"], "C001")
+        deliver_review(self.work)
+        self.save()

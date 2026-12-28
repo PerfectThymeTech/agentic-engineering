@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Reproduce
 
-- [ ] T001 Reproduce the lost FR-003 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) with `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_a_failed_review_can_be_retried_in_every_round`; expected failure: `C001: missing or unsuccessful review handoff`; fix task T002. In the same file, add one test each for a successful retry (AC-001, AC-002), a draft with a failed review (AC-003), lost empty folders (AC-004) and the creation time and cycle (AC-005). Verify: run the five tests on unchanged code; each one fails for the reason that spec.md describes.
+- [X] T001 Reproduce the lost FR-003 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) with `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_a_failed_review_can_be_retried_in_every_round`; expected failure: `C001: missing or unsuccessful review handoff`; fix task T002. In the same file, add one test each for a successful retry (AC-001, AC-002), a draft with a failed review (AC-003), lost empty folders (AC-004) and the creation time and cycle (AC-005). Verify: run the five tests on unchanged code; each one fails for the reason that spec.md describes.
 
 ## Phase 2: Fix
 
