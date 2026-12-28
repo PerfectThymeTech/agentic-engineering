@@ -724,34 +724,49 @@ class Project:
         return ids
 
     # Cycles ---------------------------------------------------------------
-    def cycle_dirs(self) -> list[str]:
+    # `strict` fails instead of leaving out a cycle whose folder or file can't be read.
+    def cycle_dirs(self, strict: bool = False) -> list[str]:
         history = self.path("11-Cycle-History")
-        if not history.is_dir():
+        if not strict:
+            if not history.is_dir():
+                return []
+            return sorted((d.name for d in history.iterdir() if d.is_dir() and CYCLE_RE.match(d.name)),
+                          key=cycle_number)
+        if not stat.S_ISDIR(_checked_mode(history)):
             return []
-        return sorted((d.name for d in history.iterdir() if d.is_dir() and CYCLE_RE.match(d.name)),
+        try:
+            entries = list(history.iterdir())
+        except OSError as exc:
+            raise _unreadable(history, exc) from exc
+        return sorted((d.name for d in entries if CYCLE_RE.match(d.name) and stat.S_ISDIR(_checked_mode(d))),
                       key=cycle_number)
 
-    def cycle_record(self, cycle: str) -> dict | None:
+    def cycle_record(self, cycle: str, strict: bool = False) -> dict | None:
         path = self.path(f"11-Cycle-History/{cycle}/cycle.json")
-        if not path.exists():
+        if not (_checked_mode(path) if strict else path.exists()):
             return None
-        data = read_json(path)
+        try:
+            data = read_json(path)
+        except OSError as exc:
+            if strict:
+                raise _unreadable(path, exc) from exc
+            raise
         return data if isinstance(data, dict) else None
 
     def save_cycle_record(self, record: dict) -> None:
         _guard_record(self, writing=True)
         write_json(self.path(f"11-Cycle-History/{record['id']}/cycle.json"), record)
 
-    def open_cycle(self) -> str | None:
+    def open_cycle(self, strict: bool = False) -> str | None:
         """The cycle in progress in this tree: its commit is pending, partial, or
         failed. A cycle older than the manifest's current cycle was abandoned
         (the record moved on past it) and doesn't count."""
         manifest = self.manifest() or {}
         floor = cycle_number(manifest.get("state", {}).get("currentCycle"))
-        for cycle in reversed(self.cycle_dirs()):
+        for cycle in reversed(self.cycle_dirs(strict)):
             if cycle_number(cycle) < floor:
                 break
-            record = self.cycle_record(cycle)
+            record = self.cycle_record(cycle, strict)
             if record and record.get("commit", {}).get("status") in ("pending", "partial", "failed"):
                 return cycle
         return None
@@ -5944,20 +5959,24 @@ def _check_work_location(record: Project, work: Project) -> None:
 WORK_MARKER = ".workbench-work.json"
 
 
-def _work_mode(work: Project) -> int:
-    """The working copy's file mode, 0 if it doesn't exist. `exists()` and `is_dir()` don't tell
-    a missing folder from an unreadable one: Python 3.14 answers False for both."""
+def _checked_mode(path: Path, name: str = "") -> int:
+    """The path's file mode, 0 if it doesn't exist. `exists()` and `is_dir()` don't tell a
+    missing path from an unreadable one: Python 3.14 answers False for both."""
     try:
-        return work.root.stat().st_mode
+        return path.stat().st_mode
     except (FileNotFoundError, NotADirectoryError):
         return 0
     except OSError as exc:
-        raise _unreadable_work(work, exc) from exc
+        raise _unreadable(path, exc, name) from exc
 
 
-def _unreadable_work(work: Project, exc: OSError) -> WorkbenchError:
-    return WorkbenchError(f"the working copy {work.root.as_posix()} can't be checked ({exc.strerror or exc}): it "
-                          "may still be there. Restore access to that folder, then run the command again.")
+def _unreadable(path: Path, exc: OSError, name: str = "") -> WorkbenchError:
+    return WorkbenchError(f"{name}{path.as_posix()} can't be checked ({exc.strerror or exc}): it may still be "
+                          "there. Restore access to it, then run the command again.")
+
+
+def _work_mode(work: Project) -> int:
+    return _checked_mode(work.root, "the working copy ")
 
 
 def _work_is_free(work: Project) -> bool:
@@ -5966,11 +5985,11 @@ def _work_is_free(work: Project) -> bool:
     try:
         return not mode or (stat.S_ISDIR(mode) and not any(work.root.iterdir()))
     except OSError as exc:
-        raise _unreadable_work(work, exc) from exc
+        raise _unreadable(work.root, exc, "the working copy ") from exc
 
 
 def _pending_cycle(work: Project) -> str | None:
-    return work.open_cycle() if stat.S_ISDIR(_work_mode(work)) else None
+    return work.open_cycle(strict=True) if stat.S_ISDIR(_work_mode(work)) else None
 
 
 def _removable_work(record: Project, work: Project) -> bool:
@@ -6528,7 +6547,7 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
     _check_work_location(record, work)
     pending = _pending_cycle(work)
     if pending:
-        entry = work.cycle_record(pending) or {}
+        entry = work.cycle_record(pending, strict=True) or {}
         moved_on = bool(entry.get("baseCycle")) and record.require_manifest()["state"]["currentCycle"] != \
             entry.get("baseCycle")
         if entry.get("commit", {}).get("status") == "partial" and not moved_on:
