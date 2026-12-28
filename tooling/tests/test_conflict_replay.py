@@ -467,12 +467,12 @@ class ScopedReplayTest(unittest.TestCase):
     def test_recorded_main_and_copilot_offsets_report_costs_separately(self):
         traces = (
             ((Push(0, opens=FIRST), Push(105, opens=SECOND)),
-             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 29, 2),
+             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 30, 2),
              [(FIRST, 20), (SECOND, 125)], 2),
             ((Push(0, "copilot/feature-sdd-conflict-scans", FIRST),
               Push(98, "copilot/feature-sdd-conflict-scans", head_sha="b" * 40),
               Push(160, "copilot/feature-sdd-conflict-scans", head_sha="c" * 40)),
-             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 16, 1),
+             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 18, 1),
              [(FIRST, 20), ((11, "b" * 40), 118), ((11, "c" * 40), 180)], 1),
         )
         for events, old_totals, new_totals, expected, notices in traces:
@@ -491,7 +491,7 @@ class ScopedReplayTest(unittest.TestCase):
                   Push(2, "copilot/topic", head_sha="c" * 40))
         before, after = baseline(events), replay(events)
         self.assertEqual(totals(before), (3, 2, 1, 3, 6, 1))
-        self.assertEqual(totals(after), (3, 2, 1, 3, 12, 1))
+        self.assertEqual(totals(after), (3, 2, 1, 3, 13, 1))
         self.assertEqual(before.posts, [((11, "c" * 40), 20)])
         self.assertEqual(after.posts, before.posts)
         self.assertEqual(after.delays, [18])
@@ -552,7 +552,7 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(after.starts, {"conflicts": [(1, 0), (2, 30), (3, 60)],
                                                 "harness": [(1, 0), (2, 90), (3, 180)]})
                 self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
-                self.assertEqual(totals(after), (3, 6, 0, 0, 41, 2))
+                self.assertEqual(totals(after), (3, 6, 0, 0, 44, 2))
 
     def test_redundant_feature_pushes_preserve_current_shared_head(self):
         result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
@@ -580,7 +580,7 @@ class ScopedReplayTest(unittest.TestCase):
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
         self.assertEqual(after.delays, [20, 20])
         self.assertEqual(totals(before), (3, 5, 1, 0, 26, 2))
-        self.assertEqual(totals(after), (3, 6, 0, 0, 41, 2))
+        self.assertEqual(totals(after), (3, 6, 0, 0, 44, 2))
 
     def test_independent_branches_start_at_once_without_losing_a_signal(self):
         before, after = baseline(DISTINCT), replay(DISTINCT)
@@ -589,10 +589,10 @@ class ScopedReplayTest(unittest.TestCase):
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 36)])
         self.assertEqual(after.delays, [20, 20])
 
-    def test_mixed_burst_reduces_reads_and_preserves_full_work(self):
+    def test_mixed_burst_preserves_read_count_and_full_work(self):
         before, after = baseline(MIXED), replay(MIXED)
         self.assertEqual(totals(before), (8, 10, 0, 6, 52, 2))
-        self.assertEqual(totals(after), (8, 10, 0, 6, 48, 2))
+        self.assertEqual(totals(after), (8, 10, 0, 6, 52, 2))
         self.assertEqual(after.starts["harness"], [(3, 40), (6, 130)])
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 40)])
         self.assertEqual(after.delays, [20, 20])

@@ -830,12 +830,12 @@ class ConflictScan:
             comments, complete = self.pages(f"repos/{self.repo}/issues/{number}/comments?per_page=100")
             if not complete or not all(map(readable_comment, comments)):
                 raise ValueError
-            if "conflict" in read_notice(comments)[1]:
-                print(f"#{number}: already notified about this conflict.")
-                return True
             if (following := self.following()) is not None:
                 self.start += [f"{number}={following}"] if following else []
                 print(f"#{number}: no notice, because Copilot works on the branch or continues soon.")
+                return True
+            if "conflict" in read_notice(comments)[1]:
+                print(f"#{number}: already notified about this conflict.")
                 return True
             stage = "recipients"
             if self.team is None:

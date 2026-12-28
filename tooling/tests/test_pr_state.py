@@ -442,6 +442,16 @@ class ConflictNoticeTest(CheckoutTestCase):
                 self.assertEqual(len(self.run_conflict(conflicted, sessions=others)[0]), 1)
                 self.assertEqual(self.start, "")
 
+    def test_existing_notice_does_not_prevent_waiting_for_a_session(self):
+        conflicted = {7: [pull(draft=True)]}
+        posted, _ = self.run_conflict(conflicted)
+        notice = {"id": 42, "user": BOT, "created_at": "2026-12-07T12:00:00Z", "body": posted[0][1]}
+
+        posted, _ = self.run_conflict(conflicted, [notice], sessions=[session("in_progress")])
+        self.assertEqual(posted, [])
+        self.assertEqual(self.code, 0)
+        self.assertRegex(self.start, r"^start=7=[0-9a-f]{64}\n$")
+
     def test_waits_for_github_to_compute_mergeability(self):
         unknown = pull(mergeable=None, state="unknown")
         self.assertEqual(len(self.run_conflict({7: [unknown, unknown, pull()]}, argv=["--number", "7"])[0]), 1)
