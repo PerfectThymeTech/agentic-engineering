@@ -18,6 +18,12 @@ and how to upgrade a repository created from the template.
   [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
   (#403).
 
+### Fixed
+
+- `gates.py check` finds the commit of every recorded reproduction and
+  regression. For some entries, it found none or a wrong one and called the
+  evidence stale or missing (#419).
+
 ## [2.4.0] - 2026-12-28
 
 In this minor release, pull requests say more often why they stand still: when a
