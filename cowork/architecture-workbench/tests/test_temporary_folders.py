@@ -33,6 +33,31 @@ def refused_removals(folder: Path, refusals: int | None = None):
         yield refused
 
 
+@contextmanager
+def unreadable(folder: Path, refusals: int | None = None):
+    """Refuse to read the state of one folder. Like Python 3.14, `exists()` and `is_dir()` then say False."""
+    read, left = Path.stat, [refusals]
+
+    def refuse(path, **kwargs):
+        if path.is_relative_to(folder) and left[0] != 0:
+            if left[0] is not None:
+                left[0] -= 1
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return read(path, **kwargs)
+
+    def answers(check):
+        def answer(path, **kwargs):
+            try:
+                return check(path.stat(**kwargs).st_mode)
+            except OSError:
+                return False
+        return answer
+
+    with (patch.object(Path, "stat", refuse), patch.object(Path, "exists", answers(lambda mode: True)),
+          patch.object(Path, "is_dir", answers(stat.S_ISDIR))):
+        yield
+
+
 class WindowsRemovalRetry(unittest.TestCase):
     def test_a_junction_is_not_changed_when_removal_fails(self):
         folder = Path("synthetic-work")
@@ -193,6 +218,32 @@ class TemporaryFolders(ProjectCase):
     def test_discarding_a_cycle_still_fails_when_its_copy_stays(self):
         with refused_removals(self.tmp), self.assertRaisesRegex(OSError, "Directory not empty"):
             self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root, "--user", OPERATOR)
+
+    def test_discard_does_not_report_an_unreadable_copy_as_removed(self):
+        before = tree(self.root), tree(self.work.root)
+        with unreadable(self.work.root):
+            code, out, err = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                          "--user", OPERATOR)
+        self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+        self.assertIn("Permission denied", err)
+        self.assertIn("it may still be there", err)
+        self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_one_failed_check_never_hides_an_open_cycle(self):
+        before = tree(self.root), tree(self.work.root)
+        folders = "--record", self.root, "--work", self.work.root, "--user", OPERATOR
+        for command in (("discard",), ("start",), ("start", "--discard"), ("status",)):
+            with self.subTest(command=command), unreadable(self.work.root, refusals=1):
+                code, out, err = self.run_cli("cycle", *command, *folders)
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+                self.assertIn("it may still be there", err)
+            self.assertEqual((tree(self.root), tree(self.work.root)), before)
+
+    def test_discarding_a_missing_copy_still_succeeds(self):
+        wb.shutil.rmtree(self.work.root)
+        code, out, _ = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
+                                    "--user", OPERATOR)
+        self.assertEqual((code, json.loads(out)["note"]), (wb.EXIT_OK, "the working copy was removed"))
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to delete a read-only folder")
     def test_a_copy_of_a_read_only_folder_is_deleted_after_the_commit(self):

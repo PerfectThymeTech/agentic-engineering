@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Reproduce
 
-- [ ] T001 Reproduce the lost FR-011 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-011`) with `cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_discard_does_not_report_an_unreadable_copy_as_removed`; expected failure: `the working copy was removed`; fix task T002. Add three cases for AC-001 to AC-003, with a folder that can't be read as Python 3.14 reports it. Verify: run the named test on unchanged code and see exit code 0 with this message.
+- [X] T001 Reproduce the lost FR-011 behavior (`specs/233-cowork-research-shared-saves/spec.md#FR-011`) with `cowork/architecture-workbench/tests/test_temporary_folders.py::TemporaryFolders::test_discard_does_not_report_an_unreadable_copy_as_removed`; expected failure: `the working copy was removed`; fix task T002. Add three cases for AC-001 to AC-003, with a folder that can't be read as Python 3.14 reports it. Verify: run the named test on unchanged code and see exit code 0 with this message.
 
 ## Phase 2: Fix
 
