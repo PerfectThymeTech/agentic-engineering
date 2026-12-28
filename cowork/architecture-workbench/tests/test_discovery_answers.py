@@ -68,7 +68,7 @@ class ResponseTypes(DiscoveryCase):
             with self.subTest(pos=pos):
                 self.assertIn("--response-source", str(self.answer(qid, pos, None, *extra, ok=False)))
         self.assertEqual(self.snapshot(), before)
-        self.answer(qid, "5", None)
+        self.answer(qid, "5", None, "--text", "It decides how systems connect.")
         self.answer(qid, "2", "human")
         self.assertEqual(self.project.item(qid)["answerEvents"][-1]["responseSource"], "human")
         self.assertTrue(wb.lint_tree(self.project)["ok"], wb.lint_tree(self.project)["problems"])

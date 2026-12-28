@@ -161,9 +161,9 @@ explicit continuation (cumulative count, name, actual zoned time).
    is empty, check `blockers` and `remaining` before step 6: a cap is not
    a resolution. Don't re-ask skipped facts.
 4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format native`
-   gives the native single-select request (`header`, `question`, `message`,
-   five `options`, `allowFreeformInput: true`; free text is choice 6). Send
-   it with `ask_user` as the only pending question, then wait
+   gives the native single-select request (`header`, `question` with its
+   context and sources, `message`, five `options`,
+   `allowFreeformInput: true`; free text is choice 6). Send it with `ask_user` as the only pending question, then wait
    (`interaction-standard.md`). Only when the question UI isn't available,
    say so and show the short text card (`--format text`): "Reply with a
    number from 1 to 6. Skip means 1. Without a reply this stays pending."
@@ -186,11 +186,11 @@ explicit continuation (cumulative count, name, actual zoned time).
      Deferring is a follow-up to choice 1, never a seventh choice.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists
      decision points this unblocked. State the consequence briefly.
-   - **5:** explain in plain language: what it means, an example, the
-     consequence of each option, who likely knows, and where it might be
-     documented. Then send the returned native `card` again: same ID,
-     five named options and free text (CT-04); `explainCount`
-     keeps the history. After two explanations, suggest choice 1.
+   - **5:** pass the explanation as `--text`, in plain language: what it
+     means, an example, the consequence of each option, who likely knows,
+     and where it might be documented. Then send the returned native
+     `card`, which shows it: same ID, five named options and free text
+     (CT-04); `explainCount` keeps the history. After two explanations, suggest choice 1.
    - **6:** record the person's words verbatim and classify them (direct,
      partial, new information, assumption, out of scope). For "probably…"
      or "I think…" answers, record the words as uncertain, not a fact.

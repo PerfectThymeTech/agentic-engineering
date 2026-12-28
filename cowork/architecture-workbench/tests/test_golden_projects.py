@@ -162,7 +162,7 @@ class SimulatedSparseRun(unittest.TestCase):
         wb.mark_asked(wb.Project(work.root), ids[1], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[1], None, None, "Elena Ruiz")
         wb.mark_asked(wb.Project(work.root), ids[2], person_requested=True)
-        wb.apply_answer(wb.Project(work.root), ids[2], 5, None, "Elena Ruiz")
+        wb.apply_answer(wb.Project(work.root), ids[2], 5, "It decides the next step.", "Elena Ruiz")
         wb.apply_answer(wb.Project(work.root), ids[2], 1, None, "Elena Ruiz")
         wb.mark_asked(wb.Project(work.root), ids[3], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[3], 6, "Customer data, no payments", "Elena Ruiz", "direct")

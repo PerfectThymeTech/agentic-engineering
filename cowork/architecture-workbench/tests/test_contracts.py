@@ -65,8 +65,8 @@ class SixChoiceContract(ProjectCase):
     def test_ct04_explain_keeps_the_same_question_and_choices(self):
         qid = self.add_question()
         before = copy.deepcopy(self.project.item(qid)["options"])
-        first = wb.apply_answer(self.project, qid, 5, None, "Marvin Buss")
-        second = wb.apply_answer(self.reload(), qid, 5, None, "Marvin Buss")
+        first = wb.apply_answer(self.project, qid, 5, "It decides the channel.", "Marvin Buss")
+        second = wb.apply_answer(self.reload(), qid, 5, "For example, Teams.", "Marvin Buss")
         question = self.reload().item(qid)
         self.assertEqual((question["id"], question["options"]), (qid, before))
         self.assertEqual((question["status"], question["explainCount"]), ("asked", 2))
@@ -175,12 +175,14 @@ class NativeInteractions(ProjectCase):
                      "--response-source", "human")
         original = self.ask(ids[0])
         for count in (1, 2):
-            result = self.command("answer", ids[0], "--by", self.person, "--choice", "5")
-            self.assertEqual(result["card"], original)
+            text = f"Explanation number {count}."
+            result = self.command("answer", ids[0], "--by", self.person, "--choice", "5", "--text", text)
+            self.assertIn(text, result["card"]["question"])
+            self.assertEqual({**result["card"], "question": original["question"]}, original)
             resumed = wb.start_cycle(wb.Project(self.root), wb.Project(self.work.root),
                                      self.person, None, False, True, False)
             self.assertEqual(resumed["pendingCard"], ids[0])
-            self.assertEqual(resumed["nativeCard"], original)
+            self.assertEqual(resumed["nativeCard"], result["card"])
             self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["questions"]["explainRepeats"], count)
         self.command("answer", ids[0], "--by", self.person, "--choice", "6", "--text",
                      "Probably the portal.", "--classification", "assumption", "--response-source", "human")
@@ -250,7 +252,7 @@ class NativeInteractions(ProjectCase):
         saved.item("EVD-001")["statement"] = "A materially different position."
         saved.save_register(wb.PREFIX_REGISTER["EVD"])
         with self.assertRaisesRegex(wb.WorkbenchError, "presentation changed"):
-            wb.apply_answer(saved, qid, 5, None, self.person)
+            wb.apply_answer(saved, qid, 5, "Two sources disagree.", self.person)
         self.assertEqual(wb.Project(saved.root).item(qid)["explainCount"], 0)
 
     def test_role_and_pending_card_are_required_for_skip(self):
@@ -962,8 +964,8 @@ class ExecutionFirst(ProjectCase):
         wb.mark_asked(wb.Project(work.root), checkpoint)
         wb.apply_answer(wb.Project(work.root), checkpoint, None, None, "Marvin Buss")
         wb.mark_asked(wb.Project(work.root), asked)
-        wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
-        wb.apply_answer(wb.Project(work.root), asked, 5, None, "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Marvin Buss")
         wb.apply_answer(wb.Project(work.root), asked, 2, None, "Marvin Buss")
         wb.apply_answer(wb.Project(work.root), told, 6, "About 50k for the pilot", "Marvin Buss", "direct",
                         from_request=True)
@@ -1097,8 +1099,9 @@ class NewJoinerAndCoworkOnly(ProjectCase):
         qid = self.add_question(labels=("Teams", "The portal", "The CRM"), title="Where should agents use it?")
         card = wb.render_card(self.project, self.project.item(qid), "native")
         self.assertEqual((card["tool"], card["question"], card["header"], card["allowFreeformInput"]),
-                         ("ask_user", "Where should agents use it?", "Where should agents use it?", True),
-                         "the full question is the visible title (tenant check, 2026-12-14)")
+                         ("ask_user", "Where should agents use it?\n\nWhy it matters: " +
+                          self.project.item(qid)["whyItMatters"], "Where should agents use it?", True),
+                         "Cowork shows only the question field, so it carries the context")
         self.assertEqual([o["pos"] for o in card["options"]], [1, 2, 3, 4, 5])
         self.assertTrue(card["options"][0]["label"].startswith(wb.UNKNOWN_LABEL) and "(default)" in
                         card["options"][0]["label"])
@@ -1108,9 +1111,11 @@ class NewJoinerAndCoworkOnly(ProjectCase):
         self.assertNotIn("fallbackOptions", card)
         self.assertIn("6. Other", wb.render_card(self.project, self.project.item(qid), "text"))
         self.assertIn("no answer: choice 1", card["skip"])
-        wb.apply_answer(self.project, qid, 5, None, "Marvin Buss")
+        wb.apply_answer(self.project, qid, 5, "It decides where people work.", "Marvin Buss")
         again = wb.render_card(self.reload(), self.project.item(qid), "native")
-        self.assertEqual(again, card, "after Explain the same question and choices come back (CT-04)")
+        self.assertIn("Explanation: It decides where people work.", again["question"])
+        self.assertEqual({**again, "question": card["question"]}, card,
+                         "after Explain the same question and choices come back (CT-04)")
         code, cli = self.cli("question", "card", "--root", str(self.root), "--id", qid, "--format", "native")
         self.assertEqual((code, cli["options"]), (0, card["options"]))
         gate = wb.add_item_with_rules(self.project, "Q", {"variant": "source-inclusion", "title": "Include SRC-003?",
