@@ -1,7 +1,7 @@
 ---
 feature: 390-confirm-discarded-copy
 issue: 390
-awaiting: human
+awaiting: none
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -47,3 +47,4 @@ as a person's answer or approval.
 - 2026-12-28 — clarify scan: no open question. Issue #390 states the expected behavior. Including cycle start, import and status, which share the check, is a decision in spec.md; no question was asked or answered for a person
 - 2026-12-28 — analyze pass 1: no unresolved finding. AC-001 to AC-003 map to T001 and T002, AC-004 to T002, all to T003. Reproduced on the unchanged code with Python 3.14.10 on Windows and a folder made unreadable by its access list: exit 0, 'the working copy was removed', folder still there. In a prototype outside the repository the three new cases and the other 13 of the file pass with Python 3.13 and 3.14.10; two of the three fail on the unchanged code, the third guards a missing folder. Tried on the unchanged code with one failed check: discard deletes a copy whose commit is partly written; start stops at the lock and changes nothing; status leaves the open cycle out
 - 2026-12-28 — analyze passed after 1 pass; waiting for approval to implement
+- 2026-12-28 — design approved (spec, plan and tasks at a9649ed6) by the coordinating agent under @marvinbuss's standing instruction of 2026-12-26 for plan approvals, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/410#issuecomment-8146884342 . Not his personal decision; approved_by names the person who gave that instruction. It doesn't cover merging, building or installing
