@@ -729,6 +729,20 @@ class SddGatesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "merge cleanly"):
             verify(base, first, (conflict, first))
 
+    def test_merge_queue_preserves_attributed_paths_for_evaluation(self):
+        revision = "a" * 40
+        paths = ["docs/new.md"]
+        env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
+               "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "1", "QUEUE_BASE_REF": "main",
+               "APPROVAL_HISTORY": revision}
+        Path("entries.json").write_text("[]", encoding="utf-8")
+        with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
+                patch.object(sdd_gates, "queue_members", return_value={revision: paths}), \
+                patch.object(sdd_gates, "still_different", return_value=[]), \
+                patch.object(sdd_gates, "evaluate", wraps=sdd_gates.evaluate) as evaluate:
+            self.assertEqual(sdd_gates.main(), 0)
+        self.assertEqual(evaluate.call_args.args[0], paths)
+
     def test_earlier_exemption_only_skips_its_own_ledger_after_attribution(self):
         env = {"GITHUB_EVENT_NAME": "merge_group", "HEAD_SHA": "c" * 40, "BASE_SHA": "b" * 40,
                "QUEUE_ENTRIES": "entries.json", "QUEUE_PR": "2", "QUEUE_BASE_REF": "main",
@@ -738,7 +752,6 @@ class SddGatesTest(unittest.TestCase):
             Path("entries.json").write_text(json.dumps([{"pullRequest": earlier}]))
             members = {"d" * 40: ["specs/007-login/spec.md"], "a" * 40: ["docs/new.md"]}
             with patch.dict(os.environ, env, clear=True), redirect_stdout(StringIO()), \
-                    patch.object(sdd_gates, "still_different", side_effect=lambda paths, *_: paths), \
                     patch.object(sdd_gates, "queue_members", return_value=members) as verify:
                 self.assertEqual(sdd_gates.main(), expected)
                 verify.assert_called_once()

@@ -597,8 +597,8 @@ def main() -> int:
                 return 1
             os.environ["BASE_SHA"] = base  # for gates.py
         paths = listed_files(listed) if listed else changed_files(base, head)
-    if not listed:
-        paths = still_different(paths, base, head)
+        if not listed:
+            paths = still_different(paths, base, head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
