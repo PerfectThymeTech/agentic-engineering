@@ -1371,11 +1371,11 @@ How this workflow carries out your decisions:
   your own, but carry out every person's pending decision exactly as in any
   other round: `apply` (verify the change and push, or cite a verified
   existing fix and resolve), `reject` (reply and resolve), and
-  `instructions` (follow them within the rubric). Never answer a decision
+  `instructions` (follow them). Never answer a decision
   with "triage round limit reached" or "resolve manually". Escalate a decided
-  thread only when you can't carry the decision out (for example a fix in
-  `.github/workflows/`), and say what blocks it. Never escalate a rejected
-  thread: the round fails if you do. For threads without a
+  thread only for a first doubt (procedure step 7) or when you can't carry the
+  decision out (for example a fix in `.github/workflows/`), and say what blocks
+  it. Never escalate a rejected thread: the round fails if you do. For threads without a
   decision, record what is already fixed, follow up on minor agent findings
   as the rubric allows and escalate the rest, giving the reason "triage round limit reached".
 - A pending comment with `explain_request: true` is a

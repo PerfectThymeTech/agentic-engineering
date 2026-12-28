@@ -21,6 +21,10 @@ and how to upgrade a repository created from the template.
   other. Its spec-conformance review and triage rounds were skipped without a
   message, even when the pull request on top was already merged or closed, and
   `sdd:re-review` and `triage:` replies had no effect (#389).
+- Review triage accepts a decision that you confirm. It may question
+  `triage: apply` or your instructions once. After that, it carries them out, or
+  closes the thread if a verified fix is already there, and names its doubt in
+  one sentence. Before, it could escalate the same objection again (#391).
 
 ## [2.3.2] - 2026-12-27
 
