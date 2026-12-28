@@ -6683,7 +6683,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
                              EXIT_USAGE)
     wrk = work.root.resolve()
     if (isolated or preview) and (take_over or not is_named_person(user)
-                                 or (wrk.exists() and (not wrk.is_dir() or any(wrk.iterdir())))):
+                                 or ((mode := _work_mode(Project(wrk)))
+                                     and (not stat.S_ISDIR(mode) or any(wrk.iterdir())))):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",

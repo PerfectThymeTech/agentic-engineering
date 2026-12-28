@@ -34,17 +34,23 @@ def refused_removals(folder: Path, refusals: int | None = None):
 
 
 @contextmanager
-def unreadable(folder: Path, refusals: int | None = None):
-    """Refuse to read the state of one folder. Like Python 3.14, `exists()` and `is_dir()` then say False."""
-    read, left = Path.stat, [refusals]
+def refused_stats(folder: Path, refusals: int | None = None):
+    read, left = os.stat, [refusals]
 
-    def refuse(path, **kwargs):
-        if path.is_relative_to(folder) and left[0] != 0:
+    def refuse(path, *args, **kwargs):
+        if isinstance(path, (str, Path)) and Path(path).is_relative_to(folder) and left[0] != 0:
             if left[0] is not None:
                 left[0] -= 1
             raise PermissionError(errno.EACCES, "Permission denied", str(path))
-        return read(path, **kwargs)
+        return read(path, *args, **kwargs)
 
+    with patch.object(os, "stat", refuse):
+        yield
+
+
+@contextmanager
+def unreadable(folder: Path, refusals: int | None = None):
+    """Simulate Python 3.14: `exists()` and `is_dir()` say False for read errors."""
     def answers(check):
         def answer(path, **kwargs):
             try:
@@ -53,7 +59,7 @@ def unreadable(folder: Path, refusals: int | None = None):
                 return False
         return answer
 
-    with (patch.object(Path, "stat", refuse), patch.object(Path, "exists", answers(lambda mode: True)),
+    with (refused_stats(folder, refusals), patch.object(Path, "exists", answers(lambda mode: True)),
           patch.object(Path, "is_dir", answers(stat.S_ISDIR))):
         yield
 
@@ -262,15 +268,20 @@ class TemporaryFolders(ProjectCase):
         self.reviewed_private_cycle()
         code, _, err = self.handoff()
         self.assertEqual(code, wb.EXIT_OK, err)
-        before = tree(self.tmp)
-        # stage and preflight look at the folder once before they reach the shared check.
-        for command, refusals in (("import", 1), ("stage", None), ("preflight", None)):
-            with self.subTest(command=command), unreadable(self.work.root, refusals=refusals):
-                code, out, err = self.run_cli("cycle", command, "--record", self.root, "--work", self.work.root,
-                                              "--draft", self.output, "--user", OPERATOR)
+        for command in ("import", "stage", "preflight"):
+            with self.subTest(command=command):
+                target = (self.tmp / command).resolve()
+                target.mkdir()
+                before = tree(self.tmp)
+                with refused_stats(target, refusals=1):
+                    code, out, err = self.run_cli("cycle", command, "--record", self.root, "--work", target,
+                                                  "--draft", self.output, "--user", OPERATOR)
                 self.assertEqual((code, out), (wb.EXIT_FAIL, ""), err)
-                self.assertIn("it may still be there", err)
-            self.assertEqual(tree(self.tmp), before)
+                error = json.loads(err)["error"]
+                self.assertIn(target.as_posix(), error)
+                self.assertIn("Permission denied", error)
+                self.assertIn("it may still be there", error)
+                self.assertEqual(tree(self.tmp), before)
 
     def test_discarding_a_missing_copy_still_succeeds(self):
         wb.shutil.rmtree(self.work.root)
