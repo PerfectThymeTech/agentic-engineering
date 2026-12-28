@@ -7,7 +7,9 @@ Read on base commit `1b5be2ea`. Public pages were read on 2026-12-28.
 | Question | Evidence | Decision |
 | --- | --- | --- |
 | Why does the Workbench ask for products? | `arch-clarify` says "show a justified Microsoft fit ... then ask for their judgment", its example asks for the integration pattern, and `question.template.md` and `arch-discovery` say the same | Change these texts at their source |
-| Which bank questions offer technologies? | All 132 questions read. 7 have choices that are technologies or patterns, 15 more describe a need with technical choices | See the table in [plan.md](plan.md#question-bank) |
+| Which bank questions offer technologies? | All 132 questions read. 10 have choices that are technologies or technical patterns, 15 more describe a need with technical choices | See the table in [plan.md](plan.md#question-bank) |
+| Does the bank ask whether AI is used? | Yes, `QB-AI-01` starts with it, and Cowork asked it in the live test | Ask for the need: free text, or cases that rules can't describe |
+| Why did Cowork ask for the runtime and the data store? | The notes of the bike library list both as "not decided yet by the technical lead". Six such notes became questions | Treat them as decisions of the Workbench, and keep these notes in the example project |
 | Which facts have no question? | How complex an agent's steps are, how the solution's own data is connected and who maintains it, and how much happens between start and result | Three new questions |
 | Does the helper force a person's choice? | Yes. `select_option` needs a named person, an answered CP3 card and a CP3 approval; `_bound_selection`, the save check and `accept_adr` repeat this | One extra kind of selection that is recorded as the Workbench's |
 | Is the name "workbench" refused as a person? | No. `NOT_A_DECIDER` lists AI, agent, copilot and others, but not "workbench", although the helper writes it in histories | Add it, otherwise a decision could count as a person's |

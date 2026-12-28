@@ -13,7 +13,8 @@
 ## Observed and expected
 
 Both live tests of the bike library (a volunteer group without an IT team)
-used synthetic data.
+used synthetic data. Row 6 and 7 come from the project files of the test on
+2026-12-28.
 
 | # | Observed | Expected |
 | --- | --- | --- |
@@ -22,6 +23,8 @@ used synthetic data.
 | 3 | "Do you confirm Power Automate cloud flows ... as the runtime?" | It shows its decision with the reason. Nobody has to confirm it |
 | 4 | The question bank asks where AI models run and names three platforms | It asks which rules apply to the AI model |
 | 5 | A person must select one of three options, also when the answers already settle it | The Workbench selects, and a person can object |
+| 6 | "Should the finder use AI or agent behavior at all?" | It asks whether the solution has to understand or write free text, or to judge cases that rules can't describe, and decides |
+| 7 | The project notes say that the technology is "not decided yet by the technical lead", and each of these notes became a question | It treats such a note as a decision that it has to make |
 
 ```sdd-scope
 {
@@ -44,12 +47,33 @@ used synthetic data.
 }
 ```
 
-Acceptance scenarios: no question asks for a technology; the deciding facts lead to a decision with its reason; a missing fact makes it provisional; an objection is recorded with its outcome; three example projects lead to three platforms.
+Acceptance scenarios: no question asks for a technology; the deciding facts lead to a decision with its reason; a missing fact makes it provisional; an objection is recorded with its outcome; three example projects lead to three AI platforms and a fourth to none.
 
 ## Clarifications
 
-Round 1 is open: see [questions.md](questions.md). The text below assumes the
-recommended answers and changes if a person answers differently.
+### Session 2026-12-29
+
+The options are in [questions.md](questions.md). The [ledger](gates.md) records
+who decided.
+
+- Q: Which decisions does the Workbench make itself? A: Every technology
+  decision. Rules and risks stay with a person at CP3 (P425a Q1: A).
+- Q: What if a person names a technology on their own? A: It's their
+  requirement and binds the decision. The Workbench says what follows from it
+  (P425a Q2: A).
+- Q: Does the Workbench name a technology in a first conversation with few
+  facts? A: Yes, as a provisional direction in text with the missing facts,
+  without options, decision record or target architecture (P425a Q3: B).
+- Q: How does a decision look? A: One short text block with the decision first,
+  then why, the deciding facts and what would change it (P425a Q4: A).
+- Q: Is a diagram needed? A: No (P425a Q5: B).
+- Added with the answers: whether AI is needed at all is a technology decision,
+  too. The bike library becomes the fourth example project. Questions about the
+  identity that a solution uses ask for the need behind it.
+
+Visual decision: one short text block with the decision first, P425a Q4
+
+Diagram decision: not required
 
 ## User Scenarios & Testing
 
@@ -77,13 +101,17 @@ conversation. No question asks for a choice between technologies.
    **when** they say so, **then** the question goes to the person who can know
    it.
 
+5. **Given** a source that lists a technology as undecided, **when** the
+   Workbench reads it, **then** it decides this itself from the facts and
+   doesn't turn it into a question.
+
 ### User Story 2 - Get a decision with its reason (Priority: P1)
 
 The person gets a technology decision that they can understand and pass on.
 
 **Why this priority**: Deciding is what people expect from the Workbench.
 
-**Independent Test**: Run the three example projects with their fact sheets.
+**Independent Test**: Run the four example projects with their fact sheets.
 
 **Acceptance Scenarios**:
 
@@ -98,6 +126,10 @@ The person gets a technology decision that they can understand and pass on.
 4. **Given** the three example projects, **when** only their facts are
    answered, **then** they lead to an agent in Microsoft 365 Copilot, to
    Copilot Studio and to Microsoft Foundry.
+5. **Given** a solution for which fixed rules are enough, such as the bike
+   library, **when** the Workbench decides, **then** it uses no AI and still
+   decides the runtime and the data store. It says why there is no AI if a
+   person or a source brought it up.
 
 ### User Story 3 - Object, or prescribe a technology (Priority: P2)
 
@@ -124,6 +156,9 @@ changes it and once with one that doesn't.
 
 - **Two candidates fit equally**: the one that is simpler to run wins, and the
   decision says so.
+- **Nobody mentions AI and rules are enough**: the Workbench shows no decision
+  about AI. It may still ask for the need, for example whether the solution has
+  to understand free text.
 - **No candidate fits**: the Workbench names the facts that exclude each other
   and asks which of them can change. It doesn't ask for a technology.
 - **Documentation doesn't confirm a capability**: the decision stays
@@ -144,11 +179,12 @@ changes it and once with one that doesn't.
 ### Functional Requirements
 
 - **FR-001**: No question, card or meeting sheet may ask anybody to choose,
-  confirm or rank a product or a technology. This covers AI platforms,
-  runtimes, data stores and integration services.
+  confirm or rank a product or a technology. This covers whether AI is used at
+  all, AI platforms, runtimes, data stores and integration services. It also
+  holds when a source lists a technology as undecided.
 - **FR-002**: For each of these four decisions, one shared list names the
-  candidates and the facts that separate them. Questions and decisions use the
-  same list.
+  candidates and the facts that separate them. "No AI" is the first candidate
+  for the AI platform. Questions and decisions use the same list.
 - **FR-003**: The Workbench asks only for deciding facts that the project
   doesn't contain yet. An unknown fact goes to the person who can know it.
 - **FR-004**: Questions about deciding facts use plain language. Their
@@ -178,8 +214,9 @@ changes it and once with one that doesn't.
   prices or licence terms.
 - **FR-013**: Existing projects stay usable. Selections that a person made stay
   valid, and open technology questions are replaced by questions about facts.
-- **FR-014**: Three example projects with fact sheets are part of the test
-  data. The fact sheets name no platform as an answer.
+- **FR-014**: Four example projects with fact sheets are part of the test data:
+  one for each of the three platforms, and the bike library without AI. The
+  fact sheets name no technology as an answer.
 
 ### Key Entities
 
@@ -196,8 +233,8 @@ changes it and once with one that doesn't.
 ### Measurable Outcomes
 
 - **SC-001**: 0 questions in the question bank offer technologies as answers.
-- **SC-002**: The three example projects lead to three different platforms,
-  with 0 questions about the platform.
+- **SC-002**: Three example projects lead to three different AI platforms, and
+  the bike library to none, with 0 questions about a technology.
 - **SC-003**: Every decision of the Workbench names its reason, at least one
   deciding fact and what would change it.
 - **SC-004**: 100% of recorded objections have a name, the person's words and an

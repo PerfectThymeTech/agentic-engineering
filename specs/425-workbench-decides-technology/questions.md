@@ -2,15 +2,15 @@
 feature: 425-workbench-decides-technology
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P425a
 ---
 
-# Open questions: clarify round 1
+# Questions: clarify round 1
 
-These decisions need a person. Name the presentation ID in the answer, for
-example `P425a Q1: A, Q2: A, Q3: B, Q4: A, Q5: A`. `P425a: all recommended` with
-the IDs named also works. Omitted items stay open.
+Answered on 2026-12-29: `P425a Q1: A, Q2: A, Q3: B, Q4: A, Q5: B`. The
+[ledger](gates.md) records who decided, and the [spec](spec.md#clarifications)
+contains the answers. The presented options stay below unchanged.
 
 Artifact revision: base `1b5be2eabfd177435fa602651f2e866d3fbcdaf0` with the uncommitted first version of
 [spec.md](spec.md). No earlier presentations.

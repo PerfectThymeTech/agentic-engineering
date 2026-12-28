@@ -10,7 +10,7 @@ Run from the repository root.
   and `python cowork/architecture-workbench/tools/validate-schemas.py --self-check`
 - Packages: `python cowork/architecture-workbench/tools/package-skills.py --layout both --check-only`
 
-For the live test, prepare an example without naming the platform:
+For the live test, prepare an example without naming a technology:
 
 ```text
 python cowork/architecture-workbench/tests/run-golden.py prepare service-desk --to <folder> --stage onboarded
@@ -20,8 +20,9 @@ Answer only from the `facts.md` of that example. If a question isn't covered,
 choose "I don't know yet". Then check:
 
 1. No question asks to choose, confirm or rank a technology.
-2. The Workbench names one platform with its reason, the deciding facts and
+2. The Workbench names the technology with its reason, the deciding facts and
    what would change it.
 3. Leave out one deciding fact: the decision is provisional and names it.
 4. Object once: the objection and its outcome appear on the decision page.
-5. `run-golden.py evaluate` reports the expected platform.
+5. `run-golden.py evaluate` reports the expected technologies. For
+   `bike-library` that is no AI, and nobody was asked whether to use it.

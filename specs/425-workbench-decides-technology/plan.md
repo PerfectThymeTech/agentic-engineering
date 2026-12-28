@@ -4,8 +4,8 @@
 
 **Input**: [Issue #425](https://github.com/PerfectThymeTech/agentic-engineering/issues/425)
 
-This plan assumes the recommended answers in [questions.md](questions.md). A
-different answer changes the part that is marked with its number.
+The numbers Q1 to Q5 point to the answers in
+[questions.md](questions.md).
 
 ## Summary
 
@@ -57,20 +57,23 @@ The AI platform, as an example of the format:
 
 | # | Candidate | Ruled out by | Check in the documentation |
 | --- | --- | --- | --- |
-| 1 | Agent in Microsoft 365 Copilot | External or no direct users (`QB-USR-01` B, C) · people don't work in Microsoft 365 (`QB-USR-03` B, C) · several steps or own logic (`QB-AI-12` B, C) · rules for the model (`QB-AI-04` B, C) | Knowledge sources, access without a licence, cost |
-| 2 | Copilot Studio | Own logic with open steps (`QB-AI-12` C) · model only in the own environment (`QB-AI-04` C) | Channels, connections, required model, region and network |
-| 3 | Microsoft Foundry | Nobody can maintain code (`QB-DLV-06` A) · model only in the own environment (`QB-AI-04` C) | Required model and region, network isolation, support status |
-| 4 | Own model hosting on Azure | Nobody can maintain code (`QB-DLV-06` A) | Capacity, operation, safety |
+| 1 | No AI, fixed rules are enough | Has to understand or write free text, or to judge cases that rules can't describe (`QB-AI-01` A, B) | Nothing |
+| 2 | Agent in Microsoft 365 Copilot | External or no direct users (`QB-USR-01` B, C) · people don't work in Microsoft 365 (`QB-USR-03` B, C) · several steps or own logic (`QB-AI-12` B, C) · rules for the model (`QB-AI-04` B, C) | Knowledge sources, access without a licence, cost |
+| 3 | Copilot Studio | Own logic with open steps (`QB-AI-12` C) · model only in the own environment (`QB-AI-04` C) | Channels, connections, required model, region and network |
+| 4 | Microsoft Foundry | Nobody can maintain code (`QB-DLV-06` A) · model only in the own environment (`QB-AI-04` C) | Required model and region, network isolation, support status |
+| 5 | Own model hosting on Azure | Nobody can maintain code (`QB-DLV-06` A) | Capacity, operation, safety |
 
 | Decision | Candidates, simplest first | Deciding facts |
 | --- | --- | --- |
-| AI platform | as above | Who uses it and where, answers or acts, knowledge and who may see it, steps, rules for the model, number of users, licences, who maintains it |
+| AI platform | as above | Whether rules are enough, who uses it and where, answers or acts, knowledge and who may see it, steps, rules for the model, number of users, licences, who maintains it |
 | Runtime | Power Automate, Azure Logic Apps, Azure Functions, Azure Container Apps | How much happens between start and result, who maintains it, existing Azure foundation, load |
 | Data store | Existing system, SharePoint list, Microsoft Dataverse, Azure SQL Database | Own data or only existing data, how it's connected, who maintains it, who may see what, amount |
 | Integration | Ready-made connectors, Azure Service Bus or Event Grid, Azure API Management, own code | Whether the user waits, available interfaces, shared use, who maintains it |
 
 **Decision rule**: take the first candidate that no fact rules out and that
-the documentation confirms. A prescribed technology is a deciding fact and
+the documentation confirms. If the first one of the AI platform remains, the
+others aren't looked at, and the decision is only shown when a person or a
+source brought up AI. A prescribed technology is a deciding fact and
 comes first (Q2). If nothing remains, name the facts that exclude each other
 and ask which of them can change. The list states no limits, prices or licence
 terms.
@@ -80,6 +83,8 @@ terms.
 - `arch-clarify` first takes the decisions that the project needs, looks up
   their deciding facts in the list, removes those that the project already
   answers and asks for the rest, the most separating one first.
+- A source that lists a technology as undecided names a decision for the
+  Workbench, not a question. `arch-context` keeps the note as evidence.
 - It asks the person in the conversation first. If they don't know, the helper
   hands the question over to a customer question for the meeting sheet.
 - Texts that ask for a choice today change at their source:
@@ -91,12 +96,14 @@ terms.
 
 | Questions | Today | Change |
 | --- | --- | --- |
+| `QB-AI-01` | Whether AI is used, and whether it acts | Whether the solution has to understand or write free text or judge cases that rules can't describe: yes, and it only answers; yes, and it also acts; no, fixed rules are enough |
 | `QB-AI-04` | Three model platforms | Which rules apply to the AI model: none; a certain model, region or closed network; only in the own environment |
 | `QB-INT-08` | Low-code, API layer or code | Who else uses the same connections: only this solution; several under common rules; partners too |
 | `QB-INT-03` | Synchronous, messages or batch | When the other system must know: while the user waits; soon after; collected, for example at night |
 | `QB-USR-03` | Channel with product names | Where people work when they need it: Microsoft 365; browser or phone; an existing business application or phone line |
 | `QB-BUS-12` | Own data store, platform or orchestration | What it has to build on: nothing; a system in use; several systems |
 | `QB-IDN-07` | Managed identity, app registration or agent identity | Which rules apply when software signs in: no stored secrets; secrets with renewal; a named owner per agent |
+| `QB-IDN-04`, `QB-AI-06` | The user's rights, own rights or a mix | Who should appear as the one who acted, and whether it must also run when nobody is signed in: the person, only while signed in; the solution, also unattended; the person when reading, the solution for certain actions |
 | `QB-DLV-15` | Central or own services | Which central services exist: must be used; offered; none |
 | `QB-AI-03`, `-05`, `QB-DAT-08`, `QB-INT-07`, `QB-CST-07`, `QB-DLV-08`, `-11`, `QB-OPS-05`, `-08`, `QB-REL-03`, `-14`, `-15`, `QB-SEC-08`, `QB-BUS-08` | A need, but with technical answers | Same need, answers in plain language |
 | `QB-CST-03` | Licences people have | Stays; its consequences no longer name a platform as the result |
@@ -122,7 +129,8 @@ Unchanged although they name products, because they ask for facts:
   direction as text into the conversation and the brief. The helper keeps
   refusing decision points there.
 - CP3 stays for decisions that aren't about technology. The helper refuses a
-  new CP3 card when an option names a technology of the list. For information
+  new CP3 card when an option names a technology of the list or whether to use
+  AI. For information
   questions it only warns, because a fact question may name one.
 
 ### 4. Objections and prescribed technologies (FR-007, FR-008; Q2)
@@ -151,22 +159,24 @@ routes.
 
 ### 7. Example projects (FR-014)
 
-Three projects in `tests/golden-projects/` with neutral names, so that neither
+Four projects in `tests/golden-projects/` with neutral names, so that neither
 the folder nor the record gives the answer away. Each has inputs, the two
 stages of the other examples, `facts.md` with the answers for the live test and
-`expected.json` with the expected platform.
+`expected.json` with the expected technologies.
 
 | Example | Facts | Expected |
 | --- | --- | --- |
 | `handbook-helper` | 300 employees with Microsoft 365 Copilot licences ask about rules that are in SharePoint. It only answers. An office manager looks after it | Agent in Microsoft 365 Copilot |
 | `service-desk` | 900 employees without these licences report IT problems in Teams. It opens and updates tickets in fixed steps. Two people who configure tools look after it | Copilot Studio |
+| `bike-library` | 37 volunteer mechanics, 2 coordinators, one clinic a week. When a mechanic cancels, a backup is found by skill and availability. One simple list that a coordinator maintains, no IT team, no paid service without the board. The notes list six technologies as undecided, as in the live test | No AI, Power Automate, SharePoint list |
 | `claims-check` | Customers and clerks check damage claims in an insurer's portal. Own rules with open steps, a certain model in one region, closed network, own developers | Microsoft Foundry |
 
 A unit test reads the candidate tables, applies the decision rule to the facts
-of each example and expects the platform. It proves that list, question bank
+of each example and expects the technologies. It proves that list, question bank
 and examples fit together. Whether the model does the same is shown by the live
 test, with two new checks in `run-golden.py evaluate`: the expected technology
-was decided by the Workbench, and no question asked for one.
+was decided by the Workbench, or named as the provisional direction while the
+project has few facts, and no question asked for one.
 
 ## How a decision looks (Q4)
 
@@ -216,6 +226,7 @@ larger than about 1,500 lines, I'll propose the split after T002.
 | A register or command for decisions and objections | The decision point already holds the selection and its history |
 | A field that marks a decision point as technology | Someone has to set it. The candidate names already show it |
 | Let the helper choose the candidate | Facts come in free text and documentation changes; choosing needs judgment. The unit test uses the rule only for the examples |
+| Ask first whether AI is wanted | It's the same choice in other words; the need answers it |
 | Remove CP3 | Decisions about rules and risks belong to people (Q1) |
 | Refuse every question that names a product | Questions about licences and prescribed technologies need names |
 | Put product limits in the list | They become outdated; `arch-research` reads them when needed |
@@ -235,7 +246,7 @@ cowork/architecture-workbench/
   schemas/option.schema.json, question.schema.json
   tests/test_technology_decisions.py         # new
   tests/golden.py, test_golden_projects.py
-  tests/golden-projects/{handbook-helper,service-desk,claims-check}/   # new
+  tests/golden-projects/{handbook-helper,service-desk,claims-check,bike-library}/   # new
   docs/implementation-design.md, docs/operating-guide.md, README.md, tests/README.md, CHANGELOG.md
 ```
 
@@ -244,9 +255,9 @@ Supporting design: [research.md](research.md), [data-model.md](data-model.md),
 
 Rationale: Questions and decisions drift apart when each skill keeps its own idea of the candidates, so both read one list. The record has to say who decided, so the helper gets one honest form for it instead of a workaround through a person's approval.
 
-Checks: New tests fail before each change and pass after it. During development only the affected test files run. At the end every Workbench test file runs as its own process, at most four at once with low priority, plus `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only`. No package is built or installed. Another session does the live test with the three examples.
+Checks: New tests fail before each change and pass after it. During development only the affected test files run. At the end every Workbench test file runs as its own process, at most four at once with low priority, plus `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only`. No package is built or installed. Another session does the live test with the four examples.
 
-Evidence: {"track":"standard","reason":"intentChanged, interaction, interface, data","required":["spec","ledger","scope","expected outcome","visual decision","acceptance scenarios","plan","rationale","checks","research","data model","quickstart","flow","layout","reading order","accessible use","contract","compatibility","integrity","transition","diagram","diagram index","tasks","current scope"]}
+Evidence: {"track":"standard","reason":"intentChanged, interaction, interface, data","required":["spec","ledger","scope","expected outcome","visual decision","acceptance scenarios","plan","rationale","checks","research","data model","quickstart","flow","layout","reading order","accessible use","contract","compatibility","integrity","transition","tasks","current scope"]}
 
 ## Constitution Check (after design)
 

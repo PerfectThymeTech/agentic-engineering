@@ -10,4 +10,4 @@
 - [x] Acceptance scenarios and edge cases are identified
 - [x] Scope is bounded; assumptions are identified
 
-The open choices of clarify round 1 are in [questions.md](../questions.md).
+The answers of clarify round 1 are in the specification.
