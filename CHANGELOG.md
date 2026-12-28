@@ -16,6 +16,10 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- A feature can [build on another open pull request](docs/process.md#working-in-parallel).
+  In a draft, `SDD gates` only names the pull request to merge first, and
+  automatic continuation works. Write `Builds on #123` in the description, so
+  that reviewers don't report the other feature's files (#397).
 - Cancelled reviews and triage rounds use up less of the daily AI limit. gh-aw
   counts the most that one run may use when it has no usage data. That is now 400
   credits instead of 1,000, and no run may use more (#399).

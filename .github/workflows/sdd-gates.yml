@@ -1,7 +1,8 @@
 # Deterministic process enforcement for pull requests:
 # - Behavior changes need a feature spec (or the sdd:exempt label).
 # - A pull request owns exactly one feature directory, or exactly one idea
-#   assessment directory (evidence only).
+#   assessment directory (evidence only). It can build on another open pull
+#   request's feature, which must merge first.
 # - Ready pull requests need every gate in the ledger (specs/<feature>/gates.md
 #   or .specify/assessments/<NNN>-<slug>/gates.md) passed, every review thread
 #   resolved, and no review triage in progress. Feature pull requests also need
@@ -241,6 +242,7 @@ jobs:
       - name: Evaluate gates
         id: eval
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           UNRESOLVED_THREADS: ${{ steps.threads.outputs.unresolved }}
