@@ -890,6 +890,39 @@ class StageTest(ScopeHistory):
         (self.root / "count.py").write_text("def count(batch): return len(batch)\n")
         self.check(missing="passing regression")
 
+    def test_finds_the_newest_commit_that_recorded_an_entry(self):
+        """#419: `git log -S` can miss an entry in which a character occurs last 256 or 512 bytes before the end. It
+        always does when the text before the entry has that length, because its search then starts on the character."""
+        ledger = self.feature / "gates.md"
+
+        def record(*lines):
+            with ledger.open("a", encoding="utf-8", newline="\n") as file:
+                file.writelines(f"- {line}\n" for line in lines)
+            return self.commit("Ledger")
+
+        def found(entry):
+            return gates._observation_revision(self.feature, {"revision": "snapshot:" + "0" * 64}, entry)
+
+        with patch.object(gates, "_snapshot", side_effect=lambda _, commit: "snapshot:" + "0" * 64):
+            for distance in (255, 256, 512, 513):
+                entry = 'reproduction {"actual": "H' + "x" * (distance - 2) + '"}'
+                with self.subTest(distance=distance):
+                    ledger.write_text("." * (distance - 3) + "\n", encoding="utf-8", newline="\n")
+                    self.commit("Earlier text")
+                    recorded = record(entry)
+                    record("Later")
+                    self.assertEqual(found(entry), recorded)
+            self.assertEqual(found(entry.replace("H", "h")), "", "not committed yet")
+            main = self.git("rev-parse", "HEAD")
+            again = record(entry)
+            self.git("checkout", "-q", "-b", "side", main)
+            (self.root / "other.py").write_text("")
+            self.git("add", "other.py")
+            record()
+            self.git("merge", "-q", "--no-edit", again)
+            record("After the merge")
+            self.assertEqual(found(entry), again, "a merge doesn't record it")
+
     def test_approved_scope_change_blocks_resume_and_completion_until_reset(self):
         self.plan(self.classify(self.scope("internalOnly")))
         tasks = self.feature / "tasks.md"

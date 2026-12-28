@@ -923,9 +923,16 @@ def _observation_revision(feature: Path, observation: dict, entry: str) -> str:
         return revision
     if not re.fullmatch("snapshot:[0-9a-f]{64}", revision):
         raise ValueError("Invalid checked revision")
-    # Before the task push this is the index. Afterwards verify the tree of the recording commit.
-    commit = _local_git(root, "log", "-1", "--format=%H", "-S" + entry, _history(),
-                        "--", f"specs/{feature.name}/{LEDGER}").strip()
+    # Before the task push this is the index. Afterwards verify the tree of the newest commit that recorded the
+    # entry. Read what each commit changed in the ledger, because `git log -S` misses some entries (#419).
+    commit = ""
+    for change in _local_git(root, "log", "--format=%x00%H", "-p", "--text", "--no-color", "--no-ext-diff", "--no-textconv",
+                             _history(), "--", f"specs/{feature.name}/{LEDGER}").split("\0")[1:]:
+        candidate, *lines = change.split("\n")
+        signs = [line[0] for line in lines if entry in line]
+        if signs.count("+") > signs.count("-"):
+            commit = candidate
+            break
     if revision != _snapshot(feature, commit):
         raise ValueError("Stale checked revision")
     return commit
