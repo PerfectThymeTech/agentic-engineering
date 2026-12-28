@@ -415,6 +415,10 @@ record. From the Workbench directory:
 python tools/workbench.py cycle handoff --record BASE --work REVIEWED_WORK --draft NEW_FOLDER --user "Operator Name"
 ```
 
+In Cowork, NEW_FOLDER is a new folder under `/tmp`. Zip it and copy the zip
+into the workspace right away: uploads read only the workspace, and `/tmp`
+may not outlast the session.
+
 Send the folder once through an authorized channel. This is **pending**,
 not a cloud upload or an approval. Compare the cycle, build, base and draft
 digests with the sender's result on the receiving PC. Use a fully synced,

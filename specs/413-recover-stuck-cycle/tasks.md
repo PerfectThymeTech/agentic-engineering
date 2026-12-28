@@ -12,7 +12,7 @@ Observed results go to the ledger history, not here.
 ## Phase 2: Fix
 
 - [X] T002 Fix FR-003 (`specs/233-cowork-research-shared-saves/spec.md#FR-003`) in `tools/workbench.py` as planned in items 1 to 4 (AC-001 to AC-005), then rerun `cowork/architecture-workbench/tests/test_sparse_handoff.py::SparseHandoff::test_a_failed_review_can_be_retried_in_every_round`. Verify: all cases of the file pass, with the test file unchanged since T001.
-- [ ] T003 Correct the instructions in `skills/arch-orchestrator/SKILL.md`, `skills/arch-orchestrator/commit-modes.md` and `docs/operating-guide.md` as planned (AC-001, AC-006) and add one entry to `CHANGELOG.md`. Verify: read the changed paragraphs against the plan, and `lint-artifacts.py --skills` passes.
+- [X] T003 Correct the instructions in `skills/arch-orchestrator/SKILL.md`, `skills/arch-orchestrator/commit-modes.md` and `docs/operating-guide.md` as planned (AC-001, AC-006) and add one entry to `CHANGELOG.md`. Verify: read the changed paragraphs against the plan, and `lint-artifacts.py --skills` passes.
 
 ## Phase 3: Finish
 

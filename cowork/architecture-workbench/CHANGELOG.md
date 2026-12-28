@@ -67,6 +67,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the other commands that use one keep their result and name the folder to
   delete. They no longer fail or hide the real error. `cycle discard` still
   fails if the working copy stays.
+- Let a cycle continue after a failed step, lost empty folders or a wrong
+  creation time. The latest result of each skill counts, and a failed review
+  can be retried in every round and in a transferred draft. Lint no longer
+  requires the four folders that `init` leaves empty. The Workbench sets the
+  creation time and cycle of new items itself.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 
