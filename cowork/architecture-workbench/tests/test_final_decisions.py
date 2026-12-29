@@ -1242,6 +1242,13 @@ class SkillTexts(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(command, self.texts[name])
 
+    def test_discovery_routes_a_ready_decision_through_options_and_provisional_context(self):
+        text = self.texts["arch-orchestrator/SKILL.md"]
+        discovery = text.split("In discovery,", 1)[1].split("For `follow-up`", 1)[0]
+        self.assertRegex(discovery, r"`decideAgain`.*step 5.*`modes.md`.*step 6.*step 7")
+        sparse = self.texts["arch-orchestrator/modes.md"].split("## Sparse context", 1)[1].split("## Allowed depth", 1)[0]
+        self.assertRegex(sparse, r"step 6.*only.*provisional context.*`arch-adr`.*CP5.*no decision to record.*`cycle provisional`")
+
 
 class Examples(ExampleCase):
     """All four examples become final, whichever way their facts arrive."""

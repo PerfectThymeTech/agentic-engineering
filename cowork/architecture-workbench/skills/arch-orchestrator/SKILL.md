@@ -165,10 +165,8 @@ OneDrive is for tests only.
    and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
    record `question stop` before review. After the last answer, refresh the
    handoff per `modes.md` unless this cycle added DPs that aren't `early`.
-   Never design a target while sparse. Only a technology whose own facts are
-   there is decided (step 5).
-   In discovery, draw only supported provisional context, use `cycle
-   provisional` for a sparse brief (`modes.md`), then go to step 7.
+   In discovery, route `decideAgain` or a ready technology to step 5 per
+   `modes.md`. If final, use step 6, then step 7.
    For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
    Otherwise update the backlog and do step 5 for undecided technologies or any
    explicit objection, even to an accepted decision. Do step 6 only if the
@@ -181,9 +179,8 @@ OneDrive is for tests only.
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.
-6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
-   Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
-   `proposed`; a named decider accepts at CP5).
+6. **Show and record.** Run **`arch-visualize`** (views per `modes.md`), then
+   **`arch-adr`** (ADRs are `proposed`; a named decider accepts at CP5).
 7. **Review.** Only for a draft folder, first run `cycle preflight
    --before-review` (`commit-modes.md`). Run **`arch-review`** (read-only). It writes the iteration's
    `review.json`, including `noLongerDetected`: open findings the re-review
