@@ -71,7 +71,7 @@ normal library sync and group shortcuts under `OneDrive - <organization>`.
 Use the current operator's independent online check, not the local copy,
 another person's path, a pasted link or historical R6 alone. Refresh
 expired or changed evidence outside sync. Keep it out of work, the handoff
-and the record.
+and the record. On the PC, the person creates it with `confirm-access`.
 An unbound R5/R6 needs the owner to verify the original library first.
 No permission changes. The helper cannot verify tenant access itself.
 
@@ -84,6 +84,8 @@ save completes. On No, Skip, silence or an unclear answer, change nothing:
 say to check the sync status and ask the other participants, then answer
 again. A test record outside sync is not asked. A test record in a synced
 folder leaves out `method`, `access` and `sharepointRoot`.
+On the PC, `confirm-access` asks this question in PowerShell and writes the
+file. Only a person can answer it there.
 Yes is a statement, not a lock. It never overrides another owner, a pending
 verification or recovery, and changed files still stop the save.
 4. Read the returned context pages (start, status, brief, context summary,
@@ -142,43 +144,58 @@ Uploading files is never a save, even when each one matches and the manifest
 went last. It isn't an atomic replacement, an exclusive lock or one save of
 several files, and a single refused stale update doesn't make it one.
 
-### Save with one zip
+### Upload the files
 
-When more than one file has to leave Cowork, send **one zip**. This applies to
-a new project, a draft and a finished cycle. Never upload or create the files
-one by one: each one needs its own confirmation. If the helper can write the
-verified folder directly, no upload is needed and this section doesn't apply.
+This applies to a new project, a draft and a finished cycle when the helper
+can't write the verified folder directly. An upload is a **transfer**, never a
+save. The work is saved only later: a new project after the final readiness on
+the PC, a cycle after `cycle commit`. For a new project follow
+`arch-onboarding`, steps 4 to 9.
 
-1. Zip the content of the folder, including empty folders. Name the zip after
-   the project, the cycle and the time, so that it never meets an earlier one.
-2. Directly before the upload call, post this message with the real file name
-   and full path, even if you named them earlier. Put nothing in between:
-
-   ```text
-   Save as one zip
-
-   1. Here: Cowork asks for one confirmation, to upload contoso-pilot-C001-20261229-0510.zip
-      to <full path of the project folder>.
-   2. On your PC: unpack it and run the commands that I give you. There you give the final confirmation.
-
-   Until step 2 is done, this is only a transfer. Nothing is saved in the project record yet.
-   ```
-
-3. Upload the zip once, into the project folder next to `Architecture`, never
-   into it. Don't create a folder for it: that needs another confirmation. If
-   the upload isn't possible, offer the same zip as a download.
-4. Then give the commands for the PC. Start with the full path of the folder to
-   unpack in: a new project in the project folder; a draft or a cycle in
-   a private folder outside OneDrive and outside the record. If you don't know
-   that path, ask for it and don't guess.
-5. Say with the commands that everybody with access to the project folder can
-   open the zip until it is deleted. After the final confirmation on the PC,
-   name the zip and say that the person can delete it. It holds a private copy
-   of the design, and Cowork can't delete it.
-
-An uploaded zip is a **transfer**, never a save. The work is saved only later:
-a new project after the named person's readiness step on the PC, a cycle after
-`cycle commit`. For a new project follow `arch-onboarding`, steps 4 to 9.
+1. **Prepare the folder.** `cycle handoff` does this itself. For any other
+   draft and for a new project, run `workbench.py upload prepare --folder
+   "<folder>"` as the last step, and again after every change. For an existing
+   project draft, pass the saved `locations.localPath` from the record as
+   `--pc-path` together with `--user` when it is a full Windows path (including
+   `%USERPROFILE%` paths). If the helper rejects that path, report why and
+   prepare without it so the transfer can still go ahead. `upload prepare`
+   writes `transfer-files.json` and returns `fileCount` and `files`. Copy the
+   complete folder into the workspace right away: uploads read only the
+   workspace, and `/tmp` may not outlast the session. If the helper can't run
+   here, there is no such list: compare with the names of the files that you wrote.
+2. **Check the target.** A draft or cycle goes to
+   `<project folder>/Architecture-drafts/<cycle>`, a new project into its
+   empty folder. Never overwrite a file. If the cycle folder already exists
+   before the upload, don't upload into it: name it and ask the person to
+   delete it.
+3. **Name the target on a card.** Text before a tool call is folded away; the
+   text of a card stays visible. In a cycle, put this above the question of the
+   Stop or Continue card and every later card: "At the end, Cowork uploads the
+   cycle's files to <full target folder>. The prompt shows only file names."
+   If the cycle had no card, show one directly before the upload, with
+   `fileCount` and the same folder, and ask whether to go on.
+4. **Upload.** Call the OneDrive upload tool directly, once per file, with all
+   N calls in parallel in one single step. Don't call it from a script, and
+   don't create folders first: the upload creates them. If the tool can't take
+   all files in one step, upload the rest the same way and say that one more
+   prompt follows.
+5. **Compare.** Read the target folder and compare the names with `files`. If
+   some are missing, name them and offer only the missing files again, in one
+   step. Don't guess why they are missing. Never say how many prompts there
+   were. Name the full target folder again. If no upload is possible, name the
+   task output folder that holds the files: in the first block the person
+   changes only the `$draft` line, or copies a new project into its folder.
+6. **Give the commands.** Give the returned `pcCommands` unchanged, one block
+   at a time: `first`, then `second` after the person has read its result.
+   Never write a command with a placeholder. If the saved path is missing or
+   unsuitable and `pcCommands` is empty, ask for the full path of the project
+   folder on the PC. If the helper rejects the saved path or the person says it
+   is wrong, ask for a correction. Run `upload prepare` with `--pc-path
+   "<path>" --user "<name>"` to get the blocks. Nothing is uploaded again.
+7. **Clean up.** Say with the commands: after the final confirmation the
+   person can delete `Architecture-drafts/<cycle>` (new project:
+   `transfer-files.json`); until then, everybody with access to the project can
+   read it. Cowork can't delete it.
 
 ### Choose a mode
 
@@ -240,8 +257,7 @@ write the record:
    plus one. Write the draft to `{project}/Architecture-drafts/<cycle>/` next
    to the record only if the helper can write that folder directly. Otherwise
    write it to your task's output folder as
-   `<project-slug>/Architecture-drafts/<cycle>/` and send it as one zip,
-   with the message of *Save with one zip* directly before the upload call.
+   `<project-slug>/Architecture-drafts/<cycle>/` and follow *Upload the files*.
    In a Cowork task that synced folder is
    `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`
    (the C001 test run's layout). Before the first file, post the full target
@@ -303,7 +319,8 @@ write the record:
 
    **No helper receipt:** for a normal handoff (never an output-only test),
    provide only `cycle stage --record "<record>" --draft "<draft>" --work
-   "<private local work>" --user "<name>"`. This validates the overlay but
+   "<private local work>" --user "<name>"`: the returned `first` block, or this
+   command with the real paths if the helper can't run here. This validates the overlay but
    neither locks nor writes the base. It remains **unverified**. Run fresh
    independent `arch-review` on that working copy with the PC helper,
    including the report and recorded envelope. Prior iterations count.
@@ -320,28 +337,20 @@ write the record:
    python workbench.py cycle handoff --record "<idle base>" --work "<reviewed private work>" --draft "<new folder>" --user "<operator>"
    ```
 
-   In Cowork, use a new folder under `/tmp` for `--draft`. Then zip it and
-   copy the zip into the workspace right away: uploads read only the
-   workspace, and `/tmp` may not outlast the session. Directly before the
-   upload call, post the message of *Save with one zip* with the full path of
-   the project folder. On the PC, the import reads the unpacked files:
-   `--draft "<folder where the zip was unpacked>"`.
+   In Cowork, use a new folder under `/tmp` for `--draft` and follow *Upload
+   the files*.
 
    This checks the exact changed files with a temporary import. It excludes
    the private marker, locks and generated record pages. It transfers no CP8
    and does not release an existing lock. Review the inventory and transfer
-   the zip once, not into the live record (the `Architecture` folder).
+   the files once, not into the live record (the `Architecture` folder).
    A checksum is not proof of origin: compare `draftDigest`, `baseDigest`,
    cycle and build with the sender's result on the receiving PC. If these
    differ, stop. No helper or missing receipt: use the unverified path above.
    Never use this to override output-only or unsupported mediated requests.
 
-   **Verified helper draft:** show only the import and summary commands:
-
-   ```text
-   python workbench.py cycle import  --record "<record>" --draft "<draft or task output folder>" --work "<work>" --user "<name>"
-   python workbench.py cycle summary --record "<record>" --work "<work>"
-   ```
+   **Verified helper draft:** show only the returned `first` block. It runs
+   `cycle import` and `cycle summary`.
 
    The import refuses the draft if someone committed since the base cycle or
    holds the lock (exit 3); then start a new draft from the current record.
@@ -349,8 +358,8 @@ write the record:
    draft and try again. Exit 4 means a working copy exists: resume it
    (`cycle start --resume`) or explicitly discard it before reimporting.
    Show warnings and unresolved routes. After the person has reviewed the
-   PC summary and explicitly confirmed, they separately run
-   `cycle commit --record "<record>" --work "<work>" --confirmed-by "<real name>"`.
+   PC summary and explicitly confirmed, they separately run the `second`
+   block with `cycle commit`.
    Changes invalidate the summary. Never supply CP8 in the draft or a command batch.
 6. Until `cycle commit` succeeds, say "drafted, pending: not committed" in
    the chat. It updates the summary's status and adds who confirmed CP8. A

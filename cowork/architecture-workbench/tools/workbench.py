@@ -39,6 +39,8 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
+  workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] [--helper-path PATH] | check --folder DIR
+  workbench.py confirm-access --root ROOT --by NAME --out PRIVATE.json
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
@@ -5662,6 +5664,35 @@ def _check_mapping_path(root: Path) -> bool:
 START_QUESTION = "Is OneDrive up to date, and is nobody else editing this project right now?"
 
 
+def _session_evidence(project: Project, manifest: dict, user: str | None, write: bool, folder: str | None,
+                      error: str) -> dict:
+    """The person's current confirmation for exactly this folder and cycle; a test record has no `folder`."""
+    proof = project.mapping_evidence
+    if (project.exists(WORK_MARKER) or not proof or proof.is_symlink()
+            or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
+            or _in_sync_folder(proof.resolve())
+            or not proof.is_file() or proof.stat().st_nlink != 1):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    evidence = read_json(proof)
+    if not isinstance(evidence, dict):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
+                         for k in ("observedAt", "validUntil"))
+    operator = evidence["operator"]
+    if (not is_named_person(operator) or (user is not None and user != operator)
+            or not observed <= now_utc() < expires <= observed + _dt.timedelta(hours=1)
+            or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
+            or evidence["localRoot"] != str(project.root.resolve())
+            or evidence["recordId"] != _identity(manifest)["recordId"]
+            or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    if folder is not None and (evidence["method"] not in ("open-online", "host-resolution")
+                               or evidence["access"] not in ("read", "write")
+                               or _group_folder(evidence["sharepointRoot"]) != folder):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    return evidence
+
+
 def _mapping_access(project: Project, manifest: dict, *, user: str | None = None, write: bool = False,
                     onboarding: bool = False, inspect_tree: bool = False) -> str:
     """Check independently supplied session evidence, never infer tenant rights from local bytes."""
@@ -5680,34 +5711,13 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if write:
             unconfirmed = {"question": START_QUESTION, "choices": ["Yes", "No"],
                            "next": "check the OneDrive sync status and ask the other participants, then answer again"}
-        proof = project.mapping_evidence
-        if ((not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"))
-                or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
-                or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
-                or _in_sync_folder(proof.resolve())
-                or not proof.is_file() or proof.stat().st_nlink != 1):
+        if not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"):
             raise WorkbenchError(error, EXIT_ONBOARDING)
-        evidence = read_json(proof)
-        if not isinstance(evidence, dict):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
-        now = now_utc()
-        observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
-                             for k in ("observedAt", "validUntil"))
-        operator = evidence["operator"]
-        identity = _identity(manifest)["recordId"]
-        if (not is_named_person(operator) or (user is not None and user != operator)
-                or not observed <= now < expires <= observed + _dt.timedelta(hours=1)
-                or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
-                or evidence["localRoot"] != str(project.root.resolve()) or evidence["recordId"] != identity
-                or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
+        evidence = _session_evidence(project, manifest, user, write, folder, error)
         if test:
             return "test"
-        if (evidence["method"] not in ("open-online", "host-resolution")
-                or evidence["access"] not in ("read", "write")
-                or _group_folder(evidence["sharepointRoot"]) != folder):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
         unconfirmed = None
+        now, identity = now_utc(), _identity(manifest)["recordId"]
         if shortcut or not onboarding:
             for key in ("R5", "R6"):
                 att = manifest["onboarding"]["attestations"][key]
@@ -5890,7 +5900,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                     "engagementType": args.engagement_type, "testRecord": test_record},
         "locations": {"backend": backend, "workspace": args.workspace,
                       "sharepointRoot": folder_url,
-                      "localPath": str(root.resolve()), "teamChannel": args.team_channel,
+                      "localPath": _real_pc_path(root), "teamChannel": args.team_channel,
                       "codeRepository": args.code_repository},
         "people": {"primaryOwner": args.primary_owner, "secondaryOwner": args.secondary_owner,
                    "deciders": args.decider or [args.primary_owner], "reviewers": args.reviewer or [],
@@ -6996,6 +7006,12 @@ def _local_files(project: Project) -> dict[str, str]:
 
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
 DRAFTS_DIR = "Architecture-drafts"
+TRANSFER_LIST = "transfer-files.json"
+UNPRINTABLE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder is there, then run upload prepare on this "
+               "folder with --pc-path and --user.")
+SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
+             "upload them again")
 
 
 def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
@@ -7045,15 +7061,234 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                 entry.pop(key, None)
             entry["handoffDigest"] = _handoff_digest(entry, files)
             output.save_cycle_record(entry)
+            files = _write_transfer_list(output.root, _upload_digests(output.root))
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
-    return {**checked, "draft": str(destination), "cloudVerified": False,
-            "status": "reviewed private handoff, pending: not committed",
-            "next": "Transfer this folder once. Match preflight and import digests, then show the summary before CP8."}
+    commands = {}
+    with suppress(WorkbenchError):
+        commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
+    return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
+            "pcCommands": commands, "status": "reviewed private handoff, pending: not committed",
+            "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."
+                    + ("" if commands else f" {ASK_PC_PATH}")}
+
+
+def _pc_path(value: str) -> str:
+    """A full Windows path without the person's profile name, as it is stored and printed."""
+    path = value.strip().replace("/", "\\").rstrip("\\")
+    if (not re.fullmatch(r"(?:[a-z]:|%USERPROFILE%)(?:\\[^\\]+)+", path, re.I)
+            or re.search(r'[:*?"<>|]', path[2:]) or UNPRINTABLE_RE.search(path)
+            or any(not part.strip(" .") for part in path.split("\\"))):
+        raise WorkbenchError("the path on the PC must be a full Windows path, for example C:\\Projects\\Example",
+                             EXIT_USAGE)
+    return re.sub(r"^(?:[a-z]:\\Users\\(?!Public\\)[^\\]+|%USERPROFILE%)\\", lambda _: "%USERPROFILE%\\", path, flags=re.I)
+
+
+def _real_pc_path(root: Path) -> str | None:
+    """Only a folder on a Windows PC can be opened again later; Cowork's and temporary ones can't."""
+    path = _short_form(root.resolve())
+    if os.name != "nt" or path.is_relative_to(_short_form(Path(tempfile.gettempdir()).resolve())):
+        return None
+    try:
+        return _pc_path(str(path))
+    except WorkbenchError:
+        return None
+
+
+def _ps(value: str) -> str:
+    """A literal PowerShell text; PowerShell ends it at every kind of apostrophe unless it is doubled."""
+    if '"' in value or UNPRINTABLE_RE.search(value):
+        raise WorkbenchError("a name or path must not contain a double quote or line break", EXIT_USAGE)
+    return "'" + re.sub("['\u2018-\u201b]", r"\g<0>\g<0>", value) + "'"
+
+
+def _ps_path(path: str) -> str:
+    profile, rest = path.startswith("%USERPROFILE%"), path.removeprefix("%USERPROFILE%")
+    if profile:
+        return "$env:USERPROFILE" + (f" + {_ps(rest)}" if rest else "")
+    return _ps(path + "\\" if path.endswith(":") else path)
+
+
+def _review_verified(draft: Path, cycle: str) -> bool:
+    """The import's check of the review rounds, and the draft's own files as they were reviewed.
+
+    Questions, risks and files that aren't in the draft need the record, so only the import can check them.
+    """
+    with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError):
+        review = read_json(draft / REVIEWS_DIR / cycle / "review.json")
+        reviewed = review["reviewedInputs"]
+        return bool(_verify_rounds(Project(draft), review)) and all(
+            reviewed.get(rel) == digest for rel, digest in _design_files(draft).items()
+            if rel not in (PREFIX_REGISTER["Q"], PREFIX_REGISTER["RSK"]))
+    return False
+
+
+def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None,
+                 sources: bool = False, reviewed: bool = True) -> dict[str, str]:
+    """Complete PowerShell blocks for the person's PC. Each one is pasted as a whole and stops at a failure."""
+    new = cycle == "C000"
+    slug = str(entry["project"]["id"] if new else entry.get("projectId")).removeprefix("PRJ-")
+    folder, _, name = _pc_path(pc_path).rpartition("\\")
+    if name.lower() != "architecture" or not is_named_person(user) or not SLUG_RE.match(slug):
+        raise WorkbenchError("the commands for the PC need the project's Architecture folder there, the person's name "
+                             "and the project's ID", EXIT_USAGE)
+    script = Path(__file__).resolve()
+    skill = script.parents[1].name
+    if script.parent.name != "scripts" or not re.fullmatch(r"[\w.-]+", skill):
+        skill = "arch-orchestrator"
+    located = _ps_path(_pc_path(helper)) if helper else (
+        f'"$env:OneDriveCommercial\\Documents\\Cowork\\skills\\{skill}\\scripts\\workbench.py"')
+    start = [f"$wb = {located}",
+             f"$record = {_ps_path(f'{folder}\\{name}')}",
+             f"$who = {_ps(user)}",
+             f'$private = "$env:LOCALAPPDATA\\ArchWorkbench\\{slug}"',
+             '$access = "$private\\access.json"']
+    check = ["if (-not (Get-Command python -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath $wb)) {",
+             '  Write-Host "Nothing was run: Python or the helper is missing. Expected helper: $wb"',
+             "  return",
+             "}"]
+    stop = "if ($LASTEXITCODE) { return }"
+    confirm = ["python $wb confirm-access --root $record --by $who --out $access", stop]
+
+    def block(variables: list[str], *lines: str) -> str:
+        return "& {\n" + "\n".join(f"  {line}" for line in [*start, *variables, *check, *lines]) + "\n}"
+
+    if not new:
+        draft = _ps_path(f"{folder}\\{DRAFTS_DIR}\\{cycle}")
+        work = f'$work = "$private\\{cycle}\\work"'
+        into = "--record $record --draft $draft --work $work --user $who --mapping-evidence $access"
+        variables = [f"$draft = {draft}", work]
+        wait_for_list = _ps(f"{TRANSFER_LIST} is not there yet: {SYNC_HINT}")
+        first = [*confirm, f'if (-not (Test-Path -LiteralPath "$draft\\{TRANSFER_LIST}" -PathType Leaf)) {{',
+                 f"  Write-Host {wait_for_list}", "  return", "}"]
+        if not reviewed or not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
+            return {"first": block(variables, *first, f"python $wb cycle stage {into}")}
+        return {"first": block(variables, *first, f"python $wb cycle import {into}", stop,
+                               "python $wb cycle summary --record $record --work $work --mapping-evidence $access"),
+                "second": block([work], *confirm, "python $wb cycle commit --record $record --work $work "
+                                                  "--confirmed-by $who --mapping-evidence $access")}
+    project = f"$project = {_ps_path(folder)}"
+    shared = not entry["project"].get("testRecord")
+    readiness = "python $wb readiness --root $record --mapping-evidence $access"
+    confirmed = f"{readiness} --attest R5=pass --attest R6=pass --by $who" if shared else readiness
+    if not sources:
+        steps = [f"{confirmed} --no-material-yet --write"]
+    else:
+        first = [f"  $precheck = {confirmed} --write",
+                 "  $readinessExit = $LASTEXITCODE",
+                 "  Write-Output $precheck",
+                 f"  if ($readinessExit -eq {EXIT_FAIL}) {{",
+                 '    $readinessReport = ($precheck -join "`n") | ConvertFrom-Json -ErrorAction Stop',
+                 "    if (-not $readinessReport.blocking -or @($readinessReport.blocking).Count -ne 1 -or",
+                 "        $readinessReport.blocking[0].id -ne 'R9') { return }",
+                 "  } elseif ($readinessExit) { return }"] if shared else []
+        steps = ['$sources = "$project\\sources.json"', "if (Test-Path -LiteralPath $sources) {", *first,
+                 "  python $wb add --root $record --prefix SRC --file $sources --mapping-evidence $access",
+                 f"  {stop}",
+                 "  try {",
+                 "    New-Item -ItemType Directory -Force -Path $private -ErrorAction Stop | Out-Null",
+                 '    Move-Item -LiteralPath $sources -Destination "$private\\sources.json" -Force -ErrorAction Stop',
+                 "  } catch {",
+                 '    Write-Host "$_"',
+                 '    Write-Host ("The sources are registered, but $sources could not be moved. Move it to $private " +',
+                 '                "before you run this block again. Otherwise they are registered twice.")',
+                 "    return",
+                 "  }",
+                 "}",
+                 "python $wb lint --root $record --mapping-evidence $access", stop, f"{readiness} --write"]
+    return {"first": block([project], "python $wb upload check --folder $project"),
+            "second": block([project], *confirm, *steps)}
+
+
+def _listed_names(names: list[str]) -> str:
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def _upload_digests(folder: Path) -> dict[str, str]:
+    files = _mediated_inventory(folder)[1]
+    files.pop(TRANSFER_LIST, None)
+    return {rel: detail["sha256"] for rel, detail in files.items()}
+
+
+def _write_transfer_list(folder: Path, files: dict[str, str]) -> list[str]:
+    """List every file with its digest beside the files, so that the PC can name what is missing."""
+    write_json(folder / TRANSFER_LIST, {"files": dict(sorted(files.items()))})
+    return sorted([*files, TRANSFER_LIST])
+
+
+def _guard_upload_root(folder: Path) -> None:
+    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+        raise WorkbenchError("the uploaded folder must not be a symlink or junction")
+
+
+def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
+    """Compare a folder with its list. It only reads, also while files are still arriving."""
+    _guard_upload_root(folder)
+    present = set()
+    for path in folder.rglob("*"):
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise WorkbenchError(f"linked content in the uploaded folder: {path.name}")
+        if path.is_file():
+            present.add(path.relative_to(folder).as_posix())
+    if TRANSFER_LIST not in present:
+        raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
+    try:
+        listed = read_json(folder / TRANSFER_LIST)["files"]
+        keys = {mediated_path_key(rel) for rel in listed}
+        valid = (listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
+                 and all(re.fullmatch("[a-f0-9]{64}", digest) for digest in listed.values()))
+    except (WorkbenchError, AttributeError, KeyError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise WorkbenchError(f"{TRANSFER_LIST} isn't valid; upload the complete folder again")
+    missing, changed = [], []
+    for rel, digest in sorted(listed.items()):
+        try:
+            if rel not in present:
+                missing.append(rel)
+            elif _digest(folder / rel) != digest:
+                changed.append(rel)
+        except OSError:  # OneDrive knows the file, but its content isn't here yet
+            missing.append(rel)
+    return {"missing": missing, "changed": changed,
+            "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))}
+
+
+def _require_upload(folder: Path) -> None:
+    found = _compare_upload(folder)
+    if found["missing"]:
+        raise WorkbenchError(f"{len(found['missing'])} files of the upload aren't here yet "
+                             f"({_listed_names(found['missing'])}): {SYNC_HINT}", details=found)
+    different = found["changed"] + found["unexpected"]
+    if different:
+        raise WorkbenchError(f"the folder differs from the uploaded files ({_listed_names(different)}); "
+                             "delete it and upload the complete folder again", details=found)
+
+
+def _upload_content(folder: Path) -> tuple[str, dict]:
+    """The cycle ID and record of a private cycle folder, or C000 and the manifest of a private new project."""
+    project = Project(folder / "Architecture")
+    if not _in_sync_folder(folder.resolve()):
+        if project.exists(MANIFEST) and not project.exists(WORK_MARKER):
+            manifest = project.require_manifest()
+            if manifest["state"]["currentCycle"] == "C000" and not project.open_cycle():
+                sources = folder / "sources.json"
+                if not sources.is_file() or not isinstance(read_json(sources), list):
+                    raise WorkbenchError("write the list of sources to sources.json first, or [] if there is no "
+                                         "material yet", EXIT_USAGE)
+                return "C000", manifest
+        elif not (folder / WORK_MARKER).exists():
+            draft = Project(folder)
+            entries = [entry for cycle in draft.cycle_dirs() if (entry := draft.cycle_record(cycle))
+                       and entry.get("id") == cycle and (entry.get("commit") or {}).get("status") == "pending"]
+            if len(entries) == 1:
+                return entries[0]["id"], entries[0]
+    raise WorkbenchError("--folder needs a private cycle folder or a private new project folder that contains "
+                         "Architecture", EXIT_USAGE)
 
 
 def resolve_draft(record: Project, path: Path) -> Path:
@@ -7069,8 +7304,17 @@ def resolve_draft(record: Project, path: Path) -> Path:
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(manifest["state"]["currentCycle"])]
     expected = cycle_id(max(numbers) + 1)
     slug = manifest["project"]["id"].removeprefix("PRJ-")
-    if (path / "11-Cycle-History").is_dir():
-        if path.parent.name == DRAFTS_DIR and path.parent.parent.name != slug:
+
+    def belongs(cycle_folder: Path) -> bool:
+        """A person's PC may give the project folder another name; then it must hold this record."""
+        project = cycle_folder.parent.parent
+        return project.name == slug or project.resolve() == record.root.resolve().parent
+
+    def uploaded(folder: Path) -> bool:
+        return (folder / "11-Cycle-History").is_dir() or (folder / TRANSFER_LIST).is_file()
+
+    if uploaded(path):
+        if path.parent.name == DRAFTS_DIR and not belongs(path):
             raise WorkbenchError(f"draft folder doesn't match project {slug}", EXIT_USAGE)
         return path
     roots = [path] if path.name == DRAFTS_DIR else []
@@ -7085,8 +7329,8 @@ def resolve_draft(record: Project, path: Path) -> Path:
                 dirs[:] = []
             else:
                 dirs[:] = [d for d in dirs if not d.startswith(".")]
-    candidates = [r / expected for r in roots if (r / expected / "11-Cycle-History").is_dir()]
-    candidates = [c for c in candidates if c.parent.parent.name == slug]
+    candidates = [r / expected for r in roots if uploaded(r / expected)]
+    candidates = [c for c in candidates if belongs(c)]
     if len(candidates) == 1:
         return candidates[0]
     found = sorted(str(p) for r in roots for p in r.iterdir() if p.is_dir()) if roots else []
@@ -7108,6 +7352,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
+    if (draft / TRANSFER_LIST).is_file():
+        _require_upload(draft)
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
     if rec == drf or rec in drf.parents or drf in rec.parents:
@@ -7202,6 +7448,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if not path.is_file():
             continue
         rel = path.relative_to(draft).as_posix()
+        if rel == TRANSFER_LIST:
+            continue
         parts = rel.split("/")
         history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
         if history and (not record.path(rel).is_file() or _digest(path) != _digest(record.path(rel))):
@@ -7219,7 +7467,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
     if "handoffDigest" in entry:
         if skipped or entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
-            raise WorkbenchError("the reviewed handoff changed; request the original complete folder")
+            raise WorkbenchError("the reviewed handoff changed or isn't complete yet; wait until OneDrive has "
+                                 "finished, then run it again, or request the original complete folder")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
     entry.setdefault("baseFilesDigest", read_json(work.root / WORK_MARKER)["baseFilesDigest"])
     if isolated:
@@ -7232,6 +7481,10 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
     _take_over_meeting(work, manifest)
+    pc_path = _real_pc_path(record.root)
+    if pc_path and manifest["locations"].get("localPath") != pc_path:
+        manifest["locations"]["localPath"] = pc_path
+        work.save_manifest(manifest)
     lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
     evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
                 "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
@@ -7299,14 +7552,19 @@ def _question_counts(project: Project, cycle: str, *, entry: dict | None = None)
                                    "liveBlockers", "pendingGates")}
 
 
-def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
-    """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
+def _design_files(root: Path) -> dict[str, str]:
     files = {}
-    for path in work.root.rglob("*"):
-        rel = path.relative_to(work.root).as_posix()
+    for path in root.rglob("*"):
+        rel = path.relative_to(root).as_posix()
         if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
                 and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, ICON_VERSION)):
             files[rel] = _digest(path)
+    return files
+
+
+def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
+    """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
+    files = _design_files(work.root)
     manifest = work.require_manifest()
     files[MANIFEST] = _fingerprint({k: manifest[k] for k in ("project", "governance", "capabilities")})
     # CP6 questions and the exact new risk accepted after review are decision bookkeeping, not design edits.
@@ -8733,7 +8991,12 @@ def cmd_add(args: argparse.Namespace) -> int:
     project = _project(args)
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
+    if args.prefix == "SRC":
+        # Sources are saved together, so a wrong one leaves nothing behind.
+        project.save_register = lambda rel: None
     results = [add_item_with_rules(project, args.prefix, item) for item in items]
+    if args.prefix == "SRC" and items:
+        Project.save_register(project, PREFIX_REGISTER["SRC"])
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10084,6 +10347,88 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_confirm_access(args: argparse.Namespace) -> int:
+    project, out = Project(args.root, args.out), args.out
+    manifest = project.require_manifest()
+    if not is_named_person(args.by) or project.exists(WORK_MARKER):
+        raise WorkbenchError("confirm-access needs the project's Architecture folder and the person's name", EXIT_USAGE)
+    location, shared = manifest["locations"], not manifest["project"].get("testRecord")
+    if not shared and not _in_sync_folder(project.root.resolve()) and location.get("backend") not in (
+            "sharepoint", "onedrive-sync"):
+        emit({"written": None, "next": "This local test project needs no confirmation. Go on."})
+        return EXIT_OK
+    if (out.is_symlink() or _in_sync_folder(out.resolve())
+            or _short_form(out.resolve()).is_relative_to(_short_form(project.root.resolve()))):
+        raise WorkbenchError("--out must be a private file outside the project and outside sync", EXIT_USAGE)
+    folder = None
+    if shared:
+        _check_mapping_path(project.root)
+        folder = _group_folder(location.get("sharepointRoot") or "")
+    with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
+        saved = _session_evidence(project, manifest, args.by, True, folder, "")
+        if not shared or saved["access"] == "write":
+            emit({"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."})
+            return EXIT_OK
+    alone = "a person has to run this command in PowerShell and answer there; nothing was written"
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError(alone, EXIT_ONBOARDING)
+    questions = [START_QUESTION]
+    if shared:
+        questions.append(f"Did you open {location['sharepointRoot']} in the browser, do you see this project there, "
+                         "and may you change its files?")
+    observed = now_utc()
+    try:
+        for question in questions:
+            if input(f"{question} [Yes/No] ").strip().casefold() not in ("yes", "y"):
+                raise WorkbenchError("not confirmed, so nothing was written. Clarify it, then run the command again",
+                                     EXIT_ONBOARDING)
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
+    evidence = {"operator": args.by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
+                "validUntil": iso(observed + _dt.timedelta(minutes=55)), "localRoot": str(project.root.resolve()),
+                "recordId": _identity(manifest)["recordId"], "currentCycle": manifest["state"]["currentCycle"]}
+    if shared:
+        evidence.update(method="open-online", access="write", sharepointRoot=location["sharepointRoot"])
+    write_json(out, evidence)
+    emit({"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."})
+    return EXIT_OK
+
+
+def cmd_upload(args: argparse.Namespace) -> int:
+    folder = args.folder
+    if args.action == "check":
+        found = _compare_upload(folder, "Architecture/")
+        if found["missing"]:
+            step = f"Not all files are here yet: {SYNC_HINT}."
+        elif any(found.values()):
+            step = "Compare the named files with the uploaded project before you go on."
+        else:
+            step = "Every uploaded file is here. Go on with the next step."
+        emit({"complete": not any(found.values()), **found, "next": step})
+        return EXIT_FAIL if any(found.values()) else EXIT_OK
+    _guard_upload_root(folder)
+    cycle, entry = _upload_content(folder)
+    digests = _upload_digests(folder)
+    commands = {}
+    if args.pc_path is not None:
+        path = _pc_path(args.pc_path)
+        if not path.lower().endswith("\\architecture"):
+            path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
+        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path,
+                                cycle == "C000" and bool(read_json(folder / "sources.json")),
+                                cycle == "C000" or _review_verified(folder, cycle))
+        if cycle == "C000":
+            entry["locations"]["localPath"] = path
+            manifest = f"Architecture/{MANIFEST}"
+            write_json(folder / manifest, entry)
+            digests[manifest] = _digest(folder / manifest)
+    files = _write_transfer_list(folder, digests)
+    emit({"fileCount": len(files), "files": files, "pcCommands": commands,
+          "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
+                  if commands else ASK_PC_PATH})
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="workbench.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -10125,6 +10470,20 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--file", required=True)
     apply.add_argument("--digest", required=True, help="the digest that `show` listed")
     apply.add_argument("--confirmed-by", required=True, help="the person who confirmed the list")
+    p = command("upload", cmd_upload, root=False, help="prepare files for the upload from Cowork, or check them on the PC")
+    actions = p.add_subparsers(dest="action", required=True)
+    prepare = actions.add_parser("prepare", help="write the list of files into a cycle folder or a new project")
+    prepare.add_argument("--folder", type=Path, required=True, help="the private folder that will be uploaded")
+    prepare.add_argument("--pc-path", help="the synced project folder on the person's PC, as the person sees it there")
+    prepare.add_argument("--user", default="", help="the person who finishes the save on the PC")
+    prepare.add_argument("--helper-path", help="workbench.py on the PC, if it isn't in the installed skill")
+    check = actions.add_parser("check", help="compare an uploaded new project with its list; it only reads")
+    check.add_argument("--folder", type=Path, required=True)
+    p = command("confirm-access", cmd_confirm_access, root=False,
+                help="ask the person in the terminal and write the private file for --mapping-evidence")
+    p.add_argument("--root", type=Path, required=True, help="the project's Architecture folder on the PC")
+    p.add_argument("--by", required=True, help="the person who answers")
+    p.add_argument("--out", type=Path, required=True, help="a private file outside the project and outside sync")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
@@ -10337,7 +10696,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
-        if getattr(args, "root", None) and not read_only_render and args.command not in ("destination", "diagnose", "init", "readiness"):
+        if getattr(args, "root", None) and not read_only_render and args.command not in (
+                "confirm-access", "destination", "diagnose", "init", "readiness"):
             project = _project(args)
             _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
         return args.func(args)
