@@ -196,6 +196,11 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing: "):
             self.assertTrue(part in text, part)
 
+    def test_question_contract_allows_products_only_to_ask_for_facts(self):
+        contract = self.text("arch-clarify/question-contract.md")
+        self.assertIn("existing licences, tools in use or prescribed technologies", contract)
+        self.assertIn("Never ask anyone to choose, confirm or rank a technology", contract)
+
 
 class HandOver(ProjectCase):
     golden_name = "rich-context"
