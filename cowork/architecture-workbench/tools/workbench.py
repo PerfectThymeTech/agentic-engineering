@@ -3493,6 +3493,11 @@ def _display_meeting(meeting: dict) -> dict:
 
 def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
+    with _local_writer(project):
+        return _set_meeting(project, date, title)
+
+
+def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     if not project.open_cycle():
         raise WorkbenchError("set the meeting date or title only in an open cycle")
     if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
@@ -3562,6 +3567,11 @@ def _take_over_meeting(work: Project, manifest: dict) -> None:
 
 
 def meeting_pack(project: Project) -> Path:
+    with _local_writer(project):
+        return _meeting_pack(project)
+
+
+def _meeting_pack(project: Project) -> Path:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("prepare a meeting pack only in an open cycle")
@@ -7893,6 +7903,11 @@ def summarize_cycle(record: Project, work: Project) -> dict:
     """What CP8 shows before the commit: changed artifacts, new IDs, status changes."""
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_belongs(record, work)
+    with _local_writer(work):
+        return _summarize_cycle(record, work)
+
+
+def _summarize_cycle(record: Project, work: Project) -> dict:
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
@@ -8012,9 +8027,15 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     (pending, failed, or partial) until the record's manifest is verified, so a
     failure at any step can be retried and the working copy is never discarded
     silently."""
-    writer = writer or _durable_replace
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_location(record, work)
+    if not work.root.is_dir():
+        _check_work_belongs(record, work)  # Keep the missing working-copy diagnostic.
+    with _local_writer(work):
+        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace)
+
+
+def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> dict:
     cycle = work.open_cycle()
     if _published(record, work, cycle):
         return _published_result(cycle)

@@ -160,6 +160,27 @@ class MeetingDate(LiveRunCase):
         self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
         self.assertEqual(self.meeting(work)["pack"], pack)
 
+    def test_a_meeting_update_cannot_race_a_publication(self):
+        work = self.start_cycle(PERSON)
+        self.write_pages(work)
+        deliver_review(work)
+        with wb._local_writer(work):
+            with self.assertRaisesRegex(wb.WorkbenchError, "another local writer"):
+                wb.summarize_cycle(self.project, work)
+        wb.summarize_cycle(self.project, work)
+        before = tree(work.root)
+        preflight = wb._preflight
+
+        def check_while_committing(*args, **kwargs):
+            code, result = self.cli("meeting", "--root", str(work.root), "--date", DATE)
+            self.assertEqual(code, wb.EXIT_LOCKED, result)
+            self.assertIn("another local writer", result["error"])
+            self.assertEqual(tree(work.root), before)
+            return preflight(*args, **kwargs)
+
+        with mock.patch.object(wb, "_preflight", check_while_committing):
+            self.assertTrue(wb.commit_cycle(self.project, work, PERSON)["localVerified"])
+
     def test_a_failed_pack_write_preserves_the_bound_pack_on_retry(self):
         work = self.start_cycle(PERSON)
         pack = self.meeting(work)["pack"]
