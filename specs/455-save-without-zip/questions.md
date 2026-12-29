@@ -2,11 +2,15 @@
 feature: 455-save-without-zip
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P455a
 ---
 
-# Open questions: clarify round 1
+# Questions: clarify round 1
+
+Answered: Q1: A, Q2: A, Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/459#issuecomment-8185030154)), decided by the
+coordinating agent under @marvinbuss's standing approval of 2026-12-26 for
+plans with a clear recommendation.
 
 Presentation ID: **P455a**. Answer all in one pull request comment, for
 example: `P455a Q1: A, Q2: A, Q3: A`. `Q1: recommended` works too.

@@ -16,7 +16,8 @@ the result of `first` was read.
 
 A wrong path, a name or path with a double quote or a line break, a folder
 that is neither a cycle nor a new project, or a session without a terminal
-ends with an existing error code and changes no file.
+ends with an existing error code and changes no file. Without a terminal, the
+message says that a person has to run `confirm-access` in PowerShell.
 
 Compatibility: Existing calls, records and drafts stay valid. Pending drafts
 and reviewed handoffs still require the matching build that created them.

@@ -80,8 +80,9 @@ their test data) stay untouched
    to all of them writes the file that `--mapping-evidence` reads today, valid
    for 55 minutes. A file that is still valid for the same person, folder and
    cycle is reused without a question. It refuses to run without a terminal,
-   so an agent can't answer, and refuses a file in a synced folder or in the
-   record. The checks that read the file don't change.
+   so an agent can't answer; the message says that a person has to run it in
+   PowerShell. A file written by hand still works. It also refuses a file in a
+   synced folder or in the record. The checks that read the file don't change.
 7. **Printed commands.** One function builds PowerShell blocks. A block is one
    `& { ... }`, so it is pasted as a whole and stops at the first failure. It
    starts with the paths of helper, project and private folder. The helper is
@@ -115,8 +116,9 @@ their test data) stay untouched
    target cycle folder doesn't exist; then "Call the OneDrive upload tool
    directly, once per file, with all N calls in parallel in one single step.
    Don't call it from a script, and don't create folders first: the upload
-   creates them."; compare names; offer missing files again; give the returned
-   commands unchanged; name what can be deleted after the final confirmation.
+   creates them."; compare names; name the full target folder again; offer
+   missing files again; give the returned commands unchanged; name what can be
+   deleted after the final confirmation.
    A cycle goes to `<project folder>/Architecture-drafts/<cycle>`, a new
    project to its final folder. The other parts of `commit-modes.md` point
    there instead of repeating it, and the commands with placeholders for the

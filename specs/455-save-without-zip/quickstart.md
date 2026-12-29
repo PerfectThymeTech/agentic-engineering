@@ -13,7 +13,8 @@ In the live test, with synthetic data:
 
 1. Create a new project. The last card names the number of files and the full
    folder, Cowork shows one prompt, and nothing has to be unpacked.
-2. Run both PowerShell blocks unchanged. The project is ready.
+2. Run both blocks unchanged in a PowerShell window. The project is ready. An
+   agent without a terminal writes the evidence file by hand.
 3. Finish a cycle. The folder is visible above the prompt, and the PC path
    isn't asked again.
 4. In the prompt, uncheck two files. Cowork names exactly these two and offers

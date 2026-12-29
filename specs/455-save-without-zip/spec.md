@@ -46,8 +46,16 @@ The live Cowork runs of 2026-12-29 used synthetic data.
 
 ### Session 2026-12-29
 
-Open: [questions.md](questions.md) (P455a). The criteria below follow the
-recommended answers.
+Answered in [this comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/459#issuecomment-8185030154) (P455a).
+
+- Q: What does the last question card of a cycle say about the upload? A: The
+  full target folder, without a number and without an extra click. The message
+  after the upload names the folder again, because the card can be several
+  minutes old by then (Q1: A).
+- Q: How does the evidence file come about on the PC? A: `confirm-access` asks
+  in the terminal. The file can still be written by hand, as today (Q2: A).
+- Q: Where is the PC path stored? A: In `locations.localPath`, with
+  `%USERPROFILE%` instead of the profile name (Q3: A).
 
 Visual decision: text in existing question cards and in the terminal, no mockup
 
@@ -69,8 +77,9 @@ Acceptance scenarios: AC-001 to AC-010 with the edge cases below
   a new project the card also names the exact number of files. No card is
   added if the flow has one anyway.
 - **AC-004**: Given an upload, when it ends, then Cowork compares the target
-  folder with the list. If files are missing, it names them, doesn't guess
-  why, and offers only those again in one step.
+  folder with the list and names the full target folder again. If files are
+  missing, it names them, doesn't guess why, and offers only those again in
+  one step.
 - **AC-005**: Given an uploaded cycle or draft, when it is checked, imported or
   staged on the PC, then a missing, changed or additional file stops it before
   a working copy or lock is made. The message names the files and, if they are
@@ -115,6 +124,8 @@ Acceptance scenarios: AC-001 to AC-010 with the edge cases below
 - A path or name contains an apostrophe: the printed command still works. A
   double quote or a line break is refused.
 - An answer other than Yes, or a session without a terminal: no evidence file.
+  Without a terminal, the message says that a person has to run the command in
+  PowerShell. A file written by hand still works.
 - The upload isn't possible at all: the files stay in the task's output
   folder, which the import already accepts.
 - A manual draft without a verified review: the commands use `cycle stage`
