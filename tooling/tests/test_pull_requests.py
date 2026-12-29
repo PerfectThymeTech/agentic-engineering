@@ -251,6 +251,8 @@ class StatusTest(unittest.TestCase):
             ("needs an approving review", {"reviewDecision": "REVIEW_REQUIRED"}),
             ("merge queue, place 3 (awaiting checks)",
              {"mergeQueueEntry": {"position": 3, "state": "AWAITING_CHECKS"}, "mergeStateStatus": "UNSTABLE"}),
+            ("merge queue, place 3 (awaiting checks): Titel – ä\n    missing: `SDD gates` is running",
+             {"mergeQueueEntry": {"position": 3, "state": "AWAITING_CHECKS"}, "checks": [self.check(3, None)]}),
             ("READY TO MERGE (into `next`)", {"baseRefName": "next"}),
             # GitHub lists a dispatched round under the default branch.
             ("a triage round is running",

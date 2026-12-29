@@ -201,7 +201,7 @@ def describe(pr: dict, required: dict[str, set[int]], checks: list[dict], findin
     auto = ", merges by itself once ready" if pr["autoMergeRequest"] and not queue else ""
     target = "" if pr["baseRefName"] == default else f" (into `{pr['baseRefName']}`)"
     lines = [f"#{pr['number']} {pr['headRefOid'][:8]} {state}{target}{auto}: {pr['title']}"]
-    if problems and not queue:
+    if problems:
         lines.append("    missing: " + "; ".join(problems))
     return lines + findings
 

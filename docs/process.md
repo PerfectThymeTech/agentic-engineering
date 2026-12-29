@@ -284,8 +284,8 @@ python3 tooling/repo/pull_requests.py answer 42 --head <commit> replies.json
 ```
 
 - **`status`** only reads. For each open pull request, it says whether it's ready to
-  merge, its place in the merge queue, or what is missing, and lists the open
-  findings with their IDs.
+  merge or shows its place in the merge queue. It also reports what's missing,
+  even for queued pull requests, and lists open findings with their IDs.
 - **`answer`** settles findings without a triage round. `replies.json` has one
   `triage: fixed` or `triage: reject` per finding:
   `{"5083748231": "triage: fixed 1a2b3c4"}`. The script resolves the threads, then
