@@ -11,8 +11,8 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-29
@@ -65,3 +65,4 @@ as a person's answer or approval.
 - 2026-12-29 — T009 done. A search in the design document, the operating guide, the tests README, the changelog and the skills finds no text that calls an answer of a test agent a proposal or asks for an approval per documentation page. The one exception is the sentence in commit-modes.md, which T010 handles.
 - 2026-12-29 — T010: took in the base 0daa9daf without a conflict and without a Workbench file. An independent review of the finished code found 6 major and 4 minor defects and one rare gap; each was reproduced by a failing test (class IndependentReview, 13 failures) and is fixed within the approved design. #455 is not in the base, so the sentence about scripted answers in commit-modes.md stays and is named in the pull request.
 - 2026-12-29 — T010: the first complete run on d7025c25 passed in 13 of 14 files; test_discovery_answers found that arch-context described the approval of the documentation before its card, and that its text check did not know --evidence. Both corrected; the complete run is repeated on the corrected commit.
+- 2026-12-29 — T010 done on 5e815316: 659 tests in 14 files pass, each file as its own process, at most four at once with low priority: test_1_3 43, test_contracts 68, test_discovery_answers 80, test_final_decisions 83, test_golden_projects 9, test_live_run_findings 27, test_mediated 44, test_research_saves 55, test_review_fixes 48, test_sparse_handoff 22, test_technology_decisions 74, test_temporary_folders 24, test_visible_state 26, test_workbench 56. lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exit with 0. #455 is not in the base; the sentence in commit-modes.md is named in the pull request.
