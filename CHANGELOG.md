@@ -50,6 +50,10 @@ and how to upgrade a repository created from the template.
   feature directory (#442).
 - If a pull request becomes a draft again during a review triage round, the round
   publishes nothing and ends normally, without a failure comment (#443).
+- Review triage no longer loses its fixes when it queues a reply before the last
+  test run. It now queues everything at the end, and gh-aw waits 10 minutes instead
+  of 2 before it ends a quiet agent. If that still happens, the comment on the pull
+  request says so (#454).
 
 ## [2.5.0] - 2026-12-29
 

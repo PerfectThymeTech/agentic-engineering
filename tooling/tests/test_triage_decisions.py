@@ -330,6 +330,22 @@ class DecisionTest(unittest.TestCase):
                     redirect_stdout(StringIO()):
                 self.assertEqual(sweep.main(), 1)
 
+    def test_a_missing_reply_names_the_watchdog_that_ended_the_agent(self):
+        thread = self.threads[1]
+        guard = {"thread": thread["id"], "root": thread["comments"][0]["databaseId"], "source": "", "branch": "feature",
+                 "head": HEAD, "resolved": False, "action": "review", "revision": sweep.root_revision(thread["comments"][0])}
+        del thread["comments"][1:]
+        armed = "[copilot-harness] attempt 1: post-result watchdog armed inactivityTimeout=600000ms\n"
+        fired = "[copilot-harness] attempt 1: post-result watchdog terminating idle process after 600703ms (SIGTERM)\n"
+        with self.publication([guard], []) as publish:
+            log = Path(os.environ["GH_AW_AGENT_OUTPUT"]).with_name("agent-stdio.log")
+            for text, named in ((None, False), (armed, False), (armed + "$ grep " + fired, False), (armed + fired, True)):
+                with self.subTest(text), self.assertRaises(choices.RoundStopped) as error:
+                    if text:
+                        log.write_text(text, encoding="utf-8")
+                    publish()
+                self.assertEqual("gh-aw ended the agent" in str(error.exception), named)
+
     def test_a_draft_still_requires_the_original_locked_round(self):
         guard = {"head": HEAD, "branch": "feature"}
         with self.publication([guard], []):
