@@ -152,14 +152,16 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
 
-  # Decides whether a pull request needs the jobs below. It doesn't if only
-  # files under specs/ differ from its base, or from its newest commit with a
-  # green CI run that included `Project checks`. If this job is skipped or
-  # fails, they run. Your own expensive jobs opt in with the same two lines,
-  # `needs` and `if`, as `project` (docs/setup.md).
+  # Decides whether the jobs below have to run. A pull request doesn't need them
+  # if only files under specs/ differ from its base, or from its newest commit
+  # with a green CI run that included `Project checks`. A push to the default
+  # branch doesn't if nothing changed since the merge queue: exactly this commit
+  # passed there. If this job is skipped or fails, they run. Your own expensive
+  # jobs opt in with the same two lines, `needs` and `if`, as `project`
+  # (docs/setup.md).
   changes:
     name: Changed files
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -199,8 +201,26 @@ jobs:
                 | select(any(.checkSuites.nodes[]; .conclusion == "SUCCESS" and .checkRuns.nodes[0].conclusion == "SUCCESS"))
                 | .oid] | last // empty'
           }
+          # Only the queue's own runs carry its branch name, also after the branch is gone.
+          passed_in_queue() (
+            set -o pipefail # a failed request never counts as passed
+            commit="repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}"
+            suites="$(gh api "${commit}/check-suites?per_page=100" | jq -ec '[.check_suites[]
+              | select(.app.slug == "github-actions" and .conclusion == "success"
+                  and (.head_branch // "" | startswith("gh-readonly-queue/"))) | .id]')" &&
+              gh api "${commit}/check-runs?check_name=Project%20checks&filter=all&per_page=100" |
+              jq -e --argjson suites "${suites}" 'any(.check_runs[];
+                .conclusion == "success" and (.check_suite.id | IN($suites[])))' >/dev/null
+          )
           code=true
-          if ! git rev-parse --quiet --verify HEAD^2 >/dev/null; then
+          if [[ "${GITHUB_EVENT_NAME}" == push ]]; then
+            if passed_in_queue; then
+              code=false
+              echo "The merge queue has tested exactly this commit."
+            else
+              echo "No green run of the merge queue for this commit: running everything."
+            fi
+          elif ! git rev-parse --quiet --verify HEAD^2 >/dev/null; then
             echo "Not a test merge commit: running everything."
           elif only_specs HEAD^1 HEAD; then
             code=false

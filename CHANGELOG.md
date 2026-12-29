@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- After a merge, `ci.yml` no longer tests a commit again that the merge queue has
+  just tested: `Project checks` and the jobs that use *Changed files* are skipped on
+  `main`. After a direct push, everything still runs. **If your `Project checks`
+  only collects other jobs, change its condition as in the
+  [example](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed).** With
+  the old one, it fails on `main` after every merge (#440).
+
 ## [2.5.0] - 2026-12-29
 
 This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
