@@ -74,18 +74,11 @@ class AgentRulesTest(unittest.TestCase):
         self.assertEqual([line for line in lines if re.match(r"#{1,2} ", line)], [f"## {SECTION}"])
         self.assertNotIn(f"## {SECTION}", text.replace(block(), ""))
 
-    def test_project_working_rules_survive_template_upgrades(self):
-        title = "This project's working rules"
-        before_generated_rules = read(RULES).partition(START)[0]
-        self.assertIn(f"## {title}", before_generated_rules.splitlines())
-        rules = flat(heading_block(before_generated_rules, "##", title))
-        for guidance in (
-            "quick check after each task",
-            "full suite that converge runs when CI isn't finished",
-            "must run every test",
-        ):
-            with self.subTest(guidance=guidance):
-                self.assertIn(guidance, rules)
+    def test_project_has_its_own_section_above_the_replaced_block(self):
+        # Only the heading: the text below it belongs to the project.
+        heading = "## This project's working rules"
+        self.assertIn(heading, read(RULES).partition(START)[0].splitlines(),
+                      f"add the section '{heading}' to {RULES}, above {START}: template upgrades replace what is below")
 
     def test_profiles_are_thin_wrappers_around_their_part(self):
         for agent, title in PARTS.items():
