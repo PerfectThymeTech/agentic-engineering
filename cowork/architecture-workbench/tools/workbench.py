@@ -7247,18 +7247,39 @@ def _delete_previous(previous: Path) -> None:
               f"({reason}): delete that folder.", file=sys.stderr)
 
 
+def _run_identity(record: Project, work: Project, cycle: str, work_id: str) -> dict:
+    return {"record": str(record.root.resolve()), "recordId": _identity(record.require_manifest())["recordId"],
+            "cycle": cycle, "work": str(work.root.resolve()), "workId": work_id}
+
+
+def _interrupted_run(record: Project, work: Project, user: str, cycle: str) -> str | None:
+    """The workId of the lock that this person's own stopped run on this PC left behind without a working copy."""
+    status, work_id = lock_status(record), (record.require_manifest()["state"].get("lock") or {}).get("workId")
+    if (not work_id or status["heldBy"] != user or status["cycle"] != cycle or status["flag"]
+            or not _work_is_free(work) or not work.root.parent.is_dir()):
+        return None
+    own = _run_identity(record, work, cycle, work_id)
+    for marker in work.root.parent.glob(f"tmp*/{WORK_MARKER}"):
+        with suppress(WorkbenchError, OSError, ValueError, AttributeError):
+            left = read_json(marker)
+            if all(left.get(key) == value for key, value in own.items()):
+                return work_id
+    return None
+
+
 @contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
            preview: bool = False, draft: Path | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
     manifest = record.require_manifest()
-    work_id = uuid.uuid4().hex
+    work_id = (None if isolated or preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
     with _staging_folder(parent if preview else work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
+            write_json(Path(temp) / WORK_MARKER, _run_identity(record, work, cycle, work_id))
             _acquire_lock(record, user, take_over, cycle, work_id)
         published = False
         try:
@@ -7586,7 +7607,8 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                 entry.pop(key, None)
             entry["handoffDigest"] = _handoff_digest(entry, files)
             output.save_cycle_record(entry)
-            files = _write_transfer_list(output.root, _upload_digests(output.root))
+            digests = _upload_digests(output.root)
+            files = _write_transfer_list(output.root, digests)
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
@@ -7597,8 +7619,9 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     with suppress(WorkbenchError):
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
-            "pcCommands": commands, "status": "reviewed private handoff, pending: not committed",
-            "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."
+            "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
+            "status": "reviewed private handoff, pending: not committed",
+            "next": "Upload this folder once, compare the names, then give pcCommands unchanged."
                     + ("" if commands else f" {ASK_PC_PATH}")}
 
 
@@ -7652,9 +7675,8 @@ def _review_verified(draft: Path, cycle: str) -> bool:
     return False
 
 
-def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None,
-                 sources: bool = False, reviewed: bool = True) -> dict[str, str]:
-    """Complete PowerShell blocks for the person's PC. Each one is pasted as a whole and stops at a failure."""
+def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None) -> dict[str, str]:
+    """One complete PowerShell block for the person's PC. `save` does the work, so it can run again at any time."""
     new = cycle == "C000"
     slug = str(entry["project"]["id"] if new else entry.get("projectId")).removeprefix("PRJ-")
     folder, _, name = _pc_path(pc_path).rpartition("\\")
@@ -7669,64 +7691,13 @@ def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str |
         f'"$env:OneDriveCommercial\\Documents\\Cowork\\skills\\{skill}\\scripts\\workbench.py"')
     start = [f"$wb = {located}",
              f"$record = {_ps_path(f'{folder}\\{name}')}",
-             f"$who = {_ps(user)}",
-             f'$private = "$env:LOCALAPPDATA\\ArchWorkbench\\{slug}"',
-             '$access = "$private\\access.json"']
+             f"$who = {_ps(user)}"]
     check = ["if (-not (Get-Command python -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath $wb)) {",
              '  Write-Host "Nothing was run: Python or the helper is missing. Expected helper: $wb"',
              "  return",
              "}"]
-    stop = "if ($LASTEXITCODE) { return }"
-    confirm = ["python $wb confirm-access --root $record --by $who --out $access", stop]
-
-    def block(variables: list[str], *lines: str) -> str:
-        return "& {\n" + "\n".join(f"  {line}" for line in [*start, *variables, *check, *lines]) + "\n}"
-
-    if not new:
-        draft = _ps_path(f"{folder}\\{DRAFTS_DIR}\\{cycle}")
-        work = f'$work = "$private\\{cycle}\\work"'
-        into = "--record $record --draft $draft --work $work --user $who --mapping-evidence $access"
-        variables = [f"$draft = {draft}", work]
-        wait_for_list = _ps(f"{TRANSFER_LIST} is not there yet: {SYNC_HINT}")
-        first = [*confirm, f'if (-not (Test-Path -LiteralPath "$draft\\{TRANSFER_LIST}" -PathType Leaf)) {{',
-                 f"  Write-Host {wait_for_list}", "  return", "}"]
-        if not reviewed or not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
-            return {"first": block(variables, *first, f"python $wb cycle stage {into}")}
-        return {"first": block(variables, *first, f"python $wb cycle import {into}", stop,
-                               "python $wb cycle summary --record $record --work $work --mapping-evidence $access"),
-                "second": block([work], *confirm, "python $wb cycle commit --record $record --work $work "
-                                                  "--confirmed-by $who --mapping-evidence $access")}
-    project = f"$project = {_ps_path(folder)}"
-    shared = not entry["project"].get("testRecord")
-    readiness = "python $wb readiness --root $record --mapping-evidence $access"
-    confirmed = f"{readiness} --attest R5=pass --attest R6=pass --by $who" if shared else readiness
-    if not sources:
-        steps = [f"{confirmed} --no-material-yet --write"]
-    else:
-        first = [f"  $precheck = {confirmed} --write",
-                 "  $readinessExit = $LASTEXITCODE",
-                 "  Write-Output $precheck",
-                 f"  if ($readinessExit -eq {EXIT_FAIL}) {{",
-                 '    $readinessReport = ($precheck -join "`n") | ConvertFrom-Json -ErrorAction Stop',
-                 "    if (-not $readinessReport.blocking -or @($readinessReport.blocking).Count -ne 1 -or",
-                 "        $readinessReport.blocking[0].id -ne 'R9') { return }",
-                 "  } elseif ($readinessExit) { return }"] if shared else []
-        steps = ['$sources = "$project\\sources.json"', "if (Test-Path -LiteralPath $sources) {", *first,
-                 "  python $wb add --root $record --prefix SRC --file $sources --mapping-evidence $access",
-                 f"  {stop}",
-                 "  try {",
-                 "    New-Item -ItemType Directory -Force -Path $private -ErrorAction Stop | Out-Null",
-                 '    Move-Item -LiteralPath $sources -Destination "$private\\sources.json" -Force -ErrorAction Stop',
-                 "  } catch {",
-                 '    Write-Host "$_"',
-                 '    Write-Host ("The sources are registered, but $sources could not be moved. Move it to $private " +',
-                 '                "before you run this block again. Otherwise they are registered twice.")',
-                 "    return",
-                 "  }",
-                 "}",
-                 "python $wb lint --root $record --mapping-evidence $access", stop, f"{readiness} --write"]
-    return {"first": block([project], "python $wb upload check --folder $project"),
-            "second": block([project], *confirm, *steps)}
+    run = "python $wb save --root $record --by $who" + ("" if new else f" --cycle {cycle}")
+    return {"save": "& {\n" + "\n".join(f"  {line}" for line in [*start, *check, run]) + "\n}"}
 
 
 def _listed_names(names: list[str]) -> str:
@@ -7737,6 +7708,16 @@ def _upload_digests(folder: Path) -> dict[str, str]:
     files = _mediated_inventory(folder)[1]
     files.pop(TRANSFER_LIST, None)
     return {rel: detail["sha256"] for rel, detail in files.items()}
+
+
+def _saved_line(cycle: str, listed: dict[str, str] | None) -> str:
+    """The line that the person copies into Cowork. The manifest of a new project changes on the PC, so it isn't in it."""
+    subject = "Project" if cycle == "C000" else cycle
+    if listed is None:
+        return f"{subject} saved, without a check value"
+    known = {rel: digest for rel, digest in listed.items() if rel != f"Architecture/{MANIFEST}"}
+    check = hashlib.sha256(json.dumps(known, sort_keys=True).encode()).hexdigest()[:6]
+    return f"{subject} saved, {len(listed) + 1} files, check {check}"
 
 
 def _write_transfer_list(folder: Path, files: dict[str, str]) -> list[str]:
@@ -7751,6 +7732,10 @@ def _guard_upload_root(folder: Path) -> None:
 
 
 def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
+    return _inspect_upload(folder, below)[0]
+
+
+def _inspect_upload(folder: Path, below: str = "") -> tuple[dict[str, list[str]], dict[str, str], str]:
     """Compare a folder with its list. It only reads, also while files are still arriving."""
     _guard_upload_root(folder)
     present = set()
@@ -7761,10 +7746,11 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
             present.add(path.relative_to(folder).as_posix())
     if TRANSFER_LIST not in present:
         raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
+    inventory = (folder / TRANSFER_LIST).read_bytes()
     try:
-        listed = read_json(folder / TRANSFER_LIST)["files"]
+        listed = json.loads(inventory.decode("utf-8"))["files"]
         keys = {mediated_path_key(rel) for rel in listed}
-        valid = (listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
+        valid = (isinstance(listed, dict) and listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
                  and all(re.fullmatch("[a-f0-9]{64}", digest) for digest in listed.values()))
     except (WorkbenchError, AttributeError, KeyError, TypeError, ValueError):
         valid = False
@@ -7779,12 +7765,13 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
                 changed.append(rel)
         except OSError:  # OneDrive knows the file, but its content isn't here yet
             missing.append(rel)
-    return {"missing": missing, "changed": changed,
-            "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))}
+    return ({"missing": missing, "changed": changed,
+             "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))},
+            listed, hashlib.sha256(inventory).hexdigest())
 
 
-def _require_upload(folder: Path) -> None:
-    found = _compare_upload(folder)
+def _require_upload(folder: Path) -> tuple[dict[str, str], str]:
+    found, listed, list_digest = _inspect_upload(folder)
     if found["missing"]:
         raise WorkbenchError(f"{len(found['missing'])} files of the upload aren't here yet "
                              f"({_listed_names(found['missing'])}): {SYNC_HINT}", details=found)
@@ -7792,6 +7779,7 @@ def _require_upload(folder: Path) -> None:
     if different:
         raise WorkbenchError(f"the folder differs from the uploaded files ({_listed_names(different)}); "
                              "delete it and upload the complete folder again", details=found)
+    return listed, list_digest
 
 
 def _upload_content(folder: Path) -> tuple[str, dict]:
@@ -7953,6 +7941,9 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
                              "drafts")
     with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
         result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
+        if not isolated and not preview:
+            marker = read_json(staged.root / WORK_MARKER)
+            write_json(staged.root / WORK_MARKER, {**marker, "uploadSnapshot": _snapshot(staged, cycle)})
     if preview:
         if "imported" in result:
             result["checkedFiles"] = result.pop("imported")
@@ -7961,6 +7952,12 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
                 "next": "Complete review and repeat final preflight." if before_review else
                 "Import the unchanged draft against the same base. No lock or CP8 was taken."}
     return {**result, "work": str(work.root)}
+
+
+def _upload_id(draft: Path, entry: dict) -> str:
+    """What tells one upload of a cycle from the next one."""
+    listed = draft / TRANSFER_LIST
+    return entry.get("handoffDigest") or (_digest(listed) if listed.is_file() else str(draft.resolve()))
 
 
 def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool,
@@ -8001,7 +7998,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["startMode"] = select_mode(record)["mode"]
     entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
-    entry["drafted"] = {"in": "cowork", "from": entry.get("handoffDigest") or str(draft.resolve())}
+    entry["drafted"] = {"in": "cowork", "from": _upload_id(draft, entry)}
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
@@ -8049,6 +8046,13 @@ def changed_files(record: Project, work: Project) -> list[str]:
         if not target.exists() or _digest(target) != _digest(path):
             changed.append(rel)
     return changed
+
+
+def short_summary(project: Project) -> str:
+    """The decisions and open questions of a working copy, for the person who confirms it."""
+    decided = [f"{a['id']} {a.get('title', '')} ({a.get('status')})" for a in project.items("ADR")]
+    waiting = [q["id"] for q in project.items("Q") if q.get("status") == "open"]
+    return f"Decisions: {'; '.join(decided) or 'none'}\nOpen questions: {', '.join(waiting) or 'none'}"
 
 
 def commit_groups(files: list[str], cycle: str) -> dict[str, list[str]]:
@@ -8810,8 +8814,17 @@ def _snapshot(work: Project, cycle: str) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
+def _commit_blocker(work: Project, review: dict) -> str | None:
+    if open_findings(work, ("blocking",)):
+        return "obtain a named CP6 disposition for open blockers before commit"
+    if review["routes"] and not review["carriedForward"]:
+        return "route and re-review unresolved findings before commit"
+    return None if latest_meeting_pack(work) else "prepare the final meeting pack before commit"
+
+
 @_serialized
-def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
+def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None, *,
+                 shown_snapshot: str | None = None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
     written, and it is written last. The working copy's cycle stays open
     (pending, failed, or partial) until the record's manifest is verified, so a
@@ -8822,10 +8835,11 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     if not work.root.is_dir():
         _check_work_belongs(record, work)  # Keep the missing working-copy diagnostic.
     with _local_writer(work):
-        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace)
+        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace, shown_snapshot=shown_snapshot)
 
 
-def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> dict:
+def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
+                  shown_snapshot: str | None = None) -> dict:
     cycle = work.open_cycle()
     if _published(record, work, cycle):
         return _published_result(cycle)
@@ -8849,8 +8863,12 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
         raise WorkbenchError(f"the record moved on to {current} since {cycle} started from {entry['baseCycle']}",
                              EXIT_LOCKED)
     bound = record.require_manifest()["state"]["lock"]
-    if bound.get("workId") != read_json(work.root / WORK_MARKER)["workId"]:
+    marker = read_json(work.root / WORK_MARKER)
+    if bound.get("workId") != marker["workId"]:
         raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
+    if shown_snapshot is not None and (shown_snapshot != marker.get("shownSnapshot")
+                                       or bound.get("flag") in RECOVERY_PHASES and shown_snapshot != bound.get("snapshot")):
+        raise WorkbenchError("the cycle summary changed after it was shown in this window. Run the block again")
     if bound.get("flag") in RECOVERY_PHASES:
         folder = bound.get("publication") or ""
         if not re.fullmatch(r"wb-publish-[a-f0-9]{32}", folder):
@@ -8867,7 +8885,6 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
                 or prepared["approvals"][-1].get("by") != confirmed_by):
             raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
         return _write_commit(record, staged, cycle, prepared, writer, work)
-    marker = read_json(work.root / WORK_MARKER)
     _guard_record(record)
     if marker.get("expectedPublication"):
         raise WorkbenchError("missing publication guard; reconcile the prior attempt with the owner", EXIT_PARTIAL)
@@ -8880,13 +8897,9 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
         if not marker.get("shownSnapshot") or marker["shownSnapshot"] != _snapshot(work, cycle):
             raise WorkbenchError("show the current cycle summary before confirming CP8")
         review = checked["review"]
-        if open_findings(work, ("blocking",)):
-            raise WorkbenchError("obtain a named CP6 disposition for open blockers before commit")
-        if review["routes"] and not review["carriedForward"]:
-            raise WorkbenchError("route and re-review unresolved findings before commit")
-        pack = latest_meeting_pack(work)
-        if not pack:
-            raise WorkbenchError("prepare the final meeting pack before commit")
+        problem = _commit_blocker(work, review)
+        if problem:
+            raise WorkbenchError(problem)
         # Render into a private sibling. The resumable copy never advances ahead of the record.
         shutil.copytree(original.root, publication)
         work = Project(publication)
@@ -9452,6 +9465,12 @@ def cmd_readiness(args: argparse.Namespace) -> int:
 
 
 def _readiness(project: Project, args: argparse.Namespace) -> int:
+    result = _evaluate_readiness(project, args)
+    emit(result)
+    return EXIT_OK if result["readiness"] != "not-ready" else EXIT_FAIL
+
+
+def _evaluate_readiness(project: Project, args: argparse.Namespace) -> dict:
     manifest = project.require_manifest() if not args.attest else project.manifest()
     if manifest is None:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
@@ -9495,8 +9514,7 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
                 "likelihood": "medium", "impact": "medium", "mitigation": "Name a secondary owner",
                 "owner": manifest["people"]["primaryOwner"], "status": "open"}, project.current_cycle())
         render_all(project)
-    emit(result)
-    return EXIT_OK if result["readiness"] != "not-ready" else EXIT_FAIL
+    return result
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -9516,14 +9534,18 @@ def cmd_next_id(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _add_items(project: Project, prefix: str, items: list) -> list:
+    together = _saved_together(project, PREFIX_REGISTER["SRC"]) if prefix == "SRC" and items else nullcontext()
+    with together:
+        return [add_item_with_rules(project, prefix, item) for item in items]
+
+
 def cmd_add(args: argparse.Namespace) -> int:
     data = _load_input(args.file)
     project = _project(args)
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
-    together = _saved_together(project, PREFIX_REGISTER["SRC"]) if args.prefix == "SRC" and items else nullcontext()
-    with together:
-        results = [add_item_with_rules(project, args.prefix, item) for item in items]
+    results = _add_items(project, args.prefix, items)
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10891,16 +10913,29 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _ask(question: str, alone: str) -> bool:
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError(alone, EXIT_ONBOARDING)
+    try:
+        return input(f"{question} [Yes/No] ").strip().casefold() in ("yes", "y")
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
+
+
 def cmd_confirm_access(args: argparse.Namespace) -> int:
-    project, out = Project(args.root, args.out), args.out
+    emit(_confirm_access(args.root, args.by, args.out))
+    return EXIT_OK
+
+
+def _confirm_access(root: Path, by: str, out: Path, what: str = "command") -> dict:
+    project = Project(root, out)
     manifest = project.require_manifest()
-    if not is_named_person(args.by) or project.exists(WORK_MARKER):
+    if not is_named_person(by) or project.exists(WORK_MARKER):
         raise WorkbenchError("confirm-access needs the project's Architecture folder and the person's name", EXIT_USAGE)
     location, shared = manifest["locations"], not manifest["project"].get("testRecord")
     if not shared and not _in_sync_folder(project.root.resolve()) and location.get("backend") not in (
             "sharepoint", "onedrive-sync"):
-        emit({"written": None, "next": "This local test project needs no confirmation. Go on."})
-        return EXIT_OK
+        return {"written": None, "next": "This local test project needs no confirmation. Go on."}
     if (out.is_symlink() or _in_sync_folder(out.resolve())
             or _short_form(out.resolve()).is_relative_to(_short_form(project.root.resolve()))):
         raise WorkbenchError("--out must be a private file outside the project and outside sync", EXIT_USAGE)
@@ -10909,33 +10944,26 @@ def cmd_confirm_access(args: argparse.Namespace) -> int:
         _check_mapping_path(project.root)
         folder = _group_folder(location.get("sharepointRoot") or "")
     with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
-        saved = _session_evidence(project, manifest, args.by, True, folder, "")
+        saved = _session_evidence(project, manifest, by, True, folder, "")
         if not shared or saved["access"] == "write":
-            emit({"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."})
-            return EXIT_OK
-    alone = "a person has to run this command in PowerShell and answer there; nothing was written"
-    if not sys.stdin or not sys.stdin.isatty():
-        raise WorkbenchError(alone, EXIT_ONBOARDING)
+            return {"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."}
+    alone = f"a person has to run this {what} in PowerShell and answer there; nothing was written"
     questions = [START_QUESTION]
     if shared:
         questions.append(f"Did you open {location['sharepointRoot']} in the browser, do you see this project there, "
                          "and may you change its files?")
     observed = now_utc()
-    try:
-        for question in questions:
-            if input(f"{question} [Yes/No] ").strip().casefold() not in ("yes", "y"):
-                raise WorkbenchError("not confirmed, so nothing was written. Clarify it, then run the command again",
-                                     EXIT_ONBOARDING)
-    except (EOFError, KeyboardInterrupt) as exc:
-        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
-    evidence = {"operator": args.by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
+    for question in questions:
+        if not _ask(question, alone):
+            raise WorkbenchError(f"not confirmed, so nothing was written. Clarify it, then run the {what} again",
+                                 EXIT_ONBOARDING)
+    evidence = {"operator": by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
                 "validUntil": iso(observed + _dt.timedelta(minutes=55)), "localRoot": str(project.root.resolve()),
                 "recordId": _identity(manifest)["recordId"], "currentCycle": manifest["state"]["currentCycle"]}
     if shared:
         evidence.update(method="open-online", access="write", sharepointRoot=location["sharepointRoot"])
     write_json(out, evidence)
-    emit({"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."})
-    return EXIT_OK
+    return {"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."}
 
 
 def cmd_upload(args: argparse.Namespace) -> int:
@@ -10958,19 +10986,407 @@ def cmd_upload(args: argparse.Namespace) -> int:
         path = _pc_path(args.pc_path)
         if not path.lower().endswith("\\architecture"):
             path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
-        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path,
-                                cycle == "C000" and bool(read_json(folder / "sources.json")),
-                                cycle == "C000" or _review_verified(folder, cycle))
+        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path)
         if cycle == "C000":
             entry["locations"]["localPath"] = path
             manifest = f"Architecture/{MANIFEST}"
             write_json(folder / manifest, entry)
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
-    emit({"fileCount": len(files), "files": files, "pcCommands": commands,
+    emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
           "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
                   if commands else ASK_PC_PATH})
     return EXIT_OK
+
+
+SAVE_LABEL = "Copy this line into Cowork:"
+
+
+class _SaveRun:
+    """What one run of `save` shows, and its private result file."""
+
+    def __init__(self, root: Path, private: Path, subject: str) -> None:
+        self.access, self.path, self.subject, self.named = private / "access.json", private / "last-save.json", subject, False
+        self.old = {}
+        with suppress(WorkbenchError, OSError, ValueError):
+            found = read_json(self.path)
+            if isinstance(found, dict) and found.get("record") == str(root):
+                self.old = found
+        self.data = {"record": str(root), "passedList": self.old.get("passedList")}
+
+    @staticmethod
+    def say(*paragraphs: str) -> None:
+        for text in paragraphs:
+            print(f"{text}\n", flush=True)
+
+    def keep(self, **values) -> None:
+        self.data.update(values)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(self.path, self.data)
+
+    def finish(self, status: str, line: str | None, **values) -> None:
+        with suppress(OSError, WorkbenchError):  # The result doesn't depend on its private copy.
+            self.keep(status=status, line=line, **values)
+            self.name_file()
+        if line:
+            print(f"{SAVE_LABEL}\n{line}")
+
+    def name_file(self) -> None:
+        if not self.named:
+            self.say(f"All details: {self.path}")
+        self.named = True
+
+
+def cmd_save(args: argparse.Namespace) -> int:
+    """Everything that saves one upload. It prints text, and its last line goes back to Cowork."""
+    root, cycle, local = Path(os.path.abspath(args.root)), args.cycle, os.environ.get("LOCALAPPDATA")
+    subject, run = cycle or "Project", None
+    try:
+        if not is_named_person(args.by) or cycle and (not CYCLE_RE.match(cycle) or cycle == "C000"):
+            raise WorkbenchError("the block needs the person's name and a cycle like C001. Ask Cowork for the block "
+                                 "again", EXIT_USAGE)
+        if not local:
+            raise WorkbenchError("this command only works on a Windows PC (LOCALAPPDATA is missing). Use `cycle import`, "
+                                 "`cycle summary` and `cycle commit` instead, or `readiness` and `add` for a new "
+                                 "project", EXIT_USAGE)
+        record = Project(root)
+        if not cycle and not record.exists(MANIFEST):
+            _require_files(_compare_upload(root.parent, "Architecture/"))
+        slug = str(record.require_manifest()["project"].get("id")).removeprefix("PRJ-")
+        if not SLUG_RE.match(slug):
+            raise WorkbenchError("the project has no valid ID", EXIT_USAGE)
+        run = _SaveRun(root, Path(local) / "ArchWorkbench" / slug, subject)
+        record = Project(root, run.access)
+        line = _save_cycle(run, record, args.by, cycle) if cycle else _save_project(run, record, args.by)
+        run.finish("saved", line)
+        return EXIT_OK
+    except (WorkbenchError, OSError) as exc:
+        reason, code = " ".join(str(exc).split()).rstrip("."), getattr(exc, "code", EXIT_FAIL)
+        line, details = f"{subject} not saved: {reason}.", getattr(exc, "details", None)
+        if SYNC_HINT in reason:
+            _SaveRun.say(f"Not all files are here yet: {reason.replace('run it again', 'run the block again')}.")
+            line, code = None, EXIT_FAIL
+        elif isinstance(details, list) and details:
+            _SaveRun.say("\n".join(["What has to be corrected:", *(f"- {problem}" for problem in details[:5])]))
+        if run:
+            run.finish("not saved", line, error=str(exc), details=details)
+        elif line:
+            print(f"{SAVE_LABEL}\n{line}")
+        return code
+
+
+def _require_files(found: dict[str, list[str]]) -> None:
+    if found["missing"]:
+        raise WorkbenchError(f"{len(found['missing'])} files of the upload are missing "
+                             f"({_listed_names(found['missing'])}): {SYNC_HINT}", details=found)
+
+
+def _listed_digests(folder: Path) -> dict[str, str] | None:
+    with suppress(WorkbenchError, OSError, ValueError, KeyError, TypeError):
+        listed = read_json(folder / TRANSFER_LIST)["files"]
+        return listed if isinstance(listed, dict) else None
+    return None
+
+
+def _require_save_terminal() -> None:
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError("a person has to run this block in PowerShell and answer there; nothing was written",
+                             EXIT_ONBOARDING)
+
+
+def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | None:
+    draft = record.root.parent / DRAFTS_DIR / cycle
+    work = Project(run.path.parent / cycle / "work")
+    manifest = record.require_manifest()
+    state = manifest["state"]
+    lock = state.get("lock") or {}
+    if lock.get("flag") in RECOVERY_PHASES and lock.get("cycle") == cycle:
+        _require_save_terminal()
+        run.say(f"An earlier run was stopped while it wrote {cycle}. This run finishes it.")
+        return _write_cycle(run, record, work, by, cycle)
+    if cycle_number(state["currentCycle"]) >= cycle_number(cycle):
+        terminal = _terminal_publication_status(record, manifest)
+        if terminal and terminal["state"] != "terminal-verified":
+            raise WorkbenchError(f"{cycle} was written, but files of the project are missing or were changed since. Wait "
+                                 "until OneDrive has finished and run the block again. If that doesn't help, follow the "
+                                 "recovery steps in the operating guide", EXIT_PARTIAL)
+        if not (draft / TRANSFER_LIST).is_file():
+            raise WorkbenchError(f"{cycle} is already in the project, and there is no upload here to compare it with")
+        try:
+            line = _saved_cycle_line(record, draft, cycle)
+        except (WorkbenchError, OSError, ValueError) as exc:
+            raise WorkbenchError(f"{cycle} is already in the project, but the current upload could not be verified "
+                                 "as the one saved. Keep it and check the project in Cowork") from exc
+        run.say(f"{cycle} is already saved. Nothing was changed.")
+        return line
+    _, list_digest = _require_upload(draft)
+    entry = Project(draft).cycle_record(cycle) or {}
+    _require_save_terminal()
+    run.say("Every uploaded file is here.")
+    _confirm_access(record.root, by, run.access, "block")
+    if _require_upload(draft)[1] != list_digest:
+        raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
+    free = _work_is_free(work)
+    if not free and not _from_upload(work, draft, cycle):
+        run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
+                _discard_command(record, work, by))
+        raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command if "
+                             "nobody needs it, then run the block again", EXIT_UNCOMMITTED)
+    if not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
+            and _review_verified(draft, cycle)):
+        if free:
+            _import_upload(record, draft, work, by, isolated=True)
+        run.say(f"The draft is ready for an independent review in {work.root}.")
+        raise WorkbenchError("the independent review of these files is missing. Review the cycle first")
+    if free:
+        _import_upload(record, draft, work, by)
+    else:
+        run.say(f"An earlier run already copied this upload to {work.root}. This run goes on with it.")
+        try:
+            start_cycle(record, work, by, None, False, True, False)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"the working copy stays because it could not be resumed: {exc}",
+                                 exc.code, exc.details) from exc
+    try:
+        summary, shown_snapshot, rendered, problem = _save_cycle_summary(record, work, cycle)
+    except WorkbenchError as exc:
+        if not _drop_copy(run, record, work, by, cycle):
+            raise WorkbenchError(f"the working copy stays on the PC: {exc}", exc.code, exc.details) from exc
+        raise _in_cowork(exc) from exc
+    if problem:
+        _drop_copy(run, record, work, by, cycle)
+        raise WorkbenchError(f"{problem}. Correct the cycle in Cowork", details=summary)
+    changed = [rel for group in summary["changedFiles"].values() for rel in group]
+    closed = [f"- {finding['id']}: {finding['note']}" for finding in summary["autoResolved"]]
+    run.say(rendered, f"{_count(changed, 'project file changes', 'project files change')}.",
+            *(["\n".join(["Closed by the last review:", *closed])] if closed else []),
+            *(f"Warning: {warning}" for warning in summary["warnings"]))
+    run.keep(status="waiting for the answer", line=None, summary=summary)
+    run.name_file()
+    name = record.require_manifest()["project"]["name"]
+    if not _ask(f"Save {cycle} in {name} as {by}?",
+                "the question wasn't answered. Run the block again to go on with it"):
+        _drop_copy(run, record, work, by, cycle)
+        raise WorkbenchError("the answer was No. Correct the cycle in Cowork, or run the block again", EXIT_ONBOARDING)
+    return _write_cycle(run, record, work, by, cycle, shown_snapshot=shown_snapshot)
+
+
+def _from_upload(project: Project, draft: Path, cycle: str) -> bool:
+    drafted = (project.cycle_record(cycle) or {}).get("drafted") or {}
+    return drafted.get("from") == _upload_id(draft, Project(draft).cycle_record(cycle) or {})
+
+
+def _saved_cycle_line(record: Project, draft: Path, cycle: str) -> str:
+    """Bind the exact inventory used for the line to the committed upload."""
+    saved = record.cycle_record(cycle) or {}
+    identity = (saved.get("drafted") or {}).get("from")
+    listed, list_digest = _require_upload(draft)
+    matches = identity == list_digest
+    if saved.get("handoffDigest"):
+        rel = f"11-Cycle-History/{cycle}/cycle.json"
+        data = (draft / rel).read_bytes()
+        entry = json.loads(data.decode("utf-8"))
+        matches = (hashlib.sha256(data).hexdigest() == listed.get(rel) and isinstance(entry, dict)
+                   and entry.get("id") == cycle and entry.get("handoffDigest") == identity
+                   and _handoff_digest(entry, listed) == identity)
+    if not matches or _digest(draft / TRANSFER_LIST) != list_digest:
+        raise WorkbenchError("the current inventory does not match the saved upload")
+    return _saved_line(cycle, listed)
+
+
+def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dict, str, str, str | None]:
+    record, work = Project(record.root, record.mapping_evidence), Project(work.root)
+    _check_work_belongs(record, work)
+    with _local_writer(work):
+        shown_snapshot = _snapshot(work, cycle)
+        summary = _summarize_cycle(record, work)
+        blockers = summary["openBlockingFindings"]
+        problem = (f"{_count(blockers, 'blocking finding is', 'blocking findings are')} open ({', '.join(blockers)})"
+                   if blockers else _commit_blocker(work, summary))
+        rendered = short_summary(work) if not problem else ""
+        if shown_snapshot != _snapshot(work, cycle):
+            raise WorkbenchError("the working copy changed while preparing the summary. Run the block again")
+        return summary, shown_snapshot, rendered, problem
+
+
+def _import_upload(record: Project, draft: Path, work: Project, by: str, *, isolated: bool = False) -> None:
+    try:
+        import_draft(record, draft, work, by, isolated=isolated)
+    except WorkbenchError as exc:
+        raise _in_cowork(exc) from exc
+
+
+def _in_cowork(exc: WorkbenchError) -> WorkbenchError:
+    """Refused content is corrected in Cowork; other refusals name their own next step."""
+    return WorkbenchError(f"{exc}. Correct the cycle in Cowork", details=exc.details) if exc.code == EXIT_FAIL else exc
+
+
+def _count(items: list, one: str, more: str) -> str:
+    return f"{len(items)} {one if len(items) == 1 else more}"
+
+
+def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: str, *,
+                 shown_snapshot: str | None = None) -> str | None:
+    """Write a confirmed cycle. The evidence of access may have expired since the first question."""
+    _confirm_access(record.root, by, run.access, "block")
+    try:
+        result = commit_cycle(record, work, by, shown_snapshot=shown_snapshot)
+    except WorkbenchError as exc:
+        if exc.code != EXIT_PARTIAL or _recovery_state(record.manifest() or {}) is None:
+            raise
+        run.say(str(exc))
+        # Without details the write stopped before its first file.
+        rel = exc.details["failed"][0]["path"] if exc.details else MANIFEST
+        staged = work.root.parent / str(record.require_manifest()["state"]["lock"].get("publication")) / rel
+        target = record.path(rel)
+        # An announced write is never repeated, so another run only helps if the file arrived.
+        if rel != MANIFEST and staged.is_file() and not (target.is_file() and _digest(target) == _digest(staged)):
+            raise WorkbenchError(f"{cycle} is only partly written, and the block can't finish it because of {rel}. Change "
+                                 "nothing in the project and follow the recovery steps in the operating guide",
+                                 EXIT_PARTIAL, exc.details) from exc
+        raise WorkbenchError(f"{cycle} is only partly written; run the block again to finish it", EXIT_PARTIAL,
+                             exc.details) from exc
+    warnings = result.get("warnings") or []
+    run.say(f"{cycle} is saved in {record.root}.", *(f"Warning: {warning}" for warning in warnings))
+    run.data["warnings"] = warnings
+    draft = record.root.parent / DRAFTS_DIR / cycle
+    cleanup = not warnings and not result.get("alreadyCommitted")
+    folders = []
+    if cleanup:
+        try:
+            folders = [work.root.parent, *_delete_leftovers(record, work)]
+        except (WorkbenchError, OSError) as exc:
+            warning = f"could not check for leftover folders in {work.root.parent}: {exc}"
+            warnings.append(warning)
+            run.say(f"Warning: {warning}")
+    try:
+        line = _saved_cycle_line(record, draft, cycle)
+    except (WorkbenchError, OSError, ValueError) as exc:
+        warning = (f"could not verify the current upload in {draft} as the one saved. Keep the draft and check the "
+                   "project in Cowork")
+        warnings.append(warning)
+        run.data["uploadError"] = str(exc)
+        run.say(f"Warning: {warning}.")
+        line = None
+    if cleanup and line:
+        folders.insert(1, draft)
+    if folders:
+        run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
+            f"- {folder}" for folder in folders))
+    return line
+
+
+def _discard_command(record: Project, work: Project, by: str) -> str:
+    access = record.mapping_evidence
+    return (f"python {_ps(str(Path(__file__).resolve()))} cycle discard --record {_ps(str(record.root))} "
+            f"--work {_ps(str(work.root))} --user {_ps(by)}"
+            + (f" --mapping-evidence {_ps(str(access))}" if access and Path(access).is_file() else ""))
+
+
+def _drop_copy(run: _SaveRun, record: Project, work: Project, by: str, cycle: str) -> bool:
+    """Remove a working copy that holds nothing but the upload. Any other one stays, and the result is False."""
+    try:
+        with _local_writer(record), _local_writer(work):
+            marker = read_json(work.root / WORK_MARKER)
+            lock = record.require_manifest()["state"]["lock"]
+            if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
+                    or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+                run.say(f"The working copy in {work.root} stays: it no longer owns this cycle's lock.")
+                return False
+            _check_work_belongs(record, work)
+            if marker.get("uploadSnapshot") != _snapshot(work, cycle):
+                run.say(f"The working copy in {work.root} was changed after the upload, so it stays. To delete it, run:",
+                        _discard_command(record, work, by))
+                return False
+            _discard_cycle(record, work, by)
+        run.say("Nothing was saved, and the private working copy was deleted.")
+    except (WorkbenchError, OSError) as exc:
+        run.say(f"Nothing was saved. The private working copy stays, because it couldn't be deleted: {exc}",
+                "Run the block again and answer No to delete it.")
+    return True
+
+
+def _delete_leftovers(record: Project, work: Project) -> list[Path]:
+    """Delete what stopped runs of this cycle left beside the working copy. Return what couldn't be deleted."""
+    own, kept = {"record": str(record.root.resolve()), "work": str(work.root.resolve()),
+                 "recordId": _identity(record.require_manifest())["recordId"]}, []
+    for folder in sorted(work.root.parent.iterdir()):
+        if not re.match(r"tmp|previous-|wb-publish-", folder.name) or folder.is_symlink() or folder == work.root:
+            continue
+        with suppress(WorkbenchError, OSError, ValueError, AttributeError):
+            left = read_json(folder / WORK_MARKER)
+            if all(left.get(key) == value for key, value in own.items()) and _discard_folder(folder):
+                kept.append(folder)
+    return kept
+
+
+def _save_project(run: _SaveRun, record: Project, by: str) -> str:
+    folder, manifest = record.root.parent, record.require_manifest()
+    listed = folder / TRANSFER_LIST
+    passed, state = _digest(listed) if listed.is_file() else None, manifest["state"]
+    known = run.old.get("status") == "saved" and str(run.old.get("line")).startswith("Project saved")
+    if state["currentCycle"] != "C000" or (known and state.get("readiness") not in (None, "not-ready")
+                                           and passed in (None, run.old["passedList"])):
+        run.say("This project is already saved. Nothing was changed.")
+        return run.old["line"] if known else _saved_line("C000", _listed_digests(folder))
+    found = _compare_upload(folder, "Architecture/")
+    _require_files(found)
+    different = found["changed"] + found["unexpected"]
+    if different and passed != run.old.get("passedList"):  # This command itself changes the project after the check.
+        raise WorkbenchError(f"the project differs from the uploaded files ({_listed_names(different)}). Compare them "
+                             "with the uploaded project in Cowork", details=found)
+    _require_save_terminal()
+    before_access = {rel: _digest(folder / rel) for rel in different}
+    run.say("Every uploaded file is here.")
+    _confirm_access(record.root, by, run.access, "block")
+    shared = not manifest["project"].get("testRecord")
+
+    def ready(*accepted: str, **options) -> dict:
+        result = _evaluate_readiness(record, argparse.Namespace(**{"attest": [], "by": by, "write": True,
+                                                                   "no_material_yet": False, **options}))
+        open_checks = [check.get("note") or check["id"] for check in result["blocking"] if check["id"] not in accepted]
+        if open_checks:
+            raise WorkbenchError(f"the project isn't ready: {'; '.join(open_checks)}. Clarify it in Cowork, then run the "
+                                 "block again", details=result)
+        return result
+
+    with _local_writer(record):
+        listed_digests = _listed_digests(folder)
+        found = _compare_upload(folder, "Architecture/")
+        _require_files(found)
+        after_access = {rel: _digest(folder / rel) for rel in found["changed"] + found["unexpected"]}
+        if listed_digests is None or _digest(listed) != passed or after_access != before_access:
+            raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again", details=found)
+        source_data = (folder / "sources.json").read_bytes()
+        if hashlib.sha256(source_data).hexdigest() != before_access.get("sources.json", listed_digests.get("sources.json")):
+            raise WorkbenchError("sources.json is not from the checked upload. Run the block again")
+        try:
+            rows = json.loads(source_data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise WorkbenchError("sources.json isn't valid JSON. Correct it in Cowork") from exc
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise WorkbenchError("sources.json isn't a list of sources. Correct it in Cowork")
+        run.keep(status="started", line=None, passedList=passed)
+        ready("R9", attest=["R5=pass", "R6=pass"] if shared else [], write=shared)
+        registered = {(item.get("title"), item.get("location")) for item in record.items("SRC")}
+        missing = [row for row in rows if (row.get("title"), row.get("location")) not in registered]
+        if missing and len(missing) < len(rows):
+            raise WorkbenchError("some sources are already registered, but these aren't: "
+                                 f"{', '.join(str(row.get('title')) for row in missing)}. Register them in Cowork")
+        if missing:
+            _guard_record(record, writing=True)
+            _add_items(record, "SRC", missing)
+        checked = lint_tree(record)
+        if not checked["ok"]:
+            raise WorkbenchError(f"the project has errors: {'; '.join(checked['problems'][:3])}", details=checked)
+        result = ready(no_material_yet=not rows)
+    run.data["summary"] = result
+    exceptions = [f"- {check['id']}: {check.get('note')}" for check in result.get("checks", [])
+                  if check["result"] == "exception"]
+    run.say(f"The project is saved in {record.root}. Sources: {len(rows)}. Readiness: {result['readiness']}.",
+            *(["\n".join(["Accepted exceptions:", *exceptions])] if exceptions else []),
+            f"Nobody needs {TRANSFER_LIST} and sources.json in {folder} any more, so you can delete them.")
+    return _saved_line("C000", listed_digests)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -11028,6 +11444,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--root", type=Path, required=True, help="the project's Architecture folder on the PC")
     p.add_argument("--by", required=True, help="the person who answers")
     p.add_argument("--out", type=Path, required=True, help="a private file outside the project and outside sync")
+    p = command("save", cmd_save, root=False,
+                help="on the PC: check, confirm and save an uploaded cycle or new project in one run")
+    p.add_argument("--root", type=Path, required=True, help="the project's Architecture folder on the PC")
+    p.add_argument("--by", required=True, help="the person who saves and answers")
+    p.add_argument("--cycle", help="the uploaded cycle; without it, the new project")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
@@ -11246,7 +11667,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in (
-                "confirm-access", "destination", "diagnose", "init", "readiness"):
+                "confirm-access", "destination", "diagnose", "init", "readiness", "save"):
             project = _project(args)
             _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
         return args.func(args)
