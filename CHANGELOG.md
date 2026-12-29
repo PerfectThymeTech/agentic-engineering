@@ -8,6 +8,72 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-29
+
+With this minor release, reviews stay with problems that happen in normal use. After
+a merge, `main` no longer repeats the tests that the merge queue has just run, and
+review triage no longer loses its fixes while it waits for a last test. One
+command shows every open pull request and what it's still missing.
+
+**Does your `Project checks` job only collect the results of other jobs? Then change
+its condition in the same upgrade.** Otherwise it fails on `main` after every merge.
+[Step 1 of the upgrade notes](docs/versioning.md#250-to-260) shows the line.
+
+You need no new setting, secret, label or permission. After the upgrade, merge the
+default branch into open pull requests.
+
+### Added
+
+- **An overview of all open pull requests.** `tooling/repo/pull_requests.py status`
+  shows for each one whether it's ready to merge or what is missing. `answer`
+  settles many review findings at once, in the right order and without a triage
+  round ([process guide](docs/process.md#an-overview-and-many-answers-at-once)). If
+  you adapted the human gates in `.github/copilot-instructions.md`, take over the
+  sentences on posting a person's decisions (#449).
+- **Two optional principles.** The setup guide has
+  [ready texts](docs/setup.md#optional-principles) for accessible web pages and for
+  evaluations of AI behavior. Copy them into your constitution if you need them
+  (#448).
+
+### Changed
+
+- **No second test run after a merge.** `ci.yml` no longer tests a commit again that
+  the merge queue has just tested: `Project checks` and the jobs that use *Changed
+  files* are skipped on `main`. After a direct push, everything still runs. If your
+  `Project checks` only collects other jobs, change its condition as in the
+  [example](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed) (#440).
+- **Fewer findings about cases that never happen.** A BLOCKING or MAJOR finding about
+  behavior says how it happens in normal use, and code that can't be reached is no
+  finding. A follow-up review settles a finding when the reported case no longer
+  happens. If you adapted `REVIEW.md`, take over the whole section *How serious a
+  finding is*, because the reviewers' instructions refer to it (#439).
+- Shared files name the constitution's principles instead of numbering them. If you
+  changed the numbers in `REVIEW.md`, `spec-reviewer.agent.md` or
+  `docs/diagrams/parallel-work.md`, you can now take over these lines unchanged, as
+  long as your principles have the same names (#441).
+- New tests that depend on time, focus, a connection or load wait for a condition
+  that the page or the program shows, never for a fixed time (#447).
+- The merge queue waits up to 60 minutes for the required checks instead of 30. The
+  upgrade doesn't change your repository's setting: run `setup-repo.sh` again if you
+  want the new value (#446).
+- `.gitignore` also covers local environment files, private keys, Terraform state,
+  Kubernetes credentials, and common dependency, build and report folders. The
+  upgrade commands don't change this file, so
+  [take over the lines by hand](docs/versioning.md#250-to-260) (#445).
+
+### Fixed
+
+- Review triage no longer loses its fixes when it queues a reply before the last test
+  run. It now queues everything at the end, and gh-aw waits 10 minutes instead of 2
+  before it ends a quiet agent. If that still happens, the comment on the pull
+  request says so (#454).
+- If a pull request becomes a draft again during a review triage round, the round
+  publishes nothing and ends normally, without a failure comment (#443).
+- If a feature builds on another open pull request, the status block now names that
+  one under **Builds on**, and reviewers leave its unchanged files alone. You no
+  longer have to write `Builds on #123` yourself, unless one of the two has no
+  feature directory (#442).
+
 ## [2.5.0] - 2026-12-29
 
 This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
@@ -1087,7 +1153,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
 [2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
