@@ -658,6 +658,74 @@ class Objections(DecisionCase):
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
 
+    def test_the_first_objection_on_reopen_is_routed_without_a_pending_successor(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [first]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+
+        self.assertEqual(wb.select_mode(self.work)["mode"], "follow-up")
+        self.assertNotIn("pendingSelection", self.work.item(dp))
+        orchestrator = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
+        follow_up = orchestrator.partition("For `follow-up`,")[2].partition("For `validation`")[0]
+        self.assertRegex(follow_up, r"step 5.{0,150}objection.{0,80}accepted")
+        self.assertRegex(follow_up, r"step 6 only if.{0,100}final replacement")
+        self.assertEqual(self.object(dp)[0], 0)
+        self.assertEqual(self.work.item(dp)["objections"][-1]["text"], self.words)
+        self.assertNotIn("pendingSelection", self.work.item(dp))
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+
+    def test_a_successor_cannot_bypass_a_current_prescription(self):
+        rule = wb.add_item_with_rules(self.work, "DRV", {
+            "type": "constraint", "statement": "Power Automate is prescribed.", "priority": "must",
+            "topics": ["TOP-delivery"], "sourceRefs": [self.work.items("EVD")[0]["id"]],
+            "status": "confirmed"})["id"]
+        dp = self.point(ruled_out=((), (rule,), (rule,)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        effective = dict(self.work.item(dp)["selection"])
+        for recommendation, conditional in ((1, False), (0, True)):
+            with self.subTest(recommendation=recommendation, conditional=conditional):
+                self.advise(dp, rec=recommendation, conditional=conditional)
+                code, result = self.decide(dp, recommendation, SUCCESSOR_REASON)
+                self.assertNotEqual(code, 0)
+                self.assertIn(rule, str(result))
+                self.assertNotIn("pendingSelection", self.work.item(dp))
+
+        def prescription(status):
+            self.work.item(rule)["status"] = status
+            self.work.save_register(wb.PREFIX_REGISTER["DRV"])
+
+        self.advise(dp, rec=1)
+        prescription("obsolete")
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        successor = self.adr(dp, 1)
+        prescription("confirmed")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.accept_adr(self.work, successor, PERSON)
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+        prescription("obsolete")
+        wb.accept_adr(self.work, successor, PERSON)
+        self.assertEqual(self.work.item(first)["status"], "superseded")
+
+    def test_a_changed_answer_can_bring_a_ruled_out_technology_back(self):
+        fact = self.fact("DP-001")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(ruled_out=((), (fact,)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.object(dp, 1, SUCCESSOR_REASON)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
+
     def test_the_pages_show_who_decided_why_and_what_is_missing(self):
         dp = self.point(conditional=True)
         fact = self.fact(dp)
@@ -737,30 +805,26 @@ class ReviewFindings(DecisionCase):
         self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
         self.assertEqual(self.project.item(dp)["selectionHistory"][0]["by"], PERSON)
 
-    def test_an_objection_that_keeps_a_person_s_choice_is_recorded(self):
+    def test_a_second_person_can_record_an_objection_that_keeps_the_earlier_choice(self):
         dp = self.point()
         gate = self.earlier_choice(dp)
-        chosen, approvals = dict(self.work.item(dp)["selection"]), wb.approvals_for(self.work, "CP3", dp)
-        for name in ("Somebody Else", PERSON):
-            code, result = self.decide(dp, 0, REASON, "--objection", "Too simple for us.", "--objection-by", name)
-            self.assertEqual((code, result.get("pendingReplacement")), (0, False), result)
-            self.assertEqual(self.work.item(dp)["objections"][-1]["by"], name)
-            self.assertEqual(self.work.item(dp)["selection"], chosen)
-        self.assertEqual(self.work.item(gate)["status"], "answered")
-        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), approvals)
-        self.assertEqual(self.problems(dp, gate), [])
+        selection = dict(self.work.item(dp)["selection"])
+        card = dict(self.work.item(gate))
+        approvals = wb.approvals_for(self.work, "CP3", dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
 
-    def test_the_first_chooser_cannot_approve_the_later_decision_at_cp3(self):
-        dp = self.point()
-        self.earlier_choice(dp)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
-                                     PERSON)[0], 0)
-        option, before = self.work.item(dp)["options"][1], wb.approvals_for(self.work, "CP3", dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
-            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
-        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), before)
+        reason, words, other = "Power Automate stays: the alternative is too costly.", "We could use Logic Apps.", "Other Lead"
+        code, result = self.decide(dp, 0, reason, "--objection", words, "--objection-by", other)
+        self.assertEqual((code, result.get("by")), (0, PERSON), result)
+        point = self.work.item(dp)
+        self.assertEqual(point["selection"], selection)
+        self.assertNotIn("pendingSelection", point)
+        self.assertEqual(self.work.item(gate), card)
+        self.save()
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), approvals)
+        self.assertEqual({k: self.project.item(dp)["objections"][-1][k] for k in ("by", "text", "option", "reason")},
+                         {"by": other, "text": words, "option": selection["option"], "reason": reason})
 
     def test_a_person_s_accepted_choice_can_get_a_successor(self):
         dp = self.point()
@@ -787,6 +851,19 @@ class ReviewFindings(DecisionCase):
                 "purpose": "CP3", "ref": unmarked, "title": "Which rule?", "whyItMatters": "Test.",
                 "topic": "TOP-business", "depthLevel": "L0"})
 
+    def test_golden_evaluation_respects_the_decision_points_kind(self):
+        check = {"check": "no-technology-question"}
+        rule = self.point(("Data stays in a SharePoint list", *self.rules[1:]), kind="rule")
+        rule_card = self.earlier_choice(rule)
+        self.assertTrue(golden._check(check, self.work, "C001")[0])
+
+        technology = self.point(("Existing system", "Ready-made connectors", "Own code"), kind="technology")
+        technology_card = self.earlier_choice(technology)
+        ok, detail = golden._check(check, self.work, "C001")
+        self.assertFalse(ok)
+        self.assertIn(technology_card, detail)
+        self.assertNotIn(rule_card, detail)
+
     def test_no_approval_can_turn_the_decision_into_a_person_s(self):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
@@ -794,6 +871,37 @@ class ReviewFindings(DecisionCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
             wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
         self.assertEqual(wb.approvals_for(self.work, "CP3", dp), [])
+
+    def test_the_first_chooser_cannot_approve_the_later_decision_at_cp3(self):
+        dp = self.point()
+        self.earlier_choice(dp)
+        self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
+                                     PERSON)[0], 0)
+        option, before = self.work.item(dp)["options"][1], wb.approvals_for(self.work, "CP3", dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
+            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), before)
+
+    def test_earlier_human_approval_does_not_authorize_a_new_one(self):
+        dp = self.point()
+        self.earlier_choice(dp)
+        original = wb.approvals_for(self.work, "CP3", dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+
+        option = self.work.item(dp)["options"][1]
+        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
+            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), original)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [self.work.item(dp)["adr"]]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), original)
 
     def test_the_pages_don_t_call_a_ruled_out_option_the_leader(self):
         fact = self.fact("DP-001", "Which rules apply?")
@@ -902,7 +1010,6 @@ class PullRequestFindings(DecisionCase):
         orchestrator = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
         follow_up = orchestrator.partition("For `follow-up`,")[2].partition("For `validation`")[0]
         self.assertIn("step 5", follow_up)
-        self.assertIn("objections", follow_up)
         modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
         row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
         self.assertIn("provisional", row)
@@ -954,6 +1061,22 @@ class PullRequestFindings(DecisionCase):
                 self.assertFalse(golden._check(check, self.work, "C001")[0])
                 self.work.item(dp)["selection"] = None
                 self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+    def test_golden_technology_changes_only_after_accepting_the_successor(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+
+        def passes(runtime):
+            check = {"check": "technology-decisions", "value": {"AI platform": None, "Runtime": runtime}}
+            return golden._check(check, self.work, "C001")[0]
+
+        self.assertTrue(passes("Power Automate"))
+        self.assertFalse(passes("Azure Logic Apps"))
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertTrue(passes("Azure Logic Apps"))
 
 
 class ExampleProjects(DecisionCase):

@@ -28,7 +28,7 @@ original for an unverified baseline review and do not claim transfer.
 | 4 | Open or proposed decision points, or pending Workbench successors, whose blocking questions are all answered | `decision-review` | Options, technology decisions, CP3 only for rules and risks, ADRs (CP5). For a successor, keep the effective ADR until named CP5. |
 | 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
 | 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
-| 7 | Otherwise | `follow-up` | Meeting preparation and backlog. A decision point about a technology without a decision gets a provisional one that names its missing facts (`arch-options`) |
+| 7 | Otherwise | `follow-up` | Meeting preparation and backlog. `arch-options` names a provisional choice and its missing facts for undecided technologies, and handles explicit objections, including the first objection to an accepted decision. Only a final replacement goes to CP5. |
 
 ## Core topics
 
