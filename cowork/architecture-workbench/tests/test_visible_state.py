@@ -137,8 +137,8 @@ class VisibleState(ProjectCase):
         return wb.render_current_status(self.project).split("## What is open")[1].split("\n## ")[0]
 
     def test_the_status_page_lists_open_major_findings(self):
-        self.finding("minor")
-        self.assertIn("Nothing waits for a decision.", self.waiting())
+        minor = self.finding("minor")
+        self.assertNotIn(minor, self.waiting())
         fid = self.finding("major")
         row, = [line for line in wb.render_current_status(self.project).splitlines() if fid in line]
         self.assertNotIn("CP6", row)
