@@ -39,7 +39,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
-  workbench.py upload      prepare --folder DIR | check --folder DIR
+  workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] | check --folder DIR
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
@@ -5891,7 +5891,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                     "engagementType": args.engagement_type, "testRecord": test_record},
         "locations": {"backend": backend, "workspace": args.workspace,
                       "sharepointRoot": folder_url,
-                      "localPath": str(root.resolve()), "teamChannel": args.team_channel,
+                      "localPath": _real_pc_path(root), "teamChannel": args.team_channel,
                       "codeRepository": args.code_repository},
         "people": {"primaryOwner": args.primary_owner, "secondaryOwner": args.secondary_owner,
                    "deciders": args.decider or [args.primary_owner], "reviewers": args.reviewer or [],
@@ -6998,6 +6998,7 @@ def _local_files(project: Project) -> dict[str, str]:
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
 DRAFTS_DIR = "Architecture-drafts"
 TRANSFER_LIST = "transfer-files.json"
+UNPRINTABLE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
 
@@ -7059,6 +7060,28 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "status": "reviewed private handoff, pending: not committed",
             "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."}
+
+
+def _pc_path(value: str) -> str:
+    """A full Windows path without the person's profile name, as it is stored and printed."""
+    path = value.strip().replace("/", "\\").rstrip("\\")
+    if (not re.fullmatch(r"(?:[a-z]:|%USERPROFILE%)(?:\\[^\\]+)+", path, re.I)
+            or re.search(r'[:*?"<>|]', path[2:]) or UNPRINTABLE_RE.search(path)
+            or any(not part.strip(" .") for part in path.split("\\"))):
+        raise WorkbenchError("the path on the PC must be a full Windows path, for example C:\\Projects\\Example",
+                             EXIT_USAGE)
+    return re.sub(r"^(?:[a-z]:\\Users\\(?!Public\\)[^\\]+|%USERPROFILE%)\\", lambda _: "%USERPROFILE%\\", path, flags=re.I)
+
+
+def _real_pc_path(root: Path) -> str | None:
+    """Only a folder on a Windows PC can be opened again later; Cowork's and temporary ones can't."""
+    path = _short_form(root.resolve())
+    if os.name != "nt" or path.is_relative_to(_short_form(Path(tempfile.gettempdir()).resolve())):
+        return None
+    try:
+        return _pc_path(str(path))
+    except WorkbenchError:
+        return None
 
 
 def _listed_names(names: list[str]) -> str:
@@ -7326,6 +7349,10 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
     _take_over_meeting(work, manifest)
+    pc_path = _real_pc_path(record.root)
+    if pc_path and manifest["locations"].get("localPath") != pc_path:
+        manifest["locations"]["localPath"] = pc_path
+        work.save_manifest(manifest)
     lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
     evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
                 "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
@@ -10192,7 +10219,17 @@ def cmd_upload(args: argparse.Namespace) -> int:
             step = "Every uploaded file is here. Go on with the next step."
         emit({"complete": not any(found.values()), **found, "next": step})
         return EXIT_FAIL if any(found.values()) else EXIT_OK
-    _upload_content(folder)
+    cycle, entry = _upload_content(folder)
+    if args.pc_path is not None:
+        if not is_named_person(args.user) or '"' in args.user or UNPRINTABLE_RE.search(args.user):
+            raise WorkbenchError("--pc-path needs the name of the person who works on the PC as --user, without a "
+                                 "double quote or line break", EXIT_USAGE)
+        path = _pc_path(args.pc_path)
+        if not path.lower().endswith("\\architecture"):
+            path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
+        if cycle == "C000":
+            entry["locations"]["localPath"] = path
+            write_json(folder / "Architecture" / MANIFEST, entry)
     files = _write_transfer_list(folder)
     emit({"fileCount": len(files), "files": files})
     return EXIT_OK
@@ -10243,6 +10280,8 @@ def build_parser() -> argparse.ArgumentParser:
     actions = p.add_subparsers(dest="action", required=True)
     prepare = actions.add_parser("prepare", help="write the list of files into a cycle folder or a new project")
     prepare.add_argument("--folder", type=Path, required=True, help="the private folder that will be uploaded")
+    prepare.add_argument("--pc-path", help="the synced project folder on the person's PC, as the person sees it there")
+    prepare.add_argument("--user", default="", help="the person who finishes the save on the PC")
     check = actions.add_parser("check", help="compare an uploaded new project with its list; it only reads")
     check.add_argument("--folder", type=Path, required=True)
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
