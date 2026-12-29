@@ -293,10 +293,12 @@ NOT_A_DECIDER = re.compile(r"^((?:the )?workbench|ai|agent|copilot|cowork|assist
 
 # The candidates of technology-decisions.md with their short names, and questions about whether to use AI.
 TECHNOLOGY_RE = re.compile(
-    r"\b(?:(?:Microsoft 365|M365) Copilot|declarative agents?|Copilot Studio|(?-i:Foundry)|(?:Microsoft|AI) Foundry|"
-    r"Power Automate|Logic Apps?|Azure Functions?|Function Apps?|Container Apps?|SharePoint lists?|Microsoft Lists|"
-    r"Dataverse|Azure SQL|SQL Database|Service Bus|Event Grid|API Management|APIM|model hosting on Azure|"
-    r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
+    r"\b(?:(?P<m365>(?:Microsoft 365|M365) Copilot|declarative agents?)|(?P<studio>Copilot Studio)|"
+    r"(?P<foundry>(?-i:Foundry)|(?:Microsoft|AI) Foundry)|(?P<automate>Power Automate)|(?P<logic>Logic Apps?)|"
+    r"(?P<functions>Azure Functions?|Function Apps?)|(?P<containers>Container Apps?)|"
+    r"(?P<lists>SharePoint lists?|Microsoft Lists)|(?P<dataverse>Dataverse)|(?P<sql>Azure SQL|SQL Database)|"
+    r"(?P<events>Service Bus|Event Grid)|(?P<apim>API Management|APIM)|(?P<hosting>model hosting on Azure)|"
+    r"(?P<ai>(?:use|uses|using|no|without)\s+(?:generative\s+)?AI))\b", re.IGNORECASE)
 
 # The fixed parts of the decision block in technology-decisions.md. Their content is for people to judge.
 DECISION_PARTS = {"`Deciding facts`": r"\bdeciding facts?:", "`This would change it`": r"\bwould change it\b"}
@@ -1054,6 +1056,29 @@ def _eligible(project: Project, dp: dict, totals: dict[str, int]) -> dict[str, i
     return {ref: score for ref, score in totals.items() if not (project.item(ref) or {}).get("ruledOutBy")}
 
 
+def _technology_tie_winner(project: Project, leaders: list[str]) -> str:
+    root = Path(__file__).resolve().parent.parent
+    paths = (root / "skills/_shared/technology-decisions.md", root / "technology-decisions.md",
+             root / "references/arch-clarify-question-bank.md")
+    source = next((path for path in paths if path.is_file()), None)
+    if source is None:
+        raise WorkbenchError("technology decision tables are missing; restore the complete Workbench package")
+
+    def key(name: str) -> str:
+        # Match product aliases, retaining the literal name for generic candidates.
+        match = TECHNOLOGY_RE.search(name)
+        return match.lastgroup if match and match.lastgroup else name.strip().casefold()
+
+    names = {ref: key(project.item(ref)["name"]) for ref in leaders}
+    for section in re.split(r"(?m)^## ", source.read_text(encoding="utf-8")):
+        rows = re.findall(r"(?m)^\| (\d+) \| ([^|]+) \|", section)
+        order = {key(name): int(rank) for rank, name in rows}
+        if set(names.values()) <= order.keys():
+            return min(leaders, key=lambda ref: order[names[ref]])
+    # Other decisions supply their own simple-to-complex candidate list.
+    return leaders[0]
+
+
 def recommendation_text(project: Project, dp: dict) -> str:
     rec = dp.get("recommendation") or {}
     _, totals = _weighted_scores(project, dp)
@@ -1063,16 +1088,13 @@ def recommendation_text(project: Project, dp: dict) -> str:
     if totals and rec.get("option") and not rec.get("conditional"):
         totals = _eligible(project, dp, totals) if open_choice else totals
         leaders = [ref for ref, score in totals.items() if score == max(totals.values())]
-        # Between equal technologies the simpler one wins; its reason says so.
-        if len(leaders) > 1 and not (rec["option"] in leaders and is_technology_decision(project, dp)):
-            raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
+        if len(leaders) > 1:
+            if rec["option"] not in leaders or not is_technology_decision(project, dp):
+                raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
+            if open_choice and rec["option"] != (winner := _technology_tie_winner(project, leaders)):
+                raise WorkbenchError(f"{dp['id']}: score tie; candidate order favors {winner}")
         if rec["option"] not in leaders and open_choice:
             raise WorkbenchError(f"{dp['id']}: recommendation contradicts the weighted leader {leaders[0]}")
-        simple = next((c["name"] for c in dp["criteria"] if c["name"].casefold() == "simple to run"), None)
-        if open_choice and simple:
-            simplest = max(leaders, key=lambda ref: project.item(ref)["scores"][simple])
-            if project.item(rec["option"])["scores"][simple] < project.item(simplest)["scores"][simple]:
-                raise WorkbenchError(f"{dp['id']}: score tie; the simpler one wins: {simplest}")
     if not rec.get("conditional"):
         if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
                 or rec.get("routes") or rec.get("otherwise")):

@@ -115,8 +115,11 @@ traceability links (`DRV → DP` as `depends-on`).
 5. **Conditional recommendation.** The option the weighted criteria favor,
    the open questions it depends on as conditions, and the option that
    applies otherwise. For a technology the highest total among the options
-   that aren't ruled out wins; on a tie, the simpler one. For a rule or a risk,
-   if the criteria don't separate the options, say so and recommend none.
+   that aren't ruled out wins; on a tie, the earlier candidate in the shared
+   table wins, regardless of its individual scores. For a technology decision
+   not covered by the tables, list its options from simplest to most complex
+   in the decision point's `options` and use that order to break ties. For a
+   rule or a risk, if the criteria don't separate the options, recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
    After steps 7 and 8, run `render handoff --root <work>` to recompute totals and

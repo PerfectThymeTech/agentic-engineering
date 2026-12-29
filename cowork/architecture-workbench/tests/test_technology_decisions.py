@@ -814,12 +814,15 @@ class PullRequestFindings(DecisionCase):
 
     def test_on_a_tie_the_simpler_technology_wins(self):
         criteria = [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 3}]
-        scores = ((3, 1), (2, 2), (1, 2))
-        later = self.point(scores=scores, rec=1, criteria=criteria)
-        code, result = self.decide(later, 1)
-        self.assertNotEqual(code, 0)
-        self.assertIn("simpler", str(result))
-        self.assertEqual(self.decide(self.point(scores=scores, criteria=criteria))[0], 0)
+        # Deliberately register Logic Apps first; only the shared table determines the winner.
+        names = ("Logic App", "Power Automate cloud flow", "Azure Functions")
+        for scores in (((2, 2), (3, 1), (1, 2)), ((2, 2), (2, 2), (1, 2)), ((3, 2), (2, 3), (1, 2))):
+            with self.subTest(scores=scores):
+                later = self.point(names, scores=scores, criteria=criteria)
+                code, result = self.decide(later)
+                self.assertNotEqual(code, 0)
+                self.assertIn("candidate order", str(result))
+                self.assertEqual(self.decide(self.point(names, scores=scores, rec=1, criteria=criteria), 1)[0], 0)
 
     def test_without_any_remaining_candidate_nothing_is_recommended(self):
         fact = self.fact("DP-001", "Which rules apply?")
