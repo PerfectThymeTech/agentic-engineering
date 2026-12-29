@@ -666,18 +666,23 @@ class ReviewFindings(DecisionCase):
         wb.select_option(self.work, dp, self.work.item(dp)["options"][0], PERSON)
         return gate
 
-    def test_a_person_s_earlier_choice_can_be_replaced_and_saved(self):
+    def test_a_person_s_unaccepted_choice_stays_valid_in_a_later_cycle(self):
         dp = self.point()
         gate = self.earlier_choice(dp)
         self.save()
         wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
-        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
+        point = dict(self.work.item(dp))
+        card = dict(self.work.item(gate))
+        approvals = wb.approvals_for(self.work, "CP3", dp)
+        code, result = self.decide(dp)
+        self.assertNotEqual(code, 0)
+        self.assertIn("existing CP3 selection", str(result))
+        self.assertEqual(self.work.item(dp), point)
+        self.assertEqual(self.work.item(gate), card)
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), approvals)
         self.assertEqual(self.problems(dp, gate), [])
-        self.save()
-        self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
-        self.assertEqual(self.project.item(dp)["selectionHistory"][0]["by"], PERSON)
+        self.assertTrue(wb._bound_selection(self.work, self.work.item(dp)))
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
 
     def test_a_person_s_accepted_choice_can_get_a_successor(self):
         dp = self.point()

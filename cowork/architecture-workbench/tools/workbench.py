@@ -3031,6 +3031,8 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         raise WorkbenchError(f"{option_id} isn't one of {dp_id}'s options")
     if not is_technology_decision(project, dp):
         raise WorkbenchError(f"{dp_id} isn't a technology decision; a named person selects it (CP3)")
+    if dp["status"] != "decided" and is_named_person((dp.get("selection") or {}).get("by")):
+        raise WorkbenchError(f"{dp_id}: preserve the existing CP3 selection; use it for CP5 before proposing a successor")
     if not reason.strip():
         raise WorkbenchError("a decision needs its reason: why, the deciding facts and what would change it")
     objected = objection is not None or objection_by is not None

@@ -91,7 +91,9 @@ traceability links (`DRV → DP` as `depends-on`).
    drivers it serves and the questions that block it. Skip decisions that
    are already fixed by a constraint: record the constraint instead. A
    prescribed technology still gets its decision, so that people see what
-   follows from it.
+   follows from it. Preserve an existing person's CP3 selection and card.
+   If its ADR isn't accepted yet, use that selection for CP5; don't rerun the
+   comparison or record the choice as the Workbench's own.
 2. **Criteria first.** From the drivers and quality scenarios, write 3–6
    weighted criteria (weight 1–3), each with its source
    (`evaluation-criteria.md`).
