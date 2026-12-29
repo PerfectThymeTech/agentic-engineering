@@ -17,7 +17,7 @@ are (design §18.5).
   a decision review; an agent takes consequential actions with no human
   approval described; a decision depends on product behavior nobody
   verified.
-- **Major** examples: a must-driver with no architectural response; an
+- **Major** examples: a mandatory requirement without a part of the solution; an
   accepted ADR missing from every diagram; an open question with no
   stakeholder; an open conflict missing from the meeting pack.
 - **Minor** examples: a component without recorded rationale; a missing

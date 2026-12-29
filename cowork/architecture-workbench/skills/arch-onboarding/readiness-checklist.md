@@ -23,7 +23,7 @@ Never bootstrap a shortcut by attesting through the shortcut itself.
 | R5 | Group-owned SharePoint location | Yes | Named pass for this library and record. `OneDrive - <org>` can contain a verified group shortcut; the path alone proves nothing | Block personal (`-my`, `/personal/`, consumer OneDrive), linked or ambiguous folders. A local or personal **test record** has a banner and is never a system of record |
 | R6 | Write permission for the person | Yes | Attested `pass`, or a writable folder for a local backend or a test record | Block |
 | R7 | Collaborators have access | Should | Attested `pass` | Exception listing who is missing |
-| R8 | Workspace and project verified | Should | Named attestation with evidence for this Workspace and record ID, not just a label | Exception: START-HERE.md is the entry point |
+| R8 | Workspace and project verified | Should | Named attestation with evidence for this Workspace and record ID, not just a label | Without a name nothing to check: START-HERE.md is the entry point. With a name, an exception until it's verified |
 | R9 | At least one source, or explicit "no material yet" | Yes | A registered source, or `onboarding.noMaterialYet` | Block; with "no material yet" the first cycle runs discovery with empty evidence |
 | R10 | Governance rules recorded | Yes | Customer data in spikes and demos recorded (default `false`) | Block |
 | R11 | Optional capabilities assessed | Should | `capabilities.spike` and `capabilities.demo` recorded (default disabled) | Exception |

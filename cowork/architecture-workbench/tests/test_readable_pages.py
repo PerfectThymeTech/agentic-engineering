@@ -718,5 +718,36 @@ class SourceLocation(unittest.TestCase):
                 self.assertEqual(wb.is_project_path(text), expected)
 
 
+class SkillTexts(unittest.TestCase):
+    ROOT = golden.WORKBENCH_ROOT / "skills"
+
+    def words(self, name):
+        return " ".join((self.ROOT / name).read_text("utf-8").split())
+
+    def test_no_text_asks_to_write_a_generated_page(self):
+        self.assertEqual([p.name for p in self.ROOT.rglob("*.template.md") if p.name.startswith(
+            ("cycle-summary", "question-sheet", "context-summary"))], [])
+        every = {p.relative_to(self.ROOT).as_posix(): " ".join(p.read_text("utf-8").split()) for p in self.ROOT.rglob("*.md")}
+        for pattern in (r"(?i)cycle summary draft", r"(?i)complete it with the review outcome", r"(?i)repeat its status",
+                        r"Checkpoints waiting", r"At the end, Cowork uploads", r"(?i)must-driver"):
+            self.assertEqual([name for name, text in every.items() if re.search(pattern, text)], [], pattern)
+        marks = [name for name, text in every.items() if wb.HANDOFF_START in text and wb.HANDOFF_END in text]
+        self.assertEqual(marks, ["arch-orchestrator/commit-modes.md"])
+
+    def test_the_step_before_the_upload_shows_the_returned_card(self):
+        step = self.words("arch-orchestrator/commit-modes.md").split("3. **Ask on a card.**")[1].split("4. **Upload.**")[0]
+        self.assertRegex(step, r'Directly before each upload of a cycle, show the card from `question summary --root <work> '
+                               r'--upload-to "<full target folder>"` unchanged')
+
+    def test_the_reviewer_compares_cited_statements(self):
+        self.assertIn("| EV-07 |", self.words("arch-review/review-checklist.md"))
+        self.assertIn("EV-07", self.words("arch-review/SKILL.md"))
+
+    def test_the_lists_are_nested(self):
+        clarify = (self.ROOT / "arch-clarify/SKILL.md").read_text("utf-8")
+        self.assertIn("\n   - **Who answered:**", clarify)
+        self.assertIn("\n   Add items with `workbench.py add", (self.ROOT / "arch-context/SKILL.md").read_text("utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ Checkpoint questions (CP1, CP6, and the demo question) use the reserved topic
 `TOP-process`. They're for the project owner, always L0, never on the
 customer question sheet or in the verification backlog, and they never count
 toward the mode, maturity, or the sparse-mode question cap. One answered
-"I don't know yet" stays under "Checkpoints waiting for a decision" in
+"I don't know yet" stays under "What is open" in
 `current-status.md` until someone decides.
 
 ## Gates and questions are different (design v3.1)
