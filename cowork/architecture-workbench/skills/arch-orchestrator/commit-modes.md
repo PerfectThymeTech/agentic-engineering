@@ -142,6 +142,42 @@ Uploading files is never a save, even when each one matches and the manifest
 went last. It isn't an atomic replacement, an exclusive lock or one save of
 several files, and a single refused stale update doesn't make it one.
 
+### Save with one zip
+
+When more than one file has to leave Cowork, send **one zip**. This applies to
+a new project, a draft and a finished cycle. Never upload or create the files
+one by one: each one needs its own confirmation. If the helper can write the
+verified folder directly, no upload is needed and this section doesn't apply.
+
+1. Zip the content of the folder, including empty folders. Name the zip after
+   the project, the cycle and the time, so that it never meets an earlier one.
+2. Before the upload, post this message with the real file name and full path:
+
+   ```text
+   Save as one zip
+
+   1. Here: Cowork asks for one confirmation, to upload contoso-pilot-C001-20261229-0510.zip
+      to <full path of the project folder>.
+   2. On your PC: unpack it and run the commands that I give you. There you give the final confirmation.
+
+   Until step 2 is done, this is only a transfer. Nothing is saved in the project record yet.
+   ```
+
+3. Upload the zip once, into the project folder next to `Architecture`, never
+   into it. Don't create a folder for it: that needs another confirmation. If
+   the upload isn't possible, offer the same zip as a download.
+4. Then give the commands for the PC. Start with the full path of the folder to
+   unpack in: a new project in the project folder; a draft or a cycle in
+   a private folder outside OneDrive and outside the record. If you don't know
+   that path, ask for it and don't guess.
+5. After the final confirmation on the PC, name the zip and say that the person
+   can delete it. It holds a private copy of the design, and Cowork can't
+   delete it.
+
+An uploaded zip is a **transfer**, never a save. The work is saved only later:
+a new project after the named person's readiness step on the PC, a cycle after
+`cycle commit`. For a new project follow `arch-onboarding`, steps 4 to 9.
+
 ### Choose a mode
 
 Prefer a confirmed local commit on a verified synced library over per-file
@@ -152,6 +188,9 @@ All**, the person may use it only after checking that every pending action
 belongs to this intended operation and is safe to run independently.
 Do not queue unrelated actions, dependent writes or the manifest together.
 Never suppress prompts, approve for the person or count grouping as CP8.
+If Cowork shows one confirmation for several files, the same rule applies.
+Quote its exact wording in the chat, so that it can be added to
+`docs/platform-verification.md`.
 
 You, the orchestrator, decide the commit mode once per cycle, before you
 start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
@@ -197,9 +236,10 @@ write the record:
    guess these values: announce an unverified manual draft instead.
 2. The next cycle is the highest `11-Cycle-History/C###` folder in the record
    plus one. Write the draft to `{project}/Architecture-drafts/<cycle>/` next
-   to the record if you can create files there. Otherwise write it to your
-   task's output folder as `<project-slug>/Architecture-drafts/<cycle>/`. In
-   a Cowork task that synced folder is
+   to the record only if the helper can write that folder directly. Otherwise
+   write it to your task's output folder as
+   `<project-slug>/Architecture-drafts/<cycle>/` and send it as one zip
+   (*Save with one zip*). In a Cowork task that synced folder is
    `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`
    (the C001 test run's layout). Before the first file, post the full target
    path and the file names: Cowork's own prompt shows neither. The draft
@@ -266,11 +306,10 @@ write the record:
    same operator and paths rechecks the base before acquiring the lock.
    Only then show `cycle summary`. Never reuse a manual outcome for CP8.
 
-   **One reviewed handoff.** When the helper can read an idle base and a
-   complete reviewed private working copy, prepare one folder instead of
-   requesting uploads for each file. Start and review on a separate private
-   mirror, never lock the shared record just to export. Use a fresh output
-   outside the input trees and sync:
+   **One reviewed handoff.** This is the standard when the helper can read an
+   idle base and a complete reviewed private working copy. Start and review
+   on a separate private mirror, never lock the shared record just to export.
+   Use a fresh output outside the input trees and sync:
 
    ```text
    python workbench.py cycle handoff --record "<idle base>" --work "<reviewed private work>" --draft "<new folder>" --user "<operator>"
@@ -278,12 +317,14 @@ write the record:
 
    In Cowork, use a new folder under `/tmp` for `--draft`. Then zip it and
    copy the zip into the workspace right away: uploads read only the
-   workspace, and `/tmp` may not outlast the session.
+   workspace, and `/tmp` may not outlast the session. Continue with *Save with
+   one zip*. On the PC, the import reads the unpacked files:
+   `--draft "<folder where the zip was unpacked>"`.
 
    This checks the exact changed files with a temporary import. It excludes
    the private marker, locks and generated record pages. It transfers no CP8
    and does not release an existing lock. Review the inventory and transfer
-   that folder once via an authorized channel, not into the live record.
+   the zip once, not into the live record.
    A checksum is not proof of origin: compare `draftDigest`, `baseDigest`,
    cycle and build with the sender's result on the receiving PC. If these
    differ, stop. No helper or missing receipt: use the unverified path above.
