@@ -54,3 +54,4 @@ as a person's answer or approval.
 - 2026-12-29 — scope check before T001: issue, approved design and diff agree; no code changed yet
 - 2026-12-29 — scope recheck: base b89efe86 taken in without conflicts; the generated pages and stored readiness it adds change no requirement here; issue, approved design and task list unchanged
 - 2026-12-29 — T001: 10 new cases for AC-001, AC-002, AC-003 and AC-009 on the unchanged code: 8 fail for their own reasons (real name kept, name in examples, missing test note); the real project and the page without a missing note pass.
+- 2026-12-29 — T002: cases for AC-005 to AC-008 on the unchanged code: 4 of 5 review cases stop at the fixed limit or lack the text, 4 discard cases and the unchanged older copy fail; no new source, a changed copy and an interrupted write pass.

@@ -201,10 +201,22 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertFalse(self.work.exists())
         self.assertEqual(self.state()["lock"]["heldBy"], None)
 
-    def test_a_working_copy_of_another_upload_stops_with_the_command_that_removes_it(self):
+    def test_an_unchanged_copy_of_an_older_upload_is_replaced(self):
         draft = self.manual_draft()
         self.prepared(draft)
         self.run_save()
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
+        expected = self.prepared(draft)
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertEqual((self.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
+        self.assertNotIn("Nothing was saved", text)
+
+    def test_a_changed_copy_of_an_older_upload_stops_with_the_command_that_removes_it(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.run_save()
+        (self.work / REMARKS).write_text("Written on this computer\n", encoding="utf-8")
         (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
         expected = self.prepared(draft)
         code, text = self.run_save("yes")
@@ -422,6 +434,60 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.assertNotEqual(code, wb.EXIT_OK, text)
                 self.assertTrue(self.work.is_dir(), text)
                 self.assertEqual(self.state()["lock"], lock)
+
+    def discard(self, by=PERSON):
+        code, result = self.single("cycle", "discard", "--record", str(self.project.root), "--work", str(self.work),
+                                   "--user", by)
+        self.assertEqual(code, 0, result)
+        return result
+
+    def test_discard_says_what_it_removed_and_released(self):
+        self.uploaded()
+        self.run_save()
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), ("C001", True))
+        self.assertIn("working copy was removed", result["note"])
+        self.assertIn("lock was released", result["note"])
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), (None, False))
+        self.assertIn("no working copy", result["note"])
+        self.assertIn("nobody holds the lock", result["note"])
+
+    def test_discard_releases_the_own_lock_without_a_copy(self):
+        self.stopped()
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), (None, True))
+        self.assertIsNone(self.state()["lock"]["heldBy"])
+        for part in ("no working copy", "lock was released", "another folder"):
+            self.assertIn(part, result["note"])
+
+    def test_discard_leaves_the_lock_of_another_person(self):
+        self.uploaded()
+        self.run_save()
+        project = self.reload()
+        manifest = project.require_manifest()
+        lock = manifest["state"]["lock"]
+        lock.update(heldBy="Ann Example", workId="b" * 32)
+        project.save_manifest(manifest)
+        for discarded, words in (("C001", "working copy was removed"), (None, "no working copy")):
+            with self.subTest(discarded=discarded):
+                result = self.discard()
+                self.assertEqual((result["discarded"], result["lockReleased"]), (discarded, False))
+                self.assertIn(words, result["note"])
+                self.assertIn("Ann Example", result["note"])
+                self.assertEqual(self.state()["lock"], lock)
+
+    def test_discard_leaves_the_lock_of_an_interrupted_write(self):
+        self.stopped()
+        project = self.reload()
+        manifest = project.require_manifest()
+        manifest["state"]["lock"]["flag"] = "partial-commit"
+        project.save_manifest(manifest)
+        before = tree(self.root)
+        code, result = self.single("cycle", "discard", "--record", str(self.root), "--work", str(self.work),
+                                   "--user", PERSON)
+        self.assertEqual(code, wb.EXIT_LOCKED, result)
+        self.assertEqual(tree(self.root), before)
 
     def failing_write(self, arrives=True):
         """The first file is written, but the run fails before it notes that. Or the write itself fails."""
