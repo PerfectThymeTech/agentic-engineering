@@ -39,20 +39,23 @@ new check that can block a commit after the last review
 1. **Set the meeting (`tools/workbench.py`, `meeting`).** New optional
    arguments `--date yyyy-mm-dd|TBD` and `--title TEXT`. The command first
    checks the open cycle and both values, puts the title on one line and saves
-   them in `state.nextMeeting`. Without a pack, it creates one with the new
-   values, as today. If the cycle already has a pack, only date and title in
-   its `meeting.json` change. The folder keeps its name and identity, so
+   them in `state.nextMeeting`. It creates no pack, so a date set early doesn't
+   change the next step that `cycle start --resume` names. If the cycle already
+   has a pack, only date and title in its `meeting.json` change. The folder keeps its name and identity, so
    findings, reviews and links that refer to it stay valid, also after the last
    review. A stale summary or generated block is already refused later, so the
    next steps are the normal ones, `render handoff` and `cycle summary`. The
    skill says to set a date as soon as somebody names it, before the pack is
    reserved. The old rule "rescheduling requires a fresh instance" goes away
-   for the open cycle; a new cycle still gets its own pack. If pages are already
-   written, their heading gets the new date, too.
+   for the open cycle; a new cycle still gets its own pack. The page templates
+   name date and title only in the generated part, so a page that is already
+   written and reviewed stays as it is. A title that the record already has is
+   kept unchanged if only the date is given. Once a save has begun, the command
+   refuses, because the retry needs the working copy as it was confirmed.
 2. **Import (`_overlay`).** The manifest never leaves Cowork, but `meeting.json`
    does. If the imported cycle has a pack, its date and title go into the
    manifest of the new working copy when they differ from it. The existing
-   check of cycle and instance follows. A wrong date or a title with line
+   check of cycle and instance follows. A wrong date or a new title with line
    breaks is refused. The digests come from the transferred files and stay the
    same. Import, stage and preflight share this code.
 3. **Agenda (`arch-meeting`).** The generated part of the agenda already lists
@@ -70,9 +73,10 @@ new check that can block a commit after the last review
 5. **Risks in the brief (`arch-discovery`, step 7).** It fills section 11, too:
    every open `RSK-###` from `risks.json`, and "Not yet known" only without
    one.
-6. **Stop or Continue (`round_summary`).** Both lists are sorted once: first
-   questions without any answer, then those that somebody couldn't answer,
-   deferred or only proposed an answer to. Within each part the order stays.
+6. **Stop or Continue (`round_summary`).** A list with more questions than the
+   card names (five) is sorted once: first questions without any answer, then
+   those that somebody couldn't answer, deferred or only proposed an answer to.
+   Within each part the order stays. A shorter list keeps its order.
 7. **Skip.** One rule in `interaction-standard.md`: a card that comes back from
    the person without a choice is Skip. An error, a reported cancellation, an
    interruption or a card that is still open is no answer. The recovery rule
@@ -88,7 +92,7 @@ Flow: The person names a date, Cowork sets it before it writes the pack, and the
 
 Layout: Unchanged; the Stop or Continue card keeps its parts "Open for you", "Open for others" and "Saved".
 
-Reading order: Questions without any answer first, then the others in their order today.
+Reading order: As today. In a list that the card cuts, questions without any answer come first, then the others in their order today.
 
 Accessible use: Plain text as today; no meaning depends on color or an icon.
 
@@ -116,6 +120,8 @@ cowork/architecture-workbench/
   skills/arch-discovery/SKILL.md
   skills/arch-meeting/SKILL.md
   skills/arch-meeting/templates/agenda.template.md
+  skills/arch-meeting/templates/question-sheet.template.md
+  skills/arch-meeting/templates/slide-outline.template.md
   skills/arch-orchestrator/SKILL.md
   skills/arch-orchestrator/commit-modes.md
   docs/implementation-design.md
@@ -123,6 +129,7 @@ cowork/architecture-workbench/
   docs/platform-verification.md
   tests/contract-tests/default-unknown.test.md
   tests/test_live_run_findings.py
+  tests/test_review_fixes.py
   CHANGELOG.md
 ```
 

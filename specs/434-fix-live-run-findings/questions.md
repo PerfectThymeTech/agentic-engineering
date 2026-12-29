@@ -1,8 +1,8 @@
 ---
 feature: 434-fix-live-run-findings
 gate: analyze
-round: 1
-status: answered
+round: 2
+status: open
 ---
 
 # Questions: approval
@@ -33,3 +33,32 @@ Why it matters: implementation starts automatically once you approve.
 | --- | --- |
 | A | Approve: start implementation |
 | B | Request changes (describe them) |
+
+**Answer:** A
+
+## Q2: Approval of the corrected plan
+
+The first review round found seven points, all valid. Two of them contradict
+sentences in the approved plan, so the plan changes and needs a new approval.
+The spec and the tasks stay as they are.
+
+- **Meeting date (item 1):** the approved plan corrected the date in the
+  heading of pages that are already written. After the last review, this makes
+  the review stale and blocks the commit (against AC-001). Now the templates
+  name date and title only in the generated part, and reviewed pages stay as
+  they are. Setting a date also creates no pack, keeps an existing title
+  unchanged and is refused once a save has begun.
+- **Stop or Continue (item 6):** the approved plan always sorted both lists.
+  AC-006 wants the new order only for a list that the card cuts. A list that is
+  shown in full now keeps its order.
+
+**Question:** Do you approve the corrected plan for implementation?
+
+| Option | Description |
+| --- | --- |
+| A | Approve: finish the implementation |
+| B | Request changes (describe them) |
+
+**Recommended:** Option A. Both corrections follow the approved spec.
+
+**Answer:** _pending_
