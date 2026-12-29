@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Tests
 
-- [ ] T001 Add `tests/test_save_block.py` with the cases for AC-002 to AC-010 as described under *Checks* in the plan. Verify: every case for changed behavior fails on the unchanged code for its own reason.
+- [X] T001 Add `tests/test_save_block.py` with the cases for AC-002 to AC-010 as described under *Checks* in the plan. Verify: every case for changed behavior fails on the unchanged code for its own reason.
 - [ ] T002 Change the cases for the printed blocks in `tests/test_direct_upload.py` to one block, and add the text cases for AC-001 and AC-011 there. Verify: they fail on the unchanged code, and the cases for the list, the paths and the names stay.
 
 ## Phase 2: Helper
