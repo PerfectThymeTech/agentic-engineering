@@ -25,6 +25,10 @@ NOTES = "01-Evidence/sources/notes.md"
 UPLOAD = ("Call the OneDrive upload tool directly, once per file, with all N calls in parallel in one single step. "
           "Don't call it from a script, and don't create folders first: the upload creates them.")
 
+RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
+        "Don't call it from a script: a script needs one prompt per file. "
+        "Don't create folders first: the upload creates them.")
+
 
 def files_of(folder):
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file())
@@ -103,6 +107,19 @@ class ListOfFiles(UploadCase):
         second = self.command("upload", "prepare", "--folder", str(draft))
         self.assertEqual(second["fileCount"], first["fileCount"] + 1)
         self.assertEqual(set(wb.read_json(draft / LIST)["files"]), set(files_of(draft)) - {LIST})
+
+    # AC-004 of #472
+    def test_the_result_before_an_upload_says_how_to_upload_with_one_prompt(self):
+        _, handoff = self.handoff()
+        self.tmp = self.tmp / "second"
+        prepare = ("upload", "prepare", "--folder", str(self.manual_draft()))
+        with_path = ("--pc-path", "D:\\Work\\Example", "--user", PERSON)
+        for result in (handoff, self.command(*prepare), self.command(*prepare, *with_path)):
+            with self.subTest(commands=bool(result["pcCommands"])):
+                rule, _, rest = result["next"].partition(" Then ")
+                self.assertEqual(rule, RULE.format(result["fileCount"]))
+                self.assertIn("compare the names", rest)
+                self.assertIn("give pcCommands unchanged" if result["pcCommands"] else "--pc-path", rest)
 
     def test_another_folder_is_refused_and_stays_unchanged(self):
         other = self.tmp / "other"
@@ -375,6 +392,7 @@ class ProjectUpload(NewProjectCase):
         result = self.command("upload", "prepare", "--folder", str(folder))
         self.assertEqual(result["pcCommands"], {})
         self.assertIn("--pc-path", result["next"])
+        self.assertIn(RULE.format(result["fileCount"]), result["next"])
 
 
 @unittest.skipUnless(os.name == "nt", "a PC path is stored only on Windows")
