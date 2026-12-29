@@ -1055,6 +1055,15 @@ def _pending_gates(project: Project) -> list[dict]:
             and q["status"] in ("open", "asked", "explained", "unknown-verify", "deferred")]
 
 
+def _checkpoint_name(question: dict) -> str:
+    variant = question.get("variant")
+    if variant == "source-inclusion":
+        return "CP1"
+    if variant == "finding-disposition":
+        return f"CP6 ({question.get('ref')})"
+    return question.get("purpose") or "checkpoint"
+
+
 def _fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -5519,7 +5528,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 for f in open_findings(project, ("blocking", "major"))]
     deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} (checkpoint): {_plain(q['title'])}" for q in _pending_gates(project)]
+    decisions_due = [f"- {q['id']} ({_checkpoint_name(q)}): {_plain(q['title'])}" for q in _pending_gates(project)]
     outstanding = findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
@@ -5534,7 +5543,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         " | ".join(_local_link(summary, ref, label) for ref, label in
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
         *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
-    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
+    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status,
+                             *outstanding, *decisions_due, *decisions(agenda)])
     rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
@@ -6551,8 +6561,9 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     lines += ["", "## Checkpoints waiting for a decision", ""]
     waiting = []
     for q in pending:
-        named = {"finding-disposition": f"CP6 ({q.get('ref')}): ", "source-inclusion": "CP1: "}.get(q.get("variant"), "")
-        waiting.append(f"| {q['id']} | {named}{_cell(q.get('title'))} | {q.get('status')} |")
+        name = _checkpoint_name(q)
+        label = f"{name}: " if name != "checkpoint" else ""
+        waiting.append(f"| {q['id']} | {label}{_cell(q.get('title'))} | {q.get('status')} |")
     waiting += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in blocking if f["id"] not in listed]
     if not any(q.get("variant") == "source-inclusion" for q in pending):
         waiting += [f"| {source['id']} | CP1: {_cell(source['title'])} | {source['status']} |"

@@ -1052,6 +1052,20 @@ class SameTextEverywhere(TextCase):
         rows = self.waiting_rows()[0]
         self.assertRegex(rows, rf"{source} \| CP1: Notes")
         self.assertNotIn(major, rows)
+        question = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include Notes?",
+                                                           "whyItMatters": "Review the source.", "ref": source})["id"]
+        pack = wb.meeting_pack(self.work)
+        wb.render_handoff(self.work)
+        pages = [pack / "agenda.md", self.work.path("11-Cycle-History/C001/cycle-summary.md")]
+        title = self.work.item(question)["title"]
+        self.assertIn(f"{question} | CP1: {title}", self.waiting_rows()[0])
+        for page in pages:
+            self.assertIn(f"{question} (CP1): {title}", page.read_text("utf-8"))
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 4, None, PERSON)
+        wb.render_handoff(self.work)
+        for page in pages:
+            self.assertNotIn(question, page.read_text("utf-8"))
 
 
 class OfficialDocumentation(EarlyCase):
