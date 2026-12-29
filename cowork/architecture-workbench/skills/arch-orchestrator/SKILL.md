@@ -164,9 +164,9 @@ in every summary. Personal OneDrive is for tests only.
    and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
    record `question stop` before review. After the last answer, refresh the
    handoff per `modes.md` unless this cycle added DPs.
-   Never design a target while sparse; name a provisional direction as text. In discovery, draw
-   only supported provisional context, use `cycle provisional` for a sparse
-   brief (`modes.md`), then go to step 7.
+   Never design a target while sparse; name a provisional direction as text.
+   In discovery, draw only supported provisional context, use `cycle
+   provisional` for a sparse brief (`modes.md`), then go to step 7.
    For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
    Otherwise update the backlog and do step 5 for undecided technologies or any
    explicit objection, even to an accepted decision. Do step 6 only if the
