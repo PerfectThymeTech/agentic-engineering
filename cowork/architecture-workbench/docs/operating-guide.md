@@ -260,9 +260,13 @@ the full path of the folder to unpack in:
   stop if it fails. The project is saved only after these checks and final
   readiness succeed.
 - **Draft or finished cycle:** unpack in a private folder outside OneDrive and
-  outside the record, then import it from there
-  ([One reviewed transfer](#one-reviewed-transfer-one-local-commit)). A finished
-  cycle is saved when `cycle commit` succeeds after your named confirmation.
+  outside the record. Use the unpacked files from that folder for either route.
+  For a verified handoff, use `cycle import` as described in
+  [One reviewed transfer](#one-reviewed-transfer-one-local-commit). For an
+  unverified draft without a helper receipt, use `cycle stage` and get a fresh
+  independent review as described under
+  [Normal manual fallback](#preparing-the-reviewed-work). A finished cycle is
+  saved when `cycle commit` succeeds after your named confirmation.
 
 The zip holds a private copy of the design, and Cowork can't delete it. After
 the final confirmation you can delete it, together with `sources.json`.

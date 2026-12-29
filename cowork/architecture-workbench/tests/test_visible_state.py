@@ -454,6 +454,13 @@ class SaveWithOneZip(unittest.TestCase):
         for heading in ("## Start a project", "### One reviewed transfer, one local commit"):
             self.assertIn("(#save-with-one-zip)", section(self.guide, heading))
 
+    def test_the_guide_routes_drafts_by_helper_receipt(self):
+        text = plain(self.guide_section()).split("**Draft or finished cycle:**", 1)[1]
+        self.assert_in_order(text, "private folder outside OneDrive and outside the record", "from that folder",
+                             "verified handoff", "`cycle import`", "(#one-reviewed-transfer-one-local-commit)",
+                             "draft without a helper receipt", "`cycle stage`", "fresh independent review",
+                             "(#preparing-the-reviewed-work)", "`cycle commit`")
+
 
 class NewProjectAsZip(ProjectCase):
     """AC-003: a new project made in Cowork works after unpacking on the PC."""
