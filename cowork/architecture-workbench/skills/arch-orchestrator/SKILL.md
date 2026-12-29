@@ -28,9 +28,9 @@ There is no separate audit or checklist mode. Work through the cycle:
   the Workspace or project files the person attached, answered questions,
   and accepted decisions first. Never ask the person to restate something
   the record or their request already says.
-- **Ask for needs, decide technology.** Ask the person for facts, never for
-  a technology (`technology-decisions.md`). Facts that only others know go
-  to the customer sheet.
+- **Ask for needs, decide technology.** Ask the person only for facts
+  (`technology-decisions.md`). Facts that only others know go to the
+  customer sheet.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).

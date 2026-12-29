@@ -30,7 +30,7 @@ takes precedence over older text about CP3 below.
   and no card and no approval. Every other decision point needs a person at
   CP3.
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
-  total decides, on a tie the simpler one.
+  total decides, on a tie the earlier one: the list goes from simple to complex.
 - A decision is provisional while a fact or condition is open. This is computed,
   not stored. It can be saved but not accepted. A changed comparison or
   recommendation needs a new decision before acceptance.

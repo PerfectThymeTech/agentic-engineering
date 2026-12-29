@@ -101,7 +101,8 @@ traceability links (`DRV → DP` as `depends-on`).
    remain, add ruled-out ones with `ruledOutBy` (the Q-###, EVD-### or
    DRV-### that rules them out); their total doesn't count. A prescribed
    technology is one of the three, and its driver goes into `ruledOutBy` of
-   the other two, whatever their totals. For each: fits
+   the other two, whatever their totals. Keep the order of the list, from
+   simple to complex: on a tie the helper takes the earlier option. For each: fits
    when, advantages, disadvantages, risks, evidence needed, reversibility
    (easy, moderate, expensive). Add them first:
    `workbench.py next-id --root <work> OPT` and
@@ -113,7 +114,7 @@ traceability links (`DRV → DP` as `depends-on`).
 5. **Conditional recommendation.** The option the weighted criteria favor,
    the open questions it depends on as conditions, and the option that
    applies otherwise. For a technology the highest total among the options
-   that aren't ruled out wins; on a tie, the simpler one. For a rule or a risk,
+   that aren't ruled out wins; on a tie, the earlier one. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
@@ -145,7 +146,8 @@ traceability links (`DRV → DP` as `depends-on`).
    invent missing routes or approvals. Reuse the generated text everywhere.
 9. **Decide the technology.** With all facts, make the recommendation
    unconditional. With an open fact, keep it conditional; the decision is then
-   provisional. Record it and show the text:
+   provisional. A technology that a person selected in an earlier version stays
+   as their requirement; only their own objection replaces it. Record it and show the text:
    `workbench.py option select --root <work> --dp DP-### --option OPT-### --reason "<the text>"`.
    - Decide again when a fact arrives or the comparison changes (`lint` says
      so). Write the recommendation section first (step 8).

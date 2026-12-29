@@ -1063,16 +1063,13 @@ def recommendation_text(project: Project, dp: dict) -> str:
     if totals and rec.get("option") and not rec.get("conditional"):
         totals = _eligible(project, dp, totals) if open_choice else totals
         leaders = [ref for ref, score in totals.items() if score == max(totals.values())]
-        # Between equal technologies the simpler one wins; its reason says so.
+        # Options are listed from simple to complex, so between equal technologies the earlier one wins.
         if len(leaders) > 1 and not (rec["option"] in leaders and is_technology_decision(project, dp)):
             raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
         if rec["option"] not in leaders and open_choice:
             raise WorkbenchError(f"{dp['id']}: recommendation contradicts the weighted leader {leaders[0]}")
-        simple = next((c["name"] for c in dp["criteria"] if c["name"].casefold() == "simple to run"), None)
-        if open_choice and simple:
-            simplest = max(leaders, key=lambda ref: project.item(ref)["scores"][simple])
-            if project.item(rec["option"])["scores"][simple] < project.item(simplest)["scores"][simple]:
-                raise WorkbenchError(f"{dp['id']}: score tie; the simpler one wins: {simplest}")
+        if open_choice and rec["option"] != leaders[0]:
+            raise WorkbenchError(f"{dp['id']}: score tie; the earlier one wins: {leaders[0]}")
     if not rec.get("conditional"):
         if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
                 or rec.get("routes") or rec.get("otherwise")):
@@ -1159,10 +1156,11 @@ def unresolved(project: Project, subject: dict) -> list[str]:
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
-    if dp.get("status") not in ("open", "proposed") or unresolved(project, dp):
+    successor = dp.get("pendingSelection") or {}
+    if (dp.get("status") not in ("open", "proposed") and successor.get("by") != WORKBENCH) or unresolved(project, dp):
         return False
     return not any(adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-                   and adr.get("chosenOption") == (dp.get("selection") or {}).get("option")
+                   and adr.get("chosenOption") == (successor or dp.get("selection") or {}).get("option")
                    and unresolved(project, adr) for adr in project.items("ADR"))
 
 
@@ -3037,6 +3035,11 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if objected and (not (objection or "").strip() or not is_named_person(objection_by)):
         raise WorkbenchError("an objection needs the person's own words (--objection) and name (--objection-by)",
                              EXIT_USAGE)
+    earlier = (dp.get("selection") or {}).get("by")
+    if (dp["status"] != "decided" and earlier and earlier != WORKBENCH
+            and (objection_by or "").strip().casefold() != earlier.strip().casefold()):
+        raise WorkbenchError(f"{earlier} chose {dp['selection']['option']} for {dp_id}. That stays valid as their "
+                             "requirement; replace it only with their own objection (--objection, --objection-by)")
     if project.exists(WORK_MARKER):
         _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
     if not project.open_cycle() or select_mode(project)["sparse"]:
@@ -4724,12 +4727,12 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         selected += "; not accepted yet"
     lines = [f"- {label} | {selected}"]
     if own:
-        lines.append(f"  - Reason: {_plain(choice['reason'])}")
+        lines += _reason_lines(choice["reason"])
     if replacement:
         kind = "Provisional" if is_provisional(project, dp, pending=True) else "Proposed"
         lines.append(f"  - {kind} replacement: {chosen(replacement)}; not effective.")
         if replacement["by"] == WORKBENCH:
-            lines.append(f"  - Reason: {_plain(replacement['reason'])}")
+            lines += _reason_lines(replacement["reason"])
     if dp.get("objections"):
         last = dp["objections"][-1]
         lines.append(f"  - Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
@@ -4760,6 +4763,11 @@ def _plain(value: object) -> str:
                        ("://", "&#58;//"), ("@", "&#64;")):
         text = text.replace(char, code)
     return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
+
+
+def _reason_lines(reason: str) -> list[str]:
+    parts = [_plain(line) for line in reason.splitlines() if line.strip()]
+    return [f"  - Reason: {parts[0]}"] if len(parts) == 1 else ["  - Reason:", *(f"    - {part}" for part in parts)]
 
 
 def _answer_lines(project: Project) -> list[str]:

@@ -17,7 +17,8 @@ contract tests CT-01 to CT-07 check it.
 
 - Exactly **three** forward options (positions 2–4): never two, never four.
 - Options are **neutral** and describe needs or facts, never technologies
-  (`technology-decisions.md`). The recommended option may be marked
+  (`technology-decisions.md`), except when the question asks what people
+  already have or what is prescribed, such as licences. The recommended option may be marked
   "(suggested)", but it's never pre-selected.
 - A returned Skip or explicitly submitted empty selection applies **choice 1**.
   Check the picker action even if it has no value. An empty result alone

@@ -100,7 +100,9 @@
             "reason": { "description": "Why, the deciding facts and what would change the decision.", "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
-          }
+          },
+          "if": { "type": "object", "required": ["by"], "properties": { "by": { "const": "workbench" } } },
+          "then": { "required": ["reason"], "properties": { "question": { "type": "null" } } }
         },
         "objections": {
           "description": "Objections to a technology decision, each with the technology that applies afterwards and why. Append-only.",

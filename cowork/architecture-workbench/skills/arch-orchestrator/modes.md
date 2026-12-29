@@ -25,7 +25,7 @@ original for an unverified baseline review and do not claim transfer.
 | 1 | No manifest | Onboarding | `arch-onboarding` only |
 | 3 | Open blocking findings | `review` | Route the findings first (`routing-table.md`), then continue |
 | 2 | Sparse, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, provisional context or the early brief below, first-call meeting pack |
-| 4 | Decision points whose blocking questions are all answered | `decision-review` | Options, technology decisions, CP3 only for rules and risks, ADRs (CP5) |
+| 4 | Decision points whose blocking questions are all answered, also for a proposed replacement of an accepted technology | `decision-review` | Options, technology decisions, CP3 only for rules and risks, ADRs (CP5) |
 | 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
 | 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
 | 7 | Otherwise | `follow-up` | Meeting preparation and backlog. A decision point about a technology without a decision gets a provisional one that names its missing facts (`arch-options`) |

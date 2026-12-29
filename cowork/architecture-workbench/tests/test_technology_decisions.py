@@ -673,7 +673,14 @@ class ReviewFindings(DecisionCase):
         wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
         self.fact(dp)
         self.advise(dp, rec=1, conditional=True)
-        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
+        code, result = self.decide(dp, 1, SUCCESSOR_REASON)
+        self.assertNotEqual(code, 0)
+        self.assertIn(PERSON, str(result))
+        self.assertEqual(self.work.item(dp)["selection"]["by"], PERSON)
+        self.assertNotEqual(self.work.item(gate)["status"], "obsolete")
+        words = ("--objection", "It has to scale after all.", "--objection-by")
+        self.assertNotEqual(self.decide(dp, 1, SUCCESSOR_REASON, *words, "Somebody Else")[0], 0)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, *words, PERSON)[0], 0)
         self.assertEqual(self.problems(dp, gate), [])
         self.save()
         self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
@@ -756,14 +763,15 @@ class PullRequestFindings(DecisionCase):
     def warnings(self, *parts):
         return [m for m in wb.lint_tree(self.work)["warnings"] if all(p in m for p in parts)]
 
-    def test_on_a_tie_the_simpler_technology_wins(self):
+    def test_on_a_tie_the_earlier_candidate_wins(self):
         criteria = [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 3}]
-        scores = ((3, 1), (2, 2), (1, 2))
-        later = self.point(scores=scores, rec=1, criteria=criteria)
-        code, result = self.decide(later, 1)
-        self.assertNotEqual(code, 0)
-        self.assertIn("simpler", str(result))
-        self.assertEqual(self.decide(self.point(scores=scores, criteria=criteria))[0], 0)
+        for scores in (((3, 1), (2, 2), (1, 2)), ((2, 2), (2, 2), (1, 2)), ((2, 3), (3, 2), (1, 2))):
+            with self.subTest(scores=scores):
+                later = self.point(scores=scores, rec=1, criteria=criteria)
+                code, result = self.decide(later, 1)
+                self.assertNotEqual(code, 0)
+                self.assertIn("earlier one wins", str(result))
+                self.assertEqual(self.decide(self.point(scores=scores, criteria=criteria))[0], 0)
 
     def test_without_any_remaining_candidate_nothing_is_recommended(self):
         fact = self.fact("DP-001", "Which rules apply?")
@@ -821,6 +829,75 @@ class PullRequestFindings(DecisionCase):
         modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
         row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
         self.assertIn("provisional", row)
+
+    def test_a_provisional_successor_is_decided_and_accepted_in_a_later_cycle(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        effective = dict(self.work.item(dp)["selection"])
+        fact = self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
+                                     PERSON)[0], 0)
+        self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
+        supply_views(self.work)
+        for view in self.work.items("DIA"):
+            if view["type"] == "c4-container":
+                view["adrs"] = [self.work.item(dp)["adr"]]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        mode = wb.select_mode(self.work)
+        self.assertEqual(mode["mode"], "decision-review", mode)
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        self.assertEqual(wb.select_mode(self.work)["mode"], "decision-review")
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
+
+    def test_the_schema_knows_the_form_of_a_workbench_decision(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertTrue(wb.validate_tree(self.work)["ok"])
+        for change in ({"reason": None}, {"question": "Q-001"}):
+            with self.subTest(change=change):
+                point = self.fresh().item(dp)
+                kept = dict(point["selection"])
+                point["selection"] = {k: v for k, v in (kept | change).items() if v is not None}
+                self.work.save_register(wb.PREFIX_REGISTER["DP"])
+                self.assertFalse(wb.validate_tree(self.fresh())["ok"])
+                self.work.item(dp)["selection"] = kept
+                self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+    def test_the_page_keeps_the_parts_of_the_decision_text(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp, 0, "Decision: Power Automate\n\nWhy: few steps\n\nDeciding facts: *steps*\n\n"
+                                            "This would change it: own calculations")[0], 0)
+        page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
+        for line in ("Decision: Power Automate", "Why: few steps", "Deciding facts: &#42;steps&#42;",
+                     "This would change it: own calculations"):
+            self.assertIn(f"\n    - {line}", page)
+
+    def test_a_shown_technology_question_counts_also_after_its_replacement(self):
+        def question(title, *labels):
+            return wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+                "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+                "forward": [{"label": x} for x in labels]})["id"]
+
+        check, fact = {"check": "no-technology-question"}, question("How much happens?", "Little", "Some", "Much")
+        never = question("How should it run?", "Power Automate", "Azure Functions", "By hand")
+        wb.link_follow_up(self.work, never, fact)
+        self.assertTrue(golden._check(check, self.work, "C001")[0])
+        shown = question("What should run it?", "Power Automate", "Azure Functions", "By hand")
+        wb.mark_asked(self.work, shown, person_requested=True)
+        wb.apply_answer(self.work, shown, None, None, PERSON)
+        wb.link_follow_up(self.work, shown, fact)
+        ok, detail = golden._check(check, self.work, "C001")
+        self.assertFalse(ok)
+        self.assertIn(shown, detail)
 
     def test_an_old_technology_question_is_replaced_before_the_next_card(self):
         clarify = " ".join((SKILLS / "arch-clarify/SKILL.md").read_text("utf-8").split())

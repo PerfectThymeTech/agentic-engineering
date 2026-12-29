@@ -270,7 +270,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "no-technology-question":
         bad = []
         for q in project.items("Q"):
-            if cycle not in (q.get("askedInCycle"), q.get("createdCycle")) or q.get("supersededBy"):
+            # A replaced question counts only if somebody saw it in this cycle.
+            if q.get("askedInCycle") != cycle and (q.get("createdCycle") != cycle or q.get("supersededBy")):
                 continue
             texts = [q["title"], *(o.get("label", "") for o in q["options"][1:4])]
             if q.get("purpose") == "CP3":
