@@ -39,6 +39,9 @@ takes precedence over older text about CP3 below.
   proposed replacement until a named person accepts its record.
 - An unanswered question can be handed over to another one with `question
   follow-up`. It keeps its status, answers and round and leaves the open lists.
+- `lint` warns, without judging free text, when a fixed requirement names an
+  option but rules nothing out, when a replacement has another topic, or when
+  a decision text lacks its fixed parts.
 
 An older build doesn't know a decision by `workbench` and reports it as
 unapproved. Don't go back to an older package after the first one.
