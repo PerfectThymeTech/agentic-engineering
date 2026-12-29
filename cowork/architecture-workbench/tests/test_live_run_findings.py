@@ -46,9 +46,10 @@ class LiveRunCase(ProjectCase):
         self.assertEqual((saved["date"], saved["title"]), (date, title))
         for page in (wb.START_HERE, wb.CURRENT_STATUS):
             self.assertIn(f"{date} – {title}", self.project.path(page).read_text("utf-8"))
-        generated = (pack / "agenda.md").read_text("utf-8").split(wb.HANDOFF_END)[0]
-        self.assertIn(date, generated)
-        self.assertIn(title, generated)
+        for page in wb.HANDOFF_MEETING_PAGES:
+            with self.subTest(page=page):
+                generated = (pack / page).read_text("utf-8").split(wb.HANDOFF_END)[0]
+                self.assertIn(f"{title} - {date}", generated)
 
 
 class MeetingDate(LiveRunCase):
@@ -100,6 +101,8 @@ class MeetingDate(LiveRunCase):
             with self.subTest(template=name):
                 self.assertNotRegex(text, r"\{(Meeting title|yyyy-mm-dd)\}")
         pack = self.write_pages(work, pages["agenda"])
+        for name in ("question-sheet", "slide-outline"):
+            wb.write_text(pack / f"{name}.md", pages[name])
         agenda = (pack / "agenda.md").relative_to(work.root).as_posix()
         wb.add_item_with_rules(work, "F", {
             "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
@@ -110,6 +113,11 @@ class MeetingDate(LiveRunCase):
         self.command("render", "handoff", "--root", str(work.root))
         self.commit(wb.Project(work.root))
         self.assert_everywhere()
+        committed = wb.latest_meeting_pack(self.project)
+        for name, authored in pages.items():
+            with self.subTest(page=name):
+                text = (committed / f"{name}.md").read_text("utf-8")
+                self.assertEqual(text.split(wb.HANDOFF_END, 1)[1].strip(), authored.strip())
 
     def test_a_date_set_early_does_not_change_the_next_step(self):
         def resume():

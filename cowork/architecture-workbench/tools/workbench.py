@@ -5057,7 +5057,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
         *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
-    rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
+    rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
@@ -5071,7 +5071,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
                      "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
     docs[sheet] = "\n".join(rows)
-    docs[slides] = "\n".join(["## Current scope", *facts, *decisions(slides), *views(slides)])
+    docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
     return docs
 
 
