@@ -1,7 +1,7 @@
 ---
 feature: 455-save-without-zip
 issue: 455
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -46,3 +46,4 @@ as a person's answer or approval.
 - 2026-12-29 — clarify round 1 answered (P455a Q1: A, Q2: A, Q3: A) in issuecomment-8185030154, with one sentence each; the coordinating agent decided under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation. Integrated: the message after the upload names the full target folder again, a hand-written evidence file still works, and without a terminal confirm-access says that a person has to run it in PowerShell
 - 2026-12-29 — fresh clarify scan: no remaining question; plan and tasks follow the answers, no design item was added
 - 2026-12-29 — analyze pass 1: 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW; all 10 criteria have tasks, all 10 tasks trace to criteria, and spec, plan, tasks, contract, data model and quickstart agree. The issue's number of files in every card was decided in P455a Q1
+- 2026-12-29 — analyze passed after 1 pass(es); waiting for approval of design revision a74d837afa56d874f30deb3e134398fcbdff8765 (Q4)
