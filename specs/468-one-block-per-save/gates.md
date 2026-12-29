@@ -1,13 +1,13 @@
 ---
 feature: 468-one-block-per-save
 issue: 468
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 2
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 0
+analyze: passed
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -48,3 +48,5 @@ as a person's answer or approval.
 - 2026-12-29 — agent decision Q5 (clarify round 2): a run without a terminal stops before the import - otherwise a test project would keep a lock and a working copy that nobody can confirm
 - 2026-12-29 — agent decision Q6 (clarify round 2): the message about a working copy of another upload gives the exact discard command - same help as after No
 - 2026-12-29 — fresh clarify scan after round 2: no remaining question; plan.md and tasks.md follow the answers
+- 2026-12-29 — analyze pass 1 at b5c82f30e80d2d51ba71b44a3c1a1134e364999f: 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW; all 11 criteria have tasks, all 13 tasks trace to criteria, no size limit exceeded, no constitution conflict
+- 2026-12-29 — analyze passed after 1 pass; waiting for approval of design revision b5c82f30e80d2d51ba71b44a3c1a1134e364999f (Q7)

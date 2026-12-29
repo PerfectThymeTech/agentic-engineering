@@ -1,64 +1,26 @@
 ---
 feature: 468-one-block-per-save
-gate: clarify
-round: 1
-status: answered
-presentation_id: P468a
+gate: analyze
+round: 3
+status: open
 ---
 
-# Questions: clarify round 1
+# Questions: approval
 
-Answered: Q1: A, Q2: A, Q3: A.
+Design revision: `b5c82f30e80d2d51ba71b44a3c1a1134e364999f`.
 
-Presentation ID: **P468a**. Answer all in one pull request comment, for
-example: `P468a Q1: A, Q2: A, Q3: A`. `Q1: recommended` works too.
+The answered questions P468a (Q1: A, Q2: A, Q3: A) are in the
+[spec](spec.md#clarifications) and the ledger.
 
-```json
-{"gate": "clarify", "presentation_id": "P468a", "ready_ids": ["Q1", "Q2", "Q3"], "prior_ids": []}
-```
+## Q7: Implementation approval
 
-## Q1: After No
+**Question:** Do you approve the spec, plan, and tasks for implementation? Approving also confirms these agent decisions: Q4: an interrupted save, or a No, asks only about sync and access again if that answer has expired (the commit and the discard require it, and it lasts 55 minutes). Q5: a run without a terminal stops before it imports anything (otherwise a lock and a copy stay that nobody there can confirm). Q6: if a working copy of another upload is in the way, the message gives the exact command that discards it (same help as after No).
 
-**Question:** What happens to the private working copy and the lock when the person answers No to the final confirmation?
+Why it matters: implementation starts automatically once you approve.
 
-Why it matters: Cowork then usually corrects the cycle and uploads it again, and others may want to work in the project.
-
-**Recommended:** Option A: nothing blocks the next step, and nothing is lost, because the upload stays.
+**Recommended:** Option A. The last check found no open question or finding.
 
 | Option | Description |
 | --- | --- |
-| A | The working copy that this run imported is removed and the lock released. A working copy from an earlier run stays, because it may contain the person's own changes |
-| B | Both always stay. The same upload continues, but a corrected one first needs another command |
-
-Depends on: none. Covers: [AC-003](spec.md#acceptance-criteria).
-
-## Q2: How Cowork checks the line
-
-**Question:** How does Cowork know whether the copied line fits its upload?
-
-Why it matters: Cowork continues from this line, and it must notice a mistyped or an old one.
-
-**Recommended:** Option A: no further call, and it also works later in the chat when the prepared folder is gone. Cowork knows the expected line in advance and is told not to show it; before it relies on the save, it reads the project.
-
-| Option | Description |
-| --- | --- |
-| A | The helper returns the expected line together with the block. Cowork compares both texts |
-| B | A new helper command checks the copied line. Cowork doesn't know the value before, but needs the prepared folder and one more call |
-
-Depends on: none. Covers: [AC-005](spec.md#acceptance-criteria).
-
-## Q3: Proof of an own interrupted run
-
-**Question:** How does the helper recognize that a lock without a working copy comes from an interrupted run of the same person on the same PC?
-
-Why it matters: the shared lock names person and cycle, but no computer. A wrong guess would release a lock that still counts.
-
-**Recommended:** Option A: exact, and nothing about the PC gets into the shared project.
-
-| Option | Description |
-| --- | --- |
-| A | A small private marker beside the working copy, written before the lock is taken. It has to match the lock's ID, project and path. Without it, everything stays as strict as today |
-| B | The lock also stores the name of the computer |
-| C | The person is asked in the terminal whether the lock is their own |
-
-Depends on: none. Covers: [AC-007 and AC-008](spec.md#acceptance-criteria).
+| A | Approve: start implementation |
+| B | Request changes (describe them, or name an agent decision to overturn) |
