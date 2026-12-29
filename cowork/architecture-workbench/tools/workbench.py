@@ -1096,11 +1096,12 @@ def _unused_prescriptions(project: Project, dp: dict) -> list[str]:
 
 
 def is_provisional(project: Project, dp: dict, *, pending: bool = False) -> bool:
-    """A decision of the Workbench while a fact or condition is open. Never stored, never true once accepted."""
+    """A decision of the Workbench that still waits for facts or needs re-selection. Never stored."""
     selection = dp.get("pendingSelection" if pending else "selection") or {}
     if selection.get("by") != WORKBENCH or (dp.get("status") == "decided" and not pending):
         return False
-    return bool((selection.get("recommendationAtSelection") or {}).get("conditional") or missing_facts(project, dp))
+    return bool((selection.get("recommendationAtSelection") or {}).get("conditional") or missing_facts(project, dp)
+                or _selection_facts_changed(project, dp, selection))
 
 
 def _open_product_fact(project: Project, ref: str) -> bool | None:
@@ -1163,6 +1164,10 @@ def _fact_texts(project: Project, dp: dict) -> list[dict]:
         text = item.get("statement") or f"{item.get('title')} {(item.get('answer') or {}).get('text')}"
         texts.append({"ref": ref, "text": " ".join(text.split())})
     return texts
+
+
+def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> bool:
+    return "facts" in selection and selection["facts"] != _fact_texts(project, dp)
 
 
 def _missing_text(project: Project, ref: str) -> str:
@@ -1463,8 +1468,7 @@ def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted
     return (is_technology_decision(project, dp) and bool(str(selection.get("reason") or "").strip())
             and "question" not in selection and selection.get("option") in dp.get("options", [])
             and advice.get("option") == selection["option"] and selection.get("decisionDigest") == digest
-            and (accepted or dp.get("recommendation") == advice
-                 and ("facts" not in selection or selection["facts"] == _fact_texts(project, dp))))
+            and (accepted or dp.get("recommendation") == advice and not _selection_facts_changed(project, dp, selection)))
 
 
 def _bound_selection(project: Project, dp: dict, *, pending: bool = False) -> bool:

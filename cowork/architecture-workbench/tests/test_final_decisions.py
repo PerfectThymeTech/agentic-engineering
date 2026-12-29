@@ -870,6 +870,26 @@ class DecisionText(TextCase):
         self.assertEqual(self.say(last)["decideAgain"], [dp])
         self.assertEqual(len(self.checks("DQ-08")), 1)
 
+    def test_a_different_answer_after_a_file_lapses_requires_a_new_decision(self):
+        dp, question = self.point(), self.unlinked()
+        evidence = self.statement("Only a few steps are needed.")
+        self.assertEqual(self.from_file(question, evidence, 2)[0], 0)
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
+        self.assertTrue(self.text(dp).startswith("Decision: "))
+        self.change(evidence, freshness="possibly-stale")
+        result = self.say(question, 3)
+        self.assertEqual(result.get("decideAgain"), [dp])
+        self.assertEqual(len(self.checks("DQ-08")), 1)
+        self.assertTrue(self.text(dp).startswith("Provisional: "))
+        self.assertEqual(self.missing(dp), [])
+        adr = self.adr(dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, "decide again"):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertTrue(self.text(dp).startswith("Decision: "))
+        self.assertEqual(self.checks("DQ-08"), [])
+        wb.accept_adr(self.work, adr, PERSON)
+
     def test_a_decision_of_an_earlier_build_shows_todays_state(self):
         dp = self.point()
         question = self.fact(dp)
