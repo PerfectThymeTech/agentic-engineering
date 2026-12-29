@@ -533,6 +533,9 @@ class PrintedCommands(CommandsCase):
                 self.assert_complete(commands)
                 self.assertEqual("--prefix SRC" in commands["second"], sources)
                 self.assertEqual("--no-material-yet" in commands["second"], not sources)
+                if sources:
+                    block = commands["second"]
+                    self.assertLess(block.index("$readinessReport.blocking[0].id -ne 'R9'"), block.index("--prefix SRC"))
 
     def test_every_kind_of_apostrophe_stays_inside_the_quotes(self):
         folder = self.create(self.tmp)
@@ -556,13 +559,24 @@ class RunCommands(CommandsCase):
         self.helper.parent.mkdir(parents=True)
         self.answer("Yes")
 
-    def answer(self, reply):
+    def answer(self, reply, *, block_readiness=False):
+        blocker = (
+            "evaluate = workbench.evaluate_readiness\n"
+            "def evaluate_with_blocker(project, manifest):\n"
+            "    report = evaluate(project, manifest)\n"
+            "    check = next(c for c in report['checks'] if c['id'] == 'R1')\n"
+            "    check.update(result='fail', note='Missing project identity')\n"
+            "    report['blocking'].append(check)\n"
+            "    return report\n"
+            "workbench.evaluate_readiness = evaluate_with_blocker\n"
+        ) if block_readiness else ""
         self.helper.write_text(
             "import builtins, sys, types\n"
             f"sys.path.insert(0, {str(BASE / 'tools')!r})\n"
             "import workbench\n"
             "sys.stdin = types.SimpleNamespace(isatty=lambda: True)\n"
             f"builtins.input = lambda prompt='': (print(prompt), {reply!r})[1]\n"
+            f"{blocker}"
             "sys.exit(workbench.main())\n", "utf-8")
 
     def run_block(self, block):
@@ -631,6 +645,17 @@ class RunCommands(CommandsCase):
         self.assertIn("workbench.py", self.run_block(commands["second"]))
         self.assertEqual(tree(self.folder), before)
         self.assertFalse((self.tmp / "local").exists())
+
+    def test_onboarding_does_not_register_sources_when_readiness_has_another_blocker(self):
+        copy = self.create(self.tmp)
+        commands = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
+                                "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]
+        upload(copy, self.folder)
+        self.answer("Yes", block_readiness=True)
+        shown = self.run_block(commands["second"])
+        self.assertIn("Missing project identity", shown)
+        self.assertEqual(wb.Project(self.folder / "Architecture").items("SRC"), [])
+        self.assertTrue((self.folder / "sources.json").is_file())
 
 
 def plain(text):

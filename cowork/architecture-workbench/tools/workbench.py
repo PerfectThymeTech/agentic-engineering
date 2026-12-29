@@ -7160,8 +7160,14 @@ def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str |
     if not sources:
         steps = [f"{confirmed} --no-material-yet --write"]
     else:
-        # The first readiness ends with 1, because R9 is open until the sources are registered.
-        first = [f"  {confirmed} --write", "  if ($LASTEXITCODE -gt 1) { return }"] if shared else []
+        first = [f"  $precheck = {confirmed} --write",
+                 "  $readinessExit = $LASTEXITCODE",
+                 "  Write-Output $precheck",
+                 f"  if ($readinessExit -eq {EXIT_FAIL}) {{",
+                 '    $readinessReport = ($precheck -join "`n") | ConvertFrom-Json -ErrorAction Stop',
+                 "    if (-not $readinessReport.blocking -or @($readinessReport.blocking).Count -ne 1 -or",
+                 "        $readinessReport.blocking[0].id -ne 'R9') { return }",
+                 "  } elseif ($readinessExit) { return }"] if shared else []
         steps = ['$sources = "$project\\sources.json"', "if (Test-Path -LiteralPath $sources) {", *first,
                  "  python $wb add --root $record --prefix SRC --file $sources --mapping-evidence $access",
                  f"  {stop}",
