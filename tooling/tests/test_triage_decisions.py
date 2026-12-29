@@ -307,6 +307,7 @@ class DecisionTest(unittest.TestCase):
                     ("the branch moved", self.live["head"], {"sha": "b" * 40}, True),
                     ("the branch was renamed", self.live["head"], {"ref": "other"}, True),
                     ("merged", self.live, {"state": "closed"}, False),
+                    ("back to draft", self.live, {"draft": True}, False),
                     ("resolved, but the change is still open", self.threads[0], {"isResolved": True}, True),
                     ("the finding was edited, so its decision is stale", root, {"lastEditedAt": at(5)}, False),
                     ("the finding's text differs", root, {"body": "Review. Also rename it."}, True),
