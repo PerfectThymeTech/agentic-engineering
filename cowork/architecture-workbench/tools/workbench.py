@@ -68,6 +68,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
@@ -3935,7 +3936,58 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                               "The record attributes words or a party to a source that never used them. Keep "
                               "the source's own words; record a resolved referent as a separate inferred item "
                               "with low confidence and a question to verify it."))
+    for origin, texts in _own_statements(project):
+        unsupported: dict[tuple, list[tuple[list[str], str]]] = {}
+        for sentence, refs in _citing_sentences(texts):
+            products = _unnamed_products(project, sentence, refs)
+            if products:
+                unsupported.setdefault(tuple(refs), []).append((products, sentence))
+        for refs, cases in unsupported.items():
+            names = ", ".join(dict.fromkeys(name for products, _ in cases for name in products))
+            place = [origin] if origin != BRIEF else []
+            found.append(_finding("EV-06", "MISSING_EVIDENCE", "major", "evidence",
+                                  f"{'The brief' if origin == BRIEF else origin} says something about {names}, but the cited "
+                                  f"evidence doesn't mention it: " + " / ".join(f"\"{sentence}\"" for _, sentence in cases),
+                                  [*place, *refs], [origin],
+                                  "People rely on a statement that nobody has checked. Cite evidence that says it, or "
+                                  "write it as something to check."))
     return found
+
+
+def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
+    """Text that people or skills wrote, each at its source: the brief, the options and the reasons of decisions."""
+    if project.exists(BRIEF):
+        text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"))
+        yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", "", text)]
+    for option in project.items("OPT"):
+        yield option["id"], [line for value in option.values() for line in (value if isinstance(value, list) else [value])
+                             if isinstance(line, str)]
+    for dp in project.items("DP"):
+        yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
+
+
+def _citing_sentences(texts: list[str]) -> Iterator[tuple[str, list[str]]]:
+    for text in texts:
+        for line in text.splitlines():
+            for sentence in re.split(r"(?<=[.!?])\s+", line):
+                refs = sorted(set(re.findall(r"\bEVD-\d{3,}\b", sentence)), key=id_number)
+                if refs:
+                    yield sentence.strip(" -*|>"), refs
+
+
+def _unnamed_products(project: Project, sentence: str, refs: list[str]) -> list[str]:
+    """Products in a sentence that none of its evidence names, also not by a shorter or plural name."""
+    cited = [item for ref in refs if (item := project.item(ref))]
+    said = " ".join(f"{e['statement']} {e.get('sourceTitle') or ''} {e.get('quote') or ''} "
+                    f"{_evidence_source_text(project, e)}" for e in cited)
+    names = {m[0] for pattern in (TECHNOLOGY_RE, PLATFORM_RE) for m in pattern.finditer(sentence)}
+
+    def key(name: str) -> str:
+        short = re.sub(r"^(?:microsoft|m365|azure|ai)\s+(?!lists?\b)(?:365\s+(?=\w))?", "", name.casefold())
+        return short.removesuffix("s")
+
+    missing = {n for n in names if not n.casefold().endswith(" ai") and key(n) not in said.casefold()} if cited else set()
+    return sorted(n for n in missing if not any(n != other and n in other for other in missing))
 
 
 COMMON_CAPITALIZED = {

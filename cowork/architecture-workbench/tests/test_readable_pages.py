@@ -456,5 +456,90 @@ class SmallContradictions(PageCase):
         self.assertIn("not yet in the project record", result["saveStatus"])
 
 
+DATAVERSE = "Azure SQL is ruled out; standalone Dataverse needs a licence beyond Microsoft 365 ({})."
+
+
+class CitedSources(SavedPages):
+    """A sentence that names a product is only as good as the evidence it cites (EV-06)."""
+
+    def setUp(self):
+        super().setUp()
+        self.automate = self.evidence("Power Automate is part of the Microsoft 365 licence.", "Licence page", "2026-12-01")
+        self.work.item(self.automate)["quote"] = "Power Automate for Microsoft 365. Azure SQL Database is billed apart."
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+
+    def hits(self):
+        self.fresh()
+        return [f for f in wb.deterministic_checks(self.work) if f["checkId"] == "EV-06" and f["severity"] == "major"]
+
+    def write_brief(self, *sentences):
+        path = self.work.path(wb.BRIEF)
+        text = path.read_text("utf-8")
+        heading = "## 4. Solution strategy\n"
+        self.assertIn(heading, text)
+        self.before = getattr(self, "before", text)
+        wb.write_text(path, self.before.replace(heading, heading + "\n" + "\n".join(sentences) + "\n"))
+
+    def test_the_sentence_of_the_live_test_is_reported(self):
+        self.write_brief("The choice follows from the facts. " + DATAVERSE.format(self.automate))
+        found = self.hits()
+        self.assertEqual(len(found), 1, found)
+        self.assertEqual((found[0]["evidence"], found[0]["affectedArtifacts"], found[0]["type"]),
+                         ([self.automate], [wb.BRIEF], "MISSING_EVIDENCE"))
+        self.assertIn("Dataverse", found[0]["description"])
+        self.assertIn("standalone Dataverse needs a licence", found[0]["description"])
+        self.assertNotIn("Azure SQL,", found[0]["description"], "the quoted text names it")
+
+    def test_what_the_evidence_says_is_not_reported(self):
+        copilot = self.evidence("Staff have M365 Copilot and use SharePoint list items.", "Kim Berg", "2026-12-02")
+        for sentence in (f"Power Automate is included ({self.automate}).", f"Microsoft 365 Copilot is there ({copilot}).",
+                         f"They keep SharePoint lists ({copilot}).", "Dataverse might need a licence.",
+                         f"Dataverse is open. Staff know the office ({copilot}).",
+                         f"The team works without AI ({copilot})."):
+            with self.subTest(sentence):
+                self.write_brief(sentence)
+                self.assertEqual(self.hits(), [])
+
+    def test_each_place_has_its_own_finding(self):
+        dp = self.point()
+        option = self.work.item(dp)["options"][1]
+        self.work.item(option)["disadvantages"] = [DATAVERSE.format(self.automate)]
+        self.work.save_register(wb.PREFIX_REGISTER["OPT"])
+        wb.write_text(self.work.path(wb.BRIEF), self.work.path(wb.BRIEF).read_text("utf-8").replace(
+            "## 1.", f"{DATAVERSE.format(self.automate)}\n\nDataverse is slow ({self.automate}).\n\n## 1.", 1))
+        code, result = self.decide(dp, 0, f"Why: Dataverse costs more ({self.automate}).\n\nThis would change it: nothing.")
+        self.assertEqual(code, 0, result)
+        wb.render_handoff(self.work)
+        places = {tuple(f["affectedArtifacts"]): f for f in self.hits()}
+        self.assertEqual(set(places), {(option,), (dp,), (wb.BRIEF,)})
+        self.assertEqual(len(self.hits()), 3, "two sentences with the same evidence in one place are one finding")
+        candidate = wb._candidate_id(places[(option,)])
+        wb.record_checks(self.work, wb.deterministic_checks(self.work), [f"{candidate}=Checked on the page"])
+        kept = [f["affectedArtifacts"] for f in self.work.items("F") if f["checkId"] == "EV-06" and f["severity"] == "major"]
+        self.assertCountEqual(kept, [[dp], [wb.BRIEF]])
+
+    def test_generated_lines_and_earlier_text_are_not_read(self):
+        self.write_brief(DATAVERSE.format(self.automate))
+        self.assertEqual(self.decide(self.point())[0], 0)
+        wb.render_handoff(self.work)
+        brief = self.work.path(wb.BRIEF).read_text("utf-8")
+        self.assertIn(wb.EARLIER, brief)
+        self.assertIn("Dataverse", brief)
+        self.assertEqual(self.hits(), [])
+
+    def test_a_corrected_sentence_settles_the_finding(self):
+        self.decide(self.point())
+        path = self.work.path(wb.BRIEF)
+        text = path.read_text("utf-8")
+        wb.write_text(path, text.replace("## 3.", f"Dataverse needs a licence ({self.automate}).\n\n## 3.", 1))
+        self.prepare()
+        self.review()
+        fid = next(f["id"] for f in self.work.items("F") if f["checkId"] == "EV-06" and f["affectedArtifacts"] == [wb.BRIEF])
+        wb.write_text(path, path.read_text("utf-8").replace(f"Dataverse needs a licence ({self.automate}).",
+                                                            "To check: whether Dataverse needs a licence."))
+        self.assertIn(fid, self.review()["noLongerDetected"])
+        self.assertIn(fid, wb.settle_findings(self.work)["autoResolved"])
+
+
 if __name__ == "__main__":
     unittest.main()
