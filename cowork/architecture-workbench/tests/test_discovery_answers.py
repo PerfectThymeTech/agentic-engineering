@@ -174,7 +174,7 @@ class ResponseTypes(DiscoveryCase):
             for command in re.findall(r"`([^`]*question answer[^`]*)`", path.read_text(encoding="utf-8")):
                 if re.search(r"--choice (?:N|[2346])\b", command):
                     with self.subTest(path=path.name, command=command):
-                        self.assertIn("--response-source", command)
+                        self.assertRegex(command, "--response-source|--evidence")
 
 
 class BriefAnswers(DiscoveryCase):

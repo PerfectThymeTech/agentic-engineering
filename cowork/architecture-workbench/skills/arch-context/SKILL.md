@@ -116,11 +116,7 @@ deployment conditions in the context summary.
    `TOP-process`, L0, for the project owner, so it never reaches the customer
    question sheet or the verification backlog. The card's question
    names the title and address of every proposed public source; don't post
-   them again. Correct or exclude a source it withholds before you ask.
-   If only official documentation is proposed, the card offers it for the whole
-   project. Record that choice, or the person's own words, with
-   `workbench.py approve --checkpoint CP1 --official-docs --decision include --by "<name>"`
-   (`exclude` withdraws it). The helper then includes these pages, also later. Show the
+   them again. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with
    `question answer --response-source human` before you change any source: a
    changed source invalidates the card. Next, record
@@ -133,6 +129,10 @@ deployment conditions in the context summary.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.
+   If only official documentation is proposed, the card offers it for the whole
+   project. After that answer, or in the person's own words, record it once with
+   `workbench.py approve --checkpoint CP1 --official-docs --decision include --by "<name>"`
+   (`exclude` withdraws it). The helper then includes these pages, also later.
 3. **Fetch.** Read each included source with the person's permissions. If it
    fails, set `lastError` on the source, continue with the others, and
    mention it in your summary (§23). Ask for an attachment only when the
