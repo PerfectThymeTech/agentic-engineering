@@ -11,29 +11,8 @@
       "TOP-cost": "L0"
     },
     "readiness": "ready-with-exceptions",
-    "reviewOutcome": "return-to-stage",
-    "findings": [
-      {
-        "check": "CV-01",
-        "type": "COVERAGE_GAP",
-        "route": "arch-options"
-      },
-      {
-        "check": "CV-01",
-        "type": "COVERAGE_GAP",
-        "route": "arch-options"
-      },
-      {
-        "check": "CV-01",
-        "type": "COVERAGE_GAP",
-        "route": "arch-options"
-      },
-      {
-        "check": "CV-01",
-        "type": "COVERAGE_GAP",
-        "route": "arch-options"
-      }
-    ]
+    "reviewOutcome": "ready-for-customer-validation",
+    "findings": []
   },
   "afterCycle": [
     {"check": "committed", "ref": "§21"},

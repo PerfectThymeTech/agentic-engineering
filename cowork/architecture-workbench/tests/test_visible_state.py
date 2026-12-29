@@ -134,13 +134,12 @@ class VisibleState(ProjectCase):
             "evidence": [qid], "affectedArtifacts": [qid], "consequence": "Delay", **extra})["id"]
 
     def waiting(self):
-        return wb.render_current_status(self.project).split("## Checkpoints waiting for a decision")[1].split("\n## ")[0]
+        return wb.render_current_status(self.project).split("## What is open")[1].split("\n## ")[0]
 
     def test_the_status_page_lists_open_major_findings(self):
         self.finding("minor")
-        self.assertEqual(self.waiting().strip(), "None.")
+        self.assertIn("Nothing waits for a decision.", self.waiting())
         fid = self.finding("major")
-        self.assertEqual(self.waiting().strip(), "None.", "nobody has to decide it at a checkpoint")
         row, = [line for line in wb.render_current_status(self.project).splitlines() if fid in line]
         self.assertNotIn("CP6", row)
         self.assertIn("Scope is unclear", row)

@@ -9,6 +9,7 @@ from unittest import mock
 import golden
 from support import deliver_review, wb
 from test_direct_upload import UploadCase, upload
+from test_final_decisions import EarlyCase
 from test_technology_decisions import DecisionCase, PERSON
 
 TARGET = "Documents/tool-library/Architecture-drafts/C001"
@@ -539,6 +540,162 @@ class CitedSources(SavedPages):
                                                             "To check: whether Dataverse needs a licence."))
         self.assertIn(fid, self.review()["noLongerDetected"])
         self.assertIn(fid, wb.settle_findings(self.work)["autoResolved"])
+
+
+IDENTIFIER = re.compile(r"\b(?:TOP|SRC|EVD|CFL|DRV|QAS|DP|OPT|ADR|COMP|DIA|Q|F)-\d{3,}\b|\bCP\d\b")
+
+
+def status_rows(project):
+    """The table of what is open: one tuple of cells per row."""
+    part = wb.render_current_status(project).split("## What is open")[1].split("\n## ")[0]
+    rows = [[cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]] for line in part.splitlines() if line.startswith("|")]
+    return rows[2:], part
+
+
+class PlainWords(SavedPages):
+    def add_finding(self, severity, description, **extra):
+        return wb.add_item_with_rules(self.work, "F", {
+            "checkId": "CP-01", "type": "COVERAGE_GAP", "severity": severity, "dimension": "completeness",
+            "description": description, "evidence": [], "affectedArtifacts": [wb.BRIEF], "consequence": "The pilot waits.",
+            "suggestedRoute": "arch-options", **extra})["id"]
+
+    def test_the_status_page_says_what_is_open_who_can_settle_it_and_what_it_means(self):
+        conflict, settles = self.conflict()
+        blocking = self.add_finding("blocking", "Nobody can sign in.")
+        major = self.add_finding("major", "Nobody owns the backup.", owner="Kim Berg")
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include the rules?",
+                                                       "whyItMatters": "They set the loan period.",
+                                                       "ref": self.work.items("SRC")[0]["id"]})["id"]
+        rows, part = status_rows(self.work)
+        owner = self.work.require_manifest()["people"]["primaryOwner"]
+        self.assertEqual([row[3] for row in rows], [f"{conflict}, {settles}", f"{gate}, CP1", f"{blocking}, CP6", major])
+        self.assertIn("A loan lasts 7 days.", rows[0][0])
+        self.assertEqual([row[1] for row in rows], ["Business owner", "Project owner", owner, "Kim Berg"])
+        self.assertEqual([row[2] for row in rows[1:]], ["They set the loan period.", "The pilot waits.", "The pilot waits."])
+        for row in rows:
+            self.assertTrue(all(row), row)
+            self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
+        self.assertRegex(part, r"1 question is open: see the \[backlog\]\(")
+
+    def test_a_page_without_open_points_says_so(self):
+        rows, part = status_rows(self.work)
+        self.assertEqual(rows, [])
+        self.assertIn("Nothing waits for a decision.", part)
+
+    def test_no_text_of_the_checks_starts_with_an_id_or_uses_the_old_words(self):
+        self.point()
+        self.question("Who may lend?")
+        self.conflict()
+        self.prepare()
+        broken = {"DRV": {"sourceRefs": []}, "QAS": {"sourceRefs": []}, "DP": {"criteria": []},
+                  "Q": {"verifyWith": {}}, "EVD": {"statement": "Contoso Zebra said it."}}
+        for conflict in self.work.items("CFL"):
+            conflict["question"] = None
+        for prefix, change in broken.items():
+            self.work.items(prefix)[-1].update(change)
+        wb.add_item_with_rules(self.work, "COMP", {"name": "Booking list", "kind": "container", "status": "proposed"})
+        found = wb.deterministic_checks(self.work)
+        self.assertGreaterEqual({f["checkId"] for f in found},
+                                {"EV-01", "EV-04", "EV-05", "EV-06", "CV-01", "DQ-01", "QQ-01"})
+        for finding in found:
+            with self.subTest(finding["checkId"]):
+                self.assertRegex(finding["description"], r"^The \w+[^']*'.+' \(|^The record of cycle|^The brief")
+                self.assertNotRegex(finding["description"] + finding["consequence"],
+                                    r"(?i)traces to|must-driver|\bCP\d|no component or ADR|stakeholderRole")
+
+    def test_known_findings_get_the_new_words_but_not_after_a_decision(self):
+        unowned, decided = self.question("Who may lend?"), self.question("Who may borrow?")
+        for ref in (unowned, decided):
+            self.work.item(ref)["verifyWith"] = {}
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.record_checks(self.work, wb.deterministic_checks(self.work))
+        ids = {f["evidence"][0]: f["id"] for f in self.work.items("F") if f["checkId"] == "QQ-01"}
+        for ref in ids.values():
+            self.work.item(ref)["description"] = "Q has no stakeholderRole."
+        self.work.item(ids[decided])["disposition"] = "accepted-risk"
+        result = wb.record_checks(self.work, wb.deterministic_checks(self.work))
+        self.assertEqual(result["created"], [])
+        self.assertIn("The question 'Who may lend?'", self.work.item(ids[unowned])["description"])
+        self.assertEqual(self.work.item(ids[decided])["description"], "Q has no stakeholderRole.")
+        self.assertEqual(self.work.item(ids[decided])["disposition"], "accepted-risk")
+
+    def test_readiness_notes_are_sentences(self):
+        manifest = self.work.require_manifest()
+        manifest["people"]["secondaryOwner"] = None
+        manifest["onboarding"]["attestations"] = {}
+        manifest["state"]["nextMeeting"] = {"date": "TBD", "title": None}
+        notes = [c["note"] for c in wb.evaluate_readiness(self.work, manifest)["checks"] if c["note"]]
+        self.assertGreater(len(notes), 3)
+        for note in notes:
+            self.assertRegex(note, r"^[A-Z].*\.$")
+
+
+class NoSolutionYet(EarlyCase):
+    """A mandatory requirement without a part of the solution matters only once somebody designs parts (CV-01)."""
+    LINE = "The parts of the solution haven't been designed yet; 2 mandatory requirements wait for that."
+
+    def setUp(self):
+        super().setUp()
+        for text in ("Member data is deleted after 12 months.", "Petrol tools need a briefing."):
+            wb.add_item_with_rules(self.work, "DRV", {
+                "type": "constraint", "statement": text, "priority": "must", "status": "confirmed",
+                "topics": ["TOP-business"], "sourceRefs": ["EVD-001"]})
+        for driver in self.work.items("DRV")[:-2]:
+            driver["priority"] = "should"
+        self.work.save_register(wb.PREFIX_REGISTER["DRV"])
+        for name, kind in (("Member", "person"), ("Mailbox", "external-system"), ("Lending", "software-system")):
+            wb.add_item_with_rules(self.work, "COMP", {"name": name, "kind": kind, "status": "proposed"})
+
+    def uncovered(self):
+        self.fresh()
+        return [f for f in wb.deterministic_checks(self.work) if f["checkId"] == "CV-01"]
+
+    def status(self):
+        return wb.render_current_status(self.work)
+
+    def test_a_first_conversation_has_neither_findings_nor_the_line(self):
+        self.assertEqual(self.uncovered(), [])
+        self.assertNotIn("haven't been designed yet", self.status())
+
+    def test_a_final_technology_decision_without_parts_gives_one_line(self):
+        dp = self.add(self.item([self.answered_fact()]))
+        self.assertEqual(self.uncovered(), [])
+        self.assertEqual(self.status().count(self.LINE), 1)
+        self.accept(dp)
+        self.assertEqual(self.uncovered(), [])
+        self.assertEqual(self.status().count(self.LINE), 1)
+
+    def test_a_designed_part_brings_the_findings_back(self):
+        self.add(self.item([self.answered_fact()]))
+        wb.add_item_with_rules(self.work, "COMP", {"name": "Booking list", "kind": "container", "status": "proposed"})
+        self.assertEqual(len(self.uncovered()), 2)
+        self.assertIn("The requirement 'Petrol tools need a briefing.'", self.uncovered()[1]["description"])
+        self.assertNotIn("haven't been designed yet", self.status())
+
+    def test_an_old_finding_of_a_saved_project_is_settled_in_the_next_cycle(self):
+        self.save()
+        driver = self.project.items("DRV")[-1]["id"]
+        wb._add_item(self.project, "F", {
+            "checkId": "CV-01", "type": "COVERAGE_GAP", "severity": "major", "dimension": "coverage",
+            "description": f"Must-driver {driver} traces to no component or ADR.", "evidence": [driver],
+            "affectedArtifacts": [driver], "consequence": "A mandatory requirement has no architectural response.",
+            "suggestedRoute": "arch-options", "suggestedQuestion": None, "origin": "deterministic", "cycle": "C001",
+            "disposition": "open", "dispositionBy": None, "dispositionNote": None, "firstSeen": "C001",
+            "lastSeen": "C001"}, "C001")
+        self.project.save_register(wb.PREFIX_REGISTER["F"])
+        old = self.project.items("F")[-1]["id"]
+        wb.start_cycle(self.project, self.work, PERSON, "test", False, False, False)
+        self.fresh()
+        pack = wb.meeting_pack(self.work)
+        wb.write_text(pack / "agenda.md", OWN_AGENDA)
+        wb.write_text(pack / "slide-outline.md", "# Slides\n")
+        self.assertIn(old, deliver_review(self.work)["findings"])
+        self.assertIn(old, deliver_review(self.work)["noLongerDetected"])
+        self.assertIn(old, wb.settle_findings(self.work)["autoResolved"])
+        wb.render_handoff(self.work)
+        wb.summarize_cycle(self.project, self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertEqual(wb.Project(self.root).item(old)["disposition"], "resolved")
 
 
 if __name__ == "__main__":

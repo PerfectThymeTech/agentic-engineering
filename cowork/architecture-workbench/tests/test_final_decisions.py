@@ -1073,7 +1073,7 @@ class SameTextEverywhere(TextCase):
     def waiting_rows(self):
         wb.render_all(self.work)
         text = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
-        return text.split("## Checkpoints waiting for a decision")[1].split("\n## ")[0], text
+        return text.split("## What is open")[1].split("\n## ")[0], text
 
     def test_a_checkpoint_is_named_only_while_it_waits(self):
         def finding(severity):
@@ -1087,22 +1087,19 @@ class SameTextEverywhere(TextCase):
         major = finding("major")
         rows, text = self.waiting_rows()
         self.assertNotIn("CP", rows)
-        self.assertNotIn("CP6", text)
-        self.assertIn(f"{major} | major gap", text)
+        self.assertRegex(rows, rf"\| major gap \|.*\| {major}, EVD-001 \|")
         blocking = finding("blocking")
-        self.assertRegex(self.waiting_rows()[0], rf"{blocking} \| CP6: blocking gap")
+        self.assertRegex(self.waiting_rows()[0], rf"\| blocking gap \|.*\| {blocking}, EVD-001, CP6 \|")
         source = wb.add_item_with_rules(self.work, "SRC", {"type": "sharepoint", "title": "Notes", "location": "https://a.b/c",
                                                            "status": "proposed"})["id"]
-        rows = self.waiting_rows()[0]
-        self.assertRegex(rows, rf"{source} \| CP1: Notes")
-        self.assertNotIn(major, rows)
+        self.assertRegex(self.waiting_rows()[0], rf"\| May the source 'Notes' be used\? \|.*\| {source}, CP1 \|")
         question = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include Notes?",
                                                            "whyItMatters": "Review the source.", "ref": source})["id"]
         pack = wb.meeting_pack(self.work)
         wb.render_handoff(self.work)
         pages = [pack / "agenda.md", self.work.path("11-Cycle-History/C001/cycle-summary.md")]
         title = self.work.item(question)["title"]
-        self.assertIn(f"{question} | CP1: {title}", self.waiting_rows()[0])
+        self.assertRegex(self.waiting_rows()[0], rf"\| {re.escape(title)} \|.*\| {question}, CP1 \|")
         for page in pages:
             self.assertIn(f"{title} ({question}, CP1)", page.read_text("utf-8"))
         wb.mark_asked(self.work, question)

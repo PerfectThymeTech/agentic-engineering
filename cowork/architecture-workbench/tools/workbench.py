@@ -3754,6 +3754,41 @@ def _finding(check: str, ftype: str, severity: str, dimension: str, description:
             "consequence": consequence, "suggestedRoute": ROUTES[ftype][0], "suggestedQuestion": question}
 
 
+ITEM_KINDS = {"DRV": "requirement", "QAS": "quality scenario", "ADR": "decision record", "COMP": "component", "DIA": "view",
+              "DP": "decision", "OPT": "option", "Q": "question", "CFL": "contradiction", "EVD": "statement",
+              "F": "finding"}
+# Every other kind stands outside, or is the one box of the context view.
+DESIGNED_KINDS = ("container", "component", "data-store", "channel", "foundation")
+
+
+def _named(item: dict) -> str:
+    """An item in its own words, with its ID behind them."""
+    words = next((str(item[key]) for key in ("statement", "title", "name", "description", "response") if item.get(key)), "")
+    return f"The {ITEM_KINDS.get(prefix_of(item['id']), 'item')} '{' '.join(words.split())}' ({item['id']})"
+
+
+def _named_all(project: Project, refs: list[str]) -> str:
+    names = [_named(project.item(ref)) for ref in refs]
+    return ", ".join([*names[:1], *(name[0].lower() + name[1:] for name in names[1:])])
+
+
+def _uncovered(project: Project) -> list[dict]:
+    """Mandatory requirements that no component and no decision record answers."""
+    traced: dict[str, set] = {}
+    for link in project.register(TRACEABILITY)["items"]:
+        if isinstance(link, dict):
+            traced.setdefault(link.get("from"), set()).add(link.get("to"))
+            traced.setdefault(link.get("to"), set()).add(link.get("from"))
+    answered_by = {ref for item in project.items("COMP") + project.items("ADR") for ref in item.get("drivers", [])}
+    return [d for d in project.items("DRV") if d.get("priority") == "must" and d.get("status") != "obsolete"
+            and d["id"] not in answered_by
+            and not any(prefix_of(x or "") in ("COMP", "ADR") for x in traced.get(d["id"], ()))]
+
+
+def _is_designed(project: Project) -> bool:
+    return any(c.get("kind") in DESIGNED_KINDS for c in project.items("COMP"))
+
+
 def deterministic_checks(project: Project, *, registers_only: bool = False) -> list[dict]:
     """The review checks a script can decide (§18.3). The reviewer adds the
     judgement checks (wording, neutrality, narrative consistency) itself."""
@@ -3769,40 +3804,36 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         refs = item.get("sourceRefs", [])
         if not any(prefix_of(r) in ("EVD", "ASM") for r in refs):
             found.append(_finding("EV-01", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{item['id']} references no evidence and isn't marked as an assumption.",
+                                  f"{_named(item)} has no source and isn't marked as an assumption.",
                                   [item["id"]], [item["id"]],
                                   "The design rests on a statement nobody can trace to a source.",
                                   f"Where does '{item.get('statement') or item.get('response', '')}' come from?"))
         stale = [r for r in refs if evidence.get(r, {}).get("freshness") == "superseded"]
         if stale:
             found.append(_finding("EV-03", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{item['id']} relies on superseded evidence {', '.join(stale)}.",
+                                  f"{_named(item)} relies on a statement that a newer source replaced "
+                                  f"({', '.join(stale)}).",
                                   [item["id"], *stale], [item["id"]],
-                                  "Current artifacts use statements that newer sources replaced."))
+                                  "The design may rest on something that is no longer true."))
     for adr in adrs:
         stale = [r for r in adr.get("sourceRefs", []) if evidence.get(r, {}).get("freshness") == "superseded"]
         if stale and adr.get("status") == "accepted":
             found.append(_finding("EV-03", "STALE_DECISION", "major", "evidence",
-                                  f"{adr['id']} is accepted but relies on superseded evidence {', '.join(stale)}.",
+                                  f"{_named(adr)} is accepted, but relies on a statement that a newer source "
+                                  f"replaced ({', '.join(stale)}).",
                                   [adr["id"], *stale], [adr["id"]],
-                                  "New evidence may invalidate the decision; consider superseding it."))
+                                  "The decision may no longer be right. Check whether a new one should replace it."))
 
     traced_to = {}
     for link in links:
         traced_to.setdefault(link.get("from"), set()).add(link.get("to"))
         traced_to.setdefault(link.get("to"), set()).add(link.get("from"))
-    for driver in project.items("DRV"):
-        if driver.get("priority") != "must" or driver.get("status") == "obsolete":
-            continue
-        responders = {x for x in traced_to.get(driver["id"], set()) if prefix_of(x or "") in ("COMP", "ADR")}
-        responders |= {c["id"] for c in components.values() if driver["id"] in c.get("drivers", [])}
-        responders |= {a["id"] for a in adrs if driver["id"] in a.get("drivers", [])}
-        if not responders:
-            found.append(_finding("CV-01", "COVERAGE_GAP", "major", "coverage",
-                                  f"Must-driver {driver['id']} traces to no component or ADR.",
-                                  [driver["id"]], [driver["id"]],
-                                  "A mandatory requirement has no architectural response.",
-                                  f"Which part of the solution addresses {driver['id']}?"))
+    for driver in _uncovered(project) if _is_designed(project) else []:
+        found.append(_finding("CV-01", "COVERAGE_GAP", "major", "coverage",
+                              f"{_named(driver)} has no part of the solution yet.",
+                              [driver["id"]], [driver["id"]],
+                              "Nothing in the design makes sure that it's met.",
+                              f"Which part of the solution takes care of this: {driver['statement']}"))
     for diagram in diagrams:
         if diagram.get("type") != "c4-container":
             continue
@@ -3813,52 +3844,53 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             if not (component.get("drivers") or component.get("qas") or component.get("adrs")
                     or traced_to.get(component["id"])):
                 found.append(_finding("CV-02", "UNNECESSARY_COMPONENT", "minor", "coverage",
-                                      f"{component['id']} ({component.get('name')}) in {diagram['id']} traces to "
-                                      "no driver, quality scenario, or ADR.",
+                                      f"{_named(component)} isn't needed by any requirement, quality scenario or "
+                                      f"decision ({diagram['id']}).",
                                       [component["id"], diagram["id"]], [diagram["id"]],
-                                      "A component without rationale invites scope creep."))
+                                      "Nobody can say why the solution needs this part."))
     if MATURITY.index(maturity) >= 3:
         for qas in project.items("QAS"):
             if not qas.get("validation"):
                 found.append(_finding("CV-03", "COVERAGE_GAP", "minor", "coverage",
-                                      f"{qas['id']} has no validation approach.", [qas["id"]], [qas["id"]],
-                                      "M4 needs a way to verify every quality scenario."))
+                                      f"{_named(qas)} doesn't say how somebody checks it.", [qas["id"]], [qas["id"]],
+                                      "Before the solution is built, each quality scenario needs a way to check it."))
     for adr in adrs:
         shown = [d["id"] for d in diagrams if adr["id"] in d.get("adrs", [])]
         # Before the full design there is only the context view, which shows no technology.
         due = _full_design(project) or not (project.item(adr.get("decisionPoint") or "") or {}).get("early")
         if adr.get("status") == "accepted" and not shown and due:
             found.append(_finding("CS-02", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
-                                  f"Accepted {adr['id']} ({adr.get('title')}) isn't reflected in any diagram.",
+                                  f"{_named(adr)} is accepted, but no view shows it.",
                                   [adr["id"]], [adr["id"]],
-                                  "The customer may review diagrams that don't show an accepted decision."))
+                                  "People may review views that don't show an accepted decision."))
         if adr.get("status") == "superseded" and shown:
             found.append(_finding("CS-03", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
-                                  f"Superseded {adr['id']} is still shown in {', '.join(shown)}.",
+                                  f"{_named(adr)} was replaced, but a view still shows it ({', '.join(shown)}).",
                                   [adr["id"], *shown], shown,
-                                  "Diagrams show a decision that was replaced."))
+                                  "People may review a decision that no longer holds."))
         if adr.get("status") == "accepted" and not is_named_person((adr.get("acceptedBy") or {}).get("by")):
             found.append(_finding("DQ-04", "STALE_DECISION", "blocking", "decision",
-                                  f"{adr['id']} is accepted without a named decider.", [adr["id"]], [adr["id"]],
-                                  "An accepted decision nobody owns misleads the customer."))
+                                  f"{_named(adr)} is accepted, but it doesn't name who accepted it.",
+                                  [adr["id"]], [adr["id"]], "Nobody stands behind this decision."))
     for dp in project.items("DP"):
         options = [project.item(o) for o in dp.get("options", [])]
         if len([o for o in options if o]) != 3 or not dp.get("criteria"):
             found.append(_finding("DQ-01", "WEAK_OPTIONS", "major", "decision",
-                                  f"{dp['id']} doesn't have three options with criteria stated first.",
+                                  f"{_named(dp)} doesn't have three options with criteria that were set first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
         unanswered = _waits_for(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",
-                                  f"{dp['id']}'s recommendation doesn't list the conditions it depends on "
-                                  f"({', '.join(unanswered) or 'conditional without conditions'}).",
+                                  f"{_named(dp)} has a recommendation that doesn't name what it depends on "
+                                  f"({', '.join(unanswered) or 'it says conditional, but names no condition'}).",
                                   [dp["id"], *(ref for ref in unanswered if FULL_ID_RE.match(ref))], [dp["id"]],
-                                  "A recommendation looks unconditional while questions are open."))
+                                  "The recommendation looks final while questions are open."))
     for ref in _decide_again(project):
         found.append(_finding("DQ-08", "UNSUPPORTED_RECOMMENDATION", "major", "decision",
-                              f"{ref} is still provisional although none of its facts is missing. Decide again.",
+                              f"{_named(project.item(ref))} is still provisional although none of its facts is missing. "
+                              "Decide again.",
                               [ref], [ref], "People wait for a decision that can be made now."))
     mode = select_mode(project)
     maturity = compute_maturity(project)["maturity"]
@@ -3869,23 +3901,24 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             continue
         verify = question.get("verifyWith") or {}
         if not verify.get("stakeholderRole") or not verify.get("targetMeeting"):
-            missing = [k for k in ("stakeholderRole", "targetMeeting") if not verify.get(k)]
+            missing = [text for k, text in (("stakeholderRole", "who can answer it"),
+                                            ("targetMeeting", "in which meeting it comes up")) if not verify.get(k)]
             found.append(_finding("QQ-01", "QUESTION_QUALITY", "major", "question",
-                                  f"{question['id']} has no {' and no '.join(missing)}.",
+                                  f"{_named(question)} doesn't say {' or '.join(missing)}.",
                                   [question["id"]], [question["id"]],
-                                  "Nobody is asked, so the question can't reach a meeting pack."))
+                                  "Nobody is asked, so the question stays open."))
         reason = depth_check(project, question, bool(mode.get("sparse")), maturity)
         if question.get("status") in ("asked", "explained") and reason:
             found.append(_finding("QQ-03", "QUESTION_QUALITY", "minor", "question",
-                                  f"{question['id']} ({question.get('depthLevel')}) was asked too early: {reason}.",
+                                  f"{_named(question)} was asked too early: {reason}.",
                                   [question["id"]], [question["id"]],
-                                  "Deep questions on a shallow topic confuse stakeholders."))
+                                  "Detailed questions confuse people while the basics are still open."))
     for conflict in project.items("CFL"):
         if conflict.get("status") == "open" and not conflict.get("question"):
             found.append(_finding("EV-05", "CONFLICT", "major", "evidence",
-                                  f"Open conflict {conflict['id']} has no resolution question.",
+                                  f"{_named(conflict)} has no question that settles it.",
                                   [conflict["id"], *conflict.get("evidence", [])], [conflict["id"]],
-                                  "Conflicts are never auto-resolved; a person must choose."))
+                                  "Only a person can say which statement is right, and nobody is asked."))
     if registers_only:
         return found
     pack = latest_meeting_pack(project)
@@ -3895,15 +3928,15 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         for conflict in project.items("CFL"):
             if conflict.get("status") == "open" and conflict["id"] not in text:
                 found.append(_finding("EV-04", "MEETING_PACK_GAP", "major", "evidence",
-                                      f"Open conflict {conflict['id']} isn't in meeting pack {pack.name}.",
+                                      f"{_named(conflict)} isn't on the agenda of the next meeting.",
                                       [conflict["id"]], [f"09-Meeting-Packs/{pack.name}"],
-                                      "The next meeting won't resolve the conflict."))
+                                      "The next meeting won't settle it."))
         for finding in open_findings(project, ("blocking",)):
             if finding["id"] not in text:
                 found.append(_finding("MP-01", "MEETING_PACK_GAP", "major", "process",
-                                      f"Blocking {finding['id']} isn't on the agenda of {pack.name}.",
+                                      f"{_named(finding)} blocks the design, but isn't on the agenda of the next meeting.",
                                       [finding["id"]], [f"09-Meeting-Packs/{pack.name}"],
-                                      "A blocking issue may not be discussed."))
+                                      "Nobody may talk about something that blocks the design."))
     for cycle in project.cycle_dirs():
         record = project.cycle_record(cycle)
         if record is None or record.get("commit", {}).get("status") != "committed":
@@ -3913,14 +3946,14 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             missing.append("skill versions in cycle.json")
         if missing:
             found.append(_finding("PR-01", "RECORD_INCOMPLETE", "minor", "process",
-                                  f"Cycle {cycle} record is incomplete: {', '.join(missing)}.",
+                                  f"The record of cycle {cycle} is incomplete: {', '.join(missing)}.",
                                   [cycle], [f"11-Cycle-History/{cycle}"],
-                                  "The cycle can't be reconstructed later."))
+                                  "Nobody can see later what happened in this cycle."))
     for diagram in diagrams:
         rendered = [r for r in diagram.get("rendered", []) if project.exists(r)]
         if not rendered and diagram.get("renderStatus") != "source-only":
             found.append(_finding("PR-02", "RECORD_INCOMPLETE", "minor", "process",
-                              f"{diagram['id']} has no rendered file and isn't marked source-only.",
+                              f"{_named(diagram)} has no picture and isn't marked as source only.",
                               [diagram["id"]], [diagram["id"]],
                               "Readers can't tell whether the diagram is missing or just not rendered. Mark it "
                               "renderStatus source-only (a warning, not an error) or render it."))
@@ -3931,8 +3964,8 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         added = _unsupported_terms(item.get("statement", ""), source_text) if source_text else []
         if added:
             found.append(_finding("EV-06", "MISSING_EVIDENCE", "minor", "evidence",
-                              f"{item['id']} says {', '.join(added)}, which {item.get('sourceId')} doesn't "
-                              "say.", [item["id"], item.get("sourceId") or item["id"]], [item["id"]],
+                              f"{_named(item)} names {', '.join(added)}, which its source doesn't "
+                              f"({item.get('sourceId')}).", [item["id"], item.get("sourceId") or item["id"]], [item["id"]],
                               "The record attributes words or a party to a source that never used them. Keep "
                               "the source's own words; record a resolved referent as a separate inferred item "
                               "with low confidence and a question to verify it."))
@@ -3946,7 +3979,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             names = ", ".join(dict.fromkeys(name for products, _ in cases for name in products))
             place = [origin] if origin != BRIEF else []
             found.append(_finding("EV-06", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{'The brief' if origin == BRIEF else origin} says something about {names}, but the cited "
+                                  f"{'The brief' if origin == BRIEF else _named(project.item(origin))} says something about {names}, but the cited "
                                   f"evidence doesn't mention it: " + " / ".join(f"\"{sentence}\"" for _, sentence in cases),
                                   [*place, *refs], [origin],
                                   "People rely on a statement that nobody has checked. Cite evidence that says it, or "
@@ -4253,6 +4286,9 @@ def record_checks(project: Project, found: list[dict], exclude: list[str] | None
         match = existing.get(key)
         if match:
             match["lastSeen"] = cycle
+            if match.get("disposition") in (*OPEN_DISPOSITIONS, "resolved"):
+                # A person's decision is bound to the words it was made on.
+                match.update({key: candidate[key] for key in ("description", "consequence", "suggestedQuestion")})
             if match.get("disposition") == "resolved":
                 match["disposition"] = "open"
                 match.setdefault("history", []).append(history_entry(cycle, "reopened: detected again",
@@ -4353,8 +4389,10 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     if not prior or not 0 < prior["iteration"] < review["iteration"]:
         raise WorkbenchError(f"{finding_id}: re-review requires an earlier review that raised it")
     if finding.get("origin") == "deterministic":
+        # The saved record shows an earlier cycle's finding. `_check_baseline` covers what the first review left out.
         if (finding.get("checkId") not in DETERMINISTIC_CHECKS
-                or prior.get("detected", {}).get(finding_id) != _candidate_id(finding)):
+                or finding.get("firstSeen") == review["cycle"]
+                and prior.get("detected", {}).get(finding_id) != _candidate_id(finding)):
             raise WorkbenchError(f"{finding_id}: no matching deterministic detection in the earlier review")
         return
     refs = review.get("resolutionRefs", {}).get(finding_id) or []
@@ -6455,13 +6493,13 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     attest = onboarding.get("attestations", {})
     slug = info.get("id", "").removeprefix("PRJ-")
     ok = all(info.get(k) for k in ("name", "customer", "initiative")) and bool(SLUG_RE.match(slug))
-    add("R1", "pass" if ok else "fail", "" if ok else "name, customer, initiative, and a lowercase hyphenated slug")
+    add("R1", "pass" if ok else "fail", "" if ok else "The project needs a name, a customer, an initiative and a short name in lowercase with hyphens.")
     add("R2", "pass" if info.get("classification") else "fail", "" if info.get("classification") else
-        "set the sensitivity classification")
+        "Set the sensitivity classification.")
     add("R3", "pass" if people.get("primaryOwner") else "fail", "" if people.get("primaryOwner") else
-        "name the primary owner")
+        "Name the primary owner.")
     add("R4", "pass" if people.get("secondaryOwner") else "exception", "" if people.get("secondaryOwner") else
-        "single owner: recorded as a risk")
+        "There is only one owner. This is recorded as a risk.")
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
     test_record = bool(info.get("testRecord"))
@@ -6475,46 +6513,46 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     if test_record and is_personal_onedrive_path(str(project.root)):
         personal = True
     if personal and test_record:
-        add("R5", "exception", "test record in personal OneDrive: not a system of record")
+        add("R5", "exception", "This is a test project in a personal OneDrive, not a system of record.")
     elif personal:
-        add("R5", "fail", "personal OneDrive can't be the system of record; use the engagement's Team site "
-            "(or mark the project a test record with --test-record)")
+        add("R5", "fail", "A personal OneDrive can't be the system of record. Use the engagement's Team site, "
+            "or mark the project as a test record (--test-record).")
     elif mapping_problem:
         add("R5", "fail", mapping_problem)
     elif backend == "local":
-        add("R5", "exception", "local test record: not a system of record")
+        add("R5", "exception", "This is a local test project, not a system of record.")
     elif attest.get("R5", {}).get("result") == "pass":
-        add("R5", "pass", f"group-owned, confirmed by {attest['R5'].get('by', 'unknown')}")
+        add("R5", "pass", f"A group owns the library, confirmed by {attest['R5'].get('by', 'unknown')}.")
     elif test_record:
-        add("R5", "exception", "test record: group ownership not confirmed")
+        add("R5", "exception", "This is a test project. Nobody has confirmed that a group owns the library.")
     else:
-        add("R5", "fail", "confirm the library belongs to a group-owned Team site (attest R5)")
+        add("R5", "fail", "Confirm that the library belongs to a group-owned Team site.")
     if attest.get("R6"):
         add("R6", attest["R6"]["result"], attest["R6"].get("note", ""))
     elif (backend == "local" or test_record) and project.root.is_dir() and os.access(project.root, os.W_OK):
-        add("R6", "pass", "the folder is writable")
+        add("R6", "pass", "The folder is writable.")
     else:
-        add("R6", "fail", "confirm you can write to the library (attest R6)")
+        add("R6", "fail", "Confirm that you can write to the library.")
     if attest.get("R7"):
         add("R7", attest["R7"]["result"], attest["R7"].get("note", ""))
     else:
-        add("R7", "exception", "collaborator access not verified; list who is missing")
+        add("R7", "exception", "Nobody has checked whether everybody in the project can open the folder. List who is missing.")
     verified, workspace = _workspace_verified(manifest), locations.get("workspace")
     add("R8", "pass" if verified else "exception" if workspace else "not-applicable",
-        "Workspace and project association confirmed" if verified else
-        "intended Workspace unverified; check the actual private Workspace and attached record" if workspace else "")
+        "The Workspace is private and belongs to this project." if verified else
+        "Nobody has checked yet that the Workspace is private and belongs to this project." if workspace else "")
     has_sources = bool(project.items("SRC")) or bool(onboarding.get("noMaterialYet"))
     add("R9", "pass" if has_sources else "fail", "" if has_sources else
-        "register at least one source, or record 'no material yet'")
+        "Register at least one source, or record that there is no material yet.")
     governed = isinstance(governance.get("customerDataInSpikes"), bool) and isinstance(
         governance.get("customerDataInDemos"), bool)
-    add("R10", "pass" if governed else "fail", "" if governed else "record the customer-data rules (default false)")
+    add("R10", "pass" if governed else "fail", "" if governed else "Record whether customer data may be used in spikes and demos (default: no).")
     capabilities = manifest.get("capabilities", {})
     assessed = "spike" in capabilities and "demo" in capabilities
-    add("R11", "pass" if assessed else "exception", "" if assessed else "optional capabilities default to disabled")
+    add("R11", "pass" if assessed else "exception", "" if assessed else "Spikes and demos are switched off, because nobody has decided about them.")
     meeting = (manifest.get("state", {}).get("nextMeeting") or {}).get("date")
     add("R12", "pass" if meeting and meeting != "TBD" else "not-applicable", "" if meeting and meeting != "TBD"
-        else "next meeting TBD")
+        else "The date of the next meeting isn't known yet.")
     results = {c["id"]: c["result"] for c in checks}
     if any(results[c] == "fail" for c in REQUIRED_CHECKS):
         status = "not-ready"
@@ -6747,6 +6785,31 @@ def render_start_here(project: Project) -> str:
         "No chat history is needed: everything above is in this library.", ""])
 
 
+def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
+    """What somebody still has to settle: in plain words, who can do it, what it means, and the references."""
+    owner = project.require_manifest()["people"].get("primaryOwner") or UNASSIGNED_ROLE
+
+    def plain(words: str) -> str:
+        return re.sub(r"\s\((?:(?:TOP|[A-Z]{1,4})-\d{3,}(?:, )?)+\)", "", words)
+
+    def finding(f: dict, name: str = "") -> tuple[str, str, str, str]:
+        refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
+        return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
+
+    pending = _pending_gates(project)
+    points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
+               ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
+    points += [(plain(q["title"]), _knows(q), plain(q.get("whyItMatters") or ""), f"{q['id']}, {_checkpoint_name(q)}")
+               for q in pending]
+    if not any(q.get("variant") == "source-inclusion" for q in pending):
+        points += [(f"May the source '{s['title']}' be used?", owner, "Nobody reads it until somebody agrees.", f"{s['id']}, CP1")
+                   for s in project.items("SRC") if s.get("status") == "proposed"]
+    listed = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
+    for severity, name in (("blocking", "CP6"), ("major", "")):
+        points += [finding(f, name) for f in open_findings(project, (severity,)) if f["id"] not in listed]
+    return points
+
+
 def render_current_status(project: Project, *, live: bool = True) -> str:
     manifest = project.require_manifest()
     state = manifest["state"]
@@ -6756,40 +6819,22 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
              f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Readiness exceptions", ""]
     if (project.cycle_record(state["currentCycle"]) or {}).get("provisionalEvidence"):
         lines[1:1] = ["", "**Provisional discovery.** [Read the brief](architecture-brief.md) before continuing."]
-    lines += [f"- {c['id']}: {c['note']}" for c in evaluate_readiness(project, manifest)["checks"]
+    lines += [f"- {c['note']} ({c['id']})" for c in evaluate_readiness(project, manifest)["checks"]
               if c["result"] in ("fail", "exception")] or ["None."]
-    lines += ["", "## Blockers", ""]
-    blocking = open_findings(project, ("blocking",))
-    if blocking:
-        lines += ["| Finding | Type | Description | Route |", "| --- | --- | --- | --- |"]
-        lines += [f"| {f['id']} | {f['type']} | {_cell(f['description'])} | {f['suggestedRoute']} |" for f in blocking]
+    lines += ["", "## What is open", ""]
+    points = _open_points(project)
+    if points:
+        lines += ["| What is open | Who can settle it | What it means | Reference |", "| --- | --- | --- | --- |"]
+        lines += ["| " + " | ".join(map(_cell, point)) + " |" for point in points]
     else:
-        lines.append("No open blocking findings.")
-    pending = _pending_gates(project)
-    listed = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
-    lines += ["", "## Checkpoints waiting for a decision", ""]
-    waiting = []
-    for q in pending:
-        name = _checkpoint_name(q)
-        label = f"{name}: " if name != "checkpoint" else ""
-        waiting.append(f"| {q['id']} | {label}{_cell(q.get('title'))} | {q.get('status')} |")
-    waiting += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in blocking if f["id"] not in listed]
-    if not any(q.get("variant") == "source-inclusion" for q in pending):
-        waiting += [f"| {source['id']} | CP1: {_cell(source['title'])} | {source['status']} |"
-                    for source in project.items("SRC") if source.get("status") == "proposed"]
-    lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |", *waiting] if waiting else ["None."]
-    major = [f for f in open_findings(project, ("major",)) if f["id"] not in listed]
-    if major:
-        lines += ["", "## Open review findings", "", "| Finding | Description | Status |", "| --- | --- | --- |"]
-        lines += [f"| {f['id']} | {_cell(f['description'])} | {f['disposition']} |" for f in major]
-    counts: dict[str, int] = {}
-    for question in project.items("Q"):
-        if checkpoint_card(question):
-            continue
-        status = _shown_status(project, question)
-        counts[status] = counts.get(status, 0) + 1
-    lines += ["", "## Questions", "", "| Status | Count |", "| --- | --- |"]
-    lines += [f"| {k} | {v} |" for k, v in sorted(counts.items())] or ["| – | 0 |"]
+        lines.append("Nothing waits for a decision.")
+    waiting = len(_uncovered(project))
+    if (project.items("DP") or project.items("ADR")) and not _is_designed(project):
+        lines += ["", "The parts of the solution haven't been designed yet" + (
+            f"; {waiting} mandatory requirement{'s wait' if waiting != 1 else ' waits'} for that." if waiting else ".")]
+    count = len(_open_information(project))
+    lines += ["", f"{count or 'No'} question{'s are' if count != 1 else ' is'} open"
+              + (": see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md)." if count else ".")]
     adrs: dict[str, int] = {}
     for adr in project.items("ADR"):
         adrs[adr["status"]] = adrs.get(adr["status"], 0) + 1
