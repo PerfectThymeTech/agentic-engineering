@@ -102,10 +102,14 @@ Refresh `render handoff` after review and before the separate commit summary.
    | 4 | Constraints: security, compliance, platform, timeline | 10 |
    | 5 | Decision makers and next steps | 5 |
 
-   Then check the agenda: every open blocking finding ID, open conflict ID,
-   carried-forward finding ID (`review.json` `carriedForward`), and open
-   major finding ID appears in it. Add a "Next steps" table with `ACT-###`
-   actions and owners.
+   The generated part of the agenda lists the open blocking, major and
+   carried-forward findings and the open conflicts; `render handoff` (step 9)
+   keeps it current. Your own text may name a finding (F-###), but don't
+   repeat its status or severity: a later review can close it, and your text
+   would still show it as open. Then check that the ID of every open blocking
+   and major finding, every finding in `review.json` `carriedForward` and every
+   open conflict appears; without the helper, add the missing IDs yourself. Add
+   a "Next steps" table with `ACT-###` actions and owners.
 3. **Question sheet** (`templates/question-sheet.template.md`). The customer
    owns requirements, quality targets and technical limitations. Do not put
    `audience: technical-lead` questions on their sheet; those stay in the

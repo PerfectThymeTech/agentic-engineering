@@ -30,12 +30,6 @@
 | --- | --- | --- |
 | {CFL-###} | {Source A says … · Source B says …} | {Q-###} |
 
-## Blocking, major, and carried-forward findings
-
-| Finding | Severity | What it means for this meeting |
-| --- | --- | --- |
-| {F-###} | {blocking} | {…} |
-
 ## Next steps and owners
 
 | Action | Owner | Due |
