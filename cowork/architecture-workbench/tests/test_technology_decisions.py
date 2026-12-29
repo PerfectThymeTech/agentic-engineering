@@ -232,5 +232,167 @@ class HandOver(ProjectCase):
         self.assertNotIn("supersededBy", work.item(third))
 
 
+REASON = ("Power Automate: few fixed steps, and office staff can maintain it. Deciding facts: steps, upkeep. "
+          "Own calculations would change it.")
+
+
+class DecisionCase(ProjectCase):
+    """A project with enough facts for a design and one technology decision."""
+
+    golden_name = "rich-context"
+    names = ("Power Automate", "Azure Logic Apps", "Azure Functions")
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+
+    def point(self, names=None, scores=((3, 2), (2, 2), (1, 3)), rec=0, conditional=False, ruled_out=(), **extra):
+        work = self.work
+        number = len(work.items("DP")) + 1
+        dp = f"DP-{number:03d}"
+        options = [wb.add_item_with_rules(work, "OPT", {
+            "decisionPoint": dp, "name": name, "reversibility": "easy", "status": "candidate",
+            "scores": {"Simple to run": simple, "Load": load},
+            **({"ruledOutBy": list(ruled_out[i])} if i < len(ruled_out) and ruled_out[i] else {})})["id"]
+            for i, (name, (simple, load)) in enumerate(zip(names or self.names, scores))]
+        return wb.add_item_with_rules(work, "DP", {
+            "id": dp, "title": "Runtime", "options": options, "blockedBy": [], "status": "proposed",
+            "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 1}],
+            "recommendation": self.advice(options, rec, conditional), **extra})["id"]
+
+    @staticmethod
+    def advice(options, rec=0, conditional=False):
+        if not conditional:
+            return {"option": options[rec], "conditional": False, "conditions": []}
+        order = [options[rec], *(o for o in options if o != options[rec])]
+        return {"option": options[rec], "conditional": True, "conditions": ["Who maintains it"],
+                "routes": [{"when": f"case {i}", "option": o} for i, o in enumerate(order)]}
+
+    def decide(self, dp, option=0, reason=REASON, *flags):
+        result = self.cli("option", "select", "--root", str(self.work.root), "--dp", dp, "--option",
+                          self.work.item(dp)["options"][option], "--reason", reason, *flags)
+        self.fresh()
+        return result
+
+    def fresh(self):
+        self.work = wb.Project(self.work.root)
+        return self.work
+
+    def fact(self, dp, title="Who maintains it?"):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.", "blocks": [dp],
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+            "forward": [{"label": label} for label in ("Office staff", "Developers", "A partner")]})["id"]
+
+
+class WorkbenchDecides(DecisionCase):
+    def refused(self, dp, text, *args):
+        before = self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes()
+        code, result = self.decide(dp, *args)
+        self.assertNotEqual(code, 0)
+        self.assertIn(text, str(result))
+        self.assertEqual(self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes(), before)
+
+    def test_the_decision_is_the_workbenchs_own_and_no_approval(self):
+        dp = self.point()
+        code, result = self.decide(dp)
+        self.assertEqual(code, 0, result)
+        point = self.fresh().item(dp)
+        self.assertEqual(point["kind"], "technology")
+        self.assertEqual((point["selection"]["by"], point["selection"]["reason"]), ("workbench", REASON))
+        self.assertNotIn("question", point["selection"])
+        self.assertEqual(point["status"], "proposed")
+        self.assertEqual([self.work.item(o)["status"] for o in point["options"]], ["selected", "rejected", "rejected"])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), [])
+        self.assertEqual(point["history"][-1]["by"], "workbench")
+        self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m], [])
+
+    def test_the_name_workbench_is_never_a_person(self):
+        for name in ("workbench", "Workbench", "the Workbench"):
+            self.assertFalse(wb.is_named_person(name))
+
+    def test_a_decision_needs_a_reason_and_the_recommended_option(self):
+        dp = self.point()
+        self.refused(dp, "reason", 0, " ")
+        self.refused(dp, "recommended", 1)
+        self.refused(dp, "--by", 0, REASON, "--by", PERSON)
+
+    def test_an_open_fact_needs_a_conditional_recommendation(self):
+        dp = self.point()
+        fact = self.fact(dp)
+        self.refused(dp, fact)
+        point = self.work.item(dp)
+        point["recommendation"] = self.advice(point["options"], conditional=True)
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertTrue(wb.is_provisional(self.fresh(), self.work.item(dp)))
+
+    def test_only_a_technology_decision(self):
+        dp = self.point(("Every change is approved", "Only large changes", "Checked afterwards"))
+        self.assertNotIn("kind", self.work.item(dp))
+        self.refused(dp, "CP3")
+        other = self.point(("PostgreSQL", "MariaDB", "Files"), kind="technology")
+        self.assertEqual(self.decide(other)[0], 0)
+
+    def test_a_ruled_out_option_cannot_win_with_the_highest_total(self):
+        fact = self.fact("DP-001", "Which rules apply?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(ruled_out=((fact,),), rec=1)
+        self.assertEqual(self.decide(dp, 1)[0], 0)
+        loser = self.point(ruled_out=((fact,),), rec=0)
+        self.refused(loser, "ruled out")
+
+    def test_a_prescribed_technology_wins_with_a_lower_total(self):
+        rule = wb.add_item_with_rules(self.work, "DRV", {
+            "type": "constraint", "statement": "Azure Functions is prescribed.", "priority": "must",
+            "topics": ["TOP-delivery"], "sourceRefs": [self.work.items("EVD")[0]["id"]]})["id"]
+        dp = self.point(ruled_out=((rule,), (rule,)), rec=2)
+        self.assertEqual(self.decide(dp, 2)[0], 0)
+
+    def test_unknown_references_do_not_rule_an_option_out(self):
+        with self.assertRaisesRegex(wb.WorkbenchError, "Q-999"):
+            self.point(ruled_out=(("Q-999",),), rec=1)
+
+    def test_on_a_tie_the_recommended_leader_is_accepted(self):
+        dp = self.point(scores=((3, 2), (3, 2), (1, 3)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        rule = self.point(("Approve all", "Approve some", "Approve none"), scores=((3, 2), (3, 2), (1, 3)))
+        with self.assertRaisesRegex(wb.WorkbenchError, "tie"):
+            wb.recommendation_text(self.work, self.work.item(rule))
+
+    def test_no_card_asks_a_person_for_a_technology_and_a_rule_still_has_one(self):
+        card = {"purpose": "CP3", "title": "Which option?", "whyItMatters": "Test.", "topic": "TOP-business",
+                "depthLevel": "L0"}
+        with self.assertRaisesRegex(wb.WorkbenchError, "option select"):
+            wb.add_item_with_rules(self.work, "Q", {**card, "ref": self.point()})
+        rule = self.point(("Every change is approved", "Only large changes", "Checked afterwards"))
+        gate = wb.add_item_with_rules(self.work, "Q", {**card, "ref": rule, "blocks": [rule]})["id"]
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, rule, self.work.item(rule)["options"][0], PERSON)
+        self.assertTrue(wb._bound_selection(self.work, self.work.item(rule)))
+        self.assertEqual(len(wb.approvals_for(self.work, "CP3", rule)), 1)
+
+    def test_a_forged_decision_is_not_accepted(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        for change in ({"reason": ""}, {"option": self.work.item(dp)["options"][1]}, {"decisionDigest": "0" * 64},
+                       {"by": PERSON}):
+            with self.subTest(change=change):
+                point = self.fresh().item(dp)
+                point["selection"].update(change)
+                self.assertFalse(wb._bound_selection(self.work, point))
+
+
+class EarlierSelections(ProjectCase):
+    def test_a_selection_by_a_person_stays_valid(self):
+        record = wb.Project(golden.build("review-regression", self.tmp / "decided"))
+        point = record.item("DP-001")
+        self.assertTrue(wb.is_technology_decision(record, point))
+        self.assertTrue(wb._bound_selection(record, point))
+        self.assertFalse(wb.is_provisional(record, point))
+
+
 if __name__ == "__main__":
     unittest.main()

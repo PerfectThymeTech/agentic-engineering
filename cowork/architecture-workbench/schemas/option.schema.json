@@ -22,6 +22,10 @@
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 3 }
     },
+    "ruledOutBy": {
+      "description": "Questions, evidence or requirements that rule this option out. It can't be recommended, and its total doesn't count.",
+      "$ref": "common.schema.json#/$defs/idList"
+    },
     "status": { "type": "string", "enum": ["candidate", "recommended", "selected", "rejected"] }
   },
   "$defs": {
@@ -42,6 +46,7 @@
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/decisionPointId" },
         "title": { "type": "string", "minLength": 1 },
+        "kind": { "description": "The Workbench decides a technology; a person decides everything else at CP3.", "const": "technology" },
         "file": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
         "blockedBy": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
         "criteria": {
@@ -83,7 +88,7 @@
         },
         "pendingSelection": { "$ref": "#/$defs/decisionPoint/properties/selection" },
         "selection": {
-          "description": "The person's choice at checkpoint CP3.",
+          "description": "The person's choice at checkpoint CP3, or the Workbench's own technology decision (by: workbench, with a reason and without a question or approval).",
           "type": ["object", "null"],
           "required": ["option", "by", "at"],
           "properties": {
@@ -92,6 +97,7 @@
             "recommendationAtSelection": { "$ref": "#/$defs/decisionPoint/properties/recommendation" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
+            "reason": { "description": "Why, the deciding facts and what would change the decision.", "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
           }

@@ -226,11 +226,7 @@ class IdsAndRegisters(ProjectCase):
                                                   "supersedes": "ADR-001"})["id"]
         with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
             wb.accept_adr(work, new, "Marvin Buss")
-        qid = wb.add_item_with_rules(work, "Q", {"purpose": "CP3", "ref": "DP-001", "title": "Hosting?",
-                  "whyItMatters": "Change", "topic": "TOP-business", "depthLevel": "L0"})["id"]
-        wb.mark_asked(work, qid)
-        wb.apply_answer(work, qid, 3, None, "Marvin Buss")
-        wb.select_option(work, "DP-001", "OPT-002", "Marvin Buss")
+        wb.decide_technology(work, "DP-001", "OPT-002", "Azure Container Apps: still the best fit after the new facts.")
         wb.write_text(work.path(work.item(new)["file"]), "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         wb.accept_adr(work, new, "Marvin Buss")
         wb._preserve_history(self.project, work)

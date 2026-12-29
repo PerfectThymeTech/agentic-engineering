@@ -287,7 +287,8 @@ SKILLS = ("arch-orchestrator", "arch-onboarding", "arch-context", "arch-discover
           "arch-meeting")
 MANIFEST_WRITERS = ("arch-orchestrator", "arch-onboarding")
 AUTO_RESOLVER = "arch-orchestrator (re-review)"
-NOT_A_DECIDER = re.compile(r"^(ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+(\s*\(.*\))?|system|bot|unknown|tbd|n/?a)$",
+WORKBENCH = "workbench"
+NOT_A_DECIDER = re.compile(r"^((?:the )?workbench|ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+(\s*\(.*\))?|system|bot|unknown|tbd|n/?a)$",
                            re.IGNORECASE)
 
 # The products of technology-decisions.md, and questions about whether to use AI.
@@ -296,6 +297,10 @@ TECHNOLOGY_RE = re.compile(
     r"Azure Functions?|(?:Azure )?Container Apps?|SharePoint lists?|(?:Microsoft )?Dataverse|Azure SQL|"
     r"(?:Azure )?Service Bus|(?:Azure )?Event Grid|(?:Azure )?API Management|(?:own )?model hosting on Azure|"
     r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
+
+# Other platform products that make a decision point a technology decision.
+PLATFORM_RE = re.compile(r"\b(?:Azure|SharePoint|Copilot|Power (?:Apps|BI|Pages|Platform)|"
+                         r"Microsoft (?:365|Entra|Fabric|Purview))\b", re.IGNORECASE)
 
 DEMO_DISCLOSURES = (
     "Simulated vs implemented",
@@ -930,6 +935,20 @@ def _fingerprint(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def is_technology_decision(project: Project, dp: dict) -> bool:
+    """The Workbench decides these; every other decision point needs a person at CP3."""
+    names = [(project.item(ref) or {}).get("name", "") for ref in dp.get("options", [])]
+    return dp.get("kind") == "technology" or any(names_technology(n) or PLATFORM_RE.search(n) for n in names)
+
+
+def is_provisional(project: Project, dp: dict, *, pending: bool = False) -> bool:
+    """A decision of the Workbench while a fact or condition is open. Never stored, never true once accepted."""
+    selection = dp.get("pendingSelection" if pending else "selection") or {}
+    if selection.get("by") != WORKBENCH or (dp.get("status") == "decided" and not pending):
+        return False
+    return bool((selection.get("recommendationAtSelection") or {}).get("conditional") or unresolved(project, dp))
+
+
 def _decision_digest(project: Project, dp: dict) -> str:
     options = []
     for identifier in dp["options"]:
@@ -995,11 +1014,17 @@ def _weighted_scores(project: Project, dp: dict) -> tuple[dict[str, int], dict[s
 def recommendation_text(project: Project, dp: dict) -> str:
     rec = dp.get("recommendation") or {}
     _, totals = _weighted_scores(project, dp)
+    open_choice = dp.get("status") != "decided"
+    if open_choice and (project.item(rec.get("option") or "") or {}).get("ruledOutBy"):
+        raise WorkbenchError(f"{dp['id']}: {rec['option']} is ruled out and can't be recommended")
     if totals and rec.get("option") and not rec.get("conditional"):
+        totals = {ref: score for ref, score in totals.items()
+                  if not open_choice or not project.item(ref).get("ruledOutBy")}
         leaders = [ref for ref, score in totals.items() if score == max(totals.values())]
-        if len(leaders) > 1:
+        # Between equal technologies the simpler one wins; its reason says so.
+        if len(leaders) > 1 and not (rec["option"] in leaders and is_technology_decision(project, dp)):
             raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
-        if rec["option"] not in leaders and dp.get("status") != "decided":
+        if rec["option"] not in leaders and open_choice:
             raise WorkbenchError(f"{dp['id']}: recommendation contradicts the weighted leader {leaders[0]}")
     if not rec.get("conditional"):
         if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
@@ -1143,8 +1168,22 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
             and card.get("askedBecause") == "checkpoint (CP3)")
 
 
+def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted: bool) -> bool:
+    advice = selection.get("recommendationAtSelection") or {}
+    try:
+        digest = _decision_digest(project, {**dp, "recommendation": advice})
+    except WorkbenchError:
+        return False
+    return (is_technology_decision(project, dp) and bool(str(selection.get("reason") or "").strip())
+            and not selection.get("question") and selection.get("option") in dp.get("options", [])
+            and advice.get("option") == selection["option"] and selection.get("decisionDigest") == digest
+            and (accepted or dp.get("recommendation") == advice))
+
+
 def _bound_selection(project: Project, dp: dict, *, pending: bool = False) -> bool:
     selection = dp.get("pendingSelection" if pending else "selection") or {}
+    if selection.get("by") == WORKBENCH:
+        return _own_decision_valid(project, dp, selection, accepted=dp.get("status") == "decided" and not pending)
     entries = approvals_for(project, "CP3", dp["id"])
     if not entries or not is_named_person(selection.get("by")):
         return False
@@ -1624,6 +1663,12 @@ def _save_interaction(project: Project, question: dict, *, asking: bool = False)
         write_text(project.path(BACKLOG), render_backlog(project))
 
 
+def _refuse_technology_card(project: Project, dp: dict) -> None:
+    if is_technology_decision(project, dp):
+        raise WorkbenchError(f"{dp['id']} is a technology decision: don't ask a person to select. Decide it with "
+                             "`option select --reason` and show the reason; a person can object")
+
+
 def mark_asked(project: Project, question_id: str, person_requested: bool = False) -> dict:
     """Mark a question as asked live in Cowork, with the reason (`askedBecause`).
     Execution first: a customer question is asked live only when it blocks the
@@ -1668,6 +1713,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             if (not dp or prefix_of(dp["id"]) != "DP"
                     or unresolved(project, dp) or select_mode(project)["sparse"]):
                 raise WorkbenchError("CP3 requires a decision point with resolved prerequisites and current evidence")
+            _refuse_technology_card(project, dp)
         why = f"checkpoint ({question.get('purpose') or question.get('variant', 'process')})"
     else:
         entry = project.cycle_record(cycle) or {}
@@ -2498,6 +2544,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             dp = project.item(item.get("ref") or "")
             if not dp or prefix_of(dp["id"]) != "DP":
                 raise WorkbenchError("CP3 needs the referenced decision point")
+            _refuse_technology_card(project, dp)
             item = {**item, "forward": [_choice(project, i) for i in dp["options"]],
                     "decisionDigest": _decision_digest(project, dp)}
         item = normalize_question(item)
@@ -2558,6 +2605,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item.setdefault("deciders", [])
         item.setdefault("acceptedBy", None)
         item.setdefault("cycle", cycle)
+    if prefix == "OPT":
+        unknown = [ref for ref in item.get("ruledOutBy") or [] if not project.item(ref)]
+        if unknown:
+            raise WorkbenchError(f"ruledOutBy names unknown {', '.join(unknown)}; record the fact first")
     if prefix == "DP" or (prefix == "OPT" and not project.item(item.get("decisionPoint") or "")):
         _require_decision_handoff(project)
     if prefix == "DP":
@@ -2569,6 +2620,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 raise WorkbenchError(f"{option_id} belongs to {option.get('decisionPoint')}, not {item.get('id')}")
         if not item.get("criteria"):
             raise WorkbenchError("state the evaluation criteria before evaluating options (§14.1)")
+        if is_technology_decision(project, item):
+            item = {**item, "kind": "technology"}
     if prefix == "SPK":
         manifest = project.require_manifest()
         if item.get("dataPolicy") == "customer-data-approved" and not manifest["governance"]["customerDataInSpikes"]:
@@ -2899,6 +2952,54 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
     return {"decisionPoint": dp_id, "selected": option_id, "pendingReplacement": replacing, "approval": approval}
 
 
+def decide_technology(project: Project, dp_id: str, option_id: str | None, reason: str) -> dict:
+    """The Workbench decides a technology. The record names it as the author, never a person or an approval."""
+    dp = project.item(dp_id)
+    if dp is None or prefix_of(dp_id) != "DP":
+        raise WorkbenchError(f"unknown decision point {dp_id}", EXIT_USAGE)
+    if option_id not in dp.get("options", []):
+        raise WorkbenchError(f"{option_id} isn't one of {dp_id}'s options")
+    if not is_technology_decision(project, dp):
+        raise WorkbenchError(f"{dp_id} isn't a technology decision; a named person selects it (CP3)")
+    if not reason.strip():
+        raise WorkbenchError("a decision needs its reason: why, the deciding facts and what would change it")
+    if project.exists(WORK_MARKER):
+        _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
+    if not project.open_cycle() or select_mode(project)["sparse"]:
+        raise WorkbenchError("a recorded decision needs an open cycle and enough evidence; until then name only a "
+                             "provisional direction in the brief")
+    _recommendation_section(project, dp)
+    advice = dp.get("recommendation") or {}
+    if advice.get("option") != option_id:
+        raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
+    missing = unresolved(project, dp)
+    if missing and not advice.get("conditional"):
+        raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
+                             "decision is provisional")
+    cycle = project.current_cycle()
+    for card in _pending_gates(project):
+        if card.get("purpose") == "CP3" and card.get("ref") == dp_id:
+            card["status"] = "obsolete"
+            card.setdefault("history", []).append(history_entry(cycle, "closed: the Workbench decides technology"))
+            touch(card, cycle)
+    project.save_register(PREFIX_REGISTER["Q"])
+    selection = {"option": option_id, "by": WORKBENCH, "at": iso(now_utc()), "cycle": cycle, "reason": reason.strip(),
+                 "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
+    replacing = dp["status"] == "decided"
+    if replacing:
+        if dp.get("pendingSelection"):
+            dp.setdefault("selectionHistory", []).append(dp["pendingSelection"])
+        dp["pendingSelection"] = selection
+    else:
+        _activate_choice(project, dp, selection, cycle)
+        dp["status"] = "proposed"
+    dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} decided", WORKBENCH))
+    touch(dp, cycle)
+    project.save_register(PREFIX_REGISTER["DP"])
+    return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing,
+            "provisional": is_provisional(project, dp, pending=replacing), "openFacts": missing}
+
+
 def _adr_digest(project: Project, adr: dict) -> str:
     return _fingerprint({"entry": adr, "document": _digest(project.path(adr["file"]))})
 
@@ -2934,6 +3035,8 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         blockers.update(unresolved(project, dp))
     if blockers:
         raise WorkbenchError(f"CP5 for {adr_id} waits for {', '.join(sorted(blockers))}")
+    if dp and is_provisional(project, dp, pending=bool(pending)):
+        raise WorkbenchError(f"CP5 for {adr_id}: the decision is provisional; decide again when its conditions are met")
     if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
             or (dp.get("adr") and not pending)
             or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
@@ -4416,7 +4519,7 @@ REF_FIELDS = {"sourceRefs", "blocks", "blockedBy", "currentEvidence", "options",
               "validationQuestion", "supersededBy", "supersedes", "conflictsWith", "decisionPoint", "decisionPoints",
               "chosenOption", "componentId", "from", "to", "question", "gateQuestion", "sourceId", "topics", "topic",
               "raisedBy", "conditions", "risks", "components", "adr", "option", "finding", "basis", "followUp",
-              "openQuestion", "assumption", "spike", "ref", "dispositionRef", "otherwise", "target", "evidence"}
+              "openQuestion", "assumption", "spike", "ruledOutBy", "ref", "dispositionRef", "otherwise", "target", "evidence"}
 ADR_SECTIONS = ("## Context", "## Considered options", "## Decision", "## Consequences",
                 "## Conditions and open items", "## Validation", "## Reconsider if", "## Links")
 DP_SECTIONS = ("## Criteria", "## Options", "## Comparison", "## Conditional recommendation",
@@ -4931,7 +5034,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
     # Six-choice contract and variants (CT-01, CT-03, CT-05).
     for question in project.items("Q"):
         kinds = [o.get("kind") for o in question.get("options", [])]
-        if question.get("purpose") == "CP3" and question.get("decisionDigest") and not question.get("supersededBy"):
+        if (question.get("purpose") == "CP3" and question.get("decisionDigest") and not question.get("supersededBy")
+                and question.get("status") != "obsolete"):
             try:
                 _check_choices(project, question)
             except WorkbenchError as exc:
@@ -7358,7 +7462,13 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                 not prior or selection != prior.get("selection") or _decision_digest(record, prior) !=
                 _decision_digest(work, {**dp, "recommendation": prior.get("recommendation")})):
             raise WorkbenchError(f"{dp['id']}: changed legacy decision requires fresh CP3")
-        if selection and selection not in (prior.get("selection"), prior.get("pendingSelection")) and not _approved(
+        for own in (selection, dp.get("pendingSelection")):
+            if (own and own.get("by") == WORKBENCH and own not in (prior.get("selection"), prior.get("pendingSelection"))
+                    and (own.get("cycle") != cycle
+                         or not _bound_selection(work, dp, pending=own is not selection))):
+                raise WorkbenchError(f"{dp['id']}: incomplete or outdated decision of the Workbench; decide again")
+        if selection and selection.get("by") != WORKBENCH and selection not in (
+                prior.get("selection"), prior.get("pendingSelection")) and not _approved(
                 work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
             raise WorkbenchError(f"{dp['id']}: missing new CP3")
         pending = dp.get("pendingSelection")
@@ -8486,6 +8596,10 @@ def cmd_option(args: argparse.Namespace) -> int:
         if not dp or prefix_of(args.dp) != "DP":
             raise WorkbenchError("unknown decision point", EXIT_USAGE)
         emit(_recommendation_section(project, dp, True) if args.write else recommendation_text(project, dp), "text")
+    elif args.reason is not None:
+        if args.by:
+            raise WorkbenchError("--reason records a decision of the Workbench; leave out --by", EXIT_USAGE)
+        emit(decide_technology(project, args.dp, args.option, args.reason))
     else:
         emit(select_option(project, args.dp, args.option, args.by))
     return EXIT_OK
@@ -9819,11 +9933,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--defer-until", "--until", dest="defer_until")
     p.add_argument("--render", action="store_true", help="re-render the verification backlog and status")
 
-    p = command("option", cmd_option, help="record a person's option selection (CP3)")
+    p = command("option", cmd_option, help="record a technology decision, or a person's option selection (CP3)")
     p.add_argument("action", choices=["select", "recommendation"])
     p.add_argument("--dp", required=True)
     p.add_argument("--option")
-    p.add_argument("--by")
+    p.add_argument("--by", help="the person who answered the CP3 card")
+    p.add_argument("--reason", help="technology only: why, the deciding facts and what would change the decision")
     p.add_argument("--write", action="store_true")
     p = command("adr", cmd_adr, help="accept a proposed ADR with a named decider (CP5)")
     p.add_argument("action", choices=["accept"])
