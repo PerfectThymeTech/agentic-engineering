@@ -2,7 +2,7 @@
 feature: 455-save-without-zip
 gate: analyze
 round: 2
-status: open
+status: answered
 ---
 
 # Questions: approval
@@ -18,7 +18,9 @@ read for them (`dcaee7ff`), only the answers and these two points were added:
 - Without a terminal, `confirm-access` says that a person has to run it in
   PowerShell. An evidence file written by hand still works (design item 6).
 
-Answer in one pull request comment: `Q4: A`.
+Answered: Q4: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/459#issuecomment-8185118340)),
+decided by the coordinating agent under @marvinbuss's standing approval of
+2026-12-26 for plans with a clear recommendation.
 
 ## Q4: Implementation approval
 
