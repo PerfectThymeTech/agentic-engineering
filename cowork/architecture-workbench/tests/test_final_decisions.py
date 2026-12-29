@@ -384,6 +384,7 @@ class RealProject(FactCase):
 
     def setUp(self):
         super(DecisionCase, self).setUp()
+        self.project.save_cycle_record({**self.project.cycle_record("C000"), "startedBy": PERSON})
         manifest = self.project.require_manifest()
         identity = manifest["project"]["recordId"]
         manifest["project"]["testRecord"] = False
@@ -1136,10 +1137,10 @@ class OfficialDocumentation(EarlyCase):
     def test_one_approval_covers_two_pages_in_two_cycles(self):
         self.assertEqual(self.approve()[0], 0)
         approvals = [a for a in self.work.cycle_record("C001")["approvals"] if a.get("scope") == "official-docs"]
-        self.assertEqual([(a["by"], a["refs"]) for a in approvals], [(PERSON, [])])
+        self.assertEqual([(a["by"], a["refs"]) for a in approvals], [(wb.TEST_AGENT, [])])
         first = self.page(self.pages[0], "Limits of automated flows")
         self.assertEqual((first["status"], first["includedBy"]["by"], first["includedBy"]["cycle"]),
-                         ("included", PERSON, "C001"))
+                         ("included", wb.TEST_AGENT, "C001"))
         self.read(first)
         supply_views(self.work)
         self.assess()
@@ -1250,7 +1251,8 @@ class OfficialDocumentation(EarlyCase):
         for decision, flags in (("include", ("--ref", source)), ("maybe", ()), ("include", ("--basis", "prior-decision"))):
             with self.subTest(decision=decision, flags=flags):
                 self.assertNotEqual(self.approve(decision, *flags)[0], 0)
-        self.assertNotEqual(self.approve(by="agent")[0], 0)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.record_approval(self.work, "CP1", "agent", "include", [], scope=wb.OFFICIAL_DOCS)
         self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP2", "--official-docs",
                                      "--decision", "include", "--by", PERSON)[0], 0)
         self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP1",
@@ -1628,7 +1630,7 @@ class DiscoveryRoute(ExampleCase):
                     {5: self.decide_step, 6: self.record_step, 7: self.review_step}[step]()
                 saved = wb.Project(self.root)
                 self.assertEqual([(dp["status"], dp["early"]) for dp in saved.items("DP")], [("decided", True)])
-                self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [PERSON])
+                self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [wb.TEST_AGENT])
                 self.assertTrue(self.shown.startswith("Decision: "), self.shown)
                 self.assertIn(self.shown, saved.path(wb.BRIEF).read_text("utf-8"))
 

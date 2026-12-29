@@ -3018,6 +3018,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
+    if _is_test_project(project):
+        item = {**item, **{key: {**item[key], "by": TEST_AGENT} for key in ("includedBy", "approval")
+                           if isinstance(item.get(key), dict)}}
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
         item = dict(item)
@@ -6721,7 +6724,8 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     manifest["state"]["readiness"] = readiness["readiness"]
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
     manifest["onboarding"]["evaluatedAt"] = stamp
-    c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp, "startedBy": args.primary_owner,
+    c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp,
+            "startedBy": TEST_AGENT if test_record else args.primary_owner,
             "mode": "onboarding", "trigger": "project onboarding", "inputs": {"newSources": [], "openFindings": []},
             "skillsRun": [{"skill": "arch-onboarding", "version": manifest["skillVersions"].get(
                 "arch-onboarding", VERSION), "result": "ok"}],
@@ -9898,7 +9902,7 @@ def cmd_question(args: argparse.Namespace) -> int:
                           or args.defer_until):
         raise WorkbenchError("--evidence takes author and words from the statement: use it only with "
                              "`question answer --id --choice`", EXIT_USAGE)
-    args.by = args.by or "user"
+    args.by = args.by or (TEST_AGENT if _is_test_project(project) else "user")
     if args.action == "answer" and not args.skip and args.choice is None:
         if (args.text or "").strip().casefold() == "skip":
             args.skip, args.text = True, None
@@ -10745,6 +10749,9 @@ def pack_transfer(record: Project, items: object, out: Path) -> dict:
     if items["baseCycle"] != manifest["state"]["currentCycle"]:
         raise WorkbenchError(f"the items belong to cycle {items['baseCycle']}, but the record is at "
                              f"{manifest['state']['currentCycle']}; check them against the current record")
+    if _is_test_project(record):
+        items["answers"] = [{**a, "by": TEST_AGENT, "responseSource": "scripted" if a["responseSource"] == "human"
+                             else a["responseSource"]} for a in items["answers"]]
     _check_transfer_items(record, items)
     for item in items["answers"] + items["open"]:
         if item["question"].startswith("Q-"):
@@ -11268,13 +11275,16 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
+    # A draft has no manifest, but the test agent started its cycle.
+    test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
+    user = TEST_AGENT if test and args.user else args.user
     digests = _upload_digests(folder)
     commands = {}
     if args.pc_path is not None:
         path = _pc_path(args.pc_path)
         if not path.lower().endswith("\\architecture"):
             path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
-        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path)
+        commands = _pc_commands(cycle, entry, path, user, args.helper_path)
         if cycle == "C000":
             entry["locations"]["localPath"] = path
             manifest = f"Architecture/{MANIFEST}"
@@ -11950,10 +11960,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _name_test_agent(args: argparse.Namespace) -> None:
+    """In a test project the helper names the test agent wherever a person acts. The owner calls `reconcile`."""
+    place = getattr(args, "record", None) or getattr(args, "root", None)
+    if getattr(args, "action", None) == "reconcile":
+        return
+    try:
+        if not _is_test_project(Project(place)):
+            return
+    except (WorkbenchError, OSError, KeyError, TypeError, AttributeError):
+        return  # The command itself reports a missing or broken manifest.
+    for key in ("by", "user", "confirmed_by"):
+        if getattr(args, key, None):
+            setattr(args, key, TEST_AGENT)
+    if getattr(args, "response_source", None) == "human":
+        args.response_source = "scripted"
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
+    _name_test_agent(args)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in (

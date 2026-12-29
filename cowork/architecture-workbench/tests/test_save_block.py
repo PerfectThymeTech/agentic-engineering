@@ -120,7 +120,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C001", None))
         self.assertEqual(len(self.prompts), 1, "a local test project is only asked for the final confirmation")
         name = self.project.require_manifest()["project"]["name"]
-        self.assertIn(f"Save C001 in {name} as {PERSON}?", self.prompts[0])
+        self.assertIn(f"Save C001 in {name} as {wb.TEST_AGENT}?", self.prompts[0])
         self.assertLess(text.index("last-save.json"), text.index(self.prompts[0]))
         self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
 
@@ -181,7 +181,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.uploaded()
                 self.assertEqual(self.run_save()[0], wb.EXIT_ONBOARDING)
                 self.assertTrue(self.work.is_dir())
-                self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+                self.assertEqual(self.state()["lock"]["heldBy"], wb.TEST_AGENT)
                 result, text = self.run_save(reply)
                 self.assertEqual(result, code, text)
                 self.assertRegex(text, r"\d+ project files? change")
@@ -195,7 +195,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         code, text = self.run_save("no")
         self.assertEqual(code, wb.EXIT_ONBOARDING, text)
         self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "The person's own note\n")
-        self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+        self.assertEqual(self.state()["lock"]["heldBy"], wb.TEST_AGENT)
         code, result = self.single(*self.printed_discard(text))
         self.assertEqual(code, 0, result)
         self.assertFalse(self.work.exists())
@@ -362,10 +362,10 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 code, text = self.run_save("yes")
                 self.assertEqual((code, self.line(text)), (0, expected), text)
 
-    def stopped(self, **changes):
+    def stopped(self, holder=wb.TEST_AGENT, **changes):
         """What a run leaves behind when the computer stops between the lock and the working copy."""
         manifest = self.project.require_manifest()
-        manifest["state"]["lock"] = {"heldBy": PERSON, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None,
+        manifest["state"]["lock"] = {"heldBy": holder, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None,
                                      "workId": "a" * 32}
         self.project.save_manifest(manifest)
         marker = {"record": str(self.project.root.resolve()), "recordId": manifest["project"]["recordId"],
@@ -406,11 +406,11 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
 
     def test_the_lock_of_another_person_is_refused(self):
         self.uploaded()
-        self.stopped()
+        self.stopped("Ann O'Neil")
         before = tree(self.project.root)
-        code, text = self.run_save("yes", by="Ann O'Neil")
+        code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
-        self.assertIn(PERSON, text)
+        self.assertIn("Ann O'Neil", text)
         self.assertEqual(tree(self.project.root), before)
 
     def test_an_unchanged_copy_stays_if_it_lost_its_lock(self):

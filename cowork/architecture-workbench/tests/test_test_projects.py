@@ -46,8 +46,10 @@ class CycleCase(saves.SaveMixin, uploads.UploadCase):
                                    "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}})
         self.command("question", "card", "--root", str(work.root), "--id", row["id"], "--mark-asked",
                      "--person-requested")
-        self.command("question", "answer", "--root", str(work.root), "--id", row["id"], "--choice", "2", *answer)
-        return wb.Project(work.root).item(row["id"])["answer"]
+        self.command("question", "answer", "--root", str(work.root), "--id", row["id"], "--choice", "2",
+                     "--response-source", "human", *answer)
+        event = wb.Project(work.root).item(row["id"])["answerEvents"][-1]
+        return event["by"], event["responseSource"]
 
 
 class Names(CycleCase):
@@ -55,11 +57,9 @@ class Names(CycleCase):
     def test_the_test_agent_starts_answers_and_approves(self):
         work = self.started()
         self.assertEqual(wb.lock_status(self.reload())["heldBy"], wb.TEST_AGENT)
-        for title, given in (("With a name?", ("--by", ASKED, "--response-source", "human")),
-                             ("Without a name?", ())):
+        for title, given in (("With a name?", ("--by", ASKED)), ("Without a name?", ())):
             with self.subTest(title):
-                answer = self.ask(work, title, *given)
-                self.assertEqual((answer["by"], answer["responseSource"]), (wb.TEST_AGENT, "scripted"))
+                self.assertEqual(self.ask(work, title, *given), (wb.TEST_AGENT, "scripted"))
         source = self.add(work, "SRC", {"type": "workspace", "title": "Notes", "location": uploads.NOTES,
                                         "status": "proposed"})["id"]
         self.command("approve", "--root", str(work.root), "--checkpoint", "CP1", "--by", ASKED,
@@ -98,8 +98,7 @@ class Names(CycleCase):
     def test_a_real_project_keeps_every_name(self):
         work = self.started(*self.real())
         self.assertEqual(wb.lock_status(self.reload())["heldBy"], ASKED)
-        answer = self.ask(work, "With a name?", "--by", ASKED, "--response-source", "human")
-        self.assertEqual(answer["by"], ASKED)
+        self.assertEqual(self.ask(work, "With a name?", "--by", ASKED), (ASKED, "human"))
         entry = wb.Project(work.root).cycle_record("C001")
         self.assertEqual(entry["startedBy"], ASKED)
 

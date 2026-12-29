@@ -292,7 +292,7 @@ class NativeInteractions(ProjectCase):
         self.assertNotEqual(self.cli(*args)[0], 0)
         saved = wb.Project(self.work.root)
         self.assertEqual(len(saved.item(qid)["answerEvents"]), 1)
-        self.assertIsNone(saved.item(qid)["answer"]["by"])
+        self.assertEqual(saved.item(qid)["answer"]["by"], wb.TEST_AGENT)
         saved.item(qid)["status"] = "open"
         saved.save_register(wb.PREFIX_REGISTER["Q"])
         self.assertTrue(any("Skip" in p for p in wb.lint_tree(saved)["problems"]))
@@ -815,10 +815,10 @@ class CommitGate(ProjectCase):
         self.assertIn(wb.PREFIX_REGISTER["Q"], result["imported"])
         self.assertTrue({wb.MANIFEST, ".hidden/notes.md", "Unrelated/notes.md"} <= set(result["skipped"]))
         self.assertFalse((work / "Unrelated").exists())
-        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], "Marvin Buss")
+        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], wb.TEST_AGENT)
         entry = wb.Project(work).cycle_record("C001")
         self.assertEqual((entry["lockHolder"], entry["baseCycle"], entry["commit"]["status"]),
-                         ("Marvin Buss", "C000", "pending"))
+                         (wb.TEST_AGENT, "C000", "pending"))
         self.assertIn("confirm", wb.summarize_cycle(self.project, wb.Project(work)))
         committed = wb.commit_cycle(self.project, wb.Project(work), "Marvin Buss")
         self.assertEqual(committed["status"], "committed")

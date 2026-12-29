@@ -58,7 +58,7 @@ class RecordBoundary(RecordBoundaryCase):
         self.assertEqual(code, 0, actual)
         self.assertEqual(actual["reviewStatus"], result["reviewStatus"])
         self.assertEqual(actual["draftDigest"], result["draftDigest"])
-        self.assertEqual(wb.lock_status(self.project)["heldBy"], PERSON)
+        self.assertEqual(wb.lock_status(self.project)["heldBy"], wb.TEST_AGENT)
         self.assertEqual(wb.Project(self.tmp / "pc").open_cycle(), "C001")
 
     def test_manual_stage_is_not_a_verified_handoff(self):

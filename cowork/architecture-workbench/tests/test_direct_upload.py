@@ -56,7 +56,8 @@ class UploadCase(live.LiveRunCase):
 
     def reviewed_work(self, user=PERSON):
         work = wb.Project(self.tmp / "cowork")
-        wb.start_cycle(wb.Project(self.copy_tree("private-base")), work, user, None, False, False, False)
+        self.command("cycle", "start", "--record", str(self.copy_tree("private-base")), "--work", str(work.root),
+                     "--user", user)
         work = wb.Project(work.root)
         self.write_pages(work)
         deliver_review(work)
@@ -457,9 +458,9 @@ class ConfirmAccess(NewProjectCase):
         self.addCleanup(patcher.stop)
         return record
 
-    def accepted(self, record, **flags):
+    def accepted(self, record, user=PERSON, **flags):
         project = wb.Project(record, self.out)
-        return wb._mapping_access(project, project.require_manifest(), user=PERSON, write=True, **flags)
+        return wb._mapping_access(project, project.require_manifest(), user=user, write=True, **flags)
 
     def test_yes_for_a_shared_project_passes_the_existing_check(self):
         record = self.shared()
@@ -482,7 +483,7 @@ class ConfirmAccess(NewProjectCase):
         code, result = self.confirm(record, "y")
         self.assertEqual(code, 0, result)
         self.assertEqual(len(self.asked), 1)
-        self.assertEqual(self.accepted(record), "test")
+        self.assertEqual(self.accepted(record, wb.TEST_AGENT), "test")
         self.assertFalse({"method", "access", "sharepointRoot"} & set(wb.read_json(self.out)))
 
     def test_anything_but_yes_writes_nothing(self):
@@ -555,7 +556,7 @@ class PrintedCommands(CommandsCase):
     # AC-001
     def test_a_reviewed_cycle_gets_one_block(self):
         self.known_path()
-        _, result = self.handoff(QUOTED)
+        result = wb.prepare_handoff(self.project, self.reviewed_work(), self.tmp / "out" / "handoff", QUOTED)
         block = self.assert_complete(result["pcCommands"], cycle="C001")
         self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
         self.assertIn("'Ann O''Neil'", block)

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from support import ProjectCase, deliver_review, forward, wb
 from test_temporary_folders import refused_removals
 
-PERSON = "Marvin Buss"
+PERSON = wb.TEST_AGENT
 OUTDATED = "run `assess --root <work> --handoff`, then continue"
 
 

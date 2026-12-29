@@ -15,7 +15,7 @@ implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Gate ledger: 472-single-prompt-test-agent
@@ -56,3 +56,4 @@ as a person's answer or approval.
 - 2026-12-29 — T001: 10 new cases for AC-001, AC-002, AC-003 and AC-009 on the unchanged code: 8 fail for their own reasons (real name kept, name in examples, missing test note); the real project and the page without a missing note pass.
 - 2026-12-29 — T002: cases for AC-005 to AC-008 on the unchanged code: 4 of 5 review cases stop at the fixed limit or lack the text, 4 discard cases and the unchanged older copy fail; no new source, a changed copy and an interrupted write pass.
 - 2026-12-29 — T003: the cases for AC-004 fail on the unchanged code for the handoff, a draft and a new project, with and without a PC path.
+- 2026-12-30 — T004 done: a test project records Test agent for every person who starts, answers, approves or confirms, and answers as scripted. Scope check: unchanged. In-scope addition: transfer pack applies the same rule to its answers, because AC-001 covers every answer and a transfer has no --by per answer. Existing tests adapted to the names; affected modules pass except the cases of T005 to T011.

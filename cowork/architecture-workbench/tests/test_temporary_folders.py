@@ -14,7 +14,7 @@ from unittest.mock import patch
 import test_discovery_answers
 from support import ProjectCase, refused_renames, review_and_pack, tree, wb
 
-OPERATOR = "Test Operator"
+OPERATOR = wb.TEST_AGENT
 
 
 @contextmanager
