@@ -309,7 +309,9 @@ class ModesAndMaturity(unittest.TestCase):
             modes = {name: wb.select_mode(wb.Project(golden.build(name, Path(tmp) / name)))["mode"]
                      for name in golden.NAMES}
         self.assertEqual(modes, {"sparse-first-call": "discovery", "rich-context": "candidate-design",
-                                 "conflicting-sources": "discovery", "review-regression": "follow-up"})
+                                 "conflicting-sources": "discovery", "review-regression": "follow-up",
+                                 "handbook-helper": "candidate-design", "service-desk": "candidate-design",
+                                 "claims-check": "candidate-design", "bike-library": "follow-up"})
 
     def test_blocking_findings_decision_points_and_spikes_change_the_mode(self):
         with tempfile.TemporaryDirectory() as tmp:

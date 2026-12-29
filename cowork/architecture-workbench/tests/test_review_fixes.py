@@ -921,7 +921,7 @@ class GoldenCycles(unittest.TestCase):
 
     def test_end_to_end(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in golden.NAMES:
+            for name in golden.SCENARIOS:
                 with self.subTest(scenario=name):
                     try:
                         self.run_scenario(name, Path(tmp))

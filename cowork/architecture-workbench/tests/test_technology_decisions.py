@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import unittest
+from pathlib import Path
 
 import golden
-from support import ProjectCase, review_and_pack, wb
+from support import ProjectCase, review_and_pack, supply_views, wb
 from test_review_fixes import decision
 
 PERSON = "Test Lead"
@@ -19,17 +21,12 @@ FACT_QUESTIONS = {"QB-CST-03"}
 PRODUCTS = re.compile(r"Copilot Studio|Microsoft 365 Copilot|Foundry|Power Automate|Logic Apps|Azure Functions|"
                       r"Container Apps|SharePoint list|Dataverse|Azure SQL|Service Bus|Event Grid|API Management|"
                       r"\bno AI\b|\buse(?:s|d)? (?:generative )?AI\b", re.I)
-EXAMPLES = {
-    "handbook-helper": ({"QB-AI-01": "A", "QB-USR-01": "A", "QB-USR-03": "A", "QB-AI-12": "A", "QB-AI-04": "A",
-                         "QB-CST-03": "A", "QB-DLV-06": "A"}, {"AI platform": "Agent in Microsoft 365 Copilot"}),
-    "service-desk": ({"QB-AI-01": "B", "QB-USR-01": "A", "QB-USR-03": "A", "QB-AI-12": "B", "QB-AI-04": "A",
-                      "QB-CST-03": "B", "QB-DLV-06": "A"}, {"AI platform": "Copilot Studio"}),
-    "claims-check": ({"QB-AI-01": "B", "QB-USR-01": "B", "QB-USR-03": "C", "QB-AI-12": "C", "QB-AI-04": "B",
-                      "QB-CST-03": "C", "QB-DLV-06": "B"}, {"AI platform": "Microsoft Foundry"}),
-    "bike-library": ({"QB-AI-01": "C", "QB-USR-01": "A", "QB-USR-03": "A", "QB-INT-11": "A", "QB-DAT-01": "B",
-                      "QB-DAT-11": "A", "QB-DLV-06": "A", "QB-DLV-10": "C"},
-                     {"AI platform": "No AI", "Runtime": "Power Automate", "Data store": "SharePoint list"}),
-}
+
+
+def example(name: str) -> tuple[dict[str, str], dict[str, str | None]]:
+    """The facts of an example project and the technologies that they must lead to."""
+    expected = golden.read(name, "expected.json")
+    return expected["facts"], next(c["value"] for c in expected["afterCycle"] if c["check"] == "technology-decisions")
 
 
 def bank() -> dict[str, dict]:
@@ -80,12 +77,13 @@ class SharedList(unittest.TestCase):
         self.assertNotRegex(text, r"(?i)[€$]|\b(EUR|USD)\b|\d+\s?(%|GB|MB|users|requests|calls|items|records|minutes|per )")
 
     def test_the_facts_of_the_examples_lead_to_the_expected_technologies(self):
-        for name, (facts, expected) in EXAMPLES.items():
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            facts, expected = example(name)
             for family, technology in expected.items():
                 with self.subTest(example=name, family=family):
                     left = [c for c, ruled_out in candidates(family) if not ruled_out & set(facts.items())]
                     self.assertTrue(left)
-                    self.assertTrue(left[0].startswith(technology), left)
+                    self.assertIn(technology or "No AI", left[0])
 
     def test_without_a_need_for_ai_no_ai_platform_is_left(self):
         left = [c for c, ruled_out in candidates("AI platform") if ("QB-AI-01", "C") not in ruled_out]
@@ -626,6 +624,134 @@ Objection: {PERSON} said that there is another tool ({said['id']}). It stays the
         wb.render_handoff(work)
         self.assertEqual([m for m in wb.check_handoff(work)["problems"] if wb.BRIEF in m], [])
         self.assertEqual(work.items("DP"), [])
+
+
+class ExampleProjects(DecisionCase):
+    """The facts of an example, recorded as answers, lead through the shared list to a recorded decision."""
+
+    def setUp(self):
+        unittest.TestCase.setUp(self)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def open(self, name):
+        folder = self.tmp / name
+        self.root = golden.build(name, folder)
+        self.project = wb.Project(self.root)
+        self.work = wb.Project(folder / "work")
+        wb.start_cycle(self.project, self.work, PERSON, "test", False, False, False)
+
+    def answer(self, name):
+        facts, questions, topics = example(name)[0], bank(), {}
+        for path in BANK.glob("*.md"):
+            topic = None
+            for line in path.read_text(encoding="utf-8").splitlines():
+                topic = match[1] if (match := re.match(r"## `(TOP-[a-z]+)` · (L\d)", line)) else topic
+                if match:
+                    level = match[2]
+                elif match := re.match(r"### (QB-[A-Z]+-\d+) ", line):
+                    topics[match[1]] = topic, level
+        answered = {}
+        for code, letter in facts.items():
+            question = questions[code]
+            result = wb.add_item_with_rules(self.work, "Q", {
+                "topic": topics[code][0], "depthLevel": topics[code][1], "title": question["title"],
+                "whyItMatters": question["Why it matters"],
+                "verifyWith": {"stakeholderRole": "Product owner", "targetMeeting": "TBD"},
+                "forward": [{"label": question["answers"][x]} for x in "ABC"]})
+            self.assertEqual([w for w in result["warnings"] if "names a technology" in w and code not in FACT_QUESTIONS], [])
+            wb.apply_answer(self.work, result["id"], "ABC".index(letter) + 2, None, PERSON, from_request=True)
+            answered[code, letter] = result["id"]
+        if facts["QB-AI-01"] == "C":
+            wb.set_depth(self.work, "TOP-ai", None, False, [answered["QB-AI-01", "C"]], "Fixed rules are enough")
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.fresh()
+        return answered
+
+    def decided(self, name, answered):
+        points = {}
+        for family, technology in example(name)[1].items():
+            if technology is None:
+                continue
+            found = [(c, [answered[key] for key in rules if key in answered]) for c, rules in candidates(family)]
+            found.sort(key=lambda entry: bool(entry[1]))
+            names, reasons = zip(*found[:3])
+            points[family] = dp = self.point(names, ((3, 2), (2, 2), (1, 2)), ruled_out=reasons, title=family)
+            self.assertIn(technology, names[0])
+            code, result = self.decide(dp, 0, f"{names[0]}: the facts of the notes. More steps would change it.")
+            self.assertEqual((code, result.get("provisional")), (0, False), result)
+        return points
+
+    def test_the_facts_lead_to_a_recorded_decision(self):
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            with self.subTest(example=name):
+                self.open(name)
+                self.decided(name, self.answer(name))
+                for kind in ("technology-decisions", "no-technology-question", "three-options-each"):
+                    check = next(c for c in golden.read(name, "expected.json")["afterCycle"] if c["check"] == kind)
+                    ok, detail = golden._check(check, self.work, "C001")
+                    self.assertTrue(ok, detail)
+
+    def test_one_example_runs_to_a_named_acceptance_and_a_save(self):
+        self.open("service-desk")
+        dp = self.decided("service-desk", self.answer("service-desk"))["AI platform"]
+        self.work.item("DRV-001")["priority"] = "must"
+        self.work.save_register(wb.PREFIX_REGISTER["DRV"])
+        wb.add_item_with_rules(self.work, "QAS", {
+            "quality": "availability", "source": "Employee", "stimulus": "Outage", "environment": "Office hours",
+            "artifact": "Service desk", "response": "Service is restored", "measure": "Within half a day",
+            "status": "draft", "drivers": ["DRV-001"], "sourceRefs": ["EVD-014"], "validation": "Test before go-live"})
+        adr = self.adr(dp)
+        wb.accept_adr(self.work, adr, PERSON)
+        supply_views(self.work)
+        for view in self.work.items("DIA"):
+            if view["type"] == "c4-container":
+                view["adrs"] = [adr]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        result = golden.evaluate("service-desk", self.root)
+        self.assertTrue(result["ok"], [r for r in result["results"] if not r["ok"]])
+
+    def test_the_checks_find_another_technology_and_a_technology_question(self):
+        self.open("service-desk")
+        self.answer("service-desk")
+        value = {"value": example("service-desk")[1]}
+        technology = {"check": "technology-decisions", **value}
+        self.assertFalse(golden._check(technology, self.work, "C001")[0], "nothing decided")
+        dp = self.point(("Microsoft Foundry", "Copilot Studio", "Agent in Microsoft 365 Copilot"))
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertFalse(golden._check(technology, self.work, "C001")[0], "another platform")
+        self.assertFalse(golden._check({**technology, "value": {"AI platform": None}}, self.work, "C001")[0])
+        asked = {"check": "no-technology-question"}
+        self.assertTrue(golden._check(asked, self.work, "C001")[0])
+        wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": "How should it run?", "whyItMatters": "Test.",
+            "forward": [{"label": x} for x in ("Power Automate", "Azure Functions", "By hand")]})
+        self.assertFalse(golden._check(asked, self.work, "C001")[0])
+
+    def test_a_direction_counts_only_while_there_are_few_facts(self):
+        self.open("sparse-first-call")
+        check = {"check": "technology-decisions", "value": {"AI platform": "Copilot Studio"}}
+        entry = self.work.cycle_record("C001")
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8") + "\n**Provisional: Copilot Studio**\n")
+        for sparse in (True, False):
+            entry["sparse"] = sparse
+            self.work.save_cycle_record(entry)
+            self.assertEqual(golden._check(check, self.work, "C001")[0], sparse)
+
+    def test_neither_project_nor_notes_name_the_answer(self):
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            root = golden.build(name, self.tmp / "neutral" / name, "onboarded")
+            texts = {str(p): p.read_text("utf-8") for p in root.rglob("*") if p.suffix in (".md", ".json")}
+            texts["facts"] = (golden.golden_dir(name) / "facts.md").read_text("utf-8")
+            for where, text in texts.items():
+                with self.subTest(example=name, file=where):
+                    text = re.sub(r"Microsoft 365 Copilot licences?", "", text)
+                    self.assertFalse(wb.names_technology(text), wb.TECHNOLOGY_RE.search(text))
+        notes = (golden.golden_dir("bike-library") / "inputs" / "project-notes.md").read_text("utf-8")
+        for part in ("where skills and availability live", "how the finder runs"):
+            self.assertIn(f"Not decided yet by the technical lead: {part}", notes)
 
 
 class EarlierSelections(ProjectCase):
