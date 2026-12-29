@@ -7,7 +7,7 @@ clarify_rounds: 2
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 0
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -46,3 +46,5 @@ as a person's answer or approval.
 - 2026-12-29 — clarify round 1 answered (P472a Q1: A, Q2: A, Q3: A) in https://github.com/PerfectThymeTech/agentic-engineering/pull/474#issuecomment-8201618768; the coordinating agent decided under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation
 - 2026-12-29 — agent decision Q4 (clarify round 2): withdrawing an approved source doesn't lower the review limit - otherwise the review of the withdrawal would be refused and the cycle would have to start again
 - 2026-12-29 — fresh clarify scan after round 2: no remaining question; plan.md and tasks.md follow the answers
+- 2026-12-29 — analyze pass 1 at 35bd6da481e4732ecb01b4ccc88d6d0cead5a16d: 1 LOW (I1: contracts/cli.md and spec.md didn't name the exception for cycle reconcile that plan item 1 has)
+- 2026-12-29 — agent decision Q5 (analyze pass 1, I1): name the exception for cycle reconcile in the spec and the contract - the command checks that the owner calls it, and the plan already says so

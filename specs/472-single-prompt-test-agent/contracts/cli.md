@@ -2,7 +2,7 @@
 
 | Command | Change | Compatible |
 | --- | --- | --- |
-| Every command with `--by`, `--user` or `--confirmed-by` | In a test project the value is replaced by "Test agent" | Yes: same arguments |
+| Every command with `--by`, `--user` or `--confirmed-by`, except `cycle reconcile` | In a test project the value is replaced by "Test agent" | Yes: same arguments |
 | `question answer --response-source human` | Recorded as `scripted` in a test project | Yes |
 | `add SRC` | `next` says what is repeated if the open cycle was already reviewed | Yes: additional text |
 | `cycle handoff`, `upload prepare` | `next` contains the upload rule with the number of files | Yes: other text in the same field |

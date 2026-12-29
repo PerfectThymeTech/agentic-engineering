@@ -108,6 +108,8 @@ Acceptance scenarios: AC-001 to AC-009 with the edge cases below
 
 - Cowork writes a draft by hand, without the helper: names in it stay as
   written. The skill still says to use "Test agent" there.
+- `cycle reconcile` in a test project still needs the owner's name, because it
+  checks that the owner calls it (agent decision Q5).
 - An existing test project holds real names: old entries stay. A lock under
   another name counts as another person's.
 - The new source is approved before the first or between two reviews: three
