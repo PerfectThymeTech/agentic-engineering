@@ -160,9 +160,9 @@ Only proceed below for a verified empty, writable new destination.
    access, registers the sources, runs `lint` and records the final readiness.
    It stops at the first problem and names the next step. The person can always
    run the same block again, for example when OneDrive has finished.
-   Compare its last line with `savedLine` (*Upload the files*, step 7). Only if
-   they are equal, report the project as saved, and say that the person can
-   delete `transfer-files.json` and `sources.json`.
+   Read the last line as a report, not proof (*Upload the files*, step 7).
+   Match `savedLine` exactly, or compare the project and file count if absent.
+   Ask again on any mismatch. The block needs `transfer-files.json`.
    R8 isn't part of it: a named verifier with the evidence records it later
    with the command from step 5.
 10. **Report.** Summarize the readiness result, every exception, and the next

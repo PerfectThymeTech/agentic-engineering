@@ -190,15 +190,15 @@ project follow `arch-onboarding`, steps 4 to 9.
    the final confirmation. If the saved path is missing or unsuitable and
    `pcCommands` is empty, ask for the full path of the project folder on the
    PC, and again if it is rejected. Then run `upload prepare` with
-   `--pc-path "<path>" --user "<name>"`. Nothing is uploaded again.
-7. **Read the line.** The person copies the block's last line here. Don't show
-   the expected line. If it equals `savedLine`, go on as saved. With another
-   check value it is mistyped or from another upload: ask for it again. A line
-   "not saved" names the reason and the next step. Only the project itself is
-   proof: read it before the next cycle. After the save the person can delete
-   `Architecture-drafts/<cycle>` (new project: `transfer-files.json` and
-   `sources.json`); until then, everybody with access to the project can read
-   it. Cowork can't delete it.
+   `--pc-path "<path>" --user "<name>"` without uploading again. The PC block
+   requires `transfer-files.json`; don't run it without the list.
+7. **Read the line.** A "not saved" line gives the reason and next step. For
+   a save report, don't show the expected line. If you have `savedLine`,
+   require an exact match; ask for the line again on any difference. Without
+   `savedLine`, compare only the cycle (or new project) and file count; ask
+   again if either differs. Only the project itself is proof: read it before
+   the next cycle. Delete only what the terminal says can go; everybody with
+   access to the project can read the upload until the person removes it.
 
 ### Choose a mode
 

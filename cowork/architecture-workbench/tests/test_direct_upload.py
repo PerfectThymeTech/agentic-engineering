@@ -780,8 +780,13 @@ class SaveTexts(unittest.TestCase):
 
     # AC-005 of #468
     def test_the_line_from_the_pc_is_a_report_and_the_project_is_the_proof(self):
-        for _, _, rules in self.each():
-            self.assert_in_order(rules, "`savedLine`", "check value", "Only the project itself is proof")
+        for onboarding, _, rules in self.each():
+            self.assert_in_order(rules, "block requires `transfer-files.json`", "require an exact match",
+                                 "ask for the line again on any difference", "compare only the cycle (or new project) "
+                                 "and file count", "ask again if either differs", "Only the project itself is proof")
+            self.assert_in_order(plain(onboarding), "as a report, not proof", "Match `savedLine` exactly",
+                                 "compare the project and file count", "Ask again on any mismatch",
+                                 "The block needs `transfer-files.json`")
 
     # AC-011 of #468
     def test_the_final_confirmation_of_an_uploaded_cycle_has_no_card(self):
@@ -801,7 +806,8 @@ class SaveTexts(unittest.TestCase):
         for onboarding, _, rules in self.each():
             self.assertIn("An upload is a **transfer**, never a save", rules)
             self.assertIn("only when the block on the PC says so", rules)
-            self.assert_in_order(rules, "can delete", "everybody with access to the project can read")
+            self.assert_in_order(rules, "Delete only what the terminal says can go",
+                                 "everybody with access to the project can read")
             self.assertIn("The project is saved only after the named person's step 9 on the PC", plain(onboarding))
         self.assertIn("An upload is a transfer, never a save", self.save_section())
 
