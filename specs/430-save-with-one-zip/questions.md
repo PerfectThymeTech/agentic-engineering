@@ -1,46 +1,22 @@
 ---
 feature: 430-save-with-one-zip
-gate: clarify
-round: 1
-status: answered
-presentation_id: P430a
+gate: analyze
+round: 2
+status: open
 ---
 
-# Open questions: clarify round 1
+# Questions: approval
 
-Presentation ID: **P430a**. Answer both in one pull request comment, for
-example: `P430a Q1: A, Q2: A`. `Q1: recommended` works too.
+Design revision: `9e03a5fa2a97e437566e615f1f2d57461a23e657`. The answered questions P430a (Q1: A, Q2: A) and the three corrections are in the
+[spec](spec.md#clarifications) and the ledger.
 
-```json
-{"gate": "clarify", "presentation_id": "P430a", "ready_ids": ["Q1", "Q2"], "prior_ids": []}
-```
+## Q3: Implementation approval
 
-## Q1: Message before the save
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-**Question:** How does the person learn what happens before a save with one zip?
-
-Why it matters: Cowork's own dialog doesn't show the target folder, and nobody expects the step on the PC.
-
-**Recommended:** Option A: it needs no extra answer, and Cowork's confirmation follows directly.
+Why it matters: implementation starts automatically once you approve.
 
 | Option | Description |
 | --- | --- |
-| A | One short text message in the chat, as in the [plan](plan.md#message-before-the-save), without a mockup |
-| B | A question with its own dialog before Cowork's confirmation, so two dialogs |
-
-Depends on: none. Covers: [AC-002](spec.md#acceptance-criteria).
-
-## Q2: Diagram
-
-**Question:** Does the plan need a diagram?
-
-Why it matters: a diagram must be kept current with the texts.
-
-**Recommended:** Option A: the way has two steps, and the message already names them.
-
-| Option | Description |
-| --- | --- |
-| A | No diagram |
-| B | A flow diagram of both saves in the plan |
-
-Depends on: none. Covers: [AC-002](spec.md#acceptance-criteria), [AC-004](spec.md#acceptance-criteria).
+| A | Approve: start implementation |
+| B | Request changes (describe them) |

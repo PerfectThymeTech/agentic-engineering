@@ -50,3 +50,4 @@ as a person's answer or approval.
 - 2026-12-29 — clarify scan after round 1: no open question
 - 2026-12-29 — analyze pass 1: two findings, both fixed before any approval: --no-material-yet was planned for init, but step 6 asks for sources later, so it moves to the readiness step on the PC (MEDIUM); the scope text left out the source list (LOW)
 - 2026-12-29 — analyze pass 2: no findings. AC-001: T001 to T005; AC-002: T001 to T005; AC-003: T001, T003, T005; AC-004: T001 to T005; AC-005: T001, T002, T004, T005; AC-006: T001 to T005. No conflict with the constitution
+- 2026-12-29 — analyze passed after 2 passes; waiting for approval of the design at 9e03a5fa
