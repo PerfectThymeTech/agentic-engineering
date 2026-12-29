@@ -154,11 +154,15 @@ the PC, a cycle after `cycle commit`. For a new project follow
 
 1. **Prepare the folder.** `cycle handoff` does this itself. For any other
    draft and for a new project, run `workbench.py upload prepare --folder
-   "<folder>"` as the last step, and again after every change. It writes
-   `transfer-files.json` and returns `fileCount` and `files`. Copy the complete
-   folder into the workspace right away: uploads read only the workspace, and
-   `/tmp` may not outlast the session. If the helper can't run here, there is
-   no such list: compare with the names of the files that you wrote.
+   "<folder>"` as the last step, and again after every change. For an existing
+   project draft, pass the saved `locations.localPath` from the record as
+   `--pc-path` together with `--user` when it is a full Windows path (including
+   `%USERPROFILE%` paths). If the helper rejects that path, report why and
+   prepare without it so the transfer can still go ahead. `upload prepare`
+   writes `transfer-files.json` and returns `fileCount` and `files`. Copy the
+   complete folder into the workspace right away: uploads read only the
+   workspace, and `/tmp` may not outlast the session. If the helper can't run
+   here, there is no such list: compare with the names of the files that you wrote.
 2. **Check the target.** A draft or cycle goes to
    `<project folder>/Architecture-drafts/<cycle>`, a new project into its
    empty folder. Never overwrite a file. If the cycle folder already exists
@@ -183,9 +187,11 @@ the PC, a cycle after `cycle commit`. For a new project follow
    changes only the `$draft` line, or copies a new project into its folder.
 6. **Give the commands.** Give the returned `pcCommands` unchanged, one block
    at a time: `first`, then `second` after the person has read its result.
-   Never write a command with a placeholder. If `pcCommands` is empty, ask for
-   the full path of the project folder on the PC and run `upload prepare` with
-   `--pc-path "<path>" --user "<name>"`. Nothing is uploaded again.
+   Never write a command with a placeholder. If the saved path is missing or
+   unsuitable and `pcCommands` is empty, ask for the full path of the project
+   folder on the PC. If the helper rejects the saved path or the person says it
+   is wrong, ask for a correction. Run `upload prepare` with `--pc-path
+   "<path>" --user "<name>"` to get the blocks. Nothing is uploaded again.
 7. **Clean up.** Say with the commands: after the final confirmation the
    person can delete `Architecture-drafts/<cycle>` (new project:
    `transfer-files.json`); until then, everybody with access to the project can

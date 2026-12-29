@@ -532,6 +532,14 @@ class PrintedCommands(CommandsCase):
         self.assertIn("cycle import", commands["first"])
         self.assertIn("cycle commit", commands["second"])
 
+    def test_a_later_draft_can_prepare_commands_with_the_saved_pc_path(self):
+        self.known_path()
+        draft = self.manual_draft(baseFilesDigest=None)
+        saved = self.project.require_manifest()["locations"]["localPath"]
+        result = self.command("upload", "prepare", "--folder", str(draft), "--pc-path", saved, "--user", PERSON)
+        self.assertIn("$record = $env:USERPROFILE + '\\Contoso''s project\\Architecture'", result["pcCommands"]["first"])
+        self.assertIn("cycle stage", result["pcCommands"]["first"])
+
     def redraft(self, draft):
         path = draft / "11-Cycle-History/C001/cycle.json"
         wb.write_json(path, {**wb.read_json(path), "baseFilesDigest": "0" * 64})
@@ -774,6 +782,12 @@ class SaveTexts(unittest.TestCase):
             self.assertIn("`confirm-access`", modes)
             source_step = plain(onboarding).split("6. **Initial sources", 1)[1].split("7. **Governance", 1)[0]
             self.assertIn("If there's no material, write `[]` to `sources.json`", source_step)
+
+    def test_the_draft_instructions_use_the_saved_path_before_asking(self):
+        for _, _, rules in self.each():
+            self.assert_in_order(rules, "existing project draft", "saved `locations.localPath`", "`--pc-path`",
+                                 "Give the returned `pcCommands` unchanged", "If the saved path is missing or unsuitable",
+                                 "ask for the full path")
 
     # AC-009
     def test_an_upload_is_a_transfer_until_the_step_on_the_pc(self):
