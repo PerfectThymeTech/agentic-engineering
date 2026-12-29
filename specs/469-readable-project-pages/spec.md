@@ -31,7 +31,7 @@ from commit `cf500ce2`.
   "source": null,
   "impact": {
     "internalOnly": {"value": "no", "fact": "People read other cards, summaries and pages than before."},
-    "intentChanged": {"value": "yes", "fact": "The cycle summary, the question sheet and the context summary are no longer written by hand, and a requirement without a part of the solution is reported only once a solution exists."},
+    "intentChanged": {"value": "yes", "fact": "The cycle summary, the question sheet and the context summary are no longer written by hand, and a requirement without a part of the solution is reported only once a part of the solution is designed."},
     "interaction": {"value": "yes", "fact": "The card before the upload and the Stop or Continue card show contradictions and open questions, and the status page has one list in plain words."},
     "interface": {"value": "yes", "fact": "One helper command gets an optional argument, one renders another page, and one function is shared with the steps on the PC."},
     "data": {"value": "no", "fact": "No field is added and none changes its meaning; the list of new sources of a cycle is filled as the schema already describes it."},
@@ -39,7 +39,7 @@ from commit `cf500ce2`.
     "security": {"value": "no", "fact": "No source, site, permission or command for people is added. The check whether a source location is a project path gets faster and accepts the same paths."},
     "privacy": {"value": "no", "fact": "The summary shows only content that the person can already read in the same project."},
     "breaking": {"value": "no", "fact": "Existing calls keep their meaning, and saved projects stay valid without conversion."},
-    "destructive": {"value": "no", "fact": "Nothing is deleted; only pages and parts that come from the registers are rewritten."},
+    "destructive": {"value": "no", "fact": "No statement, answer or decision is deleted. Pages from the registers are rewritten, and the earlier context summary, which a skill wrote from the same registers, is replaced once; the shared folder keeps its version history."},
     "irreversible": {"value": "no", "fact": "Reverting the change restores the earlier pages at the next refresh."}
   }
 }
@@ -49,8 +49,17 @@ Acceptance scenarios: the card before the upload names contradictions, open ques
 
 ## Clarifications
 
-The open questions with their options are in [questions.md](questions.md). The
-[ledger](gates.md) records who decides.
+### Session 2026-12-29
+
+The options are in [questions.md](questions.md). The [ledger](gates.md) records
+who decided.
+
+- Q: When does the card before the upload appear? A: Always, directly before the
+  upload (P469a Q1: A).
+- Q: When is a mandatory requirement without a part of the solution a finding?
+  A: Only once there is a component inside the solution. A decision alone doesn't
+  count; then the status page says in one line that the parts aren't designed yet
+  (P469a Q2: A, narrowed by the answer).
 
 Visual decision: no new visual; the cards stay text with one labelled line per point, the status page stays a Markdown page with one table, and both are shown as text in [contracts/cli.md](contracts/cli.md)
 
@@ -147,12 +156,17 @@ Somebody checks why a technology fits or doesn't fit.
   has to write itself are replaced on the PC, so nothing stands there twice.
 - **Files are missing after an upload**: only these are offered again, without
   another summary.
+- **A saved project has an open finding that the new rules no longer report**: the
+  next cycle settles it in the review, and nobody has to decide about it.
 - **A page has text that a person added**: it stays, below the generated part. If
   it names a finding, the check says where, and the person decides about it.
 - **A question on the sheet is wrong**: the question itself is corrected.
 - **A source location is a long text with many slashes**: it's checked at once.
 - **A first conversation without a solution**: no page says that a requirement
-  has no part of the solution yet (Q2).
+  has no part of the solution yet.
+- **A technology is decided, but no part of the solution is designed**: the status
+  page says so in one line, with the number of mandatory requirements that wait for
+  it. There is no finding per requirement.
 - **A product under another common name** in the source, for example "M365
   Copilot" or a plural: not reported.
 
@@ -187,7 +201,9 @@ Somebody checks why a technology fits or doesn't fit.
   question, component, decision or source in its own words. All pages use this
   wording.
 - **FR-012**: A mandatory requirement without a part of the solution is reported
-  only once a solution exists.
+  only once there is a component inside the solution. Before that, if there is
+  already a decision, the status page says in one line that the parts aren't
+  designed yet and how many mandatory requirements wait for that.
 - **FR-013**: The summary separates blocking findings from other findings. The
   sentence about the questions says when one was skipped. The cycle lists the
   sources that were added. A project without a Workspace isn't told to check one.
@@ -195,7 +211,9 @@ Somebody checks why a technology fits or doesn't fit.
   in the work folder until the cycle is saved.
 - **FR-015**: All skill texts together get shorter.
 - **FR-016**: Saved projects stay usable, and text that a person added to a page
-  stays.
+  stays. The context summary is the exception: like the backlog it is written
+  anew each time, and the page says so. An earlier version, which a skill wrote
+  from the evidence, is replaced once.
 - **FR-017**: Checking a source location stays fast, however long the text is.
 
 ### Key Entities

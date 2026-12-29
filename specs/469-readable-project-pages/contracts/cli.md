@@ -8,16 +8,17 @@
 | `question budget`, `question stop` | `statement` says "no further question could be asked now" and how many were skipped |
 | `render context-summary` | New page name for the existing command. `render handoff` and `render all` include it |
 | `render handoff` | Writes the cycle summary, the question sheet and the context summary completely |
-| `render current-status` | One table of what is open |
+| `render current-status` | One table of what is open. One line below it, if there is a decision but no designed part of the solution |
 | `render backlog` | Shows the next meeting, if the question has no date of its own |
 | `meeting` | The result has `saveStatus` |
-| `review checks` | New wording of all findings. `EV-06` also covers the brief and options (major there). `CV-01` needs a solution (Q2) |
+| `review checks` | New wording of all findings. `EV-06` also covers the brief and options (major there). `CV-01` needs a component inside the solution |
 | `review outcome` (last review) and `cycle handoff` | A finding ID in own text of the brief, the agenda or the slide outline is a problem |
 
 Compatibility: Existing calls, IDs, types, severities and routes keep their
 meaning. A saved project needs no change. A cycle that is still open during the
 update runs `render handoff` and a review once more, because the context summary
 no longer belongs to the reviewed files.
+The first refresh replaces an earlier context summary.
 In the next cycle of a saved project, own text in the brief that names a finding
 has to be changed once; the check names the line.
 

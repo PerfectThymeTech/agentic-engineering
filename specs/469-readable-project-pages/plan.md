@@ -114,8 +114,8 @@ The Stop or Continue card gets *Your sources disagree* as its first point.
 - The context summary is handled like the backlog: `render handoff` writes it,
   the check before the transfer compares it, and it isn't an input of the review.
   It has no date of its own, so it changes only when the registers change.
-  An earlier version that was written by hand is replaced; its content is in the
-  evidence register.
+  An earlier version, which `arch-context` wrote from the evidence register, is
+  replaced once. The first line says that changes in the page are overwritten.
 - The commit still changes the status, adds who confirmed, and lists people's
   decisions about findings after the last review. The block with carried
   findings goes away, because they are among the open findings of the generated
@@ -145,6 +145,9 @@ The Stop or Continue card gets *Your sources disagree* as its first point.
     of a decision, each at its source. It doesn't read generated lines, such as
     the list of documentation pages with their limits, nor text below "Written
     earlier".
+  - The finding names where the sentence stands as well as the cited evidence: the
+    option (`OPT-###`), the decision (`DP-###`) or the brief. So the same evidence
+    in two places gives two findings, and leaving out a false one hides no other.
   - The finding is major. So it goes back to be corrected, and after the third
     review it stays visible as open, like every major finding.
   - Tried on the live test's brief, this finds the sentence about Dataverse and
@@ -171,9 +174,22 @@ The Stop or Continue card gets *Your sources disagree* as its first point.
   link to the backlog.
 - The notes of the readiness checks become full sentences.
 - `CV-01` (a mandatory requirement without a part of the solution) is raised only
-  if there is a decision point, a decision record or a component inside the
-  solution (Q2). Inside means every kind except person, external system and
-  software system, which is the one box of the context view.
+  if there is a component inside the solution (Q2). Inside means every kind except
+  person, external system and software system, which is the one box of the context
+  view. A decision alone doesn't count, because a first conversation can end with one.
+- If there is a decision point or a decision record but no such component, the
+  status page has one line below the table: "The parts of the solution haven't been
+  designed yet; 6 mandatory requirements wait for that." The number counts the
+  requirements that `CV-01` would report. The same function gives both, so nothing
+  is lost or named twice.
+- A full design still gets this check: it can't be saved without a container view,
+  and that view is made of components.
+- **Findings of saved projects:** today a finding is settled only if an earlier
+  review of the same cycle detected it. A finding that was saved in an earlier
+  cycle and that the changed check no longer reports would therefore stop the
+  second review. `_check_resolution` accepts it now, because the saved record itself
+  shows that it was raised. The rule that the first review looks at the untouched
+  copy stays (`_check_baseline`).
 
 ### 5. A slow pattern (FR-017)
 

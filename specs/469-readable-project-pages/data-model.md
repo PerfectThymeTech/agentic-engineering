@@ -24,4 +24,5 @@ No field, register or file is added. No saved project needs a conversion.
 | `cycle-summary.md`, `question-sheet.md` | `render handoff`; the commit changes the status of the summary | As today |
 
 Integrity: A finding keeps its ID, decision and history when its wording changes.
-The own text of a person in a marked page stays unchanged.
+The own text of a person in a marked page stays unchanged. `context-summary.md`
+has no marks: it's written anew each time, like the backlog.
