@@ -6866,12 +6866,16 @@ def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
         refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
         return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
 
+    conflicts = _open_conflicts(project)
     points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
-               ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
+               ", ".join([c["id"], *c["questions"]])) for c in conflicts]
     points += [(plain(words), who, plain(meaning), refs) for words, who, meaning, refs in _waiting_decisions(project)]
     listed = {q.get("ref") for q in _pending_gates(project) if q.get("variant") == "finding-disposition"}
     for severity, name in (("blocking", "CP6"), ("major", "")):
         points += [finding(f, name) for f in open_findings(project, (severity,)) if f["id"] not in listed]
+    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    points += [(plain(q["title"]), _knows(q), plain(q["whyItMatters"]), q["id"])
+               for q in _open_information(project) if q["id"] not in settling]
     return points
 
 

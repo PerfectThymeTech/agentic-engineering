@@ -601,16 +601,22 @@ class PlainWords(SavedPages):
         gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include the rules?",
                                                        "whyItMatters": "They set the loan period.",
                                                        "ref": self.work.items("SRC")[0]["id"]})["id"]
+        question = self.question("How do members find out that a tool is back?")
+        answered = self.question("Do we need a second desk?")
+        wb.apply_answer(self.work, answered, 2, None, PERSON, from_request=True, response_source="human")
         rows, part = status_rows(self.work)
         owner = self.work.require_manifest()["people"]["primaryOwner"]
-        self.assertEqual([row[3] for row in rows], [f"{conflict}, {settles}", f"{gate}, CP1", f"{blocking}, CP6", major])
+        self.assertEqual([row[3] for row in rows],
+                         [f"{conflict}, {settles}", f"{gate}, CP1", f"{blocking}, CP6", major, question])
         self.assertIn("A loan lasts 7 days.", rows[0][0])
-        self.assertEqual([row[1] for row in rows], ["Business owner", "Project owner", owner, "Kim Berg"])
-        self.assertEqual([row[2] for row in rows[1:]], ["They set the loan period.", "The pilot waits.", "The pilot waits."])
+        self.assertEqual([row[1] for row in rows[:-1]], ["Business owner", "Project owner", owner, "Kim Berg"])
+        self.assertEqual([row[2] for row in rows[1:-1]], ["They set the loan period.", "The pilot waits.", "The pilot waits."])
+        self.assertEqual(rows[-1], ["How do members find out that a tool is back?", "End-user representative",
+                                    "It sets the reminders.", question])
         for row in rows:
             self.assertTrue(all(row), row)
             self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
-        self.assertRegex(part, r"1 question is open: see the \[backlog\]\(")
+        self.assertRegex(part, r"2 questions are open: see the \[backlog\]\(")
 
     def test_a_page_without_open_points_says_so(self):
         rows, part = status_rows(self.work)

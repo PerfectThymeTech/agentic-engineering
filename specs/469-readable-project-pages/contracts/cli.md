@@ -47,6 +47,7 @@ Example of the status page:
 | --- | --- | --- | --- |
 | Two sources disagree: "A loan lasts 7 days." (board, 2026-11-03) / "Loans last 14 days" (treasurer, 2026-12-18) | Business owner | The design can't rely on either statement | CFL-001, Q-007 |
 | The requirement 'Member data is deleted 12 months after the membership ends.' has no part of the solution yet | Robin Example | Nothing in the design makes sure that it's met | DRV-006, F-005 |
+| How do members find out that a tool is back? | End-user representative | It sets the reminders | Q-006 |
 
-3 questions are open: see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md).
+2 questions are open: see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md).
 ```
