@@ -47,7 +47,19 @@ The live Cowork run of 2026-12-29 used synthetic data.
 
 ### Session 2026-12-29
 
-Round 1 is open: see [questions.md](questions.md).
+Answered in [this comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/474#issuecomment-8201618768)
+(P472a).
+
+- Q: How many reviews does a cycle get after a person approves a new source?
+  → A: Three after the newest source, as at the start of a cycle (Q1: A).
+- Q: Which new information allows further reviews? → A: Only a source that a
+  person approved, except public documentation (Q2: A).
+- Q: What happens to real names that are already in test projects? → A: Old
+  entries stay; only new ones say "Test agent". An old lock counts as another
+  person's (Q3: A).
+- Q: What happens to the limit if a person withdraws an approved source later?
+  → A: It doesn't fall, because the withdrawal has to be reviewed, too (agent
+  decision Q4).
 
 Visual decision: text in results and pages, no mockup
 
@@ -102,7 +114,9 @@ Acceptance scenarios: AC-001 to AC-009 with the edge cases below
   reviews are possible after it.
 - A person answers a question after the last review without a new source: the
   answer is recorded for the next cycle's review, as today.
-- The new note is rejected or excluded: the limit stays.
+- The new note is rejected before it was approved: the limit stays as it was.
+- An approved source is withdrawn later: the limit doesn't fall, so the
+  withdrawal can still be reviewed.
 - The working copy lies in another folder than the one given to `cycle
   discard`: the lock is released, and the message says that the copy can be
   resumed and takes the lock again.

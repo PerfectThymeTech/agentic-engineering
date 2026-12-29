@@ -69,9 +69,11 @@ option and no new card. The content of the generated pages, the status page and
    what to do if the tool can't take all files.
 5. **Review limit.** `review_limit(project)` replaces the fixed 3:
    3 + the number of this cycle's reviews that were written before the newest
-   approval of a source. Only `includedBy.at` of an included source counts that
-   isn't public documentation, and no time in the future. So three reviews are
+   approval of a source. Only `includedBy.at` of a source counts that isn't
+   public documentation, and no time in the future. So three reviews are
    possible after each new source, and without one the limit is 3 as today.
+   A source that is excluded later keeps its `includedBy` and still counts;
+   otherwise the review of its withdrawal would be refused.
    Nothing is stored. A source always needs CP1, so a person decides every
    time. Statements in the chat have no `includedBy` and don't count.
    Texts show `n/<limit>`; the check of the review report accepts any limit
