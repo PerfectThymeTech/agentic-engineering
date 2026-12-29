@@ -25,6 +25,11 @@ Integrity: The code of the finding card is part of its digest, as today. A
 finding is closed only with an answer that belongs to the current card, review
 and finding.
 
+Transition: No migration. Stored decisions keep their conditions, facts, wording
+and digests. A finding card that is still open gets its answers when it's shown;
+an answered one stays valid with its earlier answers and phrase. A cycle is
+finished with the package it was started with, as before.
+
 Expected state in the example projects: `waitsFor` in the check
 `technology-decisions` of `expected.json` names, per decision, words that occur
 only in the answer that it waits for. It's test data, not part of a project.
