@@ -431,8 +431,10 @@ a fresh independent review before committing.
 **Check the exact output first.** When read-only checking is permitted, use
 `cycle preflight --record BASE --draft OUTPUT --user "Operator Name"` with
 the same helper build. Optionally add `--work PRIVATE_PATH` to check a fresh
-local destination. Before the final review add `--before-review` to catch
-existing defects; this cannot verify handoff. Run again without that flag
+local destination. For a draft folder, add `--before-review` before the final
+review to catch existing defects; this cannot verify handoff. In a private
+working copy you don't need it: the last review runs the same check itself.
+Run again without that flag
 after the final review, envelope logging and pack. Only a successful final
 check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
@@ -697,12 +699,14 @@ question sheet, and an unanswered one waits in `current-status.md`.
 Use `question card --mark-asked --format native` for every registered
 variant. Only the five `options` are named; free text is the built-in sixth
 path. `question answer --skip` saves an explicit Skip against that pending
-ID. Check the return action, not just the value. If Cowork returns no
-signal, keep the same card pending. The person can type `Skip` (also
-accepted as `question answer --text Skip` on the pending ID). Never infer
-a click from silence. Read back the event, counts and role backlog before advancing. A skipped
-gate requires `question reopen` before a new answer. Silence leaves the
-original card pending. Explain needs the explanation
+ID. A card that comes back from you without a choice is Skip, whichever
+button you used; a typed `Skip` counts as well (also accepted as
+`question answer --text Skip` on the pending ID). A question you skipped by
+accident isn't lost: it stays in the list of open questions. After an error,
+a reported cancellation, an interruption or while the card is still open,
+there is no answer and the same card stays pending. Read back the event,
+counts and role backlog before advancing. A skipped gate approves nothing and
+requires `question reopen` before a new answer. Explain needs the explanation
 (`--choice 5 --text "<explanation>"`) and returns the same native `card`
 with it; resume returns `nativeCard`. Repeats and gates never spend information slots.
 

@@ -21,10 +21,10 @@ contract tests CT-01 to CT-07 check it.
   Never ask anyone to choose, confirm or rank a technology
   (`technology-decisions.md`). The recommended option may be marked
   "(suggested)", but it's never pre-selected.
-- A returned Skip or explicitly submitted empty selection applies **choice 1**.
-  Check the picker action even if it has no value. An empty result alone
-  is not a submission: keep the pending ID and follow the recovery rule
-  in `interaction-standard.md`. Never synthesize an event.
+- A card that comes back from the person without a choice is Skip and applies
+  **choice 1**. An error, a cancellation, an interruption or a card that is
+  still open is no answer: keep the pending ID (`interaction-standard.md`).
+  Never synthesize an event.
 - The "I don't know" confirmation is non-judgemental: *"Good call – it's
   better to verify than to assume. I've added this to the verification list
   for the {role}."*
@@ -71,7 +71,7 @@ contract tests CT-01 to CT-07 check it.
 
 | Choice | Status | What happens | Helper |
 | --- | --- | --- | --- |
-| Skip, empty submission, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
+| Skip (no choice) or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
 | 1, but somebody else can know it | unchanged | The question for that person replaces it. The old one leaves the backlog and the blockers; its history stays | `question follow-up --id Q --follow-up Q-new` |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated|scripted>` |
@@ -174,7 +174,7 @@ table for confirmation of a correction after re-review.
 | Test | Rule | Enforced by |
 | --- | --- | --- |
 | CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
-| CT-02 | Returned Skip → `unknown-verify` | `question answer --skip` on the pending ID, then read back `answerEvents` |
+| CT-02 | Card returned without a choice → `unknown-verify` | `question answer --skip` on the pending ID, then read back `answerEvents` |
 | CT-03 | Exactly three options | schema; `question add` |
 | CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5 --text "<explanation>"` returns the same card with the explanation |
 | CT-05 | Free text is always position 6 | schema |

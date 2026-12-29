@@ -37,8 +37,8 @@ the three options: `question add` rejects anything else.
   Skip is no answer, never an approval. Messages are short and structured:
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
-- **Never answer for the person.** Save an explicit Skip or submitted
-  empty choice as choice 1. Silence leaves the same card pending.
+- **Never answer for the person.** Save Skip, a card returned
+  without a choice, as choice 1. Silence leaves the same card pending.
 - **Choice 1 never creates an assumption.** Confirm it without judgement,
   with the helper's message: "Good call – it's better to verify than to
   assume. I've added this to the verification list for the {role}."
@@ -186,10 +186,11 @@ explicit continuation (cumulative count, name, actual zoned time).
      when they asked you to choose, `scripted` for a rehearsal reply in a
      test record. The last two stay proposals: say so, keep the question
      open and ask a person to confirm.
-   - **Skip:** check the returned action even if the selection is empty.
-     For explicit Skip use `--skip` instead of `--choice N`. A missing
-     result alone is not Skip: follow `interaction-standard.md` to recover
-     the same pending card, not a new question. Verify the saved
+   - **Skip:** a card that comes back from the person without a choice is
+     Skip: use `--skip` instead of `--choice N` and don't ask again. The
+     person sees the question again in the list of open questions. An error,
+     a cancellation or an interruption is no answer
+     (`interaction-standard.md`): the same card stays pending. Verify the saved
      event, role, status and counts before presenting another question.
      A skipped conflict stays open; keep both original accounts.
    - **1:** status `unknown-verify`; relay the helper's reassurance. If the

@@ -269,8 +269,10 @@ write the record:
    `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
    The import skips them if they're in the draft.
 5. Run all safe work. Never invent a review receipt or approval. Use a
-   unique work folder outside sync. With helper access, **before spending
-   the last review** run the command below with `--before-review` appended.
+   unique work folder outside sync. With helper access and a draft folder,
+   **before spending the last review** run the command below with
+   `--before-review` appended. In a private working copy skip this: the last
+   review runs the same check itself.
    `outstanding` is not transferable. Pass any `recheckRequired` IDs to
    the reviewer for a fresh assessment, not automatic clearance.
    Record each review envelope immediately, before `finding settle`.

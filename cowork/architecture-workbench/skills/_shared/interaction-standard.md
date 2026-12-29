@@ -106,25 +106,23 @@ Cowork skills request it with the `ask_user` tool.
   order. Cowork's own action approvals ("Approve All", "don't ask again")
   cover Cowork actions such as writing a file. They never count as a
   workbench checkpoint.
-- **Skip and silence are no answer.** They have different effects. Before
-  invoking the picker, save its pending ID. On return, inspect the action
-  and submission status, not just the answer text. A Skip action (including
-  a skipped result with no value), an explicitly submitted empty selection,
-  or the person's standalone reply `Skip` must be saved immediately with
-  `question answer --root <work>
+- **Skip leaves the question open.** Before invoking the picker, save its
+  pending ID. A card that comes back from the person without a choice is
+  Skip, whichever button they used; so is their standalone reply `Skip`.
+  Don't ask again. Save it immediately with `question answer --root <work>
   --id Q-### --skip` (include the actual name if known and CP6 response
   source when applicable). Re-read the saved event and `question budget`
   before continuing. For information, persist choice 1, null text,
   `unknown-verify`, verification role and meeting; never assume. Keep both
-  attributed conflict statements and the open conflict. A skipped gate
-  grants nothing and stays pending; use `question reopen` only on request.
-  **Silence, cancellation or a disconnected session is not a Skip event.**
-  An absent value with no explicit action or submission signal is ambiguous.
-  Preserve the pending card, never invent a reply or actor. If the picker
-  returned ambiguously, immediately re-present that same ID once, without
-  consuming another slot: "I couldn't tell whether you skipped. Choose
-  'I don't know yet' or type Skip to leave this open." If still ambiguous,
-  wait for explicit input. Never run a bare `question answer` or advance.
+  attributed conflict statements and the open conflict. The person sees the
+  question again in the list of open questions, so an accidental Skip isn't
+  lost. A skipped gate approves nothing and stays pending; use
+  `question reopen` only on request. Skip never continues a round.
+- **No reply is no answer.** An error, a reported cancellation, an
+  interruption, a disconnected session or a card that is still open is no
+  answer and no Skip. Keep the same card pending without consuming another
+  slot, never invent a reply or actor, and never run a bare `question answer`
+  or advance.
 - **Say who answered.** Record `human`, `delegated` or `scripted` with every
   content answer. If the person says "you choose", that is `delegated`: a
   proposal under their name, not their answer. Say that it stays open until

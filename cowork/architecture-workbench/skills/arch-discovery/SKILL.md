@@ -113,9 +113,10 @@ or a target just to make the brief look complete.
    answer.
 7. **Brief.** Update your sections of `architecture-brief.md`
    (`templates/architecture-brief.template.md`): 1 goals, 2 constraints,
-   3 context and scope, 10 quality scenarios, 12 open questions and
-   assumptions, 13 glossary. Cite every statement. Leave the other sections
-   to their owners.
+   3 context and scope, 10 quality scenarios, 11 risks, 12 open questions and
+   assumptions, 13 glossary. Section 11 lists every open risk (RSK-###) from
+   `risks.json`; write "Not yet known" only if there is none. Cite every
+   statement. Leave the other sections to their owners.
 8. **Routed `INSUFFICIENT_DEPTH`:** name the level the decision point needs
    and what's missing to reach it; the orchestrator then runs
    `arch-clarify` for those questions.
