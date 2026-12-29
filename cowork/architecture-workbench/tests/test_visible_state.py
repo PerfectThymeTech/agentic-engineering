@@ -1,11 +1,15 @@
 """What the person sees shows the open gaps, the explanation and the real save state."""
 
+import datetime as dt
 import re
+import tempfile
 import unittest
+import zipfile
+from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review, tree, wb
+from support import ProjectCase, deliver_review, load_tool, tree, wb
 
 PERSON = "Marvin Buss"
 SKILLS = golden.WORKBENCH_ROOT / "skills"
@@ -301,6 +305,193 @@ class VisibleState(ProjectCase):
                 self.assertIn("11-Cycle-History/C001/cycle.json", str(refused.exception))
                 self.assertIn("`handoff: true` and `handoffAt`", str(refused.exception))
                 self.assertNotIn("--handoff", str(refused.exception))
+
+
+def plain(text):
+    return " ".join(text.split())
+
+
+def section(text, heading):
+    level = heading.split()[0]
+    return text.split(f"\n{heading}\n", 1)[1].split(f"\n{level} ", 1)[0]
+
+
+class SaveWithOneZip(unittest.TestCase):
+    """Issue #430: one zip, one confirmation, and one step on the PC."""
+
+    HEADING = "### Save with one zip"
+
+    @classmethod
+    def setUpClass(cls):
+        packager = load_tool("package_skills", "package-skills.py")
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        built = Path(tmp.name)
+        packager.build_multi(built)
+        packager.build_single(built)
+        references = built / "single/arch-workbench/references"
+        pairs = {"source": (SKILLS / "arch-onboarding/SKILL.md", SKILLS / "arch-orchestrator/commit-modes.md"),
+                 "multi": (built / "multi/arch-onboarding/SKILL.md", built / "multi/arch-orchestrator/commit-modes.md"),
+                 "single": (references / "arch-onboarding.md", references / "arch-orchestrator-commit-modes.md")}
+        cls.texts = {name: tuple(path.read_text("utf-8") for path in pair) for name, pair in pairs.items()}
+        cls.guide = (golden.WORKBENCH_ROOT / "docs/operating-guide.md").read_text("utf-8")
+
+    def rules(self, modes):
+        self.assertIn(f"\n{self.HEADING}\n", modes)
+        return section(modes, self.HEADING)
+
+    def guide_section(self):
+        self.assertIn("\n## Save with one zip\n", self.guide)
+        return section(self.guide, "## Save with one zip")
+
+    def assert_in_order(self, text, *parts):
+        places = [text.find(part) for part in parts]
+        self.assertNotIn(-1, places, dict(zip(parts, places)))
+        self.assertEqual(places, sorted(places), dict(zip(parts, places)))
+
+    # AC-001
+    def test_one_zip_is_the_only_way_to_upload_several_files(self):
+        for name, (onboarding, modes) in self.texts.items():
+            with self.subTest(text=name):
+                rules = plain(self.rules(modes))
+                for part in ("**one zip**", "a new project, a draft and a finished cycle",
+                             "Never upload or create the files one by one"):
+                    self.assertIn(part, rules)
+                self.assertIn("next to the record only if the helper can write that folder directly", plain(modes))
+                self.assertIn("Never upload or create the files one by one", plain(onboarding))
+                self.assertNotIn("ask the person to upload it to the library", plain(onboarding))
+                fallback = next(line for line in onboarding.splitlines() if line.startswith("| A4 "))
+                self.assertIn("one zip", fallback)
+
+    # AC-002
+    def test_one_message_comes_before_the_save(self):
+        for name, (onboarding, modes) in self.texts.items():
+            with self.subTest(text=name):
+                rules = self.rules(modes)
+                message = plain(rules.split("```text\n", 1)[1].split("```", 1)[0])
+                self.assert_in_order(message, "Save as one zip", "1. Here: Cowork asks for one confirmation", ".zip",
+                                     "full path of the project folder", "2. On your PC", "final confirmation",
+                                     "only a transfer. Nothing is saved in the project record yet")
+                self.assert_in_order(plain(rules), "Before the upload, post this message", "Upload the zip once")
+                self.assertIn("post the message of *Save with one zip*", plain(onboarding))
+
+    # AC-003
+    def test_a_new_project_is_zipped_after_everything_is_collected(self):
+        for name, (onboarding, _) in self.texts.items():
+            with self.subTest(text=name):
+                steps = plain(section(onboarding, "## Procedure"))
+                self.assert_in_order(steps, "new folder under `/tmp`", "5. **Workspace", "`sources.json`", "8. **Optional",
+                                     "Zip `Architecture`, with its empty folders, and `sources.json`", "9. **Readiness",
+                                     "unpack the zip", "run `readiness --attest R5=pass --attest R6=pass", "ends with exit code 1",
+                                     "--prefix SRC --file", "the final `readiness --write`", "10. **Report")
+                self.assertIn("R9 is still open. That is expected", steps)
+
+    # AC-004
+    def test_an_uploaded_zip_is_a_transfer_until_the_step_on_the_pc(self):
+        for name, (onboarding, modes) in self.texts.items():
+            with self.subTest(text=name):
+                rules = plain(self.rules(modes))
+                self.assertIn("An uploaded zip is a **transfer**, never a save", rules)
+                self.assertIn("a new project after the named person's readiness step on the PC, a cycle after `cycle commit`",
+                              rules)
+                self.assertIn("The project is saved only after the named person's step 9 on the PC", plain(onboarding))
+        self.assertIn("An uploaded zip is a transfer, never a save", plain(self.guide_section()))
+
+    # AC-005
+    def test_one_confirmation_for_several_files_follows_the_existing_rule(self):
+        for name, (_, modes) in self.texts.items():
+            with self.subTest(text=name):
+                choose = plain(section(modes, "### Choose a mode"))
+                self.assert_in_order(choose, "**Approve All**", "one confirmation for several files", "the same rule applies",
+                                     "exact wording", "`docs/platform-verification.md`")
+
+    # AC-006
+    def test_the_commands_name_the_folder_to_unpack_in(self):
+        for name, (onboarding, modes) in self.texts.items():
+            with self.subTest(text=name):
+                rules = plain(self.rules(modes))
+                self.assert_in_order(rules, "Upload the zip once", "full path of the folder to unpack in",
+                                     "a new project in the project folder",
+                                     "a private folder outside OneDrive and outside the record", "ask for it and don't guess",
+                                     "After the final confirmation on the PC", "can delete it")
+                self.assertIn("can delete the zip and `sources.json`", plain(onboarding))
+                self.assertIn("<folder where the zip was unpacked>", modes)
+
+    # AC-001 to AC-006
+    def test_the_guide_has_one_section_and_links_to_it(self):
+        text = plain(self.guide_section())
+        for part in ("one confirmation", "On your PC", "full path", "project folder",
+                     "a private folder outside OneDrive and outside the record", "exit code 1", "can delete"):
+            self.assertIn(part, text)
+        for heading in ("## Start a project", "### One reviewed transfer, one local commit"):
+            self.assertIn("(#save-with-one-zip)", section(self.guide, heading))
+
+
+class NewProjectAsZip(ProjectCase):
+    """AC-003: a new project made in Cowork works after unpacking on the PC."""
+
+    FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
+
+    def command(self, *argv, code=0):
+        actual, result = self.cli(*argv)
+        self.assertEqual(actual, code, result)
+        return result
+
+    def evidence(self, record):
+        manifest, now = wb.Project(record).require_manifest(), wb.now_utc() - dt.timedelta(seconds=30)
+        path = record.parent.parent / "mapping.json"
+        wb.write_json(path, {
+            "operator": PERSON, "method": "open-online", "access": "write", "syncCurrent": True, "singleWriter": True,
+            "observedAt": wb.iso(now), "validUntil": wb.iso(now + dt.timedelta(minutes=30)),
+            "localRoot": str(record.resolve()), "sharepointRoot": manifest["locations"]["sharepointRoot"],
+            "recordId": manifest["project"]["recordId"], "currentCycle": "C000"})
+        return ("--mapping-evidence", str(path))
+
+    def packed(self, case, shared, empty_folders):
+        """What Cowork does: create, collect, and zip."""
+        copy = case / "tmp" / "Architecture"
+        self.command("init", "--root", str(copy), "--name", "Example", "--customer", "Contoso", "--initiative", "Pilot",
+                     "--classification", "General", "--primary-owner", PERSON,
+                     *(("--sharepoint-url", self.FOLDER, "--backend", "onedrive-sync") if shared
+                       else ("--backend", "local", "--test-record")))
+        (copy / "01-Evidence/sources").mkdir(parents=True, exist_ok=True)
+        (copy / "01-Evidence/sources/notes.md").write_text("Synthetic notes.\n", "utf-8")
+        sources = copy.parent / "sources.json"
+        wb.write_json(sources, [{"type": "workspace", "title": "Notes", "location": "01-Evidence/sources/notes.md",
+                                 "status": "proposed"}])
+        if shared:
+            code, refused = self.cli("add", "--root", str(copy), "--prefix", "SRC", "--file", str(sources))
+            self.assertEqual(code, wb.EXIT_ONBOARDING, refused)
+        target = case / "contoso-pilot-C000.zip"
+        with zipfile.ZipFile(target, "w") as archive:
+            for path in sorted(copy.parent.rglob("*")):
+                if path.is_file() or empty_folders:
+                    archive.write(path, path.relative_to(copy.parent))
+        return target
+
+    def test_the_unpacked_project_passes_readiness_and_starts_a_cycle(self):
+        for shared in (True, False):
+            for empty_folders in (True, False):
+                with self.subTest(shared=shared, empty_folders=empty_folders):
+                    case = self.tmp / f"{shared}-{empty_folders}"
+                    folder = case / "pc" / "Example"
+                    with zipfile.ZipFile(self.packed(case, shared, empty_folders)) as archive:
+                        archive.extractall(folder)
+                    record, work = folder / "Architecture", case / "work"
+                    self.assertTrue((record / "00-Start-Here/project-manifest.json").is_file())
+                    root = ("--root", str(record), *(self.evidence(record) if shared else ()))
+                    if shared:
+                        first = self.command("readiness", *root, "--attest", "R5=pass", "--attest", "R6=pass",
+                                             "--by", PERSON, "--write", code=1)
+                        failed = [check["id"] for check in first["checks"] if check["result"] == "fail"]
+                        self.assertEqual(failed, ["R9"])
+                    self.command("add", *root, "--prefix", "SRC", "--file", str(folder / "sources.json"))
+                    self.command("readiness", *root, "--write")
+                    self.command("cycle", "start", "--record", str(record), "--work", str(work), "--user", PERSON,
+                                 *root[2:])
+                    for place in (record, work):
+                        self.assertTrue((place / "01-Evidence/sources/notes.md").is_file())
+                        self.assertEqual([item["title"] for item in wb.Project(place).items("SRC")], ["Notes"])
 
 
 if __name__ == "__main__":

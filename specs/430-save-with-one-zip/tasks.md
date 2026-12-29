@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Tests
 
-- [ ] T001 Add the cases for AC-001 to AC-006 to `tests/test_visible_state.py`: the texts of the sources and of both packages, and a project case for a shared project and a local test record. Each is created, gets a copied source file and a source list, is zipped, unpacked in another folder with and without its empty folders, gets its sources registered, is checked with `readiness --write` and started with `cycle start`. Verify: the source file and the registered source are both there after unpacking and in the working copy, every text case fails on the unchanged texts for its own reason, and the project case passes.
+- [X] T001 Add the cases for AC-001 to AC-006 to `tests/test_visible_state.py`: the texts of the sources and of both packages, and a project case for a shared project and a local test record. Each is created, gets a copied source file and a source list, is zipped, unpacked in another folder with and without its empty folders, gets its sources registered, is checked with `readiness --write` and started with `cycle start`. Verify: the source file and the registered source are both there after unpacking and in the working copy, every text case fails on the unchanged texts for its own reason, and the project case passes.
 
 ## Phase 2: Texts
 
