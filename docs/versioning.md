@@ -142,8 +142,9 @@ so you can skip `setup-repo.sh`. The constitution didn't change.
 
 **After the upgrade is merged:** merge the upgraded default branch into open pull
 requests. No gate reopens. Until then, `SDD gates` can still call recorded evidence
-stale or missing there, agents follow the old working rules, and reviews and
-triage rounds can use the old rules.
+stale or missing there, or reset an approved repair after a change elsewhere in a
+document that it cites. Agents follow the old working rules, and reviews and triage
+rounds can use the old rules.
 
 **Only if you customized `review-triager.agent.md`, `spec-reviewer.agent.md`,
 `sdd-review-triage.md` or `sdd-spec-review.md`:** take their changes together with
