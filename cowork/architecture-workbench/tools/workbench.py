@@ -7210,7 +7210,7 @@ def _upload_digests(folder: Path) -> dict[str, str]:
 
 def _write_transfer_list(folder: Path, files: dict[str, str]) -> list[str]:
     """List every file with its digest beside the files, so that the PC can name what is missing."""
-    write_json(folder / TRANSFER_LIST, {"files": files})
+    write_json(folder / TRANSFER_LIST, {"files": dict(sorted(files.items()))})
     return sorted([*files, TRANSFER_LIST])
 
 
