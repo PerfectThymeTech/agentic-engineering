@@ -129,8 +129,8 @@ Only proceed below for a verified empty, writable new destination.
    For a copy under `/tmp`, still copy the files, but write the entries as a
    JSON list to `sources.json` next to `Architecture`: the helper can't
    register them there for a shared project. If there's no material, write
-   `[]` to `sources.json`. The PC blocks of step 9 register the sources or
-   record that there is no material.
+   `[]` to `sources.json`. The PC block of step 9 registers the sources or
+   records that there is no material.
 7. **Governance (R10).** Record whether customer data is allowed in spikes
    and demos (default no), excluded sources, the retention and sensitivity
    labels, and the allowed source types.
@@ -154,20 +154,17 @@ Only proceed below for a verified empty, writable new destination.
    It writes `state.readiness`, records the checks, adds a single-owner risk
    for R4, and regenerates `START-HERE.md`. See `readiness-checklist.md`.
 
-   **After the upload**, the named person runs the returned blocks in
-   PowerShell on the PC. R6 stays failed until this is done.
-   1. `first` compares the project folder with the uploaded list. If files are
-      missing, wait until OneDrive has finished and run it again. On any other
-      difference, stop. After sync, verify C000 online.
-   2. `second` asks the person with `confirm-access`, registers the sources,
-      runs `lint` and records the final readiness. For a shared project with
-      sources, say in advance: the first `readiness` ends with exit code 1,
-      because R9 is still open. That is expected: any other failed check isn't.
-      If the block stops, report the problems and don't report the project as
-      saved. R8 isn't part of it: a named verifier with the evidence records it
-      later with the command from step 5.
-   3. Only after the final readiness succeeds, say that the person can delete
-      `transfer-files.json` and, if it's still there, `sources.json`.
+   **After the upload**, the named person runs the returned block in
+   PowerShell on the PC. R6 stays failed until then. It is one block: it
+   compares the project folder with the uploaded list, asks about sync and
+   access, registers the sources, runs `lint` and records the final readiness.
+   It stops at the first problem and names the next step. The person can always
+   run the same block again, for example when OneDrive has finished.
+   Compare its last line with `savedLine` (*Upload the files*, step 7). Only if
+   they are equal, report the project as saved, and say that the person can
+   delete `transfer-files.json` and `sources.json`.
+   R8 isn't part of it: a named verifier with the evidence records it later
+   with the command from step 5.
 10. **Report.** Summarize the readiness result, every exception, and the next
     step: the first cycle ("Run architecture design for {slug}").
 
