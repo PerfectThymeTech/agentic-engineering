@@ -73,6 +73,19 @@ shortcut under `OneDrive - <organization>` is eligible only with the
 same independent checks and named R5/R6 passes bound to that group folder
 and record. Never use a personal site, a filesystem link or a copied tree.
 
+Before you save, let the helper ask you in PowerShell and write the
+verification file. The commands from Cowork do this for you:
+
+```text
+python tools/workbench.py confirm-access --root "<local Architecture>" --by "Example Operator" --out "<private-file>"
+```
+
+It asks whether OneDrive is up to date and nobody else is editing. For a shared
+project it also shows the project's address and asks whether you opened it in
+the browser and may change files there. Only Yes to all writes the file, valid
+for 55 minutes. It needs a person at a terminal: an agent can't answer. You can
+still write the file by hand, for example for reading only.
+
 Keep the following verification JSON privately outside sync, the record,
 work and transfer folders. Replace **all** example values with verified
 facts; times are UTC and the window is at most one hour. Set `syncCurrent`
@@ -230,47 +243,44 @@ several files, and a single refused stale update doesn't make it one.
 A local save and a cloud copy are reported separately. After a save, wait for
 sync and check the shared version online or in a fresh session.
 
-## Save with one zip
+## Save from Cowork
 
-When Cowork can't write the project folder directly, a new project, a draft and
-a finished cycle leave it as one zip. You see this message first and then give
-one confirmation for the upload:
+When Cowork can't write the project folder directly, it uploads the files of a
+new project, a draft or a finished cycle. The last question before the upload
+names the target folder. Then Cowork asks for all files in one prompt. That
+prompt shows only file names, not the folder. In exceptional cases one more
+prompt follows, for example for files that you left out.
 
-```text
-Save as one zip
+An upload is a transfer, never a save. After it, Cowork compares the names,
+names missing files and gives you finished PowerShell blocks. The upload holds a
+list of its files, `transfer-files.json`, so the PC can check them. If it says
+that files are missing, wait until OneDrive has finished and run the block again.
 
-1. Here: Cowork asks for one confirmation, to upload contoso-pilot-C001-20261229-0510.zip
-   to <full path of the project folder>.
-2. On your PC: unpack it and run the commands that I give you. There you give the final confirmation.
+Cowork asks once for the full path of the project folder on your PC. Paste the
+first block into PowerShell, read its result, and only then paste the second.
+Each block stops at the first problem. `confirm-access` asks you the questions
+for a synced folder. If the helper isn't where the block expects it, the block
+names that path; tell Cowork where the helper is.
 
-Until step 2 is done, this is only a transfer. Nothing is saved in the project record yet.
-```
-
-An uploaded zip is a transfer, never a save. On your PC, Cowork's commands name
-the full path of the folder to unpack in:
-
-- **New project:** unpack in the project folder, only if it holds nothing but
-  the zip. `Architecture\00-Start-Here` must be directly below the project
-  folder; if there is one more folder level, move `Architecture` up first.
-  Compare the unpacked files with the inventory Cowork gives you and stop if
-  any files are missing or unexpected. After sync, check C000 online and follow
-  Cowork's commands. For a shared project with sources, the first readiness
-  command ends with exit code 1 because the sources (R9) are registered after
-  it. That is expected. If you register sources, run `lint` afterwards and
-  stop if it fails. The project is saved only after these checks and final
-  readiness succeed.
-- **Draft or finished cycle:** unpack in a private folder outside OneDrive and
-  outside the record. Use the unpacked files from that folder for either route.
-  For a verified handoff, use `cycle import` as described in
+- **New project:** the files go straight to the project folder. The first block
+  checks that they are complete. After sync, check C000 online. The second block
+  registers the sources, runs `lint` and records the final readiness. For a
+  shared project with sources, the first readiness command ends with
+  exit code 1 because the sources (R9) are registered after it. That is
+  expected. The project is saved only after the final readiness succeeds.
+- **Draft or finished cycle:** the files go to `Architecture-drafts\<cycle>` next
+  to `Architecture`. For a verified handoff, the first block runs `cycle import`
+  and shows the summary, as described in
   [One reviewed transfer](#one-reviewed-transfer-one-local-commit). For an
-  unverified draft without a helper receipt, use `cycle stage` and get a fresh
-  independent review as described under
+  unverified draft without a helper receipt, it runs `cycle stage`; then get a
+  fresh independent review as described under
   [Normal manual fallback](#preparing-the-reviewed-work). A finished cycle is
-  saved when `cycle commit` succeeds after your named confirmation.
+  saved when `cycle commit` in the second block succeeds after your named
+  confirmation.
 
-The zip holds a private copy of the design, and Cowork can't delete it.
-Everybody with access to the project folder can open it until it is deleted.
-After the final confirmation you can delete it, together with `sources.json`.
+Everybody with access to the project can read the uploaded files, and Cowork
+can't delete them. After the final confirmation you can delete
+`Architecture-drafts\<cycle>`, or `transfer-files.json` of a new project.
 
 ## Start a project
 
@@ -291,8 +301,8 @@ attesting R8 with the verifier's name and evidence.
 2. Select the exact group-owned SharePoint folder first. `arch-onboarding`
    asks for the project's identity, owners, a Workspace, initial sources, the
    governance rules, and optional capabilities (off by default).
-3. If Cowork can't write that folder directly, it sends the new project as
-   one zip: see [Save with one zip](#save-with-one-zip).
+3. If Cowork can't write that folder directly, it uploads the new project after
+   the last question: see [Save from Cowork](#save-from-cowork).
 4. Fix every blocking readiness check (R1, R2, R3, R5, R6, R9, R10). The
    project is ready, or ready with exceptions, when the summary says so.
 
@@ -459,12 +469,12 @@ record. From the Workbench directory:
 python tools/workbench.py cycle handoff --record BASE --work REVIEWED_WORK --draft NEW_FOLDER --user "Operator Name"
 ```
 
-In Cowork, NEW_FOLDER is a new folder under `/tmp`. Zip it and copy the zip
-into the workspace right away: uploads read only the workspace, and `/tmp`
-may not outlast the session. Then follow [Save with one zip](#save-with-one-zip):
-on the PC, NEW_FOLDER is the folder where you unpacked it.
+In Cowork, NEW_FOLDER is a new folder under `/tmp`. Cowork uploads it and gives
+you the commands below as finished blocks: see
+[Save from Cowork](#save-from-cowork). On the PC, NEW_FOLDER is then
+`Architecture-drafts\<cycle>` next to the record.
 
-Send the zip once. This is **pending**, not a save or an approval. Compare the
+Send the files once. This is **pending**, not a save or an approval. Compare the
 cycle, build, base and draft digests with the sender's result on the receiving
 PC. Use a fully synced, authorized library as RECORD and fresh private work
 outside sync as WORK:
