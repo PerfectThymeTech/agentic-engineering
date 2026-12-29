@@ -269,7 +269,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
                 continue
             texts = [q["title"], *(o.get("label", "") for o in q["options"][1:4])]
             if q.get("purpose") == "CP3":
-                if wb.is_technology_decision(project, project.item(q["ref"])):
+                if wb.is_technology_decision(project, project.item(q["ref"])) or wb.names_technology(*texts):
                     bad.append(q["id"])
             elif wb.names_technology(*texts) and not FACT_QUESTION.search(q["title"]):
                 bad.append(q["id"])

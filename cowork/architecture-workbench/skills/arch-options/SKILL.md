@@ -122,13 +122,14 @@ traceability links (`DRV → DP` as `depends-on`).
 7. **Register the decision point**: `workbench.py add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three IDs), `blockedBy`, `drivers`, `recommendation`
-   (`{option, conditional, conditions, routes}`), and `status: proposed`. A
-   technology also has `kind: technology`; the helper sets it for products it
-   knows. Never use it for a rule or a risk.
+   (`{option, conditional, conditions, routes}`), and `status: proposed`. Also
+   set `kind`: `technology`, or `rule` for a rule or a risk, also when it
+   mentions a product ("Data stays in SharePoint"). Without it the helper goes
+   by the option names.
    For a conditional recommendation, use ordered `routes` of `{when, option}`
-   covering every option, including the fallback if neither prerequisite
-   holds. The first route names the preferred option. Don't maintain a second
-   prose model. Never recommend anything when the evidence is insufficient.
+   covering every option that isn't ruled out, including the fallback if
+   neither prerequisite holds. The first route names the preferred option.
+   Don't maintain a second prose model. Never recommend anything when the evidence is insufficient.
    The helper refuses a decision point without criteria or with options that
    don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from

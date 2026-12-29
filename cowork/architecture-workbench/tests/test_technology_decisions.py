@@ -6,6 +6,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import golden
 from support import ProjectCase, review_and_pack, supply_views, wb
@@ -70,6 +71,14 @@ class SharedList(unittest.TestCase):
                 self.assertTrue(asked)
                 self.assertEqual(asked - set(questions), set())
                 self.assertEqual({(q, a) for q, a in used if a not in questions[q]["answers"]}, set())
+
+    def test_every_fact_that_rules_a_candidate_out_is_also_asked_for(self):
+        for family in FAMILIES:
+            facts = sections()[family].split("| # | Candidate |")[0]
+            for name, rules in candidates(family):
+                for question, _ in rules:
+                    with self.subTest(family=family, candidate=name):
+                        self.assertIn(f"`{question}`", facts)
 
     def test_the_list_names_what_to_look_up_and_no_limits_or_prices(self):
         text = LIST.read_text(encoding="utf-8")
@@ -624,6 +633,109 @@ Objection: {PERSON} said that there is another tool ({said['id']}). It stays the
         wb.render_handoff(work)
         self.assertEqual([m for m in wb.check_handoff(work)["problems"] if wb.BRIEF in m], [])
         self.assertEqual(work.items("DP"), [])
+
+
+class ReviewFindings(DecisionCase):
+    """Defects that an independent review of the finished code found."""
+
+    rules = ("Data stays in SharePoint", "Data may leave after approval", "Data may leave freely")
+
+    def problems(self, *parts):
+        return [m for m in wb.lint_tree(self.work)["problems"] if any(p in m for p in parts)]
+
+    def earlier_choice(self, dp):
+        """A person's selection of a technology, as an earlier build recorded it."""
+        with mock.patch.object(wb, "_refuse_technology_card"):
+            gate = wb.add_item_with_rules(self.work, "Q", {
+                "purpose": "CP3", "ref": dp, "title": "Which runtime?", "whyItMatters": "Test.", "blocks": [dp],
+                "topic": "TOP-business", "depthLevel": "L0"})["id"]
+            wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, dp, self.work.item(dp)["options"][0], PERSON)
+        return gate
+
+    def test_a_person_s_earlier_choice_can_be_replaced_and_saved(self):
+        dp = self.point()
+        gate = self.earlier_choice(dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
+        self.assertEqual(self.problems(dp, gate), [])
+        self.save()
+        self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
+        self.assertEqual(self.project.item(dp)["selectionHistory"][0]["by"], PERSON)
+
+    def test_a_person_s_accepted_choice_can_get_a_successor(self):
+        dp = self.point()
+        gate = self.earlier_choice(dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps: the team can run it.")[0], 0)
+        self.assertEqual(self.problems(dp, gate), [])
+        self.assertTrue(wb._bound_selection(self.work, self.work.item(dp)))
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertEqual(self.problems(dp, gate), [])
+
+    def test_a_rule_that_names_a_platform_stays_with_a_person(self):
+        dp = self.point(self.rules, kind="rule")
+        self.assertEqual(self.work.item(dp)["kind"], "rule")
+        self.assertNotEqual(self.decide(dp)[0], 0)
+        self.earlier = wb.add_item_with_rules(self.work, "Q", {
+            "purpose": "CP3", "ref": dp, "title": "Which rule?", "whyItMatters": "Test.", "blocks": [dp],
+            "topic": "TOP-business", "depthLevel": "L0"})["id"]
+        wb.mark_asked(self.work, self.earlier)
+        unmarked = self.point(("Use AI only with approval", "AI may act alone", "Block AI output"))
+        with self.assertRaisesRegex(wb.WorkbenchError, "kind: rule"):
+            wb.add_item_with_rules(self.work, "Q", {
+                "purpose": "CP3", "ref": unmarked, "title": "Which rule?", "whyItMatters": "Test.",
+                "topic": "TOP-business", "depthLevel": "L0"})
+
+    def test_no_approval_can_turn_the_decision_into_a_person_s(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        option = self.work.item(dp)["options"][0]
+        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
+            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), [])
+
+    def test_the_pages_don_t_call_a_ruled_out_option_the_leader(self):
+        fact = self.fact("DP-001", "Which rules apply?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(ruled_out=((fact,),), rec=1)
+        self.assertEqual(self.decide(dp, 1)[0], 0)
+        page = wb._comparison(self.work, self.work.item(dp))
+        self.assertIn("Score leader: OPT-002", page)
+        self.assertIn(f"OPT-001: ruled out by {fact}", page)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertNotIn("reassess", " ".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF)))
+
+    def test_a_provisional_decision_never_offers_a_ruled_out_technology(self):
+        fact = self.fact("DP-001", "Which rules apply?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(ruled_out=((), (), (fact,)))
+        point = self.work.item(dp)
+        point["recommendation"] = self.advice(point["options"], conditional=True)
+        with self.assertRaisesRegex(wb.WorkbenchError, "route"):
+            wb.recommendation_text(self.work, point)
+        del point["recommendation"]["routes"][2]
+        self.assertNotIn("OPT-003", wb.recommendation_text(self.work, point))
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertTrue(wb.validate_tree(self.work)["ok"], wb.validate_tree(self.work)["problems"])
+        self.assertEqual(self.decide(dp)[0], 0)
+
+    def test_a_late_mark_as_technology_doesn_t_block_the_save(self):
+        dp = self.point(("PostgreSQL", "MariaDB", "Files"))
+        gate = wb.add_item_with_rules(self.work, "Q", {
+            "purpose": "CP3", "ref": dp, "title": "Which store?", "whyItMatters": "Test.", "blocks": [dp],
+            "topic": "TOP-business", "depthLevel": "L0"})["id"]
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, None, None, PERSON)
+        self.work.item(dp)["kind"] = "technology"
+        self.advise(dp, rec=0, conditional=True)
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.save()
 
 
 class ExampleProjects(DecisionCase):

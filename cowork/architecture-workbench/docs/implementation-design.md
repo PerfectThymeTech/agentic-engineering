@@ -24,10 +24,11 @@ takes precedence over older text about CP3 below.
 - `skills/_shared/technology-decisions.md` is the only list of candidates, of
   the facts that rule them out, and of what to look up. `arch-clarify` asks
   from it and `arch-options` decides with it.
-- A decision point about technology has `kind: technology`. The Workbench
-  records its decision with `option select --reason`: `selection.by` is
-  `workbench`, there is a reason, and no card and no approval. Every other
-  decision point needs a person at CP3.
+- A decision point has `kind: technology` or `kind: rule`. Without it the
+  option names decide. The Workbench records a technology decision with
+  `option select --reason`: `selection.by` is `workbench`, there is a reason,
+  and no card and no approval. Every other decision point needs a person at
+  CP3.
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the simpler one.
 - A decision is provisional while a fact or condition is open. This is computed,

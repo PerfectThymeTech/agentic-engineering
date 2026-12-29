@@ -122,6 +122,7 @@ work with them.
 | Who may see what | `QB-IDN-03` |
 | How sensitive the data is, and where it must stay | `QB-DAT-04`, `QB-DAT-05` |
 | Who maintains the solution | `QB-DLV-06` |
+| Whether an Azure foundation exists | `QB-DLV-10` |
 
 | # | Candidate | Ruled out by | Look up |
 | --- | --- | --- | --- |
@@ -142,6 +143,7 @@ Start pages: [Lists or Dataverse](https://learn.microsoft.com/microsoft-copilot-
 | Who else uses the same connections | `QB-INT-08` |
 | What must happen when a system is down | `QB-INT-07` |
 | Who maintains it | `QB-DLV-06` |
+| Whether an Azure foundation exists | `QB-DLV-10` |
 
 | # | Candidate | Ruled out by | Look up |
 | --- | --- | --- | --- |
