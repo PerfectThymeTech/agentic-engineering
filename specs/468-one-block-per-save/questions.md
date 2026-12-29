@@ -2,7 +2,7 @@
 feature: 468-one-block-per-save
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
 # Questions: approval

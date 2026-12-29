@@ -1,7 +1,7 @@
 ---
 feature: 468-one-block-per-save
 issue: 468
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 1
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ as a person's answer or approval.
 - 2026-12-29 — fresh clarify scan after round 2: no remaining question; plan.md and tasks.md follow the answers
 - 2026-12-29 — analyze pass 1 at b5c82f30e80d2d51ba71b44a3c1a1134e364999f: 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW; all 11 criteria have tasks, all 13 tasks trace to criteria, no size limit exceeded, no constitution conflict
 - 2026-12-29 — analyze passed after 1 pass; waiting for approval of design revision b5c82f30e80d2d51ba71b44a3c1a1134e364999f (Q7)
+- 2026-12-29 — design approved (Q7: A, with agent decisions Q4, Q5 and Q6; spec, plan and tasks at b5c82f30e80d2d51ba71b44a3c1a1134e364999f) by the coordinating agent under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/470#issuecomment-8195847492. Not his personal decision; approved_by names the person who gave that approval. It doesn't cover merging
+- 2026-12-29 — scope check before implementation: issue #468 without new comments, the approved design b5c82f30 and the diff are unchanged; no escalation
