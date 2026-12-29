@@ -2,10 +2,13 @@
 feature: 425-workbench-decides-technology
 gate: analyze
 round: 5
-status: open
+status: answered
 ---
 
-# Open question: approval
+# Question: approval
+
+Answered: Q16: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8170400321)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `d4bb46299d05637db6423f2eead1fe0f5923f910`.
 

@@ -1,7 +1,7 @@
 ---
 feature: 425-workbench-decides-technology
 issue: 425
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 5
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -81,3 +81,5 @@ as a person's answer or approval.
 - 2026-12-29 — design change, asked for by the coordinating session: kind: rule is part of the contract, so it belongs in plan.md, data-model.md and contracts/cli.md and not only in this ledger. Reason: a rule that mentions a product must stay with a person (FR-011). The plan changed after implementation started, so tasks, analyze, approval, implement and converge are pending again; the code is unchanged
 - 2026-12-29 — analyze pass 4 on the change: two LOW findings about wording (kind can be missing on new decision points, too; the rejected alternative now also names rules that mention a product), both fixed by their recommendation; pass 5: no finding. T003 already covers the change, so tasks.md stays unchanged
 - 2026-12-29 — analyze passed after 5 pass(es); waiting for approval of the design at d4bb4629 (Q16). T008 also waits for the merge of #418
+- 2026-12-29 — approved for implementation: Q16: A for the design at d4bb4629 (https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8170400321), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, not by him personally
+- 2026-12-29 — paused after the approval: T008 and converge wait for the merge of #418
