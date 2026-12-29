@@ -8,6 +8,28 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-29
+
+With this patch release, reviews report fewer needless findings: a gap that lasts only
+a moment is no finding anymore, and neither is what a person left as it is on purpose
+when they fixed something. Security or privacy holes and lost data stay exceptions.
+
+The usual upgrade steps are enough, unless you adapted `REVIEW.md`. See the
+[upgrade notes from 2.6.0](docs/versioning.md#260-to-261).
+
+### Fixed
+
+- Review findings about a gap between a check and the next step now say how long
+  it usually lasts, based on the code. A gap of a moment is no finding, unless one
+  event in it usually causes the next. The exception for security or privacy holes
+  and lost data still applies (#463).
+- If a person's `triage: fixed` reply leaves something as it is on purpose and says
+  why, later reviews don't report it again, whatever causes it. The same exception
+  applies (#465).
+- The setup guide says
+  [which jobs on `main`](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed)
+  need a condition of their own (#460).
+
 ## [2.6.0] - 2026-12-29
 
 With this minor release, reviews stay with problems that happen in normal use. After
@@ -1153,7 +1175,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...HEAD
+[2.6.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
