@@ -948,6 +948,22 @@ class PullRequestFindings(DecisionCase):
                 self.work.item(dp)["selection"] = None
                 self.work.save_register(wb.PREFIX_REGISTER["DP"])
 
+    def test_golden_technology_changes_only_after_accepting_the_successor(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+
+        def passes(runtime):
+            check = {"check": "technology-decisions", "value": {"AI platform": None, "Runtime": runtime}}
+            return golden._check(check, self.work, "C001")[0]
+
+        self.assertTrue(passes("Power Automate"))
+        self.assertFalse(passes("Azure Logic Apps"))
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertTrue(passes("Azure Logic Apps"))
+
 
 class ExampleProjects(DecisionCase):
     """The facts of an example, recorded as answers, lead through the shared list to a recorded decision."""

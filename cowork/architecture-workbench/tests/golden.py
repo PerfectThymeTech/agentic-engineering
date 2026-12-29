@@ -180,7 +180,7 @@ def _chosen_technologies(project, cycle: str) -> tuple[list[str], list[str]]:
     """The technologies the Workbench decided, and technology decisions recorded as somebody else's."""
     chosen, others = [], []
     for dp in project.items("DP"):
-        selection = dp.get("pendingSelection") or dp.get("selection")
+        selection = dp.get("selection")
         if selection and wb.is_technology_decision(project, dp):
             name = project.item(selection["option"])["name"]
             label = f"AI platform: {name}" if AI_DECISION.search(dp["title"]) else name
