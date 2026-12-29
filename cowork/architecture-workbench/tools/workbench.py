@@ -2789,7 +2789,7 @@ def _includes(decision: str) -> bool:
                              decision.strip(), re.I))
 
 
-def _validate_approval(project: Project, base: Project, entry: dict) -> None:
+def _validate_approval(project: Project, base: Project, entry: dict, *, recorded_cycle: dict | None = None) -> None:
     checkpoint, by = entry["checkpoint"], entry["by"]
     basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
     if checkpoint not in CHECKPOINTS:
@@ -2816,8 +2816,18 @@ def _validate_approval(project: Project, base: Project, entry: dict) -> None:
     if checkpoint == "CP3":
         for dp in (project.item(r) for r in refs if prefix_of(r) == "DP"):
             made = [s for s in (dp.get("selection"), dp.get("pendingSelection"), *dp.get("selectionHistory", [])) if s]
-            if any(s["by"] == WORKBENCH for s in made) and not any(s["by"] == entry["by"] for s in made):
-                raise WorkbenchError(f"{dp['id']}: the Workbench decided this; don't record it as a person's CP3 choice")
+            if any(s["by"] == WORKBENCH for s in made):
+                # Preflight can retain the original card-bound approval, but no new CP3 can be recorded.
+                question = entry.get("selectionQuestion")
+                historical = recorded_cycle and question and any(
+                    s["by"] == by and s.get("cycle") == project.open_cycle()
+                    and s.get("question") == question and s.get("decisionDigest") == entry.get("subjectDigest")
+                    and set(refs) == {dp["id"], s["option"]} and entry["decision"] == f"selected {s['option']}"
+                    for s in made
+                ) and sum(a["checkpoint"] == "CP3" and a.get("selectionQuestion") == question
+                          for a in recorded_cycle["approvals"]) == 1
+                if not historical:
+                    raise WorkbenchError(f"{dp['id']}: the Workbench decided this; don't record it as a person's CP3 choice")
     if checkpoint == "CP1" and any(prefix_of(r) != "SRC" for r in refs):
         raise WorkbenchError("CP1 references only sources")
     if checkpoint == "CP1" and _includes(entry["decision"]):
@@ -7526,7 +7536,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
                                                            for k in ("spike", "demo"))):
         raise WorkbenchError("change test status, source or optional permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
-        _validate_approval(work, record, approval)
+        _validate_approval(work, record, approval, recorded_cycle=entry)
     _check_timeline(record, work, entry, before_review=stage_only or before_review)
     scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):

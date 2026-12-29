@@ -770,6 +770,25 @@ class ReviewFindings(DecisionCase):
             wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
         self.assertEqual(wb.approvals_for(self.work, "CP3", dp), [])
 
+    def test_earlier_human_approval_does_not_authorize_a_new_one(self):
+        dp = self.point()
+        self.earlier_choice(dp)
+        original = wb.approvals_for(self.work, "CP3", dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+
+        option = self.work.item(dp)["options"][1]
+        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
+            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), original)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [self.work.item(dp)["adr"]]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), original)
+
     def test_the_pages_don_t_call_a_ruled_out_option_the_leader(self):
         fact = self.fact("DP-001", "Which rules apply?")
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
