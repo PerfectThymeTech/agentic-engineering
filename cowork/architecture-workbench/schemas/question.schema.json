@@ -28,9 +28,10 @@
           "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
           "responseSource": {
-            "description": "Who gave the response. Missing on older events. Only human answers a question; delegated and scripted responses are proposals.",
-            "type": "string", "enum": ["human", "delegated", "scripted"]
+            "description": "Who gave the response. Missing on older events. human and file answer a question; delegated and scripted responses are proposals.",
+            "type": "string", "enum": ["human", "file", "delegated", "scripted"]
           },
+          "evidence": { "description": "The statement that answers it; only with file.", "$ref": "common.schema.json#/$defs/evidenceId" },
           "action": { "type": "string", "enum": ["skip", "choice", "freeform"] },
           "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -117,6 +118,7 @@
           "type": ["string", "null"],
           "enum": ["direct", "partial", "new-information", "assumption", "out-of-scope", null]
         },
+        "evidence": { "description": "The statement in a file that answers it; the same as in the last answer event.", "$ref": "common.schema.json#/$defs/evidenceId" },
         "followUp": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
       }
     },

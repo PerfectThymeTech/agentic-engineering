@@ -877,15 +877,59 @@ def _leaf(project: Project, question_id: str) -> str:
     return _question_chain(project, question_id)[-1]
 
 
-def answered(project: Project, question_id: str) -> bool:
+def answered(project: Project, question_id: str, at: str | None = None) -> bool:
+    """The one rule for facts: a person said it, answered a card, or wrote it in a file that still holds.
+    `at`: the acceptance of a decision record, which keeps the file answers it already had."""
     question_id = _leaf(project, question_id)
     question = project.item(question_id)
     if not question or prefix_of(question_id) != "Q":
         return False
-    answer = question.get("answer") or {}
-    return (question.get("status") == "obsolete" and answer.get("pos") != 1) or (
-        question.get("status") == "answered" and answer.get("pos") in (2, 3, 4, 6)
-        and is_named_person(answer.get("by")) and answer.get("classification") not in ("partial", "assumption"))
+    events = question.get("answerEvents") or []
+    if at and any(e.get("responseSource") == "file" and parse_ts(e["at"]) <= parse_ts(at) for e in events):
+        return True
+    answer, event, cycle = question.get("answer") or {}, _matching_answer(question), project.open_cycle()
+    if not event and (events or cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))):
+        return False
+    source = (event or {}).get("responseSource")
+    if source == "file":
+        given = not _statement_problem(project, event.get("evidence"))
+    else:
+        given = is_named_person(answer.get("by")) and source not in PROPOSAL_SOURCES
+    return given and answer.get("pos") in CONTENT_CHOICES and (question.get("status") == "obsolete" or (
+        question.get("status") == "answered" and answer.get("classification") not in ("partial", "assumption")))
+
+
+def _statement_problem(project: Project, ref: str | None) -> str | None:
+    """Why a statement from a file can't answer a question, or None."""
+    evidence = project.item(ref or "") if prefix_of(ref or "") == "EVD" else None
+    if not evidence:
+        return "unknown evidence"
+    source = project.item(evidence.get("sourceId") or "") or {}
+    if source.get("status") != "included":
+        return "its source isn't included"
+    if "web-public" in (source.get("type"), evidence.get("sourceType")):
+        return "public documentation says nothing about this project"
+    if evidence.get("inferred") or evidence.get("statementType") in ("opinion", "question"):
+        return "nobody stated it as a fact"
+    if evidence.get("freshness") != "current" or evidence.get("supersededBy"):
+        return "it's outdated"
+    for conflict in project.items("CFL"):
+        sides = conflict.get("evidence", [])
+        outcome = (conflict.get("resolution") or {}).get("outcome")
+        if evidence["id"] in sides and (conflict.get("status") == "open" or conflict.get("status") == "resolved"
+                                        and outcome != ("source-a", "source-b", "other")[min(sides.index(ref), 2)]):
+            return f"{conflict['id']} contradicts it"
+    return None
+
+
+def _lapsed(project: Project, question: dict) -> bool:
+    """Answered from a file whose statement no longer holds, so the question may be asked again."""
+    return (question.get("status") == "answered" and bool((question.get("answer") or {}).get("evidence"))
+            and not answered(project, question["id"]))
+
+
+def _shown_status(project: Project, question: dict) -> str:
+    return "unknown-verify" if _lapsed(project, question) else question["status"]
 
 
 def checkpoint_card(q: dict) -> bool:
@@ -908,9 +952,12 @@ def _attribution(question: dict, response: dict, status: str) -> dict:
     # The confirming event of a proposal has no card, but the question was still asked.
     asked = question.get("askedBecause") != FROM_REQUEST or any(e.get("cardDigest") for e in events)
     source = "transferred" if response.get("transfer") else "asked" if asked else "volunteered"
-    return {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
-            "at": response.get("respondedAt") or response["at"], "source": source,
-            "responseSource": response.get("responseSource") or "unknown", "status": status}
+    entry = {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
+             "at": response.get("respondedAt") or response["at"], "source": source,
+             "responseSource": response.get("responseSource") or "unknown", "status": status}
+    if response.get("evidence"):
+        entry.update(source="file", evidence=response["evidence"])
+    return entry
 
 
 def _by_topic(question: dict) -> tuple[int, int]:
@@ -931,6 +978,8 @@ def current_answers(project: Project) -> list[dict]:
         event = next((e for e in reversed(question.get("answerEvents") or [])
                       if e.get("pos") in CONTENT_CHOICES), {})
         status = "partial" if answer.get("classification") == "partial" else "complete"
+        if status == "complete" and not answered(project, question["id"]):
+            continue
         entries.append({**_attribution(question, {**event, **answer}, status), "topic": question["topic"]})
     return entries
 
@@ -1154,17 +1203,13 @@ def prerequisites(project: Project, subject: dict, *, historical: bool = False) 
     return result
 
 
-def unresolved(project: Project, subject: dict) -> list[str]:
-    missing = []
-    cycle = project.open_cycle()
-    for identifier in prerequisites(project, subject):
-        question = project.item(identifier) or {}
-        new_answer = cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))
-        if (not answered(project, identifier) or checkpoint_card(question)
-                or not is_named_person((question.get("answer") or {}).get("by"))
-                or ((question.get("answerEvents") or new_answer) and not _matching_answer(question))):
-            missing.append(identifier)
-    return sorted(missing)
+def unresolved(project: Project, subject: dict, *, accepted: bool = False) -> list[str]:
+    """Linked questions without an answer that counts; an approval is no fact. An accepted record, and with `accepted` the decision
+    point behind it, keeps the file answers it was accepted with."""
+    adr = project.item(subject.get("adr") or "") if accepted else subject
+    at = (adr.get("acceptedBy") or {}).get("at") if adr and adr.get("status") == "accepted" else None
+    return sorted(i for i in prerequisites(project, subject)
+                  if checkpoint_card(project.item(i) or {}) or not answered(project, i, at))
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
@@ -1183,7 +1228,7 @@ def _matching_answer(card: dict) -> dict | None:
         return None
     event = events[-1]
     if not event.get("id") or any(event.get(k) != answer.get(k) for k in
-                                  ("by", "at", "pos", "text", "optionId", "classification")):
+                                  ("by", "at", "pos", "text", "optionId", "classification", "evidence")):
         return None
     return event
 
@@ -1208,7 +1253,8 @@ def _preserve_dependencies(record: Project, work: Project, subject: dict) -> Non
 
 def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None, card: dict | None = None) -> bool:
     options = dp.get("options", [])
-    if (not is_named_person(by) or unresolved(project, dp) or len(set(options)) != 3 or option not in options
+    accepted = dp.get("status") == "decided" and option == (dp.get("selection") or {}).get("option")
+    if (not is_named_person(by) or unresolved(project, dp, accepted=accepted) or len(set(options)) != 3 or option not in options
             or any((project.item(i) or {}).get("decisionPoint") != dp["id"] for i in options)):
         return False
     if card is None:
@@ -1506,7 +1552,7 @@ def round_summary(project: Project, access: str) -> dict:
         role = (q.get("verifyWith") or {}).get("stakeholderRole")
         if gaps is customers and role:
             roles[q["id"]] = role
-        gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
+        gaps.append({"id": q["id"], "question": q["title"], "status": _shown_status(project, q),
                      "owner": (q.get("deferral") or {}).get("owner") or role})
         if q["status"] in ("unknown-verify", "deferred") or proposal(q):
             touched.add(q["id"])
@@ -1544,8 +1590,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
     for question in project.items("Q"):
-        if (question.get("status") not in ("open", "asked", "explained") or checkpoint_card(question)
-                or question.get("supersededBy")):
+        if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
+                or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
         if reason:
@@ -1621,7 +1667,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
-    queued = [q for q in blockers if q["status"] == "open" and not q.get("audience")
+    queued = [q for q in blockers if (q["status"] == "open" or _lapsed(project, q)) and not q.get("audience")
               and not depth_check(project, q, sparse)]
     queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
     live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
@@ -1631,7 +1677,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         number = len(rounds["boundaries"]) + 1
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
-        eligible = [q["id"] for q in outstanding if _lead_question(q) and q["status"] == "open"
+        eligible = [q["id"] for q in outstanding if _lead_question(q) and (q["status"] == "open" or _lapsed(project, q))
                     and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
                     and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
@@ -1774,7 +1820,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         touch(question, cycle)
         _save_interaction(project, question, asking=True)
         return {"question": question_id, "status": "asked", "askedBecause": question.get("askedBecause")}
-    if question.get("status") != "open":
+    if question.get("status") != "open" and not _lapsed(project, question):
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
         render_card(project, question, "native")
@@ -2207,16 +2253,32 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                  classification: str | None = None, record_assumption: bool = False,
                  impact: str = "medium", role: str | None = None, meeting: str | None = None,
                  deferral: tuple[str, str] | None = None, from_request: bool = False,
-                 response_source: str | None = None, transferred: dict | None = None) -> dict:
+                 response_source: str | None = None, transferred: dict | None = None,
+                 evidence: str | None = None) -> dict:
     """Apply a person's answer (§13.1, §13.5). Submitting without a choice means
     position 1. Position 1 never creates an assumption. `from_request`: the
     person gave the answer in their own request, unprompted; it isn't counted
     as a question asked live. `transferred`: the original `respondedAt` time and
-    the `transfer` ID of an answer given in another chat."""
+    the `transfer` ID of an answer given in another chat. `evidence`: a statement
+    in a file answers it, so author and words come from there."""
     question = project.item(question_id)
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
+    if evidence:
+        if checkpoint_card(question):
+            raise WorkbenchError("a person answers approvals and decisions, never a file")
+        if question.get("status") in ("asked", "explained"):
+            raise WorkbenchError("the card is pending; wait for its answer or Skip")
+        if choice not in CONTENT_CHOICES:
+            raise WorkbenchError("choose what the statement says: 2, 3 or 4, or 6 for its own words", EXIT_USAGE)
+        problem = _statement_problem(project, evidence)
+        if problem:
+            raise WorkbenchError(f"{evidence} can't answer {question_id}: {problem}")
+        statement = project.item(evidence)
+        by = statement.get("speakerOrAuthor") or statement.get("sourceTitle") or statement["sourceId"]
+        text, classification = (statement["statement"], "direct") if choice == 6 else (None, None)
+        response_source, from_request = "file", True
     if question.get("status") in ("asked", "explained"):
         render_card(project, question, "native")
     if _cp6_proposal(question) and response_source == "scripted":
@@ -2225,9 +2287,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
         raise WorkbenchError("reopen a skipped gate before answering; keep the original response")
-    if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
+    if question.get("supersededBy") or (question.get("status") in ("answered", "obsolete")
+                                        and not _lapsed(project, question)):
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
-    if not is_named_person(by) and choice not in (None, 1, 5):
+    if not evidence and not is_named_person(by) and choice not in (None, 1, 5):
         raise WorkbenchError("a named person answers the question")
     if checkpoint_card(question) and from_request:
         raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
@@ -2244,7 +2307,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     else:
         if response_source is None and choice in CONTENT_CHOICES:
             response_source = "human"
-        if response_source not in (None, *RESPONSE_SOURCES):
+        if not evidence and response_source not in (None, *RESPONSE_SOURCES):
             raise WorkbenchError(f"unknown response source: use one of {', '.join(RESPONSE_SOURCES)}", EXIT_USAGE)
         if checkpoint_card(question) and response_source not in (None, "human"):
             raise WorkbenchError("approvals and decisions need a human response")
@@ -2405,6 +2468,9 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             question["rationale"] = f"Out of scope: {text}"
         question["answer"] = answer
         change = f"free-text answer ({classification})"
+    if evidence:
+        question["answer"]["evidence"] = evidence
+        change, by = f"answered from {evidence}", "workbench"
     if pos != 5:
         event = {"id": event_id, "cycle": cycle, **(proposed or question["answer"]),
                  "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
@@ -4760,7 +4826,7 @@ def live_reason_valid(project: Project, q: dict) -> bool:
     if reason == PERSON_REQUESTED:
         return True
     if reason == FROM_REQUEST:
-        return bool(q.get("answer") and is_named_person(q["answer"].get("by")))
+        return bool(q.get("answer") and (is_named_person(q["answer"].get("by")) or q["answer"].get("evidence")))
     if reason.startswith("blocks "):
         refs = reason[7:].split(", ")
         return all(prefix_of(i) in ("DP", "ADR") and project.item(i)
@@ -4909,10 +4975,14 @@ def _answer_lines(project: Project) -> list[str]:
         if entry["topic"] != topic:
             topic = entry["topic"]
             lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
-        source = entry["responseSource"]
-        source = "response source unknown" if source == "unknown" else f"{source} response"
+        source, date = entry["responseSource"], entry["at"][:10]
+        source = f"{entry['source']}, " + ("response source unknown" if source == "unknown" else f"{source} response")
+        if entry["source"] == "file":
+            statement = project.item(entry["evidence"])
+            date = statement["sourceDate"]
+            source = f"from a file: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
         lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}",
-                  f"  - {_plain(entry['by'])}, {entry['at'][:10]}; {entry['source']}, {source}; {entry['status']}"]
+                  f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}"]
     proposals = current_proposals(project)
     if proposals:
         lines.append("### Proposals awaiting a person's confirmation")
@@ -4969,7 +5039,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
-        topic = f"{q['id']} ({_plain(role)}; {q['status']}): {_plain(q['title'])}"
+        topic = f"{q['id']} ({_plain(role)}; {_shown_status(project, q)}): {_plain(q['title'])}"
         if targets:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
@@ -5503,7 +5573,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                     problems.append(f"{q['id']}: missing or invalid live reason")
                 if q.get("status") in ("asked", "explained"):
                     warnings.append(f"{q['id']}: pending; wait for the answer or Skip")
-                if (q.get("answer") or {}).get("pos") not in (None, 1, 5) and not is_named_person(q["answer"].get("by")):
+                if ((q.get("answer") or {}).get("pos") not in (None, 1, 5) and not q["answer"].get("evidence")
+                        and not is_named_person(q["answer"].get("by"))):
                     problems.append(f"{q['id']}: answer requires a named person")
             for approval in entry.get("approvals", []):
                 if (not is_named_person(approval.get("by")) or (approval.get("basis", "asked") != "asked"
@@ -6120,7 +6191,8 @@ def render_backlog(project: Project) -> str:
     if not groups:
         lines.append("Nothing to verify yet.")
     labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred",
-              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed"}
+              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed",
+              "obsolete": "closed without an answer"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
         lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
@@ -6131,7 +6203,7 @@ def render_backlog(project: Project) -> str:
             blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
-                     labels[question["status"]], ", ".join(blocks) or "–", meeting)
+                     labels[_shown_status(project, question)], ", ".join(blocks) or "–", meeting)
             lines.append("| " + " | ".join(map(_cell, cells)) + " |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -8795,6 +8867,12 @@ def cmd_depth(args: argparse.Namespace) -> int:
 
 def cmd_question(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.evidence and (args.action != "answer" or args.by or args.text is not None or args.response_source
+                          or args.classification or args.record_assumption or args.skip or args.defer_owner
+                          or args.defer_until):
+        raise WorkbenchError("--evidence takes author and words from the statement: use it only with "
+                             "`question answer --id --choice`", EXIT_USAGE)
+    args.by = args.by or "user"
     if args.action == "answer" and not args.skip and args.choice is None:
         if (args.text or "").strip().casefold() == "skip":
             args.skip, args.text = True, None
@@ -8860,12 +8938,12 @@ def cmd_question(args: argparse.Namespace) -> int:
     deferral = (args.defer_owner, args.defer_until) if args.defer_owner or args.defer_until else None
     if deferral and not all(deferral):
         raise WorkbenchError("deferring needs --defer-owner and --defer-until", EXIT_USAGE)
-    if args.choice in CONTENT_CHOICES and not args.response_source:
+    if args.choice in CONTENT_CHOICES and not args.response_source and not args.evidence:
         raise WorkbenchError("say who gave the answer with --response-source "
                              "human, delegated or scripted", EXIT_USAGE)
     emit(apply_answer(project, question["id"], args.choice, args.text, args.by, args.classification,
                       args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request,
-                      args.response_source))
+                      args.response_source, evidence=args.evidence))
     if args.render:
         render_all(project)
     return EXIT_OK
@@ -10216,7 +10294,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
     p.add_argument("--text", help="answer: the person's own words; with --choice 5 the explanation; stop: a note")
-    p.add_argument("--by", default="user")
+    p.add_argument("--evidence", help="answer: the EVD ID of a statement in a file that answers the question")
+    p.add_argument("--by", help="who answered (default: user)")
     p.add_argument("--classification", choices=FREE_TEXT_CLASSES)
     p.add_argument("--record-assumption", action="store_true")
     p.add_argument("--impact", choices=["low", "medium", "high"], default="medium")
