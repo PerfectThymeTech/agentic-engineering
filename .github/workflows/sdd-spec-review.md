@@ -401,8 +401,8 @@ in the reviewer instructions:
    `#aw_...` links, because gh-aw can't resolve them. If an open thread already
    covers a finding, link that thread in the finding instead.
    Don't report again, or count in the verdict, what a maintainer answered with
-   `triage: reject` in an open or resolved thread (*Later reviews* in
-   `REVIEW.md`), or what is settled under *Who decided* in `REVIEW.md`.
+   `triage: reject` in an open or resolved thread, unless a later change causes
+   it anew, or what is settled under *Who decided* in `REVIEW.md`.
    `triage: fixed` is no such decision: check the code. Then call
    `submit_pull_request_review` with `COMMENT`, also when a finding is
    BLOCKING: the verdict line in the body and the label below say whether changes are needed. (GitHub refuses `REQUEST_CHANGES`
