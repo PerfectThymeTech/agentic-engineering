@@ -15,9 +15,8 @@
 | `review outcome` (last review) and `cycle handoff` | A finding ID in own text of the brief, the agenda or the slide outline is a problem |
 
 Compatibility: Existing calls, IDs, types, severities and routes keep their
-meaning. A saved project needs no change. A cycle that is still open during the
-update runs `render handoff` and a review once more, because the context summary
-no longer belongs to the reviewed files.
+meaning. A saved project needs no change. A cycle is finished with the package it
+was started with, as before.
 The first refresh replaces an earlier context summary.
 In the next cycle of a saved project, own text in the brief that names a finding
 has to be changed once; the check names the line.
