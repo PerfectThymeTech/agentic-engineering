@@ -1467,9 +1467,12 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
     return question_budget(project, cycle, entry=entry)
 
 
+NAMED_GAPS = 5
+
+
 def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
     named = []
-    for gap in gaps[:5]:
+    for gap in gaps[:NAMED_GAPS]:
         ref = gap["id"]
         detail = ref
         if roles is not None:
@@ -1478,7 +1481,7 @@ def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
             if role and owner and owner != role:
                 detail += f", assigned to {owner}"
         named.append(f"{gap['question']} ({detail})")
-    return "; ".join(named) + (f"; and {len(gaps) - 5} more" if len(gaps) > 5 else "")
+    return "; ".join(named) + (f"; and {len(gaps) - NAMED_GAPS} more" if len(gaps) > NAMED_GAPS else "")
 
 
 def round_summary(project: Project, access: str) -> dict:
@@ -1495,7 +1498,7 @@ def round_summary(project: Project, access: str) -> dict:
              and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
-    # The decision names only the first five, so questions nobody has answered yet lead.
+    # A longer list is cut in the decision, so questions nobody has answered yet lead it.
     lead, customers, touched = [], [], set()
     roles = {}
     for q in _open_information(project):
@@ -1508,7 +1511,8 @@ def round_summary(project: Project, access: str) -> dict:
         if q["status"] in ("unknown-verify", "deferred") or proposal(q):
             touched.add(q["id"])
     for gaps in (lead, customers):
-        gaps.sort(key=lambda gap: gap["id"] in touched)
+        if len(gaps) > NAMED_GAPS:
+            gaps.sort(key=lambda gap: gap["id"] in touched)
     decision = None
     saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
@@ -3488,11 +3492,13 @@ def set_meeting(project: Project, date: str | None, title: str | None) -> None:
     """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
     if not project.open_cycle():
         raise WorkbenchError("set the meeting date or title only in an open cycle")
-    meeting = _meeting(project)
-    if date is not None:
-        meeting["date"] = date
-    meeting["title"] = " ".join((meeting["title"] if title is None else title).split())
-    _check_meeting(meeting)
+    if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
+        raise WorkbenchError("saving this cycle has already begun: finish that save with the same confirmed "
+                             "summary, then set the meeting in the next cycle", EXIT_LOCKED)
+    current = _meeting(project)
+    meeting = {"date": current["date"] if date is None else date,
+               "title": current["title"] if title is None else " ".join(title.split())}
+    _check_meeting(meeting, current)
     folder = _bound_pack(project)
     manifest = project.require_manifest()
     manifest["state"]["nextMeeting"] = meeting
@@ -3501,11 +3507,12 @@ def set_meeting(project: Project, date: str | None, title: str | None) -> None:
         write_json(folder / "meeting.json", {**read_json(folder / "meeting.json"), **meeting})
 
 
-def _check_meeting(meeting: dict) -> None:
+def _check_meeting(meeting: dict, current: dict) -> None:
+    """A title that the record already has stays valid, also with unusual spaces."""
     date, title = meeting.get("date"), meeting.get("title")
     if not isinstance(date, str) or (date != "TBD" and not _format_ok(date, "date")):
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
-    if not isinstance(title, str) or not title or title != " ".join(title.split()):
+    if title != current["title"] and (not isinstance(title, str) or not title or title != " ".join(title.split())):
         raise WorkbenchError("meeting title must be one line of text")
 
 
@@ -3516,10 +3523,11 @@ def _take_over_meeting(work: Project, manifest: dict) -> None:
         return
     saved = read_json(folder / "meeting.json")
     meeting = {key: saved.get(key) for key in ("date", "title")}
-    if meeting == _meeting(work):
+    current = _meeting(work)
+    if meeting == current:
         return
     try:
-        _check_meeting(meeting)
+        _check_meeting(meeting, current)
     except WorkbenchError as exc:
         raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
     manifest["state"]["nextMeeting"] = meeting
@@ -10016,6 +10024,9 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     project = _project(args)
     if args.date is not None or args.title is not None:
         set_meeting(project, args.date, args.title)
+        pack = _bound_pack(project)
+        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": _meeting(project)})
+        return EXIT_OK
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
 

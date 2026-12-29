@@ -54,7 +54,9 @@ class MeetingDate(LiveRunCase):
     # AC-001
     def test_a_date_set_before_the_pack_is_on_every_committed_page(self):
         work = self.start_cycle(PERSON)
-        pack = self.meeting(work, "--date", DATE, "--title", "  Design \n review ")["pack"]
+        saved = self.meeting(work, "--date", DATE, "--title", "  Design \n review ")
+        self.assertEqual(saved, {"pack": None, "meeting": {"date": DATE, "title": "Design review"}})
+        pack = self.meeting(work)["pack"]
         self.assertTrue(pack.startswith(f"09-Meeting-Packs/{DATE}-design-review-C001-"), pack)
         work = wb.Project(work.root)
         self.write_pages(work)
@@ -84,6 +86,49 @@ class MeetingDate(LiveRunCase):
         self.command("render", "handoff", "--root", str(work.root))
         self.commit(wb.Project(work.root))
         self.assert_everywhere()
+
+    def test_a_reviewed_page_from_the_template_survives_a_late_date(self):
+        work = self.start_cycle(PERSON)
+        self.project, record = work, self.project
+        question = self.add_question()
+        self.project = record
+        templates = BASE / "skills/arch-meeting/templates"
+        pages = {name: (templates / f"{name}.template.md").read_text("utf-8").replace("{Q-###}", question)
+                 for name in ("agenda", "question-sheet", "slide-outline")}
+        for name, text in pages.items():
+            with self.subTest(template=name):
+                self.assertNotRegex(text, r"\{(Meeting title|yyyy-mm-dd)\}")
+        pack = self.write_pages(work, pages["agenda"])
+        agenda = (pack / "agenda.md").relative_to(work.root).as_posix()
+        wb.add_item_with_rules(work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
+            "evidence": [question], "affectedArtifacts": [question, agenda], "consequence": "Delay"})
+        for _ in range(wb.MAX_REVIEW_ITERATIONS):
+            deliver_review(work)
+        self.meeting(work, "--date", DATE, "--title", TITLE)
+        self.command("render", "handoff", "--root", str(work.root))
+        self.commit(wb.Project(work.root))
+        self.assert_everywhere()
+
+    def test_a_date_set_early_does_not_change_the_next_step(self):
+        def resume():
+            result = wb.start_cycle(self.reload(), wb.Project(self.tmp / "work"), PERSON, None, False, True, False)
+            return result["phase"], result["next"]
+        work = self.start_cycle(PERSON)
+        before, files = resume(), set(tree(work.root))
+        self.assertNotEqual(before[0], "meeting")
+        self.meeting(work, "--date", DATE)
+        self.assertEqual(resume(), before)
+        self.assertEqual(set(tree(work.root)), files)
+
+    def test_an_old_title_stays_when_only_the_date_is_given(self):
+        old = "Design  review"
+        manifest = self.project.require_manifest()
+        manifest["state"]["nextMeeting"] = {"date": "TBD", "title": old}
+        self.project.save_manifest(manifest)
+        work = self.start_cycle(PERSON)
+        self.meeting(work, "--date", DATE)
+        self.assertEqual(wb._meeting(wb.Project(work.root)), {"date": DATE, "title": old})
 
     def test_a_value_that_is_not_given_stays(self):
         work = self.start_cycle(PERSON)
@@ -152,12 +197,25 @@ class TransferredMeeting(LiveRunCase):
         self.import_and_commit(output)
         self.assert_everywhere()
 
+    def test_a_draft_with_the_old_title_of_the_record_is_accepted(self):
+        old = "Design  review"
+        manifest = self.project.require_manifest()
+        manifest["state"]["nextMeeting"] = {"date": "TBD", "title": old}
+        self.project.save_manifest(manifest)
+        self.transfer("stage", self.manual_draft(date=DATE), "--work", str(self.tmp / "pc"))
+        self.assertEqual(wb._meeting(wb.Project(self.tmp / "pc")), {"date": DATE, "title": old})
+
     def test_the_record_takes_the_date_of_a_staged_draft(self):
         draft = self.manual_draft(date=DATE, title=TITLE)
         self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
         staged = wb.Project(self.tmp / "pc")
         self.assertEqual(wb._meeting(staged), {"date": DATE, "title": TITLE})
         self.assertIsNotNone(wb.latest_meeting_pack(staged))
+        deliver_review(staged)
+        self.command("cycle", "start", "--record", str(self.root), "--work", str(staged.root), "--user", PERSON,
+                     "--resume")
+        self.commit(wb.Project(staged.root))
+        self.assert_everywhere()
 
     def test_a_wrong_date_or_title_in_a_draft_is_refused(self):
         draft = self.manual_draft()
@@ -264,9 +322,14 @@ class ShownAsTheyAre(LiveRunCase):
             self.command("question", "answer", "--root", root, "--id", qid, "--by", PERSON, *answer)
         summary = self.command("question", "summary", "--root", root)
         self.assertEqual([gap["id"] for gap in summary["leadGaps"]], [*mine[5:], *mine[:3], mine[4]])
-        self.assertEqual([gap["id"] for gap in summary["customerGaps"]][-2:], [theirs, deferred])
         shown = summary["decision"]["question"]
         self.assertTrue(all(qid in shown for qid in mine[5:]), shown)
+        others = [gap["id"] for gap in summary["customerGaps"]]
+        self.assertLessEqual(len(others), 5)
+        self.assertEqual(others[-2:], [deferred, theirs], "all of them are named, so the order stays")
+        more = [self.add_question(title=f"Who owns part {n}?", audience="customer") for n in range(5)]
+        summary = self.command("question", "summary", "--root", root)
+        self.assertEqual([gap["id"] for gap in summary["customerGaps"]], [*others[:-2], theirs, *more, deferred])
 
     # AC-007
     def test_a_card_that_comes_back_without_a_choice_is_skip(self):

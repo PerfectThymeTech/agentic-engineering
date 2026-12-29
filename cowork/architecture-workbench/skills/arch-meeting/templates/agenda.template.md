@@ -1,4 +1,4 @@
-# Agenda – {Meeting title} – {yyyy-mm-dd}
+# Agenda
 
 **Project:** {Project name} · **Cycle:** {C###} · **Mode:** {mode} · **Maturity:** {M#}
 **Objective:** {What this meeting must achieve, in one sentence}

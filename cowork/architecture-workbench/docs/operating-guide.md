@@ -723,8 +723,8 @@ question ID, decisions, new topics, actions), or attach the meeting
 transcript. The next cycle reads it as a source. Never reuse the page for
 a follow-up. `meeting --root <work>` creates a fresh instance for each
 cycle. Set a new date or title in the open cycle with
-`meeting --root <work> --date 2027-02-10 --title "Design review"`: the
-pack keeps its folder and pages, so the date in the folder name can be older.
+`meeting --root <work> --date 2027-02-10 --title "Design review"`, until
+its save begins: the pack keeps its folder and pages, so the date in the folder name can be older.
 Then run `render handoff` and `cycle summary` again. Check the date and
 title, not directory order.
 

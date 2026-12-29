@@ -1,4 +1,4 @@
-# Slide outline – {Meeting title} – {yyyy-mm-dd}
+# Slide outline
 
 **Project:** {Project name} · **Cycle:** {C###}
 

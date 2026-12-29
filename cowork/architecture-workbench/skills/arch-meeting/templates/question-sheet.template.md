@@ -1,4 +1,4 @@
-# Question sheet – {Meeting title} – {yyyy-mm-dd}
+# Question sheet
 
 **Project:** {Project name} · **Cycle:** {C###}
 
