@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -696,6 +698,24 @@ class NoSolutionYet(EarlyCase):
         wb.summarize_cycle(self.project, self.work)
         wb.commit_cycle(self.project, self.work, PERSON)
         self.assertEqual(wb.Project(self.root).item(old)["disposition"], "resolved")
+
+
+class SourceLocation(unittest.TestCase):
+    def test_a_long_location_without_an_extension_is_checked_at_once(self):
+        code = "import workbench as wb; print([wb.is_project_path(text) for text in ('a/' * 5000, 'a/b.' * 2000 + ' ')])"
+        done = subprocess.run([sys.executable, "-c", code], cwd=golden.WORKBENCH_ROOT / "tools", capture_output=True,
+                              text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "[False, False]"), done.stderr)
+
+    def test_the_same_texts_are_project_paths_as_before(self):
+        for text, expected in (("01-Evidence/sources/notes.md", True), ("01-Evidence\\sources\\notes.md", True),
+                               ("sources//my notes (2).final.docx", True), ("notes.md", False), ("Notes/today", False),
+                               ("https://example.com/a/b.html", False), ("C:/project/notes.md", False),
+                               ("/etc/notes.md", False), ("../other/notes.md", False), ("Teams: #arch/notes.md", False),
+                               ("my folder/notes.md", False), ("folder/my notes.md", True), ("a/b.toolongending", False),
+                               ("", False)):
+            with self.subTest(text):
+                self.assertEqual(wb.is_project_path(text), expected)
 
 
 if __name__ == "__main__":

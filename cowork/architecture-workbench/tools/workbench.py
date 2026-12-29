@@ -141,7 +141,9 @@ QAS_MD = "02-Requirements/quality-scenarios.md"
 BACKLOG = "06-Questions-Assumptions-Risks/verification-backlog.md"
 ICON_VERSION = "04-Diagrams/icons/VERSION.txt"
 SOURCE_FILES = "01-Evidence/sources"
-PROJECT_PATH_RE = re.compile(r"^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![\\/])[^\s:*?\"<>|]+(?:[\\/][^:*?\"<>|]+)+\.[A-Za-z0-9]{1,8}$")
+# A slash stands only between the parts: inside them, too, the time would double with each slash.
+PROJECT_PATH_RE = re.compile(r"^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![\\/])[^\s:*?\"<>|\\/]+(?:[\\/]+[^:*?\"<>|\\/]+)+"
+                             r"\.[A-Za-z0-9]{1,8}$")
 CYCLE_LOG = "11-Cycle-History/cycle-log.json"
 TRACEABILITY = "02-Requirements/traceability.json"
 FINDINGS = "08-Reviews/findings.json"
