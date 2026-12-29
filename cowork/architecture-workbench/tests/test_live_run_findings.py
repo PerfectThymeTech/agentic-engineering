@@ -96,13 +96,12 @@ class MeetingDate(LiveRunCase):
         self.project = record
         templates = BASE / "skills/arch-meeting/templates"
         pages = {name: (templates / f"{name}.template.md").read_text("utf-8").replace("{Q-###}", question)
-                 for name in ("agenda", "question-sheet", "slide-outline")}
+                 for name in ("agenda", "slide-outline")}
         for name, text in pages.items():
             with self.subTest(template=name):
                 self.assertNotRegex(text, r"\{(Meeting title|yyyy-mm-dd)\}")
         pack = self.write_pages(work, pages["agenda"])
-        for name in ("question-sheet", "slide-outline"):
-            wb.write_text(pack / f"{name}.md", pages[name])
+        wb.write_text(pack / "slide-outline.md", pages["slide-outline"])
         agenda = (pack / "agenda.md").relative_to(work.root).as_posix()
         wb.add_item_with_rules(work, "F", {
             "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
@@ -393,10 +392,10 @@ class ClosedFindings(LiveRunCase):
             with self.subTest(page=name):
                 self.assertNotIn(closed, text)
 
-    def test_the_agenda_text_does_not_repeat_the_state_of_a_finding(self):
+    def test_the_agenda_text_names_no_finding(self):
         text = words("skills/arch-meeting/SKILL.md")
-        self.assertRegex(text, r"(?i)generated part (of the agenda )?lists")
-        self.assertRegex(text, r"(?i)don't repeat its status or severity")
+        self.assertRegex(text, r"(?i)states come only from the helper")
+        self.assertRegex(text, r"(?i)the check refuses a finding \(F-###\) in it")
 
 
 class CheckBeforeReview(LiveRunCase):

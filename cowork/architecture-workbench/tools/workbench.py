@@ -3756,6 +3756,7 @@ def _finding(check: str, ftype: str, severity: str, dimension: str, description:
             "consequence": consequence, "suggestedRoute": ROUTES[ftype][0], "suggestedQuestion": question}
 
 
+ITEM_ID = r"\b(?:TOP|SRC|EVD|CFL|DRV|QAS|DP|OPT|ADR|COMP|DIA|FLW|ASM|RSK|SPK|DEM|Q|F)-\d{3,}\b"
 ITEM_KINDS = {"DRV": "requirement", "QAS": "quality scenario", "ADR": "decision record", "COMP": "component", "DIA": "view",
               "DP": "decision", "OPT": "option", "Q": "question", "CFL": "contradiction", "EVD": "statement",
               "F": "finding"}
@@ -4004,10 +4005,14 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
 def _citing_sentences(texts: list[str]) -> Iterator[tuple[str, list[str]]]:
     for text in texts:
         for line in text.splitlines():
-            for sentence in re.split(r"(?<=[.!?])\s+", line):
+            # A citation in brackets after the full stop belongs to the sentence before it.
+            for sentence in re.split(r"(?<=[.!?])\s+(?![(\[]EVD-)", line):
                 refs = sorted(set(re.findall(r"\bEVD-\d{3,}\b", sentence)), key=id_number)
                 if refs:
                     yield sentence.strip(" -*|>"), refs
+
+
+PRODUCT_NAMES = (("apim", "api management"), ("function app", "function"), ("microsoft list", "sharepoint list"))
 
 
 def _unnamed_products(project: Project, sentence: str, refs: list[str]) -> list[str]:
@@ -4015,14 +4020,17 @@ def _unnamed_products(project: Project, sentence: str, refs: list[str]) -> list[
     cited = [item for ref in refs if (item := project.item(ref))]
     said = " ".join(f"{e['statement']} {e.get('sourceTitle') or ''} {e.get('quote') or ''} "
                     f"{_evidence_source_text(project, e)}" for e in cited)
-    names = {m[0] for pattern in (TECHNOLOGY_RE, PLATFORM_RE) for m in pattern.finditer(sentence)}
+    said = said.casefold()
+    products = list(TECHNOLOGY_RE.finditer(sentence))
+    # "Azure" in "Azure Logic Apps" is a part of that name.
+    products += [m for m in PLATFORM_RE.finditer(sentence)
+                 if not any(m.start() < p.end() and p.start() <= m.end() + 1 for p in products)]
 
-    def key(name: str) -> str:
-        short = re.sub(r"^(?:microsoft|m365|azure|ai)\s+(?!lists?\b)(?:365\s+(?=\w))?", "", name.casefold())
-        return short.removesuffix("s")
+    def mentioned(name: str) -> bool:
+        short = re.sub(r"^(?:microsoft|m365|azure|ai)\s+(?!lists?\b)(?:365\s+(?=\w))?", "", name.casefold()).removesuffix("s")
+        return any(other in said for other in next((group for group in PRODUCT_NAMES if short in group), (short,)))
 
-    missing = {n for n in names if not n.casefold().endswith(" ai") and key(n) not in said.casefold()} if cited else set()
-    return sorted(n for n in missing if not any(n != other and n in other for other in missing))
+    return sorted({m[0] for m in products if cited and not m[0].casefold().endswith(" ai") and not mentioned(m[0])})
 
 
 COMMON_CAPITALIZED = {
@@ -5599,13 +5607,27 @@ def _answer_lines(project: Project) -> list[str]:
     return lines
 
 
-def _decisions_due(project: Project) -> list[str]:
-    """Checkpoints that wait for a person, and sources that wait for an approval without a card."""
+def _waiting_decisions(project: Project) -> list[tuple[str, str, str, str]]:
+    """What waits for a person at a checkpoint: the question, who can settle it, what it means, and its reference.
+    A card stands for its subject. Without one, it's a proposed source, a record or a rule that only needs a choice."""
+    people = project.require_manifest()["people"]
+    owner = people.get("primaryOwner") or UNASSIGNED_ROLE
     pending = _pending_gates(project)
-    due = [f"- {_plain(q['title'])} ({q['id']}, {_checkpoint_name(q)})" for q in pending]
+    asked = {q.get("ref") for q in pending}
+    due = [(q["title"], _knows(q), q.get("whyItMatters") or "", f"{q['id']}, {_checkpoint_name(q)}") for q in pending]
     if not any(q.get("variant") == "source-inclusion" for q in pending):
-        due += [f"- May the source {_plain(s['title'])} be used? ({s['id']}, CP1)" for s in project.items("SRC")
-                if s.get("status") == "proposed"]
+        due += [(f"May the source '{s['title']}' be used?", owner, "Nobody reads it until somebody agrees.", f"{s['id']}, CP1")
+                for s in project.items("SRC") if s.get("status") == "proposed"]
+    due += [(f"Which option applies: {dp['title']}?", owner, "Nobody can go on with this part before somebody chooses.",
+             f"{dp['id']}, CP3") for dp in project.items("DP")
+            if not is_technology_decision(project, dp) and not dp.get("selection") and dp["id"] not in asked
+            and not _waits_for(project, dp)]
+    for adr in project.items("ADR"):
+        dp = project.item(adr.get("decisionPoint") or "") or {}
+        if (adr["status"] == "proposed" and adr["id"] not in asked and not unresolved(project, adr)
+                and not (dp and (_waits_for(project, dp) or is_provisional(project, dp)))):
+            due.append((f"Is the decision '{adr['title']}' accepted?", ", ".join(people.get("deciders") or [owner]),
+                        "It isn't in force until a named person accepts it.", f"{adr['id']}, CP5"))
     return due
 
 
@@ -5717,11 +5739,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         dp = project.item(adr["decisionPoint"])
         if not dp or not dp.get("file"):
             raise WorkbenchError(f"{adr['id']}: missing option page")
-        blockers = _waits_for(project, dp)
-        checks = [ref for ref in unresolved(project, adr) if ref not in blockers]
+        waits = _waits_for(project, dp)
+        checks = [ref for ref in unresolved(project, adr) if ref not in waits]
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
-                             f"Decision blockers: {_plain(', '.join(blockers)) or 'none'}. "
+                             f"Decision blockers: {_plain(', '.join(waits)) or 'none'}. "
                              f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
         research.insert(0, "### Product research (not deployment verification)")
@@ -5745,7 +5767,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     deferred = [f"- {_plain(f['description'])} {_plain(f.get('dispositionNote') or '')} "
                 f"({_plain(f.get('dispositionBy') or '')}: {f['disposition']}; {f['id']})"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = _decisions_due(project)
+    decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
     outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
@@ -6792,21 +6814,17 @@ def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
     owner = project.require_manifest()["people"].get("primaryOwner") or UNASSIGNED_ROLE
 
     def plain(words: str) -> str:
-        return re.sub(r"\s\((?:(?:TOP|[A-Z]{1,4})-\d{3,}(?:, )?)+\)", "", words)
+        words = re.sub(rf"\s[(\[](?:{ITEM_ID}(?:, )?)+[)\]]", "", words)
+        return re.sub(ITEM_ID, "the reference", words)
 
     def finding(f: dict, name: str = "") -> tuple[str, str, str, str]:
         refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
         return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
 
-    pending = _pending_gates(project)
     points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
                ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
-    points += [(plain(q["title"]), _knows(q), plain(q.get("whyItMatters") or ""), f"{q['id']}, {_checkpoint_name(q)}")
-               for q in pending]
-    if not any(q.get("variant") == "source-inclusion" for q in pending):
-        points += [(f"May the source '{s['title']}' be used?", owner, "Nobody reads it until somebody agrees.", f"{s['id']}, CP1")
-                   for s in project.items("SRC") if s.get("status") == "proposed"]
-    listed = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
+    points += [(plain(words), who, plain(meaning), refs) for words, who, meaning, refs in _waiting_decisions(project)]
+    listed = {q.get("ref") for q in _pending_gates(project) if q.get("variant") == "finding-disposition"}
     for severity, name in (("blocking", "CP6"), ("major", "")):
         points += [finding(f, name) for f in open_findings(project, (severity,)) if f["id"] not in listed]
     return points

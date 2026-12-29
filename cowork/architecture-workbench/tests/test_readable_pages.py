@@ -749,5 +749,80 @@ class SkillTexts(unittest.TestCase):
         self.assertIn("\n   Add items with `workbench.py add", (self.ROOT / "arch-context/SKILL.md").read_text("utf-8"))
 
 
+class IndependentReview(CitedSources):
+    """Defects that the review of the implementation found."""
+    test_the_sentence_of_the_live_test_is_reported = test_what_the_evidence_says_is_not_reported = None
+    test_each_place_has_its_own_finding = test_generated_lines_and_earlier_text_are_not_read = None
+    test_a_corrected_sentence_settles_the_finding = None
+
+    def rule(self, **extra):
+        return self.point(names=("Keep 12 months", "Keep 24 months", "Keep for ever"), kind="rule", title="Retention", **extra)
+
+    def test_a_record_and_a_rule_that_wait_for_a_person_are_named(self):
+        dp = self.point()
+        self.decide(dp)
+        adr = self.adr(dp)
+        rule = self.rule()
+        self.prepare()
+        wb.render_handoff(self.work)
+        due = self.section(self.page(self.summary_page), "Decisions needed")
+        rows, part = status_rows(self.work)
+        self.assertNotIn("Nothing waits", part)
+        for ref, name in ((adr, "CP5"), (rule, "CP3")):
+            with self.subTest(name):
+                self.assertRegex(due, rf"\({ref}, {name}\)")
+                self.assertIn(f"{ref}, {name}", [row[3] for row in rows])
+        self.assertIn(self.work.require_manifest()["people"]["deciders"][0], next(r[1] for r in rows if adr in r[3]))
+        wb.accept_adr(self.work, adr, PERSON)
+        self.assertNotIn(adr, " ".join(row[3] for row in status_rows(self.work)[0]))
+
+    def test_a_decision_that_waits_for_facts_or_has_a_card_is_not_named_twice(self):
+        rule = self.rule()
+        waiting = self.fact(rule)
+        self.assertNotIn(rule, " ".join(row[3] for row in status_rows(self.work)[0]), "its question comes first")
+        wb.apply_answer(self.work, waiting, 2, None, PERSON, from_request=True, response_source="human")
+        card = wb.add_item_with_rules(self.work, "Q", {
+            "purpose": "CP3", "ref": rule, "blocks": [rule], "topic": "TOP-business", "depthLevel": "L0",
+            "title": "How long is data kept?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Project owner", "targetMeeting": "TBD"}})["id"]
+        rows = [row[3] for row in status_rows(self.work)[0]]
+        self.assertEqual((sum(card in r for r in rows), sum(rule in r for r in rows)), (1, 0), rows)
+
+    def test_a_proposed_record_does_not_hide_the_open_questions(self):
+        dp = self.point()
+        self.decide(dp)
+        self.adr(dp)
+        question = self.fact(self.rule(), "How long must loans be kept?")
+        self.prepare()
+        wb.render_handoff(self.work)
+        section = self.section(self.page(self.summary_page), "Open questions that a decision waits for")
+        self.assertRegex(section, rf"(?m)^- {question} .*How long must loans be kept\?")
+        self.assertIn("How long must loans be kept?", self.page("agenda.md"))
+
+    def test_other_common_names_are_not_reported(self):
+        for said, sentence in (("We all have Copilot licences.", "Microsoft 365 Copilot is available"),
+                               ("Logic Apps runs in one team.", "Azure Logic Apps is in use"),
+                               ("API Management is in use.", "APIM is in use"),
+                               ("We use Azure Functions.", "The Function App runs every night"),
+                               ("They keep Microsoft Lists.", "They keep SharePoint lists")):
+            with self.subTest(sentence):
+                self.write_brief(f"{sentence} ({self.evidence(said, 'Kim Berg', '2026-12-02')}).")
+                self.assertEqual(self.hits(), [])
+
+    def test_a_citation_after_the_full_stop_belongs_to_its_sentence(self):
+        self.write_brief(f"Dataverse needs a licence. ({self.automate})")
+        self.assertEqual(len(self.hits()), 1)
+
+    def test_ids_in_a_quoted_sentence_stay_out_of_the_first_columns(self):
+        for sentence in (f"Dataverse needs a licence [{self.automate}].", f"According to {self.automate}, Dataverse is apart."):
+            with self.subTest(sentence):
+                self.write_brief(sentence)
+                found = self.hits()
+                wb.record_checks(self.work, found)
+                row = next(row for row in status_rows(self.work)[0] if "Dataverse" in row[0])
+                self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
+                self.assertIn(self.automate, row[3])
+
+
 if __name__ == "__main__":
     unittest.main()
