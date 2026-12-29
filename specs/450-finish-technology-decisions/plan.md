@@ -48,6 +48,20 @@ the one for #455 takes it over.
 
 ## Design
 
+Evidence: {"track":"standard","reason":"intentChanged, interaction, interface, data","required":["spec","ledger","scope","expected outcome","visual decision","acceptance scenarios","plan","rationale","checks","research","data model","quickstart","flow","layout","reading order","accessible use","contract","compatibility","integrity","transition","tasks","current scope"]}
+
+Rationale: A decision stayed provisional because three places had their own idea of a fact: the questions, the state of the whole project and the free text of the decision. One function for facts and one for missing facts remove the difference at its source.
+
+Checks: New tests fail before each change and pass after it. During development only the affected test files run. At the end every Workbench test file runs as its own process, at most four at once with low priority, plus `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only`. No package is built or installed. Another session does the live test.
+
+Flow: The person gives facts in the conversation, on a card or in a file. After the last one they read the final decision, and a named person accepts its record. They approve the official documentation once, when it's first needed.
+
+Layout: The approved block with one labelled line per point. *Check before acceptance* is a new line of the same kind, only if there is something to check.
+
+Reading order: "Decision" or "Provisional" first, then why, the deciding facts, what is missing, what would change it, what to check before the acceptance, and the note about objecting.
+
+Accessible use: Every point starts with a text label. Nothing depends on color, an icon or a table, and the test notice is a sentence.
+
 ### 1. One rule for facts (FR-001, FR-002)
 
 `answered` in `tools/workbench.py` becomes the only place that decides whether a
@@ -118,8 +132,8 @@ here, if its conclusion isn't open, but never as an answer to a question. So
 decision point, the helper records it with `early: true`. In a thin project it
 does so only when nothing is missing. In any other project the decision can also
 be provisional. A full design has begun when a decision point without this mark
-exists, or when there is a decision point and a saved assessment said
-`candidate-design`. Both are stored facts, so no check has to guess later what
+exists, or when an assessment that was saved after a decision point said
+`candidate-design`. An older assessment doesn't count. Both are stored facts, so no check has to guess later what
 was true when the decision was made. Decision points of earlier builds have no
 mark, so nothing changes for them.
 
@@ -143,27 +157,37 @@ command instead of three.
 ### 4. One source for the text and the conditions (FR-004, FR-005, FR-006; Q2)
 
 `missing_facts(project, dp)` returns the open questions that are linked to the
-decision or to its proposed record, the `facts` that no longer count, and the
-open conditions of the recommendation. A condition is a question ID or a product
-fact in words that also says what was looked for, such as "Licence coverage of
-the connectors: looked for the plans of the volunteers, not confirmed".
+decision, the `facts` that no longer count, and the open conditions of the
+recommendation.
+
+**Conditions** are IDs. A question is open until it's answered. A product fact
+points to the research entry that couldn't confirm it (`conclusion: unresolved`).
+Such an entry already holds what was looked for and where, so the helper takes
+the words from it. The condition is settled when a newer entry replaces it with
+another conclusion. Words without an ID are allowed only if no page could be
+read at all; they stay missing until the next research removes them.
 
 **Which product facts are conditions.** Only those without which another option
 would win. The conditional recommendation already demands an ordered route for
-each option, so the other option is named there. All other unconfirmed product
-facts go into an optional part of the text, *Check before acceptance*. They don't
-make a decision provisional.
+each option, so the other option is named there.
+
+**Check before acceptance** is a separate part of the text and never makes a
+decision provisional. The helper lists the open questions of the proposed
+record there, and the skill adds the other unconfirmed product facts in words,
+not as questions of the record. `adr accept` waits for the missing facts and for
+the open questions of the record, as today.
 
 - The helper writes the first line, *Deciding facts* from `facts`, and *Missing*
   from `missing_facts`. The skill provides only *Why*, *This would change it* and,
-  if needed, *Check before acceptance* in `--reason`. A text with one of the generated parts is refused, with the
+  if needed, words for *Check before acceptance* in `--reason`. A text with one of the generated parts is refused, with the
   advice where the fact belongs.
 - A question named as a condition is linked to the decision automatically.
 - A decision is provisional exactly while its recommendation is conditional or
-  `missing_facts` returns something. `adr accept` uses the same list.
-- The decision stores its own copy of `facts`, and its digest includes the copy.
-  Other facts need a new decision. For a proposed replacement the function looks
-  at the replacement; the accepted decision keeps its copy and its digest.
+  `missing_facts` returns something.
+- The decision stores its deciding facts as ID and wording, and its digest
+  includes both. If an answer or statement changes under the same ID, the
+  helper asks for a new decision. For a proposed replacement the function looks
+  at the replacement; the accepted decision keeps its wording and its digest.
   Digests of earlier decisions have no facts and stay valid.
 - `question answer` names the decisions that now miss nothing and says to decide
   again. If that doesn't happen, the review reports it as a finding for

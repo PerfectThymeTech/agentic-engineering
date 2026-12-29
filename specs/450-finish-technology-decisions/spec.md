@@ -49,6 +49,8 @@ decision became final.
 }
 ```
 
+Acceptance scenarios: a fact from a note answers its question; a decision is final when its own facts are there, also in a thin project; its text and its conditions name the same missing facts; the conversation and the brief show the stored text; one approval covers the official documentation; a test agent takes a test project to an accepted decision and a save, and a real project refuses that save.
+
 ## Clarifications
 
 ### Session 2026-12-29
@@ -206,8 +208,9 @@ A test agent runs a test project up to an accepted decision and a save.
   are always the same.
 - **FR-006**: A product fact is a missing fact only if another option would win
   without it. The decision then says what was looked for. Every other unconfirmed
-  product fact is listed as something to check before the acceptance and doesn't
-  keep the decision provisional.
+  product fact, and every open question that concerns only the acceptance, is
+  listed as something to check before the acceptance and doesn't keep the
+  decision provisional.
 - **FR-007**: In a test project, answers and approvals of a test agent count at
   every checkpoint.
 - **FR-008**: A test agent is always named as such, and every page of a test
