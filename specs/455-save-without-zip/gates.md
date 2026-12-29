@@ -11,7 +11,7 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -57,3 +57,6 @@ as a person's answer or approval.
 - 2026-12-29 — T007: Upload the files replaces Save with one zip in commit-modes.md, and the commands with placeholders for the person are gone. Its text cases pass in all three layouts as far as they concern this file; lint-artifacts --skills passes and arch-orchestrator/SKILL.md is unchanged
 - 2026-12-29 — T008: onboarding steps 4, 6, 8 and 9 and fallback A4 use the direct upload and the returned blocks. The text cases for the skills pass in all three layouts, test_visible_state (14) and lint-artifacts --skills pass. R8 isn't part of the printed blocks; the text says who records it later
 - 2026-12-29 — T009: guide, platform facts, implementation design and changelog describe the direct upload. All 22 text cases (SaveTexts and test_visible_state) pass; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exited with 0. The only zips left in the texts are the skill packages
+- 2026-12-29 — T010: on the final code 5a722166238159b474e1d845a06425b98c4a3cca all 605 Workbench tests passed (14 files, one process per file, at most 4 at once), and lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exited with 0. Windows, Python 3.13; no package was built or installed from this branch
+- 2026-12-29 — scope check on the final code: issue #455, the design approved at a74d837a and the diff agree; no requirement or impact was added
+- 2026-12-29 — implementation complete
