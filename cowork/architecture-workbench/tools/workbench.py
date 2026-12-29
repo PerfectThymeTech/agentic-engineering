@@ -9866,6 +9866,13 @@ def cmd_add(args: argparse.Namespace) -> int:
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
     results = _add_items(project, args.prefix, items)
+    if args.prefix == "SRC" and project.open_cycle() and review_iterations(project):
+        cycle = project.current_cycle()
+        text = (f"Say on the card for the approval: {cycle} goes on with its answers and approvals. The review is repeated, "
+                f"because it doesn't know this source. If the files were uploaded already, delete {DRAFTS_DIR}/{cycle} "
+                "first. Then prepare and upload them again.")
+        # Public documentation is approved for the whole project, not on a card.
+        results = [{**item, "next": text} if item.get("type") != "web-public" else item for item in results]
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
