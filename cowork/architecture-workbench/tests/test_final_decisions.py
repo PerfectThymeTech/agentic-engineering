@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import golden
-from support import ProjectCase, disposition_card, deliver_review, review_and_pack, supply_views, wb
+from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
 from test_research_saves import FOLDER, mapping_evidence
 from test_technology_decisions import (DecisionCase, ExampleCase, PERSON, REASON, SUCCESSOR_REASON, bank, candidates,
                                        example)
@@ -1298,63 +1298,6 @@ class SkillTexts(unittest.TestCase):
                               ("arch-review/SKILL.md", "DQ-08")):
             with self.subTest(name):
                 self.assertIn(command, self.texts[name])
-
-
-class ManualMeetingOutcome(ProjectCase):
-    def test_pc_preserves_manual_test_and_real_outcomes(self):
-        skill = (SKILLS / "arch-meeting/SKILL.md").read_text("utf-8")
-        step = skill.split("6. **Meeting outcome.**", 1)[1].split("\n7.", 1)[0]
-        notice = next((line.strip() for line in step.splitlines() if line.lstrip().startswith("> ")), "")
-        instance = "a" * 32
-        pack = f"09-Meeting-Packs/TBD-kickoff-C001-{instance[:12]}"
-        outcome = f"{pack}/meeting-outcome.md"
-        for test_record in (True, False):
-            with self.subTest(test_record=test_record):
-                root = self.copy_tree("test-record" if test_record else "OneDrive - Example/Group Library/Architecture")
-                record = wb.Project(root)
-                manifest = record.require_manifest()
-                manifest["project"]["testRecord"] = test_record
-                mapping = None
-                if not test_record:
-                    identity = manifest["project"]["recordId"]
-                    manifest["locations"].update(backend="onedrive-sync", sharepointRoot=FOLDER)
-                    manifest["onboarding"]["attestations"].update(
-                        {key: {"by": PERSON, "result": "pass", "at": wb.iso(wb.now_utc()), "recordId": identity,
-                               "sharepointRoot": FOLDER} for key in ("R5", "R6")})
-                    mapping = mapping_evidence(self.tmp / "mapping.json", root, identity, PERSON)
-                record.save_manifest(manifest)
-                record = wb.Project(root, mapping)
-                draft = self.tmp / f"draft-{test_record}"
-                wb.write_json(draft / "11-Cycle-History/C001/cycle.json", {
-                    **wb._identity(manifest), "id": "C001", "baseCycle": "C000",
-                    "startedAt": wb.iso(wb.now_utc()), "startedBy": PERSON,
-                    "startMode": "discovery", "mode": "discovery", "sparse": True,
-                    "skillsRun": [], "approvals": [], "reviewIterations": 0,
-                    "nextMeetingPack": pack, "meetingInstance": instance,
-                    "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0},
-                })
-                wb.write_json(draft / pack / "meeting.json", {
-                    "cycle": "C001", "instance": instance, "date": "TBD", "title": "Kickoff",
-                })
-                for page in wb.HANDOFF_MEETING_PAGES:
-                    wb.write_text(draft / pack / page, "# Kickoff\n")
-                text = "# Answers\n\n" + (f"{notice}\n\n" if test_record and notice else "")
-                text += "Q-001: The coordinator keeps the register.\n\n# Decisions\n\n# New topics\n\n# Actions\n"
-                authored = text.replace("\n", "\r\n").encode("utf-8")
-                (draft / outcome).write_bytes(authored)
-
-                work = wb.Project(self.tmp / f"work-{test_record}")
-                code, result = self.cli("cycle", "stage", "--record", str(root), "--draft", str(draft),
-                                        "--work", str(work.root), "--user", PERSON,
-                                        *(("--mapping-evidence", str(mapping)) if mapping else ()))
-                self.assertEqual(code, 0, result)
-                deliver_review(work)
-                wb.start_cycle(record, work, PERSON, None, False, True, False)
-                wb.summarize_cycle(record, work)
-                self.assertEqual(wb.commit_cycle(record, work, PERSON)["status"], "committed")
-                saved = record.path(outcome).read_bytes()
-                self.assertEqual(saved, authored)
-                self.assertEqual(saved.count(wb.TEST_RECORD_BANNER.encode("utf-8")), int(test_record))
 
 
 class Examples(ExampleCase):

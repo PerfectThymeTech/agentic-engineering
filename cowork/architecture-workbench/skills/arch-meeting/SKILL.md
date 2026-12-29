@@ -64,7 +64,7 @@ diagrams), `10-Demonstrations/demos.json`, `01-Evidence/context-summary.md`,
 
 `09-Meeting-Packs/<yyyy-mm-dd>-<meeting-slug>/` with `agenda.md`,
 `question-sheet.md`, `slide-outline.md`, `diagrams/` (copies or links of the
-rendered diagrams), and a `meeting-outcome.md` ready to fill in;
+rendered diagrams), and an empty `meeting-outcome.md`;
 `06-Questions-Assumptions-Risks/verification-backlog.md`; and the draft of
 `11-Cycle-History/<cycle>/cycle-summary.md`.
 
@@ -140,15 +140,10 @@ Refresh `render handoff` after review and before the separate commit summary.
    into `diagrams/`, or link the sources when a diagram is `source-only` (say
    "source only, rendered later" in the outline: a note, not an error).
 6. **Meeting outcome.** Never overwrite any existing outcome, even an
-   unregistered one. Only in a new folder create `meeting-outcome.md` with
-   headings for answers (by question ID), decisions, new topics, and actions,
-   to be filled after the meeting. In a manual draft, if the record manifest
-   has `project.testRecord: true`, copy this exact notice below the first
-   heading, with a blank line on each side. Omit it for a real project.
-
-   > **Test record:** not a system of record. Use it for testing only; real projects live in a group-owned Team site library.
-
-   In the next cycle `arch-context` reads the outcome as a `meeting` source.
+   unregistered one. Only in a new folder create `meeting-outcome.md` with headings for answers
+   (by question ID), decisions, new topics, and actions, to be filled after
+   the meeting. In the next cycle `arch-context` reads it as a `meeting`
+   source.
 7. **Backlog.** `workbench.py render backlog --root <work>`.
 8. **Cycle summary draft.** Write `11-Cycle-History/<cycle>/cycle-summary.md`
    from `templates/cycle-summary.template.md` (the orchestrator shows it at
