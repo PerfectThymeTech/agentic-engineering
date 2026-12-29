@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Tests
 
-- [ ] T001 Add `tests/test_direct_upload.py` with the cases for AC-001 to AC-009 as described under *Checks* in the plan, and replace the zip cases of #430 in `tests/test_visible_state.py` and the `localPath` case in `tests/test_review_fixes.py`. Keep the cases of #430 that still apply: ready without empty folders, sources registered, a transfer isn't a save. Verify: every case for changed behavior fails on the unchanged code for its own reason.
+- [X] T001 Add `tests/test_direct_upload.py` with the cases for AC-001 to AC-009 as described under *Checks* in the plan, and replace the zip cases of #430 in `tests/test_visible_state.py` and the `localPath` case in `tests/test_review_fixes.py`. Keep the cases of #430 that still apply: ready without empty folders, sources registered, a transfer isn't a save. Verify: every case for changed behavior fails on the unchanged code for its own reason.
 
 ## Phase 2: Helper
 
