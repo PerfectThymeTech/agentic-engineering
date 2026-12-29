@@ -171,7 +171,7 @@ in every summary. Personal OneDrive is for tests only.
    one-line brief without a design use `cycle provisional` in `modes.md`.
    Go to step 7. For `follow-up`, if `assess` now says `decision-review`,
    do steps 5–6. Otherwise update the backlog, do step 5 for undecided
-   technologies, then go to step 7. For `validation`,
+   technologies and objections, then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If a decision point's questions are answered, a first

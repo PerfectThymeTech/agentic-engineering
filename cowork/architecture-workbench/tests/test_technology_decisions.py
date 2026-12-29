@@ -737,6 +737,31 @@ class ReviewFindings(DecisionCase):
         self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
         self.assertEqual(self.project.item(dp)["selectionHistory"][0]["by"], PERSON)
 
+    def test_an_objection_that_keeps_a_person_s_choice_is_recorded(self):
+        dp = self.point()
+        gate = self.earlier_choice(dp)
+        chosen, approvals = dict(self.work.item(dp)["selection"]), wb.approvals_for(self.work, "CP3", dp)
+        for name in ("Somebody Else", PERSON):
+            code, result = self.decide(dp, 0, REASON, "--objection", "Too simple for us.", "--objection-by", name)
+            self.assertEqual((code, result.get("pendingReplacement")), (0, False), result)
+            self.assertEqual(self.work.item(dp)["objections"][-1]["by"], name)
+            self.assertEqual(self.work.item(dp)["selection"], chosen)
+        self.assertEqual(self.work.item(gate)["status"], "answered")
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), approvals)
+        self.assertEqual(self.problems(dp, gate), [])
+
+    def test_the_first_chooser_cannot_approve_the_later_decision_at_cp3(self):
+        dp = self.point()
+        self.earlier_choice(dp)
+        self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
+                                     PERSON)[0], 0)
+        option, before = self.work.item(dp)["options"][1], wb.approvals_for(self.work, "CP3", dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, "Workbench decided"):
+            wb.record_approval(self.work, "CP3", PERSON, f"selected {option}", [dp, option])
+        self.assertEqual(wb.approvals_for(self.work, "CP3", dp), before)
+
     def test_a_person_s_accepted_choice_can_get_a_successor(self):
         dp = self.point()
         gate = self.earlier_choice(dp)
@@ -877,6 +902,7 @@ class PullRequestFindings(DecisionCase):
         orchestrator = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
         follow_up = orchestrator.partition("For `follow-up`,")[2].partition("For `validation`")[0]
         self.assertIn("step 5", follow_up)
+        self.assertIn("objections", follow_up)
         modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
         row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
         self.assertIn("provisional", row)

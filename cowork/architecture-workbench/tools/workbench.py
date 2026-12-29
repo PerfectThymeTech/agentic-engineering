@@ -2891,6 +2891,8 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     _validate_approval(project, base, entry)
     if checkpoint == "CP3":
         dp = next(project.item(r) for r in refs if prefix_of(r) == "DP")
+        if (dp.get("pendingSelection") or dp.get("selection") or {}).get("by") == WORKBENCH:
+            raise WorkbenchError(f"{dp['id']}: the Workbench decided this; don't record it as a person's CP3 choice")
         entry["subjectDigest"] = _decision_digest(project, dp)
         entry["selectionQuestion"] = (dp.get("pendingSelection") or dp.get("selection") or {}).get("question")
     if checkpoint == "CP6":
@@ -3035,8 +3037,12 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if objected and (not (objection or "").strip() or not is_named_person(objection_by)):
         raise WorkbenchError("an objection needs the person's own words (--objection) and name (--objection-by)",
                              EXIT_USAGE)
-    earlier = (dp.get("selection") or {}).get("by")
-    if (dp["status"] != "decided" and earlier and earlier != WORKBENCH
+    chosen = dp.get("selection") or {}
+    earlier = chosen.get("by")
+    replacing = dp["status"] == "decided"
+    # An objection that leaves an accepted decision or a person's choice as it is needs no new selection.
+    kept = objected and chosen.get("option") == option_id and (replacing or earlier != WORKBENCH)
+    if (not replacing and not kept and earlier and earlier != WORKBENCH
             and (objection_by or "").strip().casefold() != earlier.strip().casefold()):
         raise WorkbenchError(f"{earlier} chose {dp['selection']['option']} for {dp_id}. That stays valid as their "
                              "requirement; replace it only with their own objection (--objection, --objection-by)")
@@ -3054,8 +3060,8 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
                              "decision is provisional")
     cycle = project.current_cycle()
-    # A person's accepted choice keeps its card until a successor is accepted.
-    _retire_cards(project, dp, cycle, dp["selection"].get("question") if dp["status"] == "decided" else None)
+    # A person's choice keeps its card while it applies, an accepted one until a successor is accepted.
+    _retire_cards(project, dp, cycle, chosen.get("question") if replacing or kept else None)
     stamp = iso(now_utc())
     if objected:
         dp.setdefault("objections", []).append({"by": objection_by, "text": objection.strip(), "at": stamp,
@@ -3063,15 +3069,12 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         dp.setdefault("history", []).append(history_entry(cycle, f"objection; {option_id} applies", objection_by))
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
-    replacing = dp["status"] == "decided"
-    # An objection that leaves the accepted decision as it is needs no successor.
-    kept = replacing and objected and dp["selection"]["option"] == option_id
     if replacing:
         if dp.get("pendingSelection"):
             dp.setdefault("selectionHistory", []).append(dp.pop("pendingSelection"))
         if not kept:
             dp["pendingSelection"] = selection
-    else:
+    elif not kept:
         _activate_choice(project, dp, selection, cycle)
         dp["status"] = "proposed"
     dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} {'stays' if kept else 'decided'}", WORKBENCH))
