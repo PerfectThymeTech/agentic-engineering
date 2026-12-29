@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Tests
 
-- [ ] T001 Add `tests/test_test_projects.py` with the cases for AC-001, AC-002, AC-003 and AC-009 as described under *Checks* in the plan. Verify: each case for changed behavior fails on the unchanged code for its own reason.
+- [X] T001 Add `tests/test_test_projects.py` with the cases for AC-001, AC-002, AC-003 and AC-009 as described under *Checks* in the plan. Verify: each case for changed behavior fails on the unchanged code for its own reason.
 - [ ] T002 Add the cases for AC-005 to AC-008 to `tests/test_review_fixes.py` and `tests/test_save_block.py`. Verify: they fail on the unchanged code, and the cases without a new source, with a changed copy and with another person's lock pass before and after.
 - [ ] T003 Add the cases for AC-004 to `tests/test_direct_upload.py`. Verify: they fail on the unchanged code.
 

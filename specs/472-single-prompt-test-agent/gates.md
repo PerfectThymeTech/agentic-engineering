@@ -52,3 +52,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze passed after 2 passes; waiting for approval of design revision b2d549832856b9112607a622677a9eafdb96edf3 (Q6)
 - 2026-12-29 — Q6: A - design revision b2d549832856b9112607a622677a9eafdb96edf3 approved, including Q4 and Q5, in https://github.com/PerfectThymeTech/agentic-engineering/pull/474#issuecomment-8201726341; the coordinating agent decided under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation. Not his personal decision; it doesn't cover merging
 - 2026-12-29 — scope check before T001: issue, approved design and diff agree; no code changed yet
+- 2026-12-29 — scope recheck: base b89efe86 taken in without conflicts; the generated pages and stored readiness it adds change no requirement here; issue, approved design and task list unchanged
+- 2026-12-29 — T001: 10 new cases for AC-001, AC-002, AC-003 and AC-009 on the unchanged code: 8 fail for their own reasons (real name kept, name in examples, missing test note); the real project and the page without a missing note pass.
