@@ -3061,36 +3061,45 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if objected and (not (objection or "").strip() or not is_named_person(objection_by)):
         raise WorkbenchError("an objection needs the person's own words (--objection) and name (--objection-by)",
                              EXIT_USAGE)
-    earlier = (dp.get("selection") or {}).get("by")
-    if (dp["status"] != "decided" and earlier and earlier != WORKBENCH
+    effective = dp.get("selection") or {}
+    earlier = effective.get("by")
+    replacing = dp["status"] == "decided"
+    legacy_choice = not replacing and earlier and earlier != WORKBENCH
+    record_only = legacy_choice and objected and effective["option"] == option_id
+    if (legacy_choice and not record_only
             and (objection_by or "").strip().casefold() != earlier.strip().casefold()):
-        raise WorkbenchError(f"{earlier} chose {dp['selection']['option']} for {dp_id}. That stays valid as their "
+        raise WorkbenchError(f"{earlier} chose {effective['option']} for {dp_id}. That stays valid as their "
                              "requirement; replace it only with their own objection (--objection, --objection-by)")
     if project.exists(WORK_MARKER):
         _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
     if not project.open_cycle() or select_mode(project)["sparse"]:
         raise WorkbenchError("a recorded decision needs an open cycle and enough evidence; until then name only a "
                              "provisional direction in the brief")
-    _recommendation_section(project, dp)
     advice = dp.get("recommendation") or {}
-    if advice.get("option") != option_id:
-        raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
-    replacing = dp["status"] == "decided"
-    kept = replacing and objected and dp["selection"]["option"] == option_id
-    if replacing and not kept:
-        _check_successor_eligibility(project, dp, advice)
+    kept = replacing and objected and effective["option"] == option_id
     missing = unresolved(project, dp)
-    if missing and not advice.get("conditional"):
-        raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
-                             "decision is provisional")
     cycle = project.current_cycle()
-    # A person's accepted choice keeps its card until a successor is accepted.
-    _retire_cards(project, dp, cycle, dp["selection"].get("question") if dp["status"] == "decided" else None)
+    if not record_only:
+        _recommendation_section(project, dp)
+        if advice.get("option") != option_id:
+            raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
+        if replacing and not kept:
+            _check_successor_eligibility(project, dp, advice)
+        if missing and not advice.get("conditional"):
+            raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
+                                 "decision is provisional")
+        # A person's accepted choice keeps its card until a successor is accepted.
+        _retire_cards(project, dp, cycle, effective.get("question") if replacing else None)
     stamp = iso(now_utc())
     if objected:
         dp.setdefault("objections", []).append({"by": objection_by, "text": objection.strip(), "at": stamp,
                                                 "cycle": cycle, "option": option_id, "reason": reason.strip()})
         dp.setdefault("history", []).append(history_entry(cycle, f"objection; {option_id} applies", objection_by))
+    if record_only:
+        touch(dp, cycle)
+        project.save_register(PREFIX_REGISTER["DP"])
+        return {"decisionPoint": dp_id, "decided": option_id, "by": earlier, "pendingReplacement": False,
+                "provisional": False, "openFacts": missing}
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
     # An objection that leaves the accepted decision as it is needs no successor.

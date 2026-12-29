@@ -794,6 +794,27 @@ class ReviewFindings(DecisionCase):
         self.assertEqual(self.project.item(gate)["answer"]["by"], PERSON)
         self.assertEqual(self.project.item(dp)["selectionHistory"][0]["by"], PERSON)
 
+    def test_a_second_person_can_record_an_objection_that_keeps_the_earlier_choice(self):
+        dp = self.point()
+        gate = self.earlier_choice(dp)
+        selection = dict(self.work.item(dp)["selection"])
+        card = dict(self.work.item(gate))
+        approvals = wb.approvals_for(self.work, "CP3", dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+
+        reason, words, other = "Power Automate stays: the alternative is too costly.", "We could use Logic Apps.", "Other Lead"
+        code, result = self.decide(dp, 0, reason, "--objection", words, "--objection-by", other)
+        self.assertEqual((code, result.get("by")), (0, PERSON), result)
+        point = self.work.item(dp)
+        self.assertEqual(point["selection"], selection)
+        self.assertNotIn("pendingSelection", point)
+        self.assertEqual(self.work.item(gate), card)
+        self.save()
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), approvals)
+        self.assertEqual({k: self.project.item(dp)["objections"][-1][k] for k in ("by", "text", "option", "reason")},
+                         {"by": other, "text": words, "option": selection["option"], "reason": reason})
+
     def test_a_person_s_accepted_choice_can_get_a_successor(self):
         dp = self.point()
         gate = self.earlier_choice(dp)

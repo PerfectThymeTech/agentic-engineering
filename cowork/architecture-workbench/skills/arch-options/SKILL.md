@@ -153,7 +153,9 @@ traceability links (`DRV → DP` as `depends-on`).
      so). Write the recommendation section first (step 8).
    - A person objects: weigh it, update the comparison if it changes
      something, and add `--objection "<their words>" --objection-by "<name>"`,
-     also when the decision stays.
+     also when the decision stays. For an earlier human choice that stays,
+     pass the same option; the objection is recorded without changing the
+     choice or its approval, even if someone else objected.
    - After an accepted ADR the comparison stays as it was accepted. Change only
      the recommendation; the new decision is a proposed replacement until CP5.
    - Without helper access, show the text and say that it isn't recorded yet.
