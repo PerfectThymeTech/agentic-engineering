@@ -11,7 +11,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 2: Code and texts
 
-- [ ] T002 Add `--date` and `--title` to `meeting` in `tools/workbench.py` as planned in design item 1, and use them in step 1 of `skills/arch-meeting/SKILL.md`, in `docs/operating-guide.md` and in `docs/implementation-design.md` (AC-001). Verify: the cases for AC-001 pass, and wrong values change no file.
+- [X] T002 Add `--date` and `--title` to `meeting` in `tools/workbench.py` as planned in design item 1, and use them in step 1 of `skills/arch-meeting/SKILL.md`, in `docs/operating-guide.md` and in `docs/implementation-design.md` (AC-001). Verify: the cases for AC-001 pass, and wrong values change no file.
 - [ ] T003 Take date and title over from `meeting.json` in `_overlay` in `tools/workbench.py` as planned in design item 2 (AC-002). Verify: the cases for AC-002 pass, and the digests at preflight and import are equal.
 - [ ] T004 Remove the findings table from `skills/arch-meeting/templates/agenda.template.md` and change step 2 of `skills/arch-meeting/SKILL.md` as planned in design item 3 (AC-003). Verify: the cases for AC-003 pass, and open and carried-forward findings are still on the agenda.
 - [ ] T005 Sort both lists in `round_summary` and extend the error of `cycle preflight` in `tools/workbench.py` as planned in design items 4 and 6 (AC-004, AC-006). Verify: the cases for AC-006 and `tests/test_visible_state.py` pass.

@@ -75,10 +75,14 @@ Keep the meeting date `TBD` if unknown. Include known scope, unresolved
 customer requirements and owners, not invented views, decisions or filler.
 Refresh `render handoff` after review and before the separate commit summary.
 
-1. **The meeting.** Take the date and title from the manifest's
-   `state.nextMeeting`. Keep an unknown date `TBD`; don't block preparation.
+1. **The meeting.** As soon as somebody names the date or title of the next
+   meeting, save it: `meeting --root <work> --date <yyyy-mm-dd> --title "<title>"`
+   (only the value that changed). Then `state.nextMeeting` and every generated
+   page show it. Keep an unknown date `TBD`; don't block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.
-   Rescheduling requires a fresh instance. For a manual draft set a fresh
+   If the date changes later in the cycle, set it the same way: the folder
+   keeps its name. If your pages are already written, correct the date in their
+   heading, too. A new cycle gets a new pack. For a manual draft set a fresh
    32-character lowercase hex `meetingInstance` and `nextMeetingPack` =
    `09-Meeting-Packs/<date>-<slug>-<cycle>-<first 12 hex>/` (no trailing
    slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`

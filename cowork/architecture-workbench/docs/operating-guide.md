@@ -718,7 +718,11 @@ Follow the producing cycle's `nextMeetingPack` pointer and fill its
 question ID, decisions, new topics, actions), or attach the meeting
 transcript. The next cycle reads it as a source. Never reuse the page for
 a follow-up. `meeting --root <work>` creates a fresh instance for each
-cycle or reschedule. Check the date and title, not directory order.
+cycle. Set a new date or title in the open cycle with
+`meeting --root <work> --date 2027-02-10 --title "Design review"`: the
+pack keeps its folder and pages, so the date in the folder name can be older.
+Then run `render handoff` and `cycle summary` again. Check the date and
+title, not directory order.
 
 ## Upgrading and resuming
 

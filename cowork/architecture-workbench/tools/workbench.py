@@ -39,6 +39,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
+  workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -3478,6 +3479,32 @@ def _meeting(project: Project) -> dict:
     return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting"}
 
 
+def set_meeting(project: Project, date: str | None, title: str | None) -> None:
+    """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
+    if not project.open_cycle():
+        raise WorkbenchError("set the meeting date or title only in an open cycle")
+    meeting = _meeting(project)
+    if date is not None:
+        meeting["date"] = date
+    if title is not None:
+        meeting["title"] = " ".join(title.split())
+    _check_meeting(meeting)
+    folder = _bound_pack(project)
+    manifest = project.require_manifest()
+    manifest["state"]["nextMeeting"] = meeting
+    project.save_manifest(manifest)
+    if folder:
+        write_json(folder / "meeting.json", {**read_json(folder / "meeting.json"), **meeting})
+
+
+def _check_meeting(meeting: dict) -> None:
+    date, title = meeting.get("date"), meeting.get("title")
+    if not isinstance(date, str) or (date != "TBD" and not _format_ok(date, "date")):
+        raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
+    if not isinstance(title, str) or not title or title != " ".join(title.split()):
+        raise WorkbenchError("meeting title must be one line of text")
+
+
 def meeting_pack(project: Project) -> Path:
     cycle = project.open_cycle()
     if not cycle:
@@ -3501,6 +3528,15 @@ def meeting_pack(project: Project) -> Path:
 
 
 def latest_meeting_pack(project: Project) -> Path | None:
+    folder = _bound_pack(project)
+    if folder and project.open_cycle():
+        meeting = read_json(folder / "meeting.json")
+        if any(meeting.get(k) != v for k, v in _meeting(project).items()):
+            return None
+    return folder
+
+
+def _bound_pack(project: Project) -> Path | None:
     """Resolve this cycle's meeting by identity, never newest filename."""
     cycle = project.current_cycle()
     entry = project.cycle_record(cycle) or {}
@@ -3516,8 +3552,6 @@ def latest_meeting_pack(project: Project) -> Path | None:
     meeting = read_json(meta)
     if not isinstance(meeting, dict) or meeting.get("cycle") != cycle or meeting.get("instance") != instance:
         raise WorkbenchError(f"{cycle}: meeting instance mismatch")
-    if project.open_cycle() and any(meeting.get(k) != v for k, v in _meeting(project).items()):
-        return None
     return folder
 
 
@@ -9957,6 +9991,8 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_meeting(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.date is not None or args.title is not None:
+        set_meeting(project, args.date, args.title)
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
 
@@ -10040,7 +10076,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--access", choices=["read", "write"], default="read",
                    help="current operator's independently confirmed access; not a grant")
     command("diagnose", cmd_diagnose, help="inspect a record without writing or reinitializing it")
-    command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
+    p = command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
+    p.add_argument("--date", help="date of the next meeting: yyyy-mm-dd or TBD; an existing pack keeps its pages")
+    p.add_argument("--title", help="title of the next meeting")
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
     p.add_argument("--attest", action="append", help="R5|R6|R7|R8=pass|fail|exception[:note]")
     p.add_argument("--by")
