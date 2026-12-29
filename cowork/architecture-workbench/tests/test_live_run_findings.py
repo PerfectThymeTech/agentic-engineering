@@ -57,7 +57,7 @@ class MeetingDate(LiveRunCase):
     def test_a_date_set_before_the_pack_is_on_every_committed_page(self):
         work = self.start_cycle(PERSON)
         saved = self.meeting(work, "--date", DATE, "--title", "  Design \n review ")
-        self.assertEqual(saved, {"pack": None, "meeting": {"date": DATE, "title": "Design review"}})
+        self.assertEqual((saved["pack"], saved["meeting"]), (None, {"date": DATE, "title": "Design review"}))
         pack = self.meeting(work)["pack"]
         self.assertTrue(pack.startswith(f"09-Meeting-Packs/{DATE}-design-review-C001-"), pack)
         work = wb.Project(work.root)
@@ -96,13 +96,12 @@ class MeetingDate(LiveRunCase):
         self.project = record
         templates = BASE / "skills/arch-meeting/templates"
         pages = {name: (templates / f"{name}.template.md").read_text("utf-8").replace("{Q-###}", question)
-                 for name in ("agenda", "question-sheet", "slide-outline")}
+                 for name in ("agenda", "slide-outline")}
         for name, text in pages.items():
             with self.subTest(template=name):
                 self.assertNotRegex(text, r"\{(Meeting title|yyyy-mm-dd)\}")
         pack = self.write_pages(work, pages["agenda"])
-        for name in ("question-sheet", "slide-outline"):
-            wb.write_text(pack / f"{name}.md", pages[name])
+        wb.write_text(pack / "slide-outline.md", pages["slide-outline"])
         agenda = (pack / "agenda.md").relative_to(work.root).as_posix()
         wb.add_item_with_rules(work, "F", {
             "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
@@ -155,7 +154,8 @@ class MeetingDate(LiveRunCase):
         self.project.save_manifest(manifest)
         work = self.start_cycle(PERSON)
         pack = self.meeting(work)["pack"]
-        self.assertEqual(self.meeting(work, "--date", DATE), {"pack": pack, "meeting": {"date": DATE, "title": None}})
+        saved = self.meeting(work, "--date", DATE)
+        self.assertEqual((saved["pack"], saved["meeting"]), (pack, {"date": DATE, "title": None}))
         self.assertEqual(work.require_manifest()["state"]["nextMeeting"], {"date": DATE, "title": None})
         self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
         self.assertEqual(self.meeting(work)["pack"], pack)
@@ -392,10 +392,10 @@ class ClosedFindings(LiveRunCase):
             with self.subTest(page=name):
                 self.assertNotIn(closed, text)
 
-    def test_the_agenda_text_does_not_repeat_the_state_of_a_finding(self):
+    def test_the_agenda_text_names_no_finding(self):
         text = words("skills/arch-meeting/SKILL.md")
-        self.assertRegex(text, r"(?i)generated part (of the agenda )?lists")
-        self.assertRegex(text, r"(?i)don't repeat its status or severity")
+        self.assertRegex(text, r"(?i)states come only from the helper")
+        self.assertRegex(text, r"(?i)the check refuses a finding \(F-###\) in it")
 
 
 class CheckBeforeReview(LiveRunCase):

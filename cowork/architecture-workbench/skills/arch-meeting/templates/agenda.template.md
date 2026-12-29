@@ -13,22 +13,9 @@
 
 ## Agenda
 
-| # | Item | Owner | Minutes | Decision needed | Refs |
-| --- | --- | --- | --- | --- | --- |
-| 1 | {Goals and success criteria} | {name} | {10} | {yes, no} | {Q-###, F-###, CFL-###, DP-###} |
-
-## Decisions needed
-
-| Decision | Options | Recommendation | Refs |
+| # | Item | Owner | Minutes |
 | --- | --- | --- | --- |
-| {Rule or risk: DP-### title} | {OPT-### · OPT-### · OPT-###} | {OPT-### if …} | {DP-###} |
-| {Accept ADR-### (technology), or object} | {the Workbench decided OPT-###} | {why, and what would change it} | {DP-###, ADR-###} |
-
-## Open conflicts
-
-| Conflict | What disagrees | Question |
-| --- | --- | --- |
-| {CFL-###} | {Source A says … · Source B says …} | {Q-###} |
+| 1 | {Goals and success criteria} | {name} | {10} |
 
 ## Next steps and owners
 

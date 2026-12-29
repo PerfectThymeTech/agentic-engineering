@@ -42,7 +42,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] [--helper-path PATH] | check --folder DIR
   workbench.py confirm-access --root ROOT --by NAME --out PRIVATE.json
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
-  workbench.py render      start-here|current-status|backlog --root ROOT
+  workbench.py render      start-here|current-status|backlog|context-summary --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
 refused the action; 2 usage or input error; 3 the lock is held by someone
@@ -68,6 +68,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
@@ -140,7 +141,9 @@ QAS_MD = "02-Requirements/quality-scenarios.md"
 BACKLOG = "06-Questions-Assumptions-Risks/verification-backlog.md"
 ICON_VERSION = "04-Diagrams/icons/VERSION.txt"
 SOURCE_FILES = "01-Evidence/sources"
-PROJECT_PATH_RE = re.compile(r"^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![\\/])[^\s:*?\"<>|]+(?:[\\/][^:*?\"<>|]+)+\.[A-Za-z0-9]{1,8}$")
+# A slash stands only between the parts: inside them, too, the time would double with each slash.
+PROJECT_PATH_RE = re.compile(r"^(?![A-Za-z][A-Za-z0-9+.-]*:)(?![\\/])[^\s:*?\"<>|\\/]+(?:[\\/]+[^:*?\"<>|\\/]+)+"
+                             r"\.[A-Za-z0-9]{1,8}$")
 CYCLE_LOG = "11-Cycle-History/cycle-log.json"
 TRACEABILITY = "02-Requirements/traceability.json"
 FINDINGS = "08-Reviews/findings.json"
@@ -1707,20 +1710,100 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
 
 
 NAMED_GAPS = 5
+PRIVATE_ONLY = "{} saved in the work folder, but not yet in the project record."
+
+
+def _listed(points: list[str]) -> str:
+    return "; ".join(points[:NAMED_GAPS]) + (f"; and {len(points) - NAMED_GAPS} more" if len(points) > NAMED_GAPS else "")
 
 
 def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
     named = []
-    for gap in gaps[:NAMED_GAPS]:
-        ref = gap["id"]
-        detail = ref
+    for gap in gaps:
+        who = ""
         if roles is not None:
-            role, owner = roles.get(ref), gap["owner"]
-            detail += f", {role or owner or UNASSIGNED_ROLE}"
+            role, owner = roles.get(gap["id"]), gap["owner"]
+            who = role or owner or UNASSIGNED_ROLE
             if role and owner and owner != role:
-                detail += f", assigned to {owner}"
-        named.append(f"{gap['question']} ({detail})")
-    return "; ".join(named) + (f"; and {len(gaps) - NAMED_GAPS} more" if len(gaps) > NAMED_GAPS else "")
+                who += f", assigned to {owner}"
+            who += "; "
+        named.append(f"{gap['question']} ({who}{gap['id']})")
+    return _listed(named)
+
+
+def _knows(question: dict) -> str:
+    """Who can answer: the person it was deferred to, otherwise the role."""
+    return ((question.get("deferral") or {}).get("owner") or (question.get("verifyWith") or {}).get("stakeholderRole")
+            or UNASSIGNED_ROLE)
+
+
+def _open_conflicts(project: Project) -> list[dict]:
+    """Contradictions between sources: both statements, their open questions and who can settle them."""
+    found = []
+    for conflict in project.items("CFL"):
+        if conflict["status"] != "open":
+            continue
+        sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
+        if len(sides) < 2:
+            raise WorkbenchError(f"{conflict['id']}: retain both source statements")
+        questions = [q for q in _open_information(project) if q["id"] == conflict.get("question")
+                     or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
+        found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
+                      "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
+    return found
+
+
+def _named_conflicts(conflicts: list[dict]) -> str:
+    return _listed([f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts])
+
+
+def _decision_state(project: Project, dp: dict) -> str:
+    choice, replacement = dp.get("selection"), dp.get("pendingSelection")
+    if not choice:
+        state = "not decided yet" if is_technology_decision(project, dp) else "waits for a person's choice"
+        return f"{dp['title']}: {state} ({dp['id']})"
+    state = ("provisional" if is_provisional(project, dp) else "in force" if dp["status"] == "decided"
+             else "not accepted yet")
+    if replacement:
+        state += f"; proposed instead: {project.item(replacement['option'])['name']}"
+    return f"{dp['title']}: {project.item(choice['option'])['name']} ({state}; {dp['id']})"
+
+
+def short_summary(project: Project) -> str:
+    """What a person needs before an upload or a save. It reads only stored data, never the clock or a path,
+    so the same state gives the same words in Cowork and on the PC."""
+    conflicts = _open_conflicts(project)
+    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
+    questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
+                       key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
+    required = [d for d in project.items("DRV") if d["priority"] == "must" and d.get("status") != "obsolete"]
+    meeting = _meeting(project)
+    following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
+                 else "the date of the next meeting isn't known yet.")
+    return _labelled(("Your sources disagree", _named_conflicts(conflicts)),
+                     ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
+                      or ("" if conflicts else "nothing.")),
+                     ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
+                     ("Required", _listed([f"{d['statement'].rstrip('.')} ({d['id']})" for d in required])),
+                     ("Next", following))
+
+
+def upload_card(project: Project, folder: str) -> dict:
+    """The one question directly before the files of a cycle are uploaded."""
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("the card before the upload needs an open cycle")
+    if not folder.strip():
+        raise WorkbenchError("--upload-to needs the full target folder", EXIT_USAGE)
+    title = f"Should Cowork upload the files of cycle {cycle}?"
+    note = ("Cowork's own prompt shows only file names. The upload doesn't save anything in the project record yet.")
+    return {"card": {"question": "\n\n".join([title, short_summary(project),
+                                              _labelled(("Target", folder), ("Good to know", note))]),
+                     "header": title, "message": "Nothing is approved or saved by this choice.",
+                     "options": ["Upload", "Not now"],
+                     "descriptions": {"Upload": "Cowork uploads the files to this folder.",
+                                      "Not now": "The files stay here. Name what should change first."}}}
 
 
 def round_summary(project: Project, access: str) -> dict:
@@ -1753,11 +1836,15 @@ def round_summary(project: Project, access: str) -> dict:
         if len(gaps) > NAMED_GAPS:
             gaps.sort(key=lambda gap: gap["id"] in touched)
     decision = None
-    saved = "Your answers are saved in the work folder, but not yet in the project record."
+    saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead)),
-                                             ("Open for others", _named_gaps(customers, roles)), ("Saved", saved)),
+        conflicts = _open_conflicts(project)
+        settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+        mine, theirs = ([gap for gap in gaps if gap["id"] not in settling] for gaps in (lead, customers))
+        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)),
+                                             ("Open for you", _named_gaps(mine)),
+                                             ("Open for others", _named_gaps(theirs, roles)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
                     "options": ["Stop", "Continue"],
                     "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",
@@ -1892,6 +1979,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         "stillOpen": sum(q.get("status") in ("asked", "explained") for q in asked),
         "explained": sum(n > 0 for n in repeats), "explainRepeats": sum(repeats),
         "answeredFromRequest": len(from_request), "checkpointPrompts": len(checkpoints),
+        "skipped": sum((q.get("answerEvents") or [{}])[-1].get("action") == "skip" for q in asked if q in outstanding),
         "notAskedForMeeting": len(not_asked), "stopReason": stop.get("stopReason"), "stoppedBy": stop.get("by")}
     budget["statement"] = budget_statement(budget)
     return budget
@@ -1909,9 +1997,11 @@ def budget_statement(budget: dict) -> str:
         "cap-reached": f"the first-call limit of {cap} live questions was reached",
         "person-stopped": f"{budget.get('stoppedBy') or 'the person'} chose to stop"
                           + (f" with {left} slot{'s' if left != 1 else ''} left" if left else ""),
-        "no-blocking-questions": ("no eligible technical questions remain" if "round" in budget
+        "no-blocking-questions": ("no further question could be asked now" if "round" in budget
                                   else "nothing else blocks the next step")}.get(budget.get("stopReason") or "")
     text = first + (f"; {reason}" if reason else "") + "."
+    if skipped := budget.get("skipped", 0):
+        text += f" {skipped} skipped question{'s stay' if skipped != 1 else ' stays'} open."
     repeats = budget.get("explainRepeats", 0)
     if repeats:
         text += f" {repeats} explanation repeat{'s' if repeats != 1 else ''}, not additional questions."
@@ -2300,10 +2390,14 @@ def card_sources(project: Project, question: dict) -> dict:
     return {"sources": sources, "sourceText": "\n".join(lines)}
 
 
+def _labelled(*points: tuple[str, object]) -> str:
+    lines = [(label, " ".join(str(value or "").split())) for label, value in points]
+    return "\n\n".join(f"{label}: {value}" for label, value in lines if value)
+
+
 def _dialog_text(title: str, *points: tuple[str, object]) -> str:
     """The question field, the only free text that Cowork's dialog shows: the title, then one line per point."""
-    lines = [(label, " ".join(str(value or "").split())) for label, value in points]
-    return "\n\n".join([title, *(f"{label}: {value}" for label, value in lines if value)])
+    return "\n\n".join(filter(None, [title, _labelled(*points)]))
 
 
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
@@ -3662,6 +3756,42 @@ def _finding(check: str, ftype: str, severity: str, dimension: str, description:
             "consequence": consequence, "suggestedRoute": ROUTES[ftype][0], "suggestedQuestion": question}
 
 
+ITEM_ID = r"\b(?:TOP|SRC|EVD|CFL|DRV|QAS|DP|OPT|ADR|COMP|DIA|FLW|ASM|RSK|SPK|DEM|Q|F)-\d{3,}\b"
+ITEM_KINDS = {"DRV": "requirement", "QAS": "quality scenario", "ADR": "decision record", "COMP": "component", "DIA": "view",
+              "DP": "decision", "OPT": "option", "Q": "question", "CFL": "contradiction", "EVD": "statement",
+              "F": "finding"}
+# Every other kind stands outside, or is the one box of the context view.
+DESIGNED_KINDS = ("container", "component", "data-store", "channel", "foundation")
+
+
+def _named(item: dict) -> str:
+    """An item in its own words, with its ID behind them."""
+    words = next((str(item[key]) for key in ("statement", "title", "name", "description", "response") if item.get(key)), "")
+    return f"The {ITEM_KINDS.get(prefix_of(item['id']), 'item')} '{' '.join(words.split())}' ({item['id']})"
+
+
+def _named_all(project: Project, refs: list[str]) -> str:
+    names = [_named(project.item(ref)) for ref in refs]
+    return ", ".join([*names[:1], *(name[0].lower() + name[1:] for name in names[1:])])
+
+
+def _uncovered(project: Project) -> list[dict]:
+    """Mandatory requirements that no component and no decision record answers."""
+    traced: dict[str, set] = {}
+    for link in project.register(TRACEABILITY)["items"]:
+        if isinstance(link, dict):
+            traced.setdefault(link.get("from"), set()).add(link.get("to"))
+            traced.setdefault(link.get("to"), set()).add(link.get("from"))
+    answered_by = {ref for item in project.items("COMP") + project.items("ADR") for ref in item.get("drivers", [])}
+    return [d for d in project.items("DRV") if d.get("priority") == "must" and d.get("status") != "obsolete"
+            and d["id"] not in answered_by
+            and not any(prefix_of(x or "") in ("COMP", "ADR") for x in traced.get(d["id"], ()))]
+
+
+def _is_designed(project: Project) -> bool:
+    return any(c.get("kind") in DESIGNED_KINDS for c in project.items("COMP"))
+
+
 def deterministic_checks(project: Project, *, registers_only: bool = False) -> list[dict]:
     """The review checks a script can decide (§18.3). The reviewer adds the
     judgement checks (wording, neutrality, narrative consistency) itself."""
@@ -3677,40 +3807,36 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         refs = item.get("sourceRefs", [])
         if not any(prefix_of(r) in ("EVD", "ASM") for r in refs):
             found.append(_finding("EV-01", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{item['id']} references no evidence and isn't marked as an assumption.",
+                                  f"{_named(item)} has no source and isn't marked as an assumption.",
                                   [item["id"]], [item["id"]],
                                   "The design rests on a statement nobody can trace to a source.",
                                   f"Where does '{item.get('statement') or item.get('response', '')}' come from?"))
         stale = [r for r in refs if evidence.get(r, {}).get("freshness") == "superseded"]
         if stale:
             found.append(_finding("EV-03", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{item['id']} relies on superseded evidence {', '.join(stale)}.",
+                                  f"{_named(item)} relies on a statement that a newer source replaced "
+                                  f"({', '.join(stale)}).",
                                   [item["id"], *stale], [item["id"]],
-                                  "Current artifacts use statements that newer sources replaced."))
+                                  "The design may rest on something that is no longer true."))
     for adr in adrs:
         stale = [r for r in adr.get("sourceRefs", []) if evidence.get(r, {}).get("freshness") == "superseded"]
         if stale and adr.get("status") == "accepted":
             found.append(_finding("EV-03", "STALE_DECISION", "major", "evidence",
-                                  f"{adr['id']} is accepted but relies on superseded evidence {', '.join(stale)}.",
+                                  f"{_named(adr)} is accepted, but relies on a statement that a newer source "
+                                  f"replaced ({', '.join(stale)}).",
                                   [adr["id"], *stale], [adr["id"]],
-                                  "New evidence may invalidate the decision; consider superseding it."))
+                                  "The decision may no longer be right. Check whether a new one should replace it."))
 
     traced_to = {}
     for link in links:
         traced_to.setdefault(link.get("from"), set()).add(link.get("to"))
         traced_to.setdefault(link.get("to"), set()).add(link.get("from"))
-    for driver in project.items("DRV"):
-        if driver.get("priority") != "must" or driver.get("status") == "obsolete":
-            continue
-        responders = {x for x in traced_to.get(driver["id"], set()) if prefix_of(x or "") in ("COMP", "ADR")}
-        responders |= {c["id"] for c in components.values() if driver["id"] in c.get("drivers", [])}
-        responders |= {a["id"] for a in adrs if driver["id"] in a.get("drivers", [])}
-        if not responders:
-            found.append(_finding("CV-01", "COVERAGE_GAP", "major", "coverage",
-                                  f"Must-driver {driver['id']} traces to no component or ADR.",
-                                  [driver["id"]], [driver["id"]],
-                                  "A mandatory requirement has no architectural response.",
-                                  f"Which part of the solution addresses {driver['id']}?"))
+    for driver in _uncovered(project) if _is_designed(project) else []:
+        found.append(_finding("CV-01", "COVERAGE_GAP", "major", "coverage",
+                              f"{_named(driver)} has no part of the solution yet.",
+                              [driver["id"]], [driver["id"]],
+                              "Nothing in the design makes sure that it's met.",
+                              f"Which part of the solution takes care of this: {driver['statement']}"))
     for diagram in diagrams:
         if diagram.get("type") != "c4-container":
             continue
@@ -3721,52 +3847,53 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             if not (component.get("drivers") or component.get("qas") or component.get("adrs")
                     or traced_to.get(component["id"])):
                 found.append(_finding("CV-02", "UNNECESSARY_COMPONENT", "minor", "coverage",
-                                      f"{component['id']} ({component.get('name')}) in {diagram['id']} traces to "
-                                      "no driver, quality scenario, or ADR.",
+                                      f"{_named(component)} isn't needed by any requirement, quality scenario or "
+                                      f"decision ({diagram['id']}).",
                                       [component["id"], diagram["id"]], [diagram["id"]],
-                                      "A component without rationale invites scope creep."))
+                                      "Nobody can say why the solution needs this part."))
     if MATURITY.index(maturity) >= 3:
         for qas in project.items("QAS"):
             if not qas.get("validation"):
                 found.append(_finding("CV-03", "COVERAGE_GAP", "minor", "coverage",
-                                      f"{qas['id']} has no validation approach.", [qas["id"]], [qas["id"]],
-                                      "M4 needs a way to verify every quality scenario."))
+                                      f"{_named(qas)} doesn't say how somebody checks it.", [qas["id"]], [qas["id"]],
+                                      "Before the solution is built, each quality scenario needs a way to check it."))
     for adr in adrs:
         shown = [d["id"] for d in diagrams if adr["id"] in d.get("adrs", [])]
         # Before the full design there is only the context view, which shows no technology.
         due = _full_design(project) or not (project.item(adr.get("decisionPoint") or "") or {}).get("early")
         if adr.get("status") == "accepted" and not shown and due:
             found.append(_finding("CS-02", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
-                                  f"Accepted {adr['id']} ({adr.get('title')}) isn't reflected in any diagram.",
+                                  f"{_named(adr)} is accepted, but no view shows it.",
                                   [adr["id"]], [adr["id"]],
-                                  "The customer may review diagrams that don't show an accepted decision."))
+                                  "People may review views that don't show an accepted decision."))
         if adr.get("status") == "superseded" and shown:
             found.append(_finding("CS-03", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
-                                  f"Superseded {adr['id']} is still shown in {', '.join(shown)}.",
+                                  f"{_named(adr)} was replaced, but a view still shows it ({', '.join(shown)}).",
                                   [adr["id"], *shown], shown,
-                                  "Diagrams show a decision that was replaced."))
+                                  "People may review a decision that no longer holds."))
         if adr.get("status") == "accepted" and not is_named_person((adr.get("acceptedBy") or {}).get("by")):
             found.append(_finding("DQ-04", "STALE_DECISION", "blocking", "decision",
-                                  f"{adr['id']} is accepted without a named decider.", [adr["id"]], [adr["id"]],
-                                  "An accepted decision nobody owns misleads the customer."))
+                                  f"{_named(adr)} is accepted, but it doesn't name who accepted it.",
+                                  [adr["id"]], [adr["id"]], "Nobody stands behind this decision."))
     for dp in project.items("DP"):
         options = [project.item(o) for o in dp.get("options", [])]
         if len([o for o in options if o]) != 3 or not dp.get("criteria"):
             found.append(_finding("DQ-01", "WEAK_OPTIONS", "major", "decision",
-                                  f"{dp['id']} doesn't have three options with criteria stated first.",
+                                  f"{_named(dp)} doesn't have three options with criteria that were set first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
         unanswered = _waits_for(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",
-                                  f"{dp['id']}'s recommendation doesn't list the conditions it depends on "
-                                  f"({', '.join(unanswered) or 'conditional without conditions'}).",
+                                  f"{_named(dp)} has a recommendation that doesn't name what it depends on "
+                                  f"({', '.join(unanswered) or 'it says conditional, but names no condition'}).",
                                   [dp["id"], *(ref for ref in unanswered if FULL_ID_RE.match(ref))], [dp["id"]],
-                                  "A recommendation looks unconditional while questions are open."))
+                                  "The recommendation looks final while questions are open."))
     for ref in _decide_again(project):
         found.append(_finding("DQ-08", "UNSUPPORTED_RECOMMENDATION", "major", "decision",
-                              f"{ref} is still provisional although none of its facts is missing. Decide again.",
+                              f"{_named(project.item(ref))} is still provisional although none of its facts is missing. "
+                              "Decide again.",
                               [ref], [ref], "People wait for a decision that can be made now."))
     mode = select_mode(project)
     maturity = compute_maturity(project)["maturity"]
@@ -3777,23 +3904,24 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             continue
         verify = question.get("verifyWith") or {}
         if not verify.get("stakeholderRole") or not verify.get("targetMeeting"):
-            missing = [k for k in ("stakeholderRole", "targetMeeting") if not verify.get(k)]
+            missing = [text for k, text in (("stakeholderRole", "who can answer it"),
+                                            ("targetMeeting", "in which meeting it comes up")) if not verify.get(k)]
             found.append(_finding("QQ-01", "QUESTION_QUALITY", "major", "question",
-                                  f"{question['id']} has no {' and no '.join(missing)}.",
+                                  f"{_named(question)} doesn't say {' or '.join(missing)}.",
                                   [question["id"]], [question["id"]],
-                                  "Nobody is asked, so the question can't reach a meeting pack."))
+                                  "Nobody is asked, so the question stays open."))
         reason = depth_check(project, question, bool(mode.get("sparse")), maturity)
         if question.get("status") in ("asked", "explained") and reason:
             found.append(_finding("QQ-03", "QUESTION_QUALITY", "minor", "question",
-                                  f"{question['id']} ({question.get('depthLevel')}) was asked too early: {reason}.",
+                                  f"{_named(question)} was asked too early: {reason}.",
                                   [question["id"]], [question["id"]],
-                                  "Deep questions on a shallow topic confuse stakeholders."))
+                                  "Detailed questions confuse people while the basics are still open."))
     for conflict in project.items("CFL"):
         if conflict.get("status") == "open" and not conflict.get("question"):
             found.append(_finding("EV-05", "CONFLICT", "major", "evidence",
-                                  f"Open conflict {conflict['id']} has no resolution question.",
+                                  f"{_named(conflict)} has no question that settles it.",
                                   [conflict["id"], *conflict.get("evidence", [])], [conflict["id"]],
-                                  "Conflicts are never auto-resolved; a person must choose."))
+                                  "Only a person can say which statement is right, and nobody is asked."))
     if registers_only:
         return found
     pack = latest_meeting_pack(project)
@@ -3803,15 +3931,15 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         for conflict in project.items("CFL"):
             if conflict.get("status") == "open" and conflict["id"] not in text:
                 found.append(_finding("EV-04", "MEETING_PACK_GAP", "major", "evidence",
-                                      f"Open conflict {conflict['id']} isn't in meeting pack {pack.name}.",
+                                      f"{_named(conflict)} isn't on the agenda of the next meeting.",
                                       [conflict["id"]], [f"09-Meeting-Packs/{pack.name}"],
-                                      "The next meeting won't resolve the conflict."))
+                                      "The next meeting won't settle it."))
         for finding in open_findings(project, ("blocking",)):
             if finding["id"] not in text:
                 found.append(_finding("MP-01", "MEETING_PACK_GAP", "major", "process",
-                                      f"Blocking {finding['id']} isn't on the agenda of {pack.name}.",
+                                      f"{_named(finding)} blocks the design, but isn't on the agenda of the next meeting.",
                                       [finding["id"]], [f"09-Meeting-Packs/{pack.name}"],
-                                      "A blocking issue may not be discussed."))
+                                      "Nobody may talk about something that blocks the design."))
     for cycle in project.cycle_dirs():
         record = project.cycle_record(cycle)
         if record is None or record.get("commit", {}).get("status") != "committed":
@@ -3821,14 +3949,14 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
             missing.append("skill versions in cycle.json")
         if missing:
             found.append(_finding("PR-01", "RECORD_INCOMPLETE", "minor", "process",
-                                  f"Cycle {cycle} record is incomplete: {', '.join(missing)}.",
+                                  f"The record of cycle {cycle} is incomplete: {', '.join(missing)}.",
                                   [cycle], [f"11-Cycle-History/{cycle}"],
-                                  "The cycle can't be reconstructed later."))
+                                  "Nobody can see later what happened in this cycle."))
     for diagram in diagrams:
         rendered = [r for r in diagram.get("rendered", []) if project.exists(r)]
         if not rendered and diagram.get("renderStatus") != "source-only":
             found.append(_finding("PR-02", "RECORD_INCOMPLETE", "minor", "process",
-                              f"{diagram['id']} has no rendered file and isn't marked source-only.",
+                              f"{_named(diagram)} has no picture and isn't marked as source only.",
                               [diagram["id"]], [diagram["id"]],
                               "Readers can't tell whether the diagram is missing or just not rendered. Mark it "
                               "renderStatus source-only (a warning, not an error) or render it."))
@@ -3839,12 +3967,94 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         added = _unsupported_terms(item.get("statement", ""), source_text) if source_text else []
         if added:
             found.append(_finding("EV-06", "MISSING_EVIDENCE", "minor", "evidence",
-                              f"{item['id']} says {', '.join(added)}, which {item.get('sourceId')} doesn't "
-                              "say.", [item["id"], item.get("sourceId") or item["id"]], [item["id"]],
+                              f"{_named(item)} names {', '.join(added)}, which its source doesn't "
+                              f"({item.get('sourceId')}).", [item["id"], item.get("sourceId") or item["id"]], [item["id"]],
                               "The record attributes words or a party to a source that never used them. Keep "
                               "the source's own words; record a resolved referent as a separate inferred item "
                               "with low confidence and a question to verify it."))
+    for origin, texts in _own_statements(project):
+        unsupported: dict[tuple, list[tuple[list[str], str]]] = {}
+        for sentence, refs in _citing_sentences(texts):
+            products = _unnamed_products(project, sentence, refs)
+            if products:
+                unsupported.setdefault(tuple(refs), []).append((products, sentence))
+        for refs, cases in unsupported.items():
+            names = ", ".join(dict.fromkeys(name for products, _ in cases for name in products))
+            place = [origin] if origin != BRIEF else []
+            found.append(_finding("EV-06", "MISSING_EVIDENCE", "major", "evidence",
+                                  f"{'The brief' if origin == BRIEF else _named(project.item(origin))} says something about {names}, but the cited "
+                                  f"evidence doesn't mention it: " + " / ".join(f"\"{sentence}\"" for _, sentence in cases),
+                                  [*place, *refs], [origin],
+                                  "People rely on a statement that nobody has checked. Cite evidence that says it, or "
+                                  "write it as something to check."))
     return found
+
+
+def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
+    """Text that people or skills wrote, each at its source: the brief, the options and the reasons of decisions."""
+    if project.exists(BRIEF):
+        text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"), keep_lines=True)
+        yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", "", text)]
+    for option in project.items("OPT"):
+        yield option["id"], [line for value in option.values() for line in (value if isinstance(value, list) else [value])
+                             if isinstance(line, str)]
+    for dp in project.items("DP"):
+        yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
+
+
+def _wrapped_blocks(text: str) -> Iterator[str]:
+    lines: list[str] = []
+    quote_depth = 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        quote = re.match(r"(?:>\s*)+", line)
+        depth = quote[0].count(">") if quote else 0
+        if quote:
+            line = line[quote.end():]
+        standalone = re.match(r"(?:#{1,6}(?:\s|$)|\||<!--|`{3,}|~{3,}|[-=]+$|"
+                              r"(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)", line)
+        if not line or standalone or depth != quote_depth or re.match(r"(?:[-+*]|\d{1,9}[.)])\s+", line):
+            if lines:
+                yield " ".join(lines)
+                lines.clear()
+        quote_depth = depth
+        if standalone:
+            yield line
+        elif line:
+            lines.append(line)
+    if lines:
+        yield " ".join(lines)
+
+
+def _citing_sentences(texts: list[str]) -> Iterator[tuple[str, list[str]]]:
+    for text in texts:
+        for block in _wrapped_blocks(text):
+            # A citation in brackets after the full stop belongs to the sentence before it.
+            for sentence in re.split(r"(?<=[.!?])\s+(?![(\[]EVD-)", block):
+                refs = sorted(set(re.findall(r"\bEVD-\d{3,}\b", sentence)), key=id_number)
+                if refs:
+                    yield sentence.strip(" -*|>"), refs
+
+
+PRODUCT_NAMES = (("apim", "api management"), ("function app", "function"), ("microsoft list", "sharepoint list"))
+
+
+def _unnamed_products(project: Project, sentence: str, refs: list[str]) -> list[str]:
+    """Products in a sentence that none of its evidence names, also not by a shorter or plural name."""
+    cited = [item for ref in refs if (item := project.item(ref))]
+    said = " ".join(f"{e['statement']} {e.get('sourceTitle') or ''} {e.get('quote') or ''} "
+                    f"{_evidence_source_text(project, e)}" for e in cited)
+    said = said.casefold()
+    products = list(TECHNOLOGY_RE.finditer(sentence))
+    # "Azure" in "Azure Logic Apps" is a part of that name.
+    products += [m for m in PLATFORM_RE.finditer(sentence)
+                 if not any(m.start() < p.end() and p.start() <= m.end() + 1 for p in products)]
+
+    def mentioned(name: str) -> bool:
+        short = re.sub(r"^(?:microsoft|m365|azure|ai)\s+(?!lists?\b)(?:365\s+(?=\w))?", "", name.casefold()).removesuffix("s")
+        return any(other in said for other in next((group for group in PRODUCT_NAMES if short in group), (short,)))
+
+    return sorted({m[0] for m in products if cited and not m[0].casefold().endswith(" ai") and not mentioned(m[0])})
 
 
 COMMON_CAPITALIZED = {
@@ -4110,6 +4320,9 @@ def record_checks(project: Project, found: list[dict], exclude: list[str] | None
         match = existing.get(key)
         if match:
             match["lastSeen"] = cycle
+            if match.get("disposition") in (*OPEN_DISPOSITIONS, "resolved"):
+                # A person's decision is bound to the words it was made on.
+                match.update({key: candidate[key] for key in ("description", "consequence", "suggestedQuestion")})
             if match.get("disposition") == "resolved":
                 match["disposition"] = "open"
                 match.setdefault("history", []).append(history_entry(cycle, "reopened: detected again",
@@ -4210,8 +4423,10 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     if not prior or not 0 < prior["iteration"] < review["iteration"]:
         raise WorkbenchError(f"{finding_id}: re-review requires an earlier review that raised it")
     if finding.get("origin") == "deterministic":
+        # The saved record shows an earlier cycle's finding. `_check_baseline` covers what the first review left out.
         if (finding.get("checkId") not in DETERMINISTIC_CHECKS
-                or prior.get("detected", {}).get(finding_id) != _candidate_id(finding)):
+                or finding.get("firstSeen") == review["cycle"]
+                and prior.get("detected", {}).get(finding_id) != _candidate_id(finding)):
             raise WorkbenchError(f"{finding_id}: no matching deterministic detection in the earlier review")
         return
     refs = review.get("resolutionRefs", {}).get(finding_id) or []
@@ -5206,9 +5421,10 @@ DECISIONS_BLOCK = re.compile(
 )
 
 
-def _authored_text(text: str) -> str:
+def _authored_text(text: str, *, keep_lines: bool = False) -> str:
     for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END)):
-        text = re.sub(re.escape(start) + ".*?" + re.escape(end), "", text, flags=re.S)
+        text = re.sub(re.escape(start) + ".*?" + re.escape(end),
+                      lambda m: re.sub(r"[^\r\n]+", "", m[0]) if keep_lines else "", text, flags=re.S)
     return text
 
 
@@ -5416,6 +5632,34 @@ def _answer_lines(project: Project) -> list[str]:
     return lines
 
 
+def _waiting_decisions(project: Project) -> list[tuple[str, str, str, str]]:
+    """What waits for a person at a checkpoint: the question, who can settle it, what it means, and its reference.
+    A card stands for its subject. Without one, it's a proposed source, a record or a rule that only needs a choice."""
+    people = project.require_manifest()["people"]
+    owner = people.get("primaryOwner") or UNASSIGNED_ROLE
+    pending = _pending_gates(project)
+    asked = {q.get("ref") for q in pending}
+    due = [(q["title"], _knows(q), q.get("whyItMatters") or "", f"{q['id']}, {_checkpoint_name(q)}") for q in pending]
+    if not any(q.get("variant") == "source-inclusion" for q in pending):
+        due += [(f"May the source '{s['title']}' be used?", owner, "Nobody reads it until somebody agrees.", f"{s['id']}, CP1")
+                for s in project.items("SRC") if s.get("status") == "proposed"]
+    due += [(f"Which option applies: {dp['title']}?", owner, "Nobody can go on with this part before somebody chooses.",
+             f"{dp['id']}, CP3") for dp in project.items("DP")
+            if not is_technology_decision(project, dp) and not dp.get("selection") and dp["id"] not in asked
+            and not _waits_for(project, dp)]
+    for adr in project.items("ADR"):
+        dp = project.item(adr.get("decisionPoint") or "") or {}
+        if (adr["status"] == "proposed" and adr["id"] not in asked and not unresolved(project, adr)
+                and not (dp and (_waits_for(project, dp) or is_provisional(project, dp)))):
+            due.append((f"Is the decision '{adr['title']}' accepted?", ", ".join(people.get("deciders") or [owner]),
+                        "It isn't in force until a named person accepts it.", f"{adr['id']}, CP5"))
+    return due
+
+
+def _new_sources(project: Project, cycle: str) -> list[dict]:
+    return [s for s in project.items("SRC") if s.get("createdCycle") == cycle]
+
+
 def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     entry = project.cycle_record(cycle)
     pack = latest_meeting_pack(project)
@@ -5423,8 +5667,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     legacy = entry.get("legacyRecommendations", {})
     points = project.items("DP")
     must, remaining = _must_count(project), budget["openInformation"]
-    facts = [f"{must} must driver{'s' if must != 1 else ''}; "
-             f"{remaining} open information question{'s' if remaining != 1 else ''}; "
+    facts = [f"{must} mandatory requirement{'s' if must != 1 else ''}; "
+             f"{remaining} open question{'s' if remaining != 1 else ''}; "
              f"{budget['meetingItems']} for the meeting.", budget["statement"]]
     brief_context = []
     if entry.get("provisionalEvidence"):
@@ -5466,17 +5710,9 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
         questions.append((role, topic, q))
-    conflicts = []
-    for conflict in project.items("CFL"):
-        if conflict["status"] == "open":
-            sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
-            if len(sides) < 2:
-                raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-            verifiers = [f"{_plain(role)} ({q['id']})" for role, _, q in questions
-                         if q["id"] == conflict.get("question")
-                         or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
-            owner = ", ".join(verifiers) or UNASSIGNED_ROLE
-            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_plain, sides)))
+    conflicts = [f"- Two sources disagree: {' / '.join(map(_plain, c['sides']))} "
+                 f"({_plain(c['owner'])} can settle it; {', '.join([c['id'], *c['questions']])})"
+                 for c in _open_conflicts(project)]
 
     def decisions(rel):
         shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
@@ -5528,11 +5764,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         dp = project.item(adr["decisionPoint"])
         if not dp or not dp.get("file"):
             raise WorkbenchError(f"{adr['id']}: missing option page")
-        blockers = _waits_for(project, dp)
-        checks = [ref for ref in unresolved(project, adr) if ref not in blockers]
+        waits = _waits_for(project, dp)
+        checks = [ref for ref in unresolved(project, adr) if ref not in waits]
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
-                             f"Decision blockers: {_plain(', '.join(blockers)) or 'none'}. "
+                             f"Decision blockers: {_plain(', '.join(waits)) or 'none'}. "
                              f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
         research.insert(0, "### Product research (not deployment verification)")
@@ -5545,13 +5781,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     agenda, sheet, slides = [f"{folder}/{name}" for name in HANDOFF_MEETING_PAGES]
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     reviewed = _review_for_preparation(project, cycle)
-    findings = [f"- {f['id']} ({f['severity']}; owner: {_plain(f.get('owner') or 'unassigned')}; "
-                f"route: {f['suggestedRoute']}): {_plain(f['consequence'])}"
-                for f in open_findings(project, ("blocking", "major"))]
-    deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
+    owner = project.require_manifest()["people"].get("primaryOwner")
+
+    def named(severity):
+        return [f"- {_plain(f['description'])} {_plain(f['consequence'])} "
+                f"({_plain(f.get('owner') or owner or UNASSIGNED_ROLE)} can settle it; {f['id']}, {severity})"
+                for f in open_findings(project, (severity,))]
+
+    blocking, findings = named("blocking"), named("major")
+    deferred = [f"- {_plain(f['description'])} {_plain(f.get('dispositionNote') or '')} "
+                f"({_plain(f.get('dispositionBy') or '')}: {f['disposition']}; {f['id']})"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} ({_checkpoint_name(q)}): {_plain(q['title'])}" for q in _pending_gates(project)]
-    outstanding = findings + blockers + conflicts + deferred
+    decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
+    outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
     scripts = _check_cp6(project, entry)
@@ -5559,27 +5801,41 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
     meeting = _meeting(project)
     when = f"{_plain(meeting['title'])} - {meeting['date']}"
-    docs[summary] = "\n".join([f"# {cycle} - pending: not committed", "## Blockers and owners",
-        *(outstanding + decisions_due or ["No recorded blockers."]), "## Choices and proposals",
-        *(decisions(summary) or ["No selection recorded."]), *caveats, "## Views", *views(summary), "## Next meeting", when,
-        " | ".join(_local_link(summary, ref, label) for ref, label in
-                   ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
-        *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
+    approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
+                 + (f" ({', '.join(a['refs'])})" if a.get("refs") else "") for a in entry.get("approvals", [])]
+    sources = [f"- {_plain(s['title'])} ({s['status']}; {s['id']})" for s in _new_sources(project, cycle)]
+    docs[summary] = "\n".join([f"# {cycle} - pending: not committed"] + [
+        line for heading, lines in (
+            ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
+            ("Contradictions", conflicts), ("Open questions that a decision waits for", blockers),
+            ("Other findings", findings), ("Findings with a decision", deferred),
+            ("Decisions", (decisions(summary) or ["None yet."]) + caveats), ("Approvals", approvals),
+            ("New sources", sources), ("Views", views(summary)),
+            ("Next meeting", [when, " | ".join(_local_link(summary, ref, label) for ref, label in (
+                (BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides")))]),
+            ("Questions and review", [*facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}"
+                                                               for s in auto_resolutions(project, cycle)]]))
+        if lines for line in (f"## {heading}", *lines)])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status,
                              *outstanding, *decisions_due, *decisions(agenda)])
-    rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
+    rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
+            "know yet\" is always a fine answer: we'll note who can find out."]
+    if conflicts:
+        rows += ["## What we heard differently", *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
-            rows.append("### Backlog appendix")
+            rows.append("## Further questions")
         previous = None
         for role, topic, q in sorted(group, key=lambda item: item[0].casefold()):
             if previous != role:
-                rows.append(f"#### For: {_plain(role)}")
+                rows.append(f"{'###' if index else '##'} For: {_plain(role)}")
                 previous = role
-            rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
-                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
+            blocks = topic.partition(" | Blocks: ")[2]
+            rows += [f"- **{_plain(q['title'])}**", f"  - Why it matters: {_plain(q['whyItMatters'])}",
+                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4]),
+                     f"  - Reference: {q['id']}" + (f" (needed for {blocks})" if blocks else "")]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
     return _with_notice(project, docs)
@@ -5640,7 +5896,7 @@ def _save_state_problems(rel: str, text: str, *, summary: bool) -> list[str]:
     return problems
 
 
-def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
+def _authored_problems(project: Project, rel: str, text: str, *, own_page: bool = False) -> list[str]:
     problems = []
     budget = question_budget(project)
     counts = {"must drivers": _must_count(project), "open questions": budget["openInformation"],
@@ -5656,9 +5912,12 @@ def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
             _recommendation_section(project, dp)
         except WorkbenchError as exc:
             problems.append(str(exc))
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         plain = line.replace("*", "").replace("`", "")
         lower = plain.casefold()
+        if own_page and (refs := re.findall(r"\bF-\d{3,}\b", plain)):
+            problems.append(f"{rel}:{number}: own text names a finding ({', '.join(dict.fromkeys(refs))}), whose state "
+                            f"can change; say it without the finding, the generated part lists it: {plain.strip()[:160]}")
         uncertain = re.search(r"\b(?:unverified|uncertain|unknown|unconfirmed|not confirmed|to verify|hypothesis)\b", lower)
         if not uncertain and re.search(r"\bindependent (?:review|reviewer)\b", lower):
             problems.append(f"{rel}: cannot attest reviewer independence")
@@ -5713,10 +5972,12 @@ def check_handoff(project: Project) -> dict:
                 problems.append(f"{rel}: stale generated state; render handoff before review")
         except WorkbenchError as exc:
             problems.append(str(exc))
-        authored = _authored_text(text)
-        if rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/") and Path(rel).name in HANDOFF_MEETING_PAGES):
+        authored = _authored_text(text, keep_lines=True)
+        own_page = rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/")
+                                               and Path(rel).name in HANDOFF_MEETING_PAGES)
+        if own_page:
             problems.extend(_save_state_problems(rel, authored, summary=rel == summary))
-        problems.extend(_authored_problems(project, rel, authored))
+        problems.extend(_authored_problems(project, rel, authored, own_page=own_page))
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
@@ -5724,6 +5985,9 @@ def check_handoff(project: Project) -> dict:
     if (not backlog.is_file() or backlog.read_text("utf-8").partition("\n")[2]
             != render_backlog(project).partition("\n")[2]):
         problems.append(f"{BACKLOG}: stale verification backlog; render handoff before transfer")
+    context = project.path(CONTEXT_SUMMARY)
+    if not context.is_file() or context.read_text("utf-8") != render_context_summary(project):
+        problems.append(f"{CONTEXT_SUMMARY}: stale context summary; render handoff before transfer")
     return {"ok": not problems, "problems": problems}
 
 
@@ -5760,9 +6024,9 @@ def render_handoff(project: Project) -> dict:
             updates[rel] = text
     if created:
         project.save_register(PREFIX_REGISTER["DP"])
-    backlog = render_backlog(project)
-    if not project.exists(BACKLOG) or project.path(BACKLOG).read_text("utf-8") != backlog:
-        updates[BACKLOG] = backlog
+    for rel, text in ((BACKLOG, render_backlog(project)), (CONTEXT_SUMMARY, render_context_summary(project))):
+        if not project.exists(rel) or project.path(rel).read_text("utf-8") != text:
+            updates[rel] = text
     for rel, text in updates.items():
         write_text(project.path(rel), text)
     return {"written": sorted(updates)}
@@ -6278,13 +6542,13 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     attest = onboarding.get("attestations", {})
     slug = info.get("id", "").removeprefix("PRJ-")
     ok = all(info.get(k) for k in ("name", "customer", "initiative")) and bool(SLUG_RE.match(slug))
-    add("R1", "pass" if ok else "fail", "" if ok else "name, customer, initiative, and a lowercase hyphenated slug")
+    add("R1", "pass" if ok else "fail", "" if ok else "The project needs a name, a customer, an initiative and a short name in lowercase with hyphens.")
     add("R2", "pass" if info.get("classification") else "fail", "" if info.get("classification") else
-        "set the sensitivity classification")
+        "Set the sensitivity classification.")
     add("R3", "pass" if people.get("primaryOwner") else "fail", "" if people.get("primaryOwner") else
-        "name the primary owner")
+        "Name the primary owner.")
     add("R4", "pass" if people.get("secondaryOwner") else "exception", "" if people.get("secondaryOwner") else
-        "single owner: recorded as a risk")
+        "There is only one owner. This is recorded as a risk.")
     url = locations.get("sharepointRoot") or ""
     backend = locations.get("backend") or "sharepoint"
     test_record = bool(info.get("testRecord"))
@@ -6298,45 +6562,46 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
     if test_record and is_personal_onedrive_path(str(project.root)):
         personal = True
     if personal and test_record:
-        add("R5", "exception", "test record in personal OneDrive: not a system of record")
+        add("R5", "exception", "This is a test project in a personal OneDrive, not a system of record.")
     elif personal:
-        add("R5", "fail", "personal OneDrive can't be the system of record; use the engagement's Team site "
-            "(or mark the project a test record with --test-record)")
+        add("R5", "fail", "A personal OneDrive can't be the system of record. Use the engagement's Team site, "
+            "or mark the project as a test record (--test-record).")
     elif mapping_problem:
         add("R5", "fail", mapping_problem)
     elif backend == "local":
-        add("R5", "exception", "local test record: not a system of record")
+        add("R5", "exception", "This is a local test project, not a system of record.")
     elif attest.get("R5", {}).get("result") == "pass":
-        add("R5", "pass", f"group-owned, confirmed by {attest['R5'].get('by', 'unknown')}")
+        add("R5", "pass", f"A group owns the library, confirmed by {attest['R5'].get('by', 'unknown')}.")
     elif test_record:
-        add("R5", "exception", "test record: group ownership not confirmed")
+        add("R5", "exception", "This is a test project. Nobody has confirmed that a group owns the library.")
     else:
-        add("R5", "fail", "confirm the library belongs to a group-owned Team site (attest R5)")
+        add("R5", "fail", "Confirm that the library belongs to a group-owned Team site.")
     if attest.get("R6"):
         add("R6", attest["R6"]["result"], attest["R6"].get("note", ""))
     elif (backend == "local" or test_record) and project.root.is_dir() and os.access(project.root, os.W_OK):
-        add("R6", "pass", "the folder is writable")
+        add("R6", "pass", "The folder is writable.")
     else:
-        add("R6", "fail", "confirm you can write to the library (attest R6)")
+        add("R6", "fail", "Confirm that you can write to the library.")
     if attest.get("R7"):
         add("R7", attest["R7"]["result"], attest["R7"].get("note", ""))
     else:
-        add("R7", "exception", "collaborator access not verified; list who is missing")
-    verified = _workspace_verified(manifest)
-    add("R8", "pass" if verified else "exception", "Workspace and project association confirmed" if verified else
-        "intended Workspace unverified; check the actual private Workspace and attached record")
+        add("R7", "exception", "Nobody has checked whether everybody in the project can open the folder. List who is missing.")
+    verified, workspace = _workspace_verified(manifest), locations.get("workspace")
+    add("R8", "pass" if verified else "exception" if workspace else "not-applicable",
+        "The Workspace is private and belongs to this project." if verified else
+        "Nobody has checked yet that the Workspace is private and belongs to this project." if workspace else "")
     has_sources = bool(project.items("SRC")) or bool(onboarding.get("noMaterialYet"))
     add("R9", "pass" if has_sources else "fail", "" if has_sources else
-        "register at least one source, or record 'no material yet'")
+        "Register at least one source, or record that there is no material yet.")
     governed = isinstance(governance.get("customerDataInSpikes"), bool) and isinstance(
         governance.get("customerDataInDemos"), bool)
-    add("R10", "pass" if governed else "fail", "" if governed else "record the customer-data rules (default false)")
+    add("R10", "pass" if governed else "fail", "" if governed else "Record whether customer data may be used in spikes and demos (default: no).")
     capabilities = manifest.get("capabilities", {})
     assessed = "spike" in capabilities and "demo" in capabilities
-    add("R11", "pass" if assessed else "exception", "" if assessed else "optional capabilities default to disabled")
+    add("R11", "pass" if assessed else "exception", "" if assessed else "Spikes and demos are switched off, because nobody has decided about them.")
     meeting = (manifest.get("state", {}).get("nextMeeting") or {}).get("date")
     add("R12", "pass" if meeting and meeting != "TBD" else "not-applicable", "" if meeting and meeting != "TBD"
-        else "next meeting TBD")
+        else "The date of the next meeting isn't known yet.")
     results = {c["id"]: c["result"] for c in checks}
     if any(results[c] == "fail" for c in REQUIRED_CHECKS):
         status = "not-ready"
@@ -6477,8 +6742,6 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                "# Delta – C000\n\nFirst cycle: every register was created empty.\n")
     write_text(project.path(BRIEF), render_brief(manifest))
     write_text(project.path(RACI), render_raci(manifest))
-    write_text(project.path(CONTEXT_SUMMARY), f"# Context summary – {args.name}\n\nNo evidence collected yet. "
-               "`arch-context` regenerates this file every cycle.\n")
     write_text(project.path(QAS_MD), "# Quality scenarios\n\nNone yet. `arch-discovery` and `arch-clarify` "
                "add measurable scenarios here.\n")
     write_text(project.path(ICON_VERSION), icon_version_text(None))
@@ -6549,7 +6812,7 @@ def render_start_here(project: Project) -> str:
     when = " – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD"
     workspace = manifest["locations"].get("workspace")
     where = (f"Confirmed Workspace: {_cell(workspace)}. " if _workspace_verified(manifest) else
-             f"Intended Workspace: {_cell(workspace or 'not set')} (unverified). Verify the private project folder. ")
+             f"Intended Workspace: {_cell(workspace)} (unverified). Verify the private project folder. " if workspace else "")
     owners = ", ".join(x for x in (people.get("primaryOwner"), people.get("secondaryOwner")) if x)
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
@@ -6571,6 +6834,27 @@ def render_start_here(project: Project) -> str:
         "No chat history is needed: everything above is in this library.", ""])
 
 
+def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
+    """What somebody still has to settle: in plain words, who can do it, what it means, and the references."""
+    owner = project.require_manifest()["people"].get("primaryOwner") or UNASSIGNED_ROLE
+
+    def plain(words: str) -> str:
+        words = re.sub(rf"\s[(\[](?:{ITEM_ID}(?:, )?)+[)\]]", "", words)
+        return re.sub(ITEM_ID, "the reference", words)
+
+    def finding(f: dict, name: str = "") -> tuple[str, str, str, str]:
+        refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
+        return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
+
+    points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
+               ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
+    points += [(plain(words), who, plain(meaning), refs) for words, who, meaning, refs in _waiting_decisions(project)]
+    listed = {q.get("ref") for q in _pending_gates(project) if q.get("variant") == "finding-disposition"}
+    for severity, name in (("blocking", "CP6"), ("major", "")):
+        points += [finding(f, name) for f in open_findings(project, (severity,)) if f["id"] not in listed]
+    return points
+
+
 def render_current_status(project: Project, *, live: bool = True) -> str:
     manifest = project.require_manifest()
     state = manifest["state"]
@@ -6580,40 +6864,22 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
              f"**Maturity:** {state['maturity']} · **Readiness:** {state['readiness']}", "", "## Readiness exceptions", ""]
     if (project.cycle_record(state["currentCycle"]) or {}).get("provisionalEvidence"):
         lines[1:1] = ["", "**Provisional discovery.** [Read the brief](architecture-brief.md) before continuing."]
-    lines += [f"- {c['id']}: {c['note']}" for c in evaluate_readiness(project, manifest)["checks"]
+    lines += [f"- {c['note']} ({c['id']})" for c in evaluate_readiness(project, manifest)["checks"]
               if c["result"] in ("fail", "exception")] or ["None."]
-    lines += ["", "## Blockers", ""]
-    blocking = open_findings(project, ("blocking",))
-    if blocking:
-        lines += ["| Finding | Type | Description | Route |", "| --- | --- | --- | --- |"]
-        lines += [f"| {f['id']} | {f['type']} | {_cell(f['description'])} | {f['suggestedRoute']} |" for f in blocking]
+    lines += ["", "## What is open", ""]
+    points = _open_points(project)
+    if points:
+        lines += ["| What is open | Who can settle it | What it means | Reference |", "| --- | --- | --- | --- |"]
+        lines += ["| " + " | ".join(map(_cell, point)) + " |" for point in points]
     else:
-        lines.append("No open blocking findings.")
-    pending = _pending_gates(project)
-    listed = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
-    lines += ["", "## Checkpoints waiting for a decision", ""]
-    waiting = []
-    for q in pending:
-        name = _checkpoint_name(q)
-        label = f"{name}: " if name != "checkpoint" else ""
-        waiting.append(f"| {q['id']} | {label}{_cell(q.get('title'))} | {q.get('status')} |")
-    waiting += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in blocking if f["id"] not in listed]
-    if not any(q.get("variant") == "source-inclusion" for q in pending):
-        waiting += [f"| {source['id']} | CP1: {_cell(source['title'])} | {source['status']} |"
-                    for source in project.items("SRC") if source.get("status") == "proposed"]
-    lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |", *waiting] if waiting else ["None."]
-    major = [f for f in open_findings(project, ("major",)) if f["id"] not in listed]
-    if major:
-        lines += ["", "## Open review findings", "", "| Finding | Description | Status |", "| --- | --- | --- |"]
-        lines += [f"| {f['id']} | {_cell(f['description'])} | {f['disposition']} |" for f in major]
-    counts: dict[str, int] = {}
-    for question in project.items("Q"):
-        if checkpoint_card(question):
-            continue
-        status = _shown_status(project, question)
-        counts[status] = counts.get(status, 0) + 1
-    lines += ["", "## Questions", "", "| Status | Count |", "| --- | --- |"]
-    lines += [f"| {k} | {v} |" for k, v in sorted(counts.items())] or ["| – | 0 |"]
+        lines.append("Nothing waits for a decision.")
+    waiting = len(_uncovered(project))
+    if (project.items("DP") or project.items("ADR")) and not _is_designed(project):
+        lines += ["", "The parts of the solution haven't been designed yet" + (
+            f"; {waiting} mandatory requirement{'s wait' if waiting != 1 else ' waits'} for that." if waiting else ".")]
+    count = len(_open_information(project))
+    lines += ["", f"{count or 'No'} question{'s are' if count != 1 else ' is'} open"
+              + (": see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md)." if count else ".")]
     adrs: dict[str, int] = {}
     for adr in project.items("ADR"):
         adrs[adr["status"]] = adrs.get(adr["status"], 0) + 1
@@ -6644,6 +6910,7 @@ def render_backlog(project: Project) -> str:
     customer question still open, whether it was marked for verification,
     deferred, or never asked live because it doesn't block the next step."""
     groups: dict[str, list[dict]] = {}
+    following = _meeting(project)["date"]
     for question in _open_information(project):
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
@@ -6659,22 +6926,64 @@ def render_backlog(project: Project) -> str:
         lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
         for question in sorted(groups[role], key=lambda q: id_number(q["id"])):
-            meeting = (question.get("verifyWith") or {}).get("targetMeeting") or "TBD"
-            if question.get("status") == "deferred" and question.get("deferral"):
-                meeting = f"deferred: {question['deferral']['owner']} by {question['deferral']['until']}"
+            meeting = (question.get("verifyWith") or {}).get("targetMeeting")
+            if meeting in (None, "", "TBD"):
+                meeting = following
+            status = labels[_shown_status(project, question)]
+            if status == "deferred" and (deferral := question.get("deferral")):
+                status = f"{status}: {deferral['owner']} by {deferral['until']}"
             blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
-                     labels[_shown_status(project, question)], ", ".join(blocks) or "–", meeting)
+                     status, ", ".join(blocks) or "–", meeting)
             lines.append("| " + " | ".join(map(_cell, cells)) + " |")
         lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_context_summary(project: Project) -> str:
+    """What the sources say, per topic, from the evidence register. Without a date of its own, so that it changes
+    only when the registers do."""
+    evidence, sources = project.items("EVD"), project.items("SRC")
+    replaced = [e for e in evidence if e["freshness"] == "superseded"]
+    lines = [f"# Context summary – {project.require_manifest()['project']['name']}", "",
+             "<!-- Generated by workbench.py from the evidence register: changes in this page are overwritten. -->", "",
+             *_banner(project.require_manifest())]
+    if not evidence:
+        lines += ["No evidence collected yet.", ""]
+    else:
+        lines += [f"{len(sources)} sources, {len(evidence)} statements, {len(replaced)} of them replaced by newer ones.",
+                  "", "## What we know"]
+    for topic, name in TOPIC_NAMES.items():
+        known = [e for e in evidence if e not in replaced and topic in e.get("topics", [])]
+        if known:
+            lines += ["", f"### {name}", ""]
+        for item in known:
+            who = [item.get("speakerOrAuthor") or item.get("sourceTitle") or item["sourceId"], item.get("sourceDate")]
+            notes = [", ".join(map(_plain, filter(None, who))), f"{item['confidence']} confidence"]
+            notes += ["inferred"] * bool(item.get("inferred")) + ["possibly outdated"] * (item["freshness"] != "current")
+            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})")
+    conflicts = [f"- {' / '.join(map(_plain, c['sides']))} ({_plain(c['owner'])} can settle it; "
+                 f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
+    thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"
+            for topic, count in evidence_per_core_topic(project).items() if count < SPARSE_EVIDENCE_PER_TOPIC]
+    old = [f"- {_plain(e['statement'])} ({e['id']}, replaced by {e.get('supersededBy') or 'a newer source'})" for e in replaced]
+    for heading, rows in (("Contradictions", conflicts), ("Topics with little evidence", thin if evidence else []),
+                          ("Replaced statements", old)):
+        if rows:
+            lines += ["", f"## {heading}", "", *rows]
+    if sources:
+        lines += ["", "## Sources", "", "| Source | Type | Date | State | Note | Reference |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += ["| " + " | ".join(_cell(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
+                                                              s.get("lastError"), s["id"])) + " |" for s in sources]
     return "\n".join(lines).rstrip() + "\n"
 
 
 def render_all(project: Project) -> list[str]:
     written = []
     for rel, renderer in ((START_HERE, render_start_here), (CURRENT_STATUS, render_current_status),
-                          (BACKLOG, render_backlog)):
+                          (BACKLOG, render_backlog), (CONTEXT_SUMMARY, render_context_summary)):
         write_text(project.path(rel), render_current_status(project, live=False) if rel == CURRENT_STATUS else renderer(project))
         written.append(rel)
     return written
@@ -8048,13 +8357,6 @@ def changed_files(record: Project, work: Project) -> list[str]:
     return changed
 
 
-def short_summary(project: Project) -> str:
-    """The decisions and open questions of a working copy, for the person who confirms it."""
-    decided = [f"{a['id']} {a.get('title', '')} ({a.get('status')})" for a in project.items("ADR")]
-    waiting = [q["id"] for q in project.items("Q") if q.get("status") == "open"]
-    return f"Decisions: {'; '.join(decided) or 'none'}\nOpen questions: {', '.join(waiting) or 'none'}"
-
-
 def commit_groups(files: list[str], cycle: str) -> dict[str, list[str]]:
     """§21.2 order: artifacts → registers → cycle record → START-HERE and
     status → manifest (last: the commit marker)."""
@@ -8086,7 +8388,7 @@ def _design_files(root: Path) -> dict[str, str]:
     for path in root.rglob("*"):
         rel = path.relative_to(root).as_posix()
         if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
-                and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, ICON_VERSION)):
+                and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CONTEXT_SUMMARY, ICON_VERSION)):
             files[rel] = _digest(path)
     return files
 
@@ -8913,20 +9215,17 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         entry.update(review)
         entry.update({"committedAt": stamp, "maturityAfter": maturity, "questions": _question_counts(work, cycle),
                       "reviewIterations": review_iterations(work)})
+        entry.setdefault("inputs", {})["newSources"] = [s["id"] for s in _new_sources(work, cycle)]
         entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": attempts}
         work.save_cycle_record(entry)
         summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
-        text = summary.read_text(encoding="utf-8") if summary.exists() else _generated_summary(work, entry)
+        text = summary.read_text(encoding="utf-8")
         heading = f"# {cycle} - committed\n"
         text = text.replace(f"{HANDOFF_START}\n# {cycle} - pending: not committed\n",
                             f"{HANDOFF_START}\n{heading}", 1)
         state, marker_end, authored = text.partition(HANDOFF_END)
         if marker_end:
             text = state + marker_end + SUMMARY_PENDING_STATUS.sub(r"\g<1>committed\g<2>", authored, count=1)
-        if review["carriedConsequences"]:
-            details = "\n".join(f"- {f['id']} ({f['severity']}): {f['consequence']}"
-                                for f in review["carriedConsequences"])
-            text = f"**Unresolved findings, not acceptance**\n\n{details}\n\n{text}"
         if review["postReviewDispositions"]:
             text += "\n## Human decisions after review\n\n"
             for d in review["postReviewDispositions"]:
@@ -8935,9 +9234,6 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
             text += f"\n**Record status:** {cycle} committed.\n"
         confirmed = f"CP8: commit summary confirmed by {_plain(confirmed_by)} on {stamp[:10]}\n"
         text = text.replace(heading, heading + confirmed, 1) if heading in text else f"{text}\n{confirmed}"
-        for resolved in auto_resolutions(work, cycle):
-            if resolved["id"] not in text:
-                text += f"\n- {resolved['id']}: {resolved['note']}\n"
         write_text(summary, text)
         write_text(work.path(f"11-Cycle-History/{cycle}/delta.md"), render_delta(record, work, cycle))
         log = work.register(CYCLE_LOG)
@@ -8954,6 +9250,9 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
             "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
         build = build_info()
         manifest.update(skillVersions=build["skillVersions"], buildId=build["buildId"])
+        readiness = evaluate_readiness(work, manifest)
+        manifest["state"]["readiness"] = readiness["readiness"]
+        manifest["onboarding"]["readinessChecks"] = readiness["checks"]
         canonical = copy.deepcopy(manifest)
         canonical.pop("lastPublication", None)
         manifest["lastPublication"] = {
@@ -9152,19 +9451,6 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
             "localVerified": True, "cloudVerified": False, "verifiedFiles": len(verified),
             "maturity": entry["maturityAfter"], "links": [record.path(rel).as_posix() for rel in links],
             "message": f"Cycle {cycle} committed and verified locally, manifest last. Cloud sync is unverified."}
-
-
-def _generated_summary(work: Project, entry: dict) -> str:
-    return "\n".join([
-        f"# Cycle {entry['id']} summary – {today()}",
-        f"**Mode:** {entry.get('mode')} · **Maturity:** {entry.get('maturityBefore')} → {entry.get('maturityAfter')}",
-        "", "<!-- Generated by workbench.py because the orchestrator didn't write a summary. -->", "",
-        "## What changed",
-        f"- Questions: {question_budget(work, entry['id'])['statement']}",
-        f"- Artifacts: {', '.join(entry.get('artifactsChanged', [])) or 'see delta.md'}", "",
-        "## Review outcome", str(entry.get("reviewOutcome") or "No review recorded."), "",
-        "## Open for next meeting", "See ../../06-Questions-Assumptions-Risks/verification-backlog.md.", "",
-        "## Skill versions"] + [f"- {s['skill']} {s['version']}" for s in entry.get("skillsRun", [])] + [""])
 
 
 def write_review(project: Project, scope: str, trigger: str | None, version: str,
@@ -9635,7 +9921,7 @@ def cmd_question(args: argparse.Namespace) -> int:
         emit(question_budget(project))
         return EXIT_OK
     if args.action == "summary":
-        emit(round_summary(project, args.access))
+        emit(round_summary(project, args.access) if args.upload_to is None else upload_card(project, args.upload_to))
         return EXIT_OK
     if args.action in ("start", "continue"):
         emit(technical_round(project, args.action, args.by, args.round_size))
@@ -10893,7 +11179,8 @@ def cmd_render(args: argparse.Namespace) -> int:
         emit({**result, **checked})
         return EXIT_OK if checked["ok"] else EXIT_FAIL
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
-               render_current_status), "backlog": (BACKLOG, render_backlog)}
+               render_current_status), "backlog": (BACKLOG, render_backlog),
+               "context-summary": (CONTEXT_SUMMARY, render_context_summary)}
     names = list(targets) if args.what == "all" else [args.what]
     for name in names:
         rel, renderer = targets[name]
@@ -10907,7 +11194,8 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     if args.date is not None or args.title is not None:
         meeting = set_meeting(project, args.date, args.title)
         pack = _bound_pack(project)
-        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting})
+        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting,
+              "saveStatus": f"pending: {PRIVATE_ONLY.format('The meeting is')}"})
         return EXIT_OK
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
@@ -11519,6 +11807,8 @@ def build_parser() -> argparse.ArgumentParser:
                                       "stop", "follow-up", "reopen"])
     p.add_argument("--access", choices=["unverified", "read-only", "local-write-candidate"], default="unverified",
                    help="summary: display the current destination check result; never grants access")
+    p.add_argument("--upload-to", metavar="FOLDER",
+                   help="summary: return the card to show directly before the files of a cycle are uploaded")
     p.add_argument("--round-size", type=int, help="start: technical questions per round (5-10, default 5)")
     p.add_argument("--follow-up")
     p.add_argument("--id")
@@ -11655,8 +11945,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--outputs", nargs="+")
     p.add_argument("--cycle")
 
-    p = command("render", cmd_render, help="regenerate START-HERE, current status, or the verification backlog")
-    p.add_argument("what", choices=["start-here", "current-status", "backlog", "handoff", "all"])
+    p = command("render", cmd_render, help="regenerate START-HERE, current status, the backlog, or the context summary")
+    p.add_argument("what", choices=["start-here", "current-status", "backlog", "context-summary", "handoff", "all"])
     return parser
 
 

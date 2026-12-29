@@ -13,13 +13,14 @@ type column is the finding type to use (see `finding-types.md`).
 | EV-03 | Superseded evidence isn't used in current artifacts (drivers, scenarios, accepted ADRs) | Helper | `MISSING_EVIDENCE` or `STALE_DECISION` | major |
 | EV-04 | Open conflicts are listed in the meeting pack | Helper | `MEETING_PACK_GAP` | major |
 | EV-05 | Every open conflict has a resolution question | Helper | `CONFLICT` | major |
-| EV-06 | An evidence statement names no party or term its source doesn't (quote, snapshot, or stored document) (v3.1) | Helper | `MISSING_EVIDENCE` | minor |
+| EV-06 | An evidence statement names no party or term its source doesn't (quote, snapshot, or stored document) (v3.1). A sentence in the brief, an option or the reason of a decision that cites evidence names no product that this evidence doesn't mention | Helper | `MISSING_EVIDENCE` | minor; major for a product |
+| EV-07 | Each cited statement about the solution strategy, the decisions and the options says what the words of its evidence say. Otherwise it becomes an assumption or something to check | You | `MISSING_EVIDENCE` | major |
 
 ## Coverage and traceability
 
 | Check | Check | Decided by | Type | Default severity |
 | --- | --- | --- | --- | --- |
-| CV-01 | Every `must` driver traces to at least one component or ADR | Helper | `COVERAGE_GAP` | major |
+| CV-01 | As soon as a part of the solution is designed: every `must` driver traces to at least one component or ADR | Helper | `COVERAGE_GAP` | major |
 | CV-02 | Every component in the container view traces to a driver, quality scenario, or ADR | Helper | `UNNECESSARY_COMPONENT` | minor |
 | CV-03 | Every quality scenario has a validation approach by M4 (checked from M3) | Helper | `COVERAGE_GAP` | minor |
 

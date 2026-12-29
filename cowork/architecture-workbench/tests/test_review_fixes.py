@@ -565,9 +565,9 @@ class ReviewBoundary(ProjectCase):
     def test_committed_unfixed_run_fails_golden_evaluation(self):
         work = self.start_cycle(PERSON)
         for _ in range(3):
-            snapshot = review(work)
+            review(work)
         pack = wb.meeting_pack(work)
-        wb.write_text(pack / "agenda.md", "\n".join(snapshot["carriedForward"]))
+        wb.write_text(pack / "agenda.md", "# Agenda")
         wb.write_text(pack / "question-sheet.md", "Q-002")
         wb.write_text(pack / "slide-outline.md", "# Follow-up")
         wb.render_handoff(work)
@@ -636,8 +636,8 @@ class HandoffViews(ProjectCase):
         self.assertIn(before, self.agenda.read_bytes())
         self.assertEqual(self.work.path(wb.START_HERE).read_bytes(), landing)
         summary = self.summary.read_text("utf-8")
-        self.assertLess(summary.index("Blockers and owners"), summary.index("Choices and proposals"))
-        self.assertLess(summary.index("Choices and proposals"), summary.index("Views"))
+        self.assertLess(summary.index("## Blocking findings"), summary.index("## Decisions\n"))
+        self.assertLess(summary.index("## Decisions\n"), summary.index("## Views"))
         self.assertIn("Specific guidance", summary)
         self.assertIn("OPT-001", summary)
         self.assertIn("OPT-002", summary)
@@ -656,7 +656,7 @@ class HandoffViews(ProjectCase):
         wb.apply_answer(self.work, gap, 2, None, PERSON)
         wb.render_handoff(self.work)
         self.assertNotIn(gap, (self.pack / "question-sheet.md").read_text("utf-8"))
-        self.assertIn("0 open information", self.summary.read_text("utf-8"))
+        self.assertIn("0 open questions", self.summary.read_text("utf-8"))
 
     def test_managed_output_detects_authored_contradictions_and_missing_links(self):
         wb.render_handoff(self.work)

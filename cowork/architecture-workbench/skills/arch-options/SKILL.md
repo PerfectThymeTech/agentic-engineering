@@ -47,6 +47,8 @@ stays with a person (CP3, design §14, principle P4).
   below L2, decide only technologies whose own facts are there. Rules, risks and
   the design wait.
 - **Evidence for every claim.** Cite EVD, DRV, QAS, ASM, or a public source.
+  Cite only evidence that says it, in options, reasons and directions. Write the
+  rest as an assumption or as something to check.
   Return uncited product capabilities to the orchestrator for `arch-research`
   before a decision or a spike. Link each material claim to its public page
   and EVD ID, version and limitations. Separate documented capability from
