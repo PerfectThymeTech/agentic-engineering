@@ -3491,8 +3491,7 @@ def set_meeting(project: Project, date: str | None, title: str | None) -> None:
     meeting = _meeting(project)
     if date is not None:
         meeting["date"] = date
-    if title is not None:
-        meeting["title"] = " ".join(title.split())
+    meeting["title"] = " ".join((meeting["title"] if title is None else title).split())
     _check_meeting(meeting)
     folder = _bound_pack(project)
     manifest = project.require_manifest()
