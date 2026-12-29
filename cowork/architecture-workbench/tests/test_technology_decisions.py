@@ -658,6 +658,41 @@ class Objections(DecisionCase):
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
 
+    def test_a_successor_cannot_bypass_a_current_prescription(self):
+        rule = wb.add_item_with_rules(self.work, "DRV", {
+            "type": "constraint", "statement": "Power Automate is prescribed.", "priority": "must",
+            "topics": ["TOP-delivery"], "sourceRefs": [self.work.items("EVD")[0]["id"]],
+            "status": "confirmed"})["id"]
+        dp = self.point(ruled_out=((), (rule,), (rule,)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        effective = dict(self.work.item(dp)["selection"])
+        for recommendation, conditional in ((1, False), (0, True)):
+            with self.subTest(recommendation=recommendation, conditional=conditional):
+                self.advise(dp, rec=recommendation, conditional=conditional)
+                code, result = self.decide(dp, recommendation, SUCCESSOR_REASON)
+                self.assertNotEqual(code, 0)
+                self.assertIn(rule, str(result))
+                self.assertNotIn("pendingSelection", self.work.item(dp))
+
+        def prescription(status):
+            self.work.item(rule)["status"] = status
+            self.work.save_register(wb.PREFIX_REGISTER["DRV"])
+
+        self.advise(dp, rec=1)
+        prescription("obsolete")
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        successor = self.adr(dp, 1)
+        prescription("confirmed")
+        with self.assertRaises(wb.WorkbenchError):
+            wb.accept_adr(self.work, successor, PERSON)
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+        prescription("obsolete")
+        wb.accept_adr(self.work, successor, PERSON)
+        self.assertEqual(self.work.item(first)["status"], "superseded")
+
     def test_the_pages_show_who_decided_why_and_what_is_missing(self):
         dp = self.point(conditional=True)
         fact = self.fact(dp)

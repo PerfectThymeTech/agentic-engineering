@@ -1054,6 +1054,20 @@ def _eligible(project: Project, dp: dict, totals: dict[str, int]) -> dict[str, i
     return {ref: score for ref, score in totals.items() if not (project.item(ref) or {}).get("ruledOutBy")}
 
 
+def _check_successor_eligibility(project: Project, dp: dict, advice: dict) -> None:
+    # Keep the accepted comparison intact; only explicitly retired facts stop excluding a successor.
+    for ref in dict.fromkeys([advice.get("option"), *(r["option"] for r in advice.get("routes", []))]):
+        option = project.item(ref or "") or {}
+        active = []
+        for fact in option.get("ruledOutBy", []):
+            entry = project.item(fact) or {}
+            if entry.get("status") != "obsolete" and entry.get("freshness") != "superseded":
+                active.append(fact)
+        if active:
+            raise WorkbenchError(f"{dp['id']}: {ref} is still ruled out by {', '.join(active)}; "
+                                 "it can't be recommended as a replacement")
+
+
 def recommendation_text(project: Project, dp: dict) -> str:
     rec = dp.get("recommendation") or {}
     _, totals = _weighted_scores(project, dp)
@@ -1221,6 +1235,8 @@ def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted
     advice = selection.get("recommendationAtSelection") or {}
     try:
         digest = _decision_digest(project, {**dp, "recommendation": advice})
+        if not accepted and dp.get("status") == "decided":
+            _check_successor_eligibility(project, dp, advice)
     except WorkbenchError:
         return False
     return (is_technology_decision(project, dp) and bool(str(selection.get("reason") or "").strip())
@@ -3059,6 +3075,10 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     advice = dp.get("recommendation") or {}
     if advice.get("option") != option_id:
         raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
+    replacing = dp["status"] == "decided"
+    kept = replacing and objected and dp["selection"]["option"] == option_id
+    if replacing and not kept:
+        _check_successor_eligibility(project, dp, advice)
     missing = unresolved(project, dp)
     if missing and not advice.get("conditional"):
         raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
@@ -3073,9 +3093,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         dp.setdefault("history", []).append(history_entry(cycle, f"objection; {option_id} applies", objection_by))
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
-    replacing = dp["status"] == "decided"
     # An objection that leaves the accepted decision as it is needs no successor.
-    kept = replacing and objected and dp["selection"]["option"] == option_id
     if replacing:
         if dp.get("pendingSelection"):
             dp.setdefault("selectionHistory", []).append(dp.pop("pendingSelection"))
