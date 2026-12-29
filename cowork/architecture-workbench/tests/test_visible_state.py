@@ -389,6 +389,8 @@ class SaveWithOneZip(unittest.TestCase):
                                      "one more folder level", "ends with exit code 1",
                                      "--prefix SRC --file", "10. **Report")
                 self.assertIn("R9 is still open. That is expected", steps)
+                source_step = steps.split("6. **Initial sources", 1)[1].split("7. **Governance", 1)[0]
+                self.assertIn("If there's no material, write `[]` to `sources.json`", source_step)
 
     def test_onboarding_gives_complete_pc_commands(self):
         for name, (onboarding, _) in self.texts.items():
@@ -402,6 +404,7 @@ class SaveWithOneZip(unittest.TestCase):
                 self.assert_in_order(commands[0], "readiness", "--attest R5=pass", "--attest R6=pass", "--by", "--write")
                 self.assertIn(r'add --prefix SRC --file "<project folder>\sources.json"', commands[1])
                 self.assert_in_order(commands[2], "readiness", "--write")
+                self.assertIn("Without material, run one readiness command instead of steps 2 and 3", plain(pc_steps))
                 self.assert_in_order(commands[3], "readiness", "--no-material-yet", "--attest R5=pass", "--attest R6=pass",
                                      "--by", "--write")
 

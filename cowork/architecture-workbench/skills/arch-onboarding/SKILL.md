@@ -129,7 +129,9 @@ Only proceed below for a verified empty, writable new destination.
    discovery mode with empty evidence.
    For a copy under `/tmp`, still copy the files, but write the entries as a
    JSON list to `sources.json` next to `Architecture`: the helper can't
-   register them there for a shared project. Both commands wait for step 9.
+   register them there for a shared project. If there's no material, write
+   `[]` to `sources.json` anyway. Run source registration or
+   `readiness --no-material-yet --write` on the PC in step 9.
 7. **Governance (R10).** Record whether customer data is allowed in spikes
    and demos (default no), excluded sources, the retention and sensitivity
    labels, and the allowed source types.
