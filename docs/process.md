@@ -25,7 +25,7 @@ picture, open the [overview](diagrams/overview.md),
 | [8. Review](#8-review-by-separate-agents-then-automated-triage) | Mark ready, **decide escalations** | Review, fix or reject findings |
 | [9. Merge](#9-merge) | **Merge when ready** | Test again in the merge queue |
 
-Whenever something waits on you, a 🔔 comment mentions you
+Whenever something waits on you, the pull request's 🔔 comment mentions you
 ([notifications](setup.md#notifications)) and the issue and pull request get
 the label `sdd:needs-input`.
 
@@ -71,14 +71,15 @@ title looks like `feat(photo-albums): Share an album`.
 The status block in the description shows where the feature stands: the
 **Stage**, the **Tasks** done, what comes **Next** and who does it, and which
 **Evidence** is missing at this stage. Automation keeps it current, so put
-your own notes outside the block.
+your own notes outside the block. The summary above it describes the finished
+feature, so it doesn't need an update at each stage.
 
 ## 4. Clarify loop (human)
 
 The agent looks for gaps in the spec and asks about them, each with a
 recommended answer. It repeats this until a fresh scan finds nothing to ask.
-For diagrams, UI, and other visual output it always asks at least one question
-about the layout.
+For diagrams, UI, and other visual output it picks the layout that it
+recommends and names it. It asks only when no option is clearly better.
 
 Answer in the chat if you have a live session. Otherwise, answer with one pull
 request comment:
@@ -114,7 +115,7 @@ you when:
 - the choice changes the agreed scope or outcome, contradicts one of your
   answers, or weakens security or privacy;
 - it has no recommendation it can defend, or you haven't answered yet;
-- the choice is about the structure of visual output;
+- no layout for visual output is clearly better;
 - a finding is CRITICAL, HIGH, or `SIZE`, or comes back after its fix; or
 - the way forward is to defer a question or accept a risk.
 
@@ -136,7 +137,10 @@ stage 4. CRITICAL and HIGH findings must be fixed. The check repeats until
 nothing is open.
 
 Then the agent asks for your approval. Read the plan and the agent's own
-decisions, and comment `@copilot approve`, or describe what to change. On
+decisions, and comment `@copilot approve`, or describe what to change. You don't
+need to repeat how the agent works: put your project's own rules once under
+*This project's working rules* in
+[`copilot-instructions.md`](../.github/copilot-instructions.md). On
 GitHub.com, first pick **Claude Opus 5.6** and **High** in the comment box's
 model picker. No code is written before you approve.
 
@@ -158,9 +162,10 @@ one phase leads to one `SIZE` question. The numbers are advice, not a limit:
 ## 7. Implement and converge
 
 The agent works through the tasks, tests first, and pushes after each one. A
-session takes one phase of at most 10 tasks and then
-[pauses](setup.md#session-time-limit-and-budget): the status block shows ⏸️
-**Paused**. Comment `@copilot continue` to start the next session, or turn on
+session goes on, also with converge, until its
+[time](setup.md#session-time-limit-and-budget) is nearly up. Then it pauses,
+and the status block shows ⏸️ **Paused**. Comment `@copilot continue` to start
+the next session, or turn on
 [automatic continuation](setup.md#automatic-continuation).
 
 When every task is done, the agent compares the code with the whole spec
@@ -184,42 +189,86 @@ Marking the pull request ready starts two reviews and the final checks:
   every review thread is resolved, and that review is there. `Harness checks`,
   `Project checks`, and `Dependency review` run too.
 
+### The next review after fixes
+
+When every finding is closed, `SDD gates` removes
+`sdd:spec-changes-requested` and starts what is missing by itself:
+
+| Since the last review | Next |
+| --- | --- |
+| Code changed after the spec-conformance review requested changes | One follow-up spec-conformance review |
+| Code changed and no Copilot review covers it | One new Copilot review |
+| No code changed | No new review |
+| The pull request became ready during a conflict | Its first review, once the conflict is resolved |
+
+**The follow-up review is smaller than the first one.** It checks whether the
+earlier findings are fixed, what the pull request changed since the last
+spec-conformance review, and what those changes break. Merging the default branch
+doesn't count as a change. Anything else it notices is a note in the review's
+text: read the notes before you merge, because they block nothing. For a complete
+review, add `sdd:re-review`.
+
+A new review waits until Copilot's session has ended. A session on your own
+computer can't be seen, so finish pushing there before you close the last
+finding.
+
+**After two automatic reviews of a kind, you decide.** The count starts again
+when the pull request becomes ready again. If code changed after the second
+spec-conformance review requested changes, a 🔔 says so. For Copilot, the
+`SDD gates` summary lists the files that changed since. Add `sdd:re-review`, or
+re-request Copilot under **Reviewers**, whenever you want another review.
+
 ### Automated review triage
 
 After each review, the **SDD review triage** workflow takes every open thread
-and decides, following its [rubric](../.github/agents/review-triager.agent.md):
+and decides, following its [rubric](../.github/agents/review-triager.agent.md).
+If both reviews run at the same time, one round after the spec-conformance
+review handles the findings of both.
 
 | Decision | When | Result |
 | --- | --- | --- |
 | ✅ **Apply** | A real defect whose fix stays inside the approved design | Triage pushes the fix and resolves the thread |
+| ✅ **Already fixed** | The fix is on the branch, and a check of the pull request passed | Triage cites both and resolves the thread |
 | ❎ **Reject** | An agent's comment is wrong, outdated, or only about style | Triage replies with evidence and resolves the thread |
-| 📌 **Follow up** | An agent's finding is minor, and triage already pushed two batches of fixes | Triage lists it in the round summary and resolves the thread |
+| 📌 **Follow up** | An agent's finding is minor, and triage already pushed two rounds of fixes in a row | Triage lists it in the round summary and resolves the thread |
 | 🙋 **Escalate** | The fix would change the design, the scope, or security; the comment is unclear; or triage disagrees with a person | The thread stays open for you, with options and a recommendation |
 
-After two rounds, triage makes no more fixes on its own; it still carries out
-your decisions. It never submits reviews and never rejects a person's comment
-by itself.
+After two rounds of fixes in a row, triage makes no more on its own until you
+decide a finding or someone else pushes. It still carries out your decisions.
+It never submits reviews and never rejects a person's comment by itself. A
+round answers at most 30 threads. If more are left, the next one starts by
+itself. A repository can also start triage
+[only on request](setup.md#review-triage-on-request).
+
+You can reply and push while a round runs. A thread that changed is left out
+until the next round. If that thread's answer was a fix, no fix of the round is
+pushed. If the branch moved, the whole round starts again on the new commit.
 
 **Answer an escalation** in its own thread. A comment on the pull request
-decides nothing, and neither does resolving the thread.
+decides nothing. If you only resolve a thread, `SDD gates` doesn't notice it by
+itself, so add a reply.
 
 | Reply | Meaning |
 | --- | --- |
 | `triage: apply` | Make the recommended change, or check the fix that you pushed |
-| `triage: reject <reason>` | Don't change anything. This is final |
+| `triage: fixed <commit or reason>` | The finding was right and is fixed. Leave the thread open if you want triage to verify the fix, as for `apply`. If the thread is already resolved, the reply is handled without a triage round |
+| `triage: reject <reason>` | The finding is wrong or not wanted: don't change anything. This is final. Resolve the thread before you reply, and it's done without a triage round. A fix that triage already pushed stays until you revert it or ask for that with `triage: <instructions>` |
 | `triage: <instructions>` | Do this instead |
 | `triage: explain <question>` | Not a decision: triage answers in the thread, and it stays open |
 
 [Who decided](../REVIEW.md#who-decided) says whose replies count, also when an
-agent posts your decision for you.
+agent posts your decisions for you. The agent first resolves every thread that
+you rejected or whose fix you've verified, then posts all replies in one
+review. It leaves threads open when triage still needs to verify the fix. The
+next spec-conformance review checks a fixed finding in the code and can report
+it again.
 
 If triage can't push a fix, for example in `.github/workflows/`, it says what
-to change. Push the change to the same branch. Triage closes the thread only
-if the newest CI run passed on exactly that commit, and the checks on a pull
-request test a merge commit instead. So wait until those have finished, start
-CI on the branch (`gh workflow run ci.yml --ref <branch>`), and when it passes,
-reply `triage: apply` with the job link in the thread. To start another round
-yourself, add `sdd:re-triage`.
+to change. Push the change to the same branch and wait until the pull request's
+checks have passed. To have triage verify the fix and close the thread, leave it
+open and reply `triage: fixed <commit>` or `triage: apply`. If you've verified
+the fix yourself, you can resolve the thread and reply `triage: fixed <commit>`
+without starting a round. To start another round yourself, add `sdd:re-triage`.
 
 You can also fix findings yourself, or ask with `@copilot`.
 
@@ -229,6 +278,10 @@ Rerun the failed jobs once. If the same build or test step fails again, comment
 `@copilot repair CI` with links to the failed jobs. The agent adds a regression
 test and fixes the cause without weakening the checks.
 
+If the failure has nothing to do with the change, for example a test that fails
+at random, queue the pull request again and file a bug with links to the run and
+the test. The bug first asks whether the product or the test is at fault.
+
 ## 9. Merge
 
 When the checks are green and every thread is resolved, a maintainer selects
@@ -237,7 +290,8 @@ request to the queue.
 
 - The **merge queue** runs the required checks again on the latest default
   branch plus everything ahead in the queue, then squash-merges. A pull request
-  that fails there leaves the queue and stays open.
+  that fails there leaves the queue and stays open. A 🔔 names the failed check
+  and what to do.
 - You can select **Merge when ready** before the checks finish. GitHub then
   queues the pull request once they pass. **Disable auto-merge** or **Remove
   from queue** takes it back.
@@ -273,13 +327,13 @@ size of the diff:
 
 | Track | When | Documents besides spec, plan, tasks, and ledger |
 | --- | --- | --- |
-| **Lightweight** | Restores one approved requirement, cited by file, anchor, and commit, without any other impact | None. Don't create placeholders |
+| **Lightweight** | Repairs one fault without any other impact. Every requirement it breaks is in an approved spec, and the scope cites one by file, anchor, and commit | None. Don't create placeholders |
 | **Standard** | Everything else | `research.md`, `data-model.md`, `quickstart.md`, and whatever applies: `contracts/` with compatibility for interfaces, a diagram with its index entry and accessibility for visual output, transition rules for data |
 | **High-risk** | Changes to access, security, or privacy boundaries, breaking contracts, destructive writes, or anything irreversible | The standard ones, plus impact, rollout, success and failure checks, and recovery |
 
 - If an impact is unknown, its evidence is required until someone clarifies it.
-- A diagram for visual output is required unless a person decided otherwise and
-  the spec records `Diagram decision: not required`.
+- A diagram for visual output is required unless the spec records
+  `Diagram decision: not required`. The approval confirms that choice.
 - No track skips a human decision, a check, or a review.
 
 A repair's first task is a failing test, and a later task fixes it and names
@@ -314,7 +368,15 @@ smaller. Fixes from review don't undo convergence.
 | --- | --- | --- |
 | **Needs a human** | Escalated without a decision, or the reply that answered it is unclear, edited, or lacks evidence | You, in the thread |
 | **Needs follow-through** | You decided, and triage hasn't reported the result yet | Triage |
-| **Handled** | A later triage reply links your decision and shows the result | Nobody |
+| **Handled** | A later triage reply links your decision and shows the result, or the thread was resolved (see below) | Nobody |
+
+A thread also counts as handled when its own reviewer or a person with write
+access resolved it, with one exception: a `triage: apply` or
+`triage: <instructions>` in it still blocks until triage has carried it out, or
+until you reply `triage: fixed` or `triage: reject`.
+Copilot closing its own valid finding as "won't fix" doesn't count, because
+accepting a risk is a person's decision. A person's `triage: fixed` or
+`triage: reject` settles a resolved thread, whoever resolved it.
 
 The newest `triage:` reply counts. Triage's answer links the decision that it
 carried out, for example:
@@ -345,21 +407,30 @@ the check. Another triage round doesn't help.
 
 Many features can move at once, because each has its own issue number,
 directory, branch, and pull request, and its requester answers there. `SDD
-gates` rejects a pull request that touches another feature's directory. Shared
+gates` rejects a pull request that edits another feature's directory. Shared
 files (the constitution, `.specify/`, `tooling/`, `.github/`) change only in
 their own pull requests, unless changing them is what the approved feature is
 about.
 
+A feature can build on another open pull request. Merge that one's branch into
+yours, don't edit its feature directory, and write `Builds on #123` in the
+description, so that reviewers leave its files alone. As long as yours is a
+draft, `SDD gates` only names the other pull request. A ready one stays blocked
+until the other has merged and you merge `main` into yours.
+
 When two pull requests change the same code, merge one first. The other then
 conflicts, and GitHub runs no checks on it until that's resolved. A 🔔 tells
 you what to do: comment
-`@copilot merge main into this branch and resolve the conflicts` on Copilot's
-pull request, or resolve them yourself on your own. If no 🔔 comes,
+`@copilot merge main into this branch and resolve the conflicts`, or resolve
+them yourself. No 🔔 comes while a Copilot session runs, because the session
+merges `main` itself. If the conflict is still there when it ends, automatic
+continuation starts the next session, or the 🔔 comes then. If neither happens,
 [run the scan by hand](setup.md#conflict-scans-and-recovery).
 
-After the review automation itself changes on `main`, a 🔔 asks you to select
-**Update branch** on open pull requests, because reviews and triage run from
-the pull request's own copy. `SDD gates` always uses the scripts on `main`.
+After an upgrade or another change to the review automation on `main`, merge
+`main` into open pull requests yourself, for example with **Update branch**.
+Reviews and triage run from the pull request's own copy, and only a 🔔 that is
+already open reminds you. `SDD gates` always uses the scripts on `main`.
 
 ### Labels
 
@@ -392,7 +463,7 @@ and never approve on their own. Idea assessments have
 | `approval`, `approved_by` | `pending` or `approved`, and the approver's login |
 | `implement` | `pending`, `in-progress`, `done` |
 | `converge` | `pending`, `in-progress`, `converged` |
-| `clarify_rounds`, `analyze_passes`, `converge_passes`, `review_rounds`, `accepted_risks` | Counts |
+| `clarify_rounds`, `analyze_passes`, `converge_passes`, `accepted_risks` | Counts |
 | `converge_gap_passes` | Passes that found gaps since your last decision about them |
 
 ### Commands
@@ -439,7 +510,6 @@ The first two run the individual stages (`/speckit-specify`,
 | Triage didn't start, or a `triage:` reply got no answer | Add `sdd:re-triage`. If the branch is behind `main`, update it first |
 | Triage escalates fixes that it couldn't verify, or was denied a command | [Allow your project's commands](setup.md#let-review-triage-run-your-checks-and-read-sources), then answer the threads |
 | Triage couldn't finish a round, or a rerun says that it found an earlier attempt's snapshot | Read the reason in triage's comment, or open the failed step. Fix what it names, then add `sdd:re-triage` instead of rerunning failed jobs |
-| Triage answered only some of the threads | One round posts at most 30 replies. Add `sdd:re-triage` for the rest |
 | `sdd:review-triage` stays on the pull request, but no triage runs | Remove the label and add `sdd:re-triage` |
 | Triage opened a `[review]` pull request into your branch | Its safety check stopped the push. Merge that pull request if the changes are right. Otherwise close it and answer the threads again |
 | Triage says *automatic push unavailable* on a test pull request | Name test branches and titles like real work. The push tool refuses those that look like experiments |
@@ -448,8 +518,8 @@ The first two run the individual stages (`/speckit-specify`,
 
 | Symptom | Fix |
 | --- | --- |
-| `SDD gates` counts a thread that is already resolved | Resolving doesn't decide an escalation. Expand the thread and reply with `triage: ...` |
+| `SDD gates` counts a thread that is already resolved | Rerun the check first: a reply starts it, but resolving a thread doesn't. If it still counts the thread, [a change is open there](#how-a-decision-reaches-its-finding): expand the thread and answer it |
 | *Copilot code review required* | Select 🔄 next to Copilot under **Reviewers**. If the review took longer than 10 minutes, or you dismissed one, rerun `SDD gates` afterwards |
-| An old failed or cancelled `SDD gates` run blocks the merge box | Open that run from the merge box and rerun it, one at a time |
+| A failed or cancelled `SDD gates` run blocks the merge box | Rerun the newest `pull_request` run, then the newest `pull_request_review` run. Older ones don't count |
 | *Changes requested* stays although every finding is resolved | Wait for the reviewer's approval, or dismiss the review as a maintainer |
 | The merge queue rejects a branch that conflicts or whose approval it can't verify | Merge `main` into the branch and queue it again |

@@ -204,10 +204,11 @@ Change it with `gh variable set SDD_INTAKE_ASSIGN --body manual`.
 
 ## Automatic continuation
 
-A long implementation [pauses after each phase](#session-time-limit-and-budget)
-until someone comments `@copilot continue`. With `SDD_AUTO_CONTINUE=on`, the
-triage sweep posts that comment as the owner of `GH_AW_AGENT_TOKEN`, who
-needs write access. It's off by default:
+A long implementation pauses when its
+[session time](#session-time-limit-and-budget) is nearly up, until someone
+comments `@copilot continue`. With `SDD_AUTO_CONTINUE=on`, the triage sweep
+posts that comment as the owner of `GH_AW_AGENT_TOKEN`, who needs write access.
+It's off by default:
 
 ```bash
 gh variable set SDD_AUTO_CONTINUE --body on
@@ -218,39 +219,85 @@ gh variable set SDD_AUTO_CONTINUE --body on
 - It stops after 8 sessions per approval, when a session makes no progress,
   or when Copilot doesn't start within 20 minutes. The status block says so,
   and usually a 🔔 does too. Comment `@copilot continue` to go on.
+- It names the model that a person last named in a pull request comment, for
+  example `@copilot+claude-opus-5.6:high continue`. If nobody did, the session
+  keeps its task's model.
+- If you continue a session yourself, with or without a model, it doesn't
+  continue the same one again.
 - If a pause goes unnoticed, comment `@copilot continue`, or run **SDD triage
   sweep** from the Actions tab with the pull request's number.
 - Each session costs its own [AI credits](#cloud-agent-model-and-effort).
 
-## Daily AI credit budget
+## Review triage on request
 
-Each agentic workflow may use 5,000 AI credits (AIC) in a rolling 24 hours.
-Above that, gh-aw doesn't start its agent and opens an issue that ends in
-*exceeded daily AI credits budget*. The workflow runs again once enough of the
-usage is more than 24 hours old, but events it stopped aren't repeated: add
-the label again or rerun the workflow.
-
-On a busy day, review triage can reach the default. This template's own
-repository uses 15,000. Change the limit for all agentic workflows with a
-repository or organization variable:
+Review triage starts by itself after each review and each reply. If you collect
+the findings and have them fixed in one go, turn that off, so that triage
+doesn't work on the same branch at the same time:
 
 ```bash
-gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 15000
+gh variable set SDD_TRIAGE --body on-request
+```
+
+Then only the `sdd:re-triage` label starts a round, also to carry out a
+`triage:` reply. Open findings still block the merge. Fix them, resolve their
+threads and reply `triage: fixed <commit>`, or add the label. Everything else,
+such as the next review and automatic continuation, works as before. `auto` is
+the default.
+
+## Daily AI credit budget
+
+Each agentic workflow may use a limited number of AI credits (AIC) in a rolling
+24 hours. Above that, gh-aw doesn't start its agent. For the spec-conformance
+review and review triage, a comment on the pull request says so. The other
+workflows open an issue that ends in *exceeded daily AI credits budget*. The
+workflow runs again once enough of the usage is more than 24 hours old, but
+events it stopped aren't repeated: add the label again or rerun the workflow.
+
+A cancelled run without usage data counts as the most that one run may use: 400
+credits for these two workflows (`max-ai-credits` in their `.md` files), 1,000
+for the others.
+
+gh-aw's own limit is 5,000, which review triage can reach on a busy day. If you
+haven't set one, `setup-repo.sh` sets 15,000, which **allows up to three times
+as much AI use** for each agentic workflow. It never changes an existing value.
+Choose your own limit with a repository or organization variable:
+
+```bash
+gh variable set GH_AW_DEFAULT_MAX_DAILY_AI_CREDITS --body 5000
 ```
 
 ## Notifications
 
 When something starts waiting on a person, one 🔔 comment mentions the person
-who opened the issue and the maintainers, without AI. It comes once per round,
-not on every run.
+who opened the issue and the maintainers, without AI. It lists only what is
+open:
 
 | What waits | Where |
 | --- | --- |
 | Questions, approval, or an escalated review thread | Pull request |
 | Missing information, or an issue ready to [assign](#intake-assignment) | Issue |
-| A finished draft to mark ready, or a pull request to review | Pull request |
-| A merge conflict, or a branch that runs an older copy of the review automation | Pull request ([conflict scans](#conflict-scans-and-recovery)) |
-| A command or URL that [triage was denied](#let-review-triage-run-your-checks-and-read-sources) | Pull request |
+| A finished draft to mark ready | Pull request |
+| A review that only a person can start now | Pull request |
+| A merge conflict | Pull request ([conflict scans](#conflict-scans-and-recovery)) |
+| A check that failed in the merge queue | Pull request |
+
+GitHub notifies you only about new comments. So a new question, approval
+request, finished draft, conflict or failed check in the queue replaces the
+comment, and everything else edits it. More escalated threads don't notify you
+again while earlier ones wait. Once nothing is open on an open pull request,
+its comment disappears.
+
+No notice comes for a question that you answered in a comment after the last
+push, or for a conflict while a Copilot session runs there: the session merges
+the default branch itself. Once a pull request is ready, maintainers other than
+its author get GitHub's review request instead.
+
+If the branch runs an older copy of the review automation, an open notice says
+so without notifying you. Problems with the automation itself get their own 🔔,
+once each: a command or URL that
+[triage was denied](#let-review-triage-run-your-checks-and-read-sources),
+fixes or checks that need your approval, and stopped
+[automatic continuation](#automatic-continuation).
 
 The maintainers are the people in `.github/CODEOWNERS`; teams are skipped. To
 name others, run `gh variable set SDD_MAINTAINERS --body "alice bob"`.
@@ -307,25 +354,27 @@ and `model:` in both reviewers' agent files.
 ### Let review triage run your checks and read sources
 
 Review triage tests a fix before it pushes it, but it may run only the
-commands on its allowlist: `git`, `python3`, `python`, `mktemp`, and `node`.
+commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, and
+`jq`.
 Without your project's commands, it escalates fixes that it can't verify.
 
 In `.github/workflows/sdd-review-triage.md`, add the name of each command that
-your `Project checks` job runs, and the package ecosystem if a check installs
-packages
+your `Project checks` job runs, your linter and formatter (for example `ruff`),
+and the package ecosystem if a check installs packages
 ([list](https://github.github.com/gh-aw/reference/network/)):
 
 ```yaml
 network:
   allowed: [defaults, node]
 tools:
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "npm:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "npm:*"]
 ```
 
 Only the command name counts: `"pwsh:*"` works, a full command line doesn't.
 To let triage check outside sources, add their hosts to `network.allowed` and
 uncomment `web-fetch:`. Don't add `curl`: it stays blocked. Then run
-`gh aw compile` and commit both workflow files.
+`gh aw compile` and commit both workflow files. Leave out `rm`: it can't be
+limited to triage's own files, and triage doesn't need it.
 
 When triage was denied a command or URL, a 🔔 on the pull request names the
 line to add. Add it only if it's really one of your checks.
@@ -360,9 +409,31 @@ success for prerequisites that must pass. For example:
 
 - Keep `!cancelled()`. Without it, the job is skipped in the merge queue, and
   that counts as passed.
-- If `Project checks` only collects the results of other jobs, add `changes`
-  to its `needs` and combine the skip condition with its existing `if` logic.
-  Don't require `changes` to succeed: outside pull requests it is skipped.
+- If `Project checks` only collects the results of other jobs, never skip it:
+  a failed job that still ran would then block nothing. Let it always run, and
+  accept a skipped project job only when just specs changed. Require `changes`
+  to succeed on pull requests, but accept its expected skip on other events:
+
+  ```yaml
+    project:
+      name: Project checks
+      needs: [changes, build, e2e, secrets]
+      if: ${{ always() }}
+      runs-on: ubuntu-latest
+      steps:
+        - env:
+            EVENT: ${{ github.event_name }}
+            CODE: ${{ needs.changes.outputs.code }}
+            JOBS: ${{ toJSON(needs) }}
+          run: |
+            jq -e --arg event "$EVENT" --arg code "$CODE" '
+              .changes.result as $selector
+              | ($selector == "success" or ($selector == "skipped" and $event != "pull_request"))
+                and (del(.changes) | all(.[].result;
+                  . == "success" or (. == "skipped" and $event == "pull_request" and $code == "false")))
+            ' <<< "$JOBS"
+  ```
+
 - If your build or tests read `specs/`, remove the `changes` job, its entries
   in `needs`, and the skip logic, keeping your original conditions.
 - A push still cancels the running CI. If a commit's CI didn't finish, the
@@ -398,7 +469,7 @@ behaves unexpectedly, or when you change the harness.
 | Actions | A read-only default token, workflows may open pull requests, and [pinned actions](#actions-pinned-to-commit-shas) |
 | Copilot code review | Repository instructions, effort Adaptive |
 | Security | CodeQL with the extended queries, and in public repositories secret scanning, private vulnerability reporting, and approval for outside contributors' workflow runs |
-| Labels, Discussions, variables | The [labels](../tooling/repo/labels.txt), Discussions, `SDD_INTAKE_ASSIGN`, and `SDD_AUTO_CONTINUE` |
+| Labels, Discussions, variables | The [labels](../tooling/repo/labels.txt), Discussions, `SDD_INTAKE_ASSIGN`, `SDD_AUTO_CONTINUE`, and `SDD_TRIAGE` |
 
 The checks come with the files:
 
@@ -433,10 +504,11 @@ it, only through a pull request. To change the policy, edit the file and run
 #### Copilot review only at checkpoints
 
 Copilot reviews a pull request when it becomes ready, not after every push.
-`SDD gates` needs a completed review of the content, so review triage requests
-another one after its own fixes. Once two reviews completed since the pull
-request became ready, the check only lists the files that changed since, and a
-person decides whether to request another.
+`SDD gates` needs a completed review of the content, so
+[another one is requested](process.md#the-next-review-after-fixes) after fixes.
+Once two reviews completed since the pull request became ready, the check only
+lists the files that changed since, and a person decides whether to request
+another.
 
 To review every push, turn on *Review new pushes* in the live ruleset and in
 the checked-in file. In some setups you have to act yourself:
@@ -445,8 +517,8 @@ the checked-in file. In some setups you have to act yourself:
   relevant push, then rerun `SDD gates` if it failed before the review ended.
 - **Pull requests from forks:** request further reviews and rerun `SDD gates`
   yourself.
-- **No ruleset:** request Copilot when a pull request becomes ready, unless
-  the spec-conformance review does it.
+- **No ruleset:** nothing to do while `AGENTIC_WORKFLOWS` is on: the first
+  Copilot review is requested when the pull request becomes ready.
 - **No Copilot code review at all:** ready feature pull requests can't pass
   `SDD gates`. Either turn it on, or remove the `uncovered()` check from
   `evaluate` in `tooling/ci/sdd_gates.py` and accept that nothing enforces a
@@ -475,12 +547,20 @@ AI, starts review triage instead. It runs:
 
 - when someone or something requests a Copilot review: it waits up to 10
   minutes for the result;
-- when `SDD gates` finishes on Copilot's branch, also for
+- when `SDD gates` finds something for it to do on Copilot's branch: a Copilot
+  finding without a triage reply, or a finished session for
   [automatic continuation](#automatic-continuation);
+- when the [next review](process.md#the-next-review-after-fixes) is due, on any
+  branch of this repository;
 - when you run it from the Actions tab with a pull request number.
 
+Each pull request has its own queue, where a newer sweep replaces the waiting
+one; GitHub shows the replaced one as cancelled.
+
 It starts triage for unresolved Copilot findings that have no triage reply,
-and refreshes `SDD gates` when a review has none. There's no schedule: if a
+and refreshes `SDD gates` when a review has none. While a spec-conformance
+review still runs, it starts no triage: the round after that review handles the
+findings of both, also when the review fails or is cancelled. There's no schedule: if a
 review came late and nothing happens, add `sdd:re-triage` or run the sweep.
 After you dismiss a Copilot change request, rerun `SDD gates` yourself. In a
 private repository, the wait uses Actions minutes, usually 2 to 5 per review.
@@ -488,10 +568,10 @@ private repository, the wait uses Actions minutes, usually 2 to 5 per review.
 ### Conflict scans and recovery
 
 **SDD conflicts** runs on supported branch pushes, excluding merge-queue refs
-(`gh-readonly-queue/**`). It asks once per head commit to resolve a merge
-conflict, because GitHub runs no pull request checks until that happens.
-After a push to the default branch, it also asks to update pull requests
-that still run an older copy of the review automation.
+(`gh-readonly-queue/**`). It asks once per merge conflict to resolve it,
+because GitHub runs no pull request checks until that happens.
+After a push to the default branch, it also marks the open notices of pull
+requests that still run an older copy of the review automation.
 
 Normally each branch has its own queue. A newer push to the same branch
 replaces its waiting scan, which GitHub then shows as cancelled; you don't
@@ -514,16 +594,20 @@ inside that marked block, and keep your own instructions outside it, because
 an [upgrade](versioning.md) replaces it as a unit. `Harness checks` fails when
 the block is damaged or a rule is copied elsewhere.
 
-Agent profiles and hooks always load from the default branch, so a change
-takes effect after it merges.
+Hooks and the profiles of `sdd-developer` and `idea-assessor` always load from
+the default branch, so a change takes effect after it merges. The profiles of
+`spec-reviewer` and `review-triager` do so only when the automation starts the
+run. When an event of the pull request starts it, they load from the base commit
+that GitHub stored for the pull request. So after a change, merge the default
+branch into open pull requests.
 
 ### Session time limit and budget
 
 A cloud agent session on GitHub Actions ends after 59 minutes, including your
 setup steps, and loses what it hasn't pushed. So the agent pushes one commit
-per task, takes at most one `tasks.md` phase (10 tasks) per session, and
-pauses cleanly when fewer than 12 minutes remain. A hook checks the time after
-every tool call.
+per task, goes on with the next phase and then with converge while there is
+time, and pauses cleanly when fewer than 12 minutes remain. A hook checks the
+time after every tool call.
 
 Keep `timeout-minutes: 59` in `copilot-setup-steps.yml`, which is the maximum,
 and keep *Record the session start* as its first step. To check that the hook
@@ -609,7 +693,7 @@ overwrites them. Every change goes in its own `sdd:exempt` pull request.
 | The ledger, the agentic commands, or commit behavior | `tooling/speckit/extensions/agentic/`, `tooling/speckit/config/git-config.yml` | Same |
 | Merge gates or the assessment outcome | `tooling/ci/` | `SDD gates` runs these scripts from the default branch, so a merged fix reaches every open pull request. Keep accepting the arguments that older workflow copies pass |
 | Agentic workflows | `.github/workflows/<name>.md` | Run `gh aw compile` and commit the lock file. Open pull requests pick it up when their branch is updated |
-| Agent profiles | `.github/agents/*.agent.md` | Takes effect after the merge. If you change a `model:`, run `gh aw compile` |
+| Agent profiles | `.github/agents/*.agent.md` | Takes effect after the merge; for `spec-reviewer` and `review-triager`, also merge the default branch into open pull requests ([why](#one-source-for-the-agents-rules)). If you change a `model:`, run `gh aw compile` |
 | An action's version | `.github/workflows/*.yml` | Pin the full commit SHA with a `# vX.Y.Z` comment |
 
 `python3 -m unittest discover -s tooling/tests` runs the harness tests.

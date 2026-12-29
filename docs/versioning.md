@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.0.1
+   to=refs/template/tags/v2.5.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -60,13 +60,22 @@ changes in GitHub even if all workflow runs passed.
      git rm -q --ignore-unmatch --pathspec-from-file=- --pathspec-file-nul
    ```
 
-   Resolve conflicts in the files you customized. In `*.lock.yml` files and the
-   generated `.specify/` metadata (`.registry` files, `integrations/`), take the
-   template's side: step 3 regenerates them. Check the removed files for
-   changes of your own (`git diff --cached --diff-filter=D`).
+   Two messages need a closer look. `does not exist in index` means that your
+   copy lacks a file the template changed, and that **nothing** was applied:
+   exclude the file in `paths`, for example `':(exclude)path/to/file'`, and run
+   the `git apply` command again. `No pathspec was given` only means that the
+   template removed no files.
+
+   Resolve conflicts in the files you customized. In `*.lock.yml` files, take
+   the template's side: step 3 regenerates them. Do the same in the generated
+   `.specify/` metadata (`.registry` files, `integrations/`), but keep the
+   entries of your own extensions and presets: nothing brings them back. Check
+   the removed files for changes of your own
+   (`git diff --cached --diff-filter=D`).
 
    Keep your own versions of the constitution
    (`.specify/memory/constitution.md`), `.github/CODEOWNERS`,
+   your entries under *How this project reads its rules* in `REVIEW.md`,
    the URLs in `.github/ISSUE_TEMPLATE/config.yml`, and anything under
    `specs/`. The template's own features (`specs/NNN-*`) and assessments
    (`.specify/assessments/NNN-*`) are its history, not part of the harness:
@@ -76,7 +85,7 @@ changes in GitHub even if all workflow runs passed.
    In `.github/copilot-instructions.md`, replace the block from
    `<!-- sdd-agents:start -->` to `<!-- sdd-agents:end -->` (the agents'
    rules) with the template's as a unit, and keep your own instructions
-   outside it.
+   outside it, also your entries under *This project's working rules*.
 3. **Regenerate and check:** run `gh aw compile` if a workflow changed (its
    `GH_AW_VERSION` is in `.github/workflows/ci.yml`), then
    `python3 -m unittest discover -s tooling/tests`. If
@@ -86,9 +95,10 @@ changes in GitHub even if all workflow runs passed.
    steps it prints.
 5. **Open the upgrade pull request** with the `sdd:exempt` label, check that
    `tooling/TEMPLATE_VERSION` names the new version, and merge it through the
-   usual reviews. Agentic workflow prompts take effect after the merge, so
-   trigger one cheap live event afterwards (for example, an incomplete test
-   issue with `sdd:ready`), then delete it.
+   usual reviews. Review triage doesn't change the template's files there by
+   itself, because the fix belongs in the template. Agentic workflow prompts
+   take effect after the merge, so trigger one cheap live event afterwards (for
+   example, an incomplete test issue with `sdd:ready`), then delete it.
 6. **Then update your constitution** if the template's changed. It needs its
    own pull request with the `constitution` label, right after the upgrade is
    merged. Compare them with
@@ -99,25 +109,305 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 2.0.1 to the next release
+### 2.4.0 to 2.5.0
 
-- **Your own `ci.yml`.** Keep your build and test commands. Take the new
-  `changes` job. Append `changes` to the existing `needs` list in `project`
-  and your other expensive jobs (or add `needs: changes` if there are no
-  dependencies), then add the skip condition without replacing existing
-  conditions. Follow the
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new repository setting, secret, label or permission,
+so you can skip `setup-repo.sh`. The constitution didn't change.
+
+**In the upgrade pull request:**
+
+1. **`.github/copilot-instructions.md`.** Check that the section
+   *This project's working rules* is there, above `<!-- sdd-agents:start -->`.
+   Without it, `Harness checks` fails and says what to add. Then write your
+   project's rules into it: the quick check after each task, the command that runs
+   every test, and what you repeat in approvals. You can also do that later.
+2. **`REVIEW.md`, if you adapted it.** Take over these parts:
+   - under *Every pull request*, the questions on tests, *Changes during a wait* and
+     *Parts that work together*
+   - the section *How serious a finding is*
+   - the section *How this project reads its rules*, at the end
+
+   Remove the sentence "Constitution violations are always blocking". It contradicts
+   the new section. Later upgrades keep your entries under *How this project reads
+   its rules*.
+3. **Spec Kit files.** The commands for start, implement and converge changed,
+   and their generated copies are part of the changes. When you push the upgrade
+   branch, **Spec Kit sync** runs by itself and corrects the copies if needed. If
+   you customized the commands, resolve conflicts in `tooling/speckit/`, and take
+   the template's side in the generated files and in
+   `.specify/integrations/copilot.manifest.json`. After a commit from the sync, pull
+   before you push again.
+
+**After the upgrade is merged:** merge the upgraded default branch into open pull
+requests. No gate reopens. Until then, `SDD gates` can still call recorded evidence
+stale or missing there, or reset an approved repair after a change elsewhere in a
+document that it cites. Agents follow the old working rules, and reviews and triage
+rounds can use the old rules.
+
+**Only if you customized `review-triager.agent.md`, `spec-reviewer.agent.md`,
+`sdd-review-triage.md` or `sdd-spec-review.md`:** take their changes together with
+`REVIEW.md`. An old reviewer profile still calls every violation of the constitution
+BLOCKING.
+
+### 2.3.3 to 2.4.0
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new repository setting, secret, label or permission,
+so you can skip `setup-repo.sh`. You can also skip **Spec Kit sync**.
+
+**After the upgrade is merged:**
+
+1. **Open pull requests.** Merge the upgraded default branch into them. Until then,
+   GitHub can run an older copy of the workflows there.
+   - **Works at once:** `triage: fixed` in a resolved thread, and the check for
+     drafts with a merge conflict after a push to the default branch.
+   - **Needs the merge:** the changed reviews and triage rounds, building on
+     another open pull request, the 🔔 for a check that failed in the merge queue,
+     and the check for merge conflicts after a push to the draft's own branch.
+2. **Old failure issues.** Close the open issues that start with `[aw]` and name
+   the spec-conformance review or review triage. Failures of these two are now
+   reported on the pull request. A pull request without the merge from step 1 can
+   still open one. Other agentic workflows keep their issues.
+
+**A review or triage run can use at most 400 AI credits.** A run that reaches the
+limit fails, and the pull request says that it failed. The highest use we saw in
+231 runs was 206. The limit is `max-ai-credits` in `sdd-spec-review.md` and
+`sdd-review-triage.md`. It overrides the variable `GH_AW_DEFAULT_MAX_AI_CREDITS`
+in these two workflows; the others still use the variable. If you need more,
+change the value in the workflow and run `gh aw compile`.
+
+**Only if you customized these files:**
+
+- **`REVIEW.md`.** Take over the sentence on `Builds on #N` under *Scope* and the
+  new answers under *Escalated*.
+- **`.github/copilot-instructions.md`.** Take over the sentences on
+  `triage: fixed` in *Human gates* and on `Builds on #N` in *Working in parallel*.
+- **`sdd-gates.yml` or `sdd-conflicts.yml`.** Take them together with
+  `tooling/ci/`. With an old `sdd-gates.yml`, a feature can't build on another
+  open pull request, and nothing says which check failed in the merge queue. With
+  an old `sdd-conflicts.yml`, a draft with a merge conflict can still stand still.
+- **`sdd-spec-review.md` or `sdd-review-triage.md`.** Take all of their
+  changes, and those in `review-triager.agent.md`. If you only turn off the
+  failure issues, nothing tells you when a review or a round fails.
+
+### 2.3.2 to 2.3.3
+
+A patch release with fixes for the reviews. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new setting, secret or label, so you can skip
+`setup-repo.sh`. You can also skip **Spec Kit sync**.
+
+**In the upgrade pull request, answer findings in template files yourself.** Your
+old triage still runs there and can change these files. For each such finding,
+resolve the thread, then reply
+`triage: reject This belongs in the template.` If triage has already changed
+the file, revert its commit, unresolve the thread and resolve it yourself, then
+send the same reply. From the next upgrade on, triage rejects such findings or
+asks you.
+
+**After the upgrade is merged:**
+
+1. **Open pull requests.** Merge the upgraded default branch into them. Until
+   then, reviews and triage rounds there can still use the old workflow and
+   rules. In a stack, start with the lowest pull request, then merge each branch
+   into the one above it.
+2. **Missing reviews in a stack.** If the spec-conformance review of a ready pull
+   request was skipped, add `sdd:re-review` after that update.
+3. **Expect more reviews if you use stacks.** Before, marking a pull request ready
+   started the spec-conformance review only for the top one. Now every pull
+   request in the stack gets its own, and triage rounds for its findings. For
+   three ready pull requests, that's three first reviews instead of one. They
+   count towards the [daily AI limit](setup.md#daily-ai-credit-budget). To save
+   reviews, keep a pull request as a draft until you want it reviewed.
+
+**Only if you customized `sdd-review-triage.md`, `sdd-spec-review.md` or
+`review-triager.agent.md`:** both workflows need `max-stack: -1` under
+`pull_request`, and the `lock` job in `sdd-review-triage.md` must no longer have
+a condition on `stack`. Take the new rules for confirmed decisions in the triage
+workflow and its agent file together. Otherwise they contradict each other.
+
+### 2.3.1 to 2.3.2
+
+A patch release with two fixes. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. No setting or label changed, so you can skip `setup-repo.sh`.
+The generated Spec Kit files are part of the changes. If you customized their
+sources in `tooling/speckit/`, **Spec Kit sync** regenerates them when you push
+the upgrade branch.
+
+**A repair of one fault stays lightweight** when the fault breaks several
+approved requirements. Merge the upgraded default branch into open pull requests:
+until then, a review there can still use the old rules. If the spec-conformance
+review already blocks such a repair, add `sdd:re-review` after that update.
+**Restores** in its spec must name every requirement that the fault breaks.
+
+**One triage round for both reviews.** While a spec-conformance review runs,
+Copilot's findings wait until it ends, and one round then handles the findings
+of both. This works in open pull requests without an update. The round also
+starts when the review fails or is cancelled, but for that, merge the upgraded
+default branch into open pull requests: GitHub may run an older copy of the
+workflow there. If no round starts after such a review, add `sdd:re-triage`.
+
+**Only if you customized `sdd-spec-review.md`:** take it together with
+`tooling/ci/`. With a mix, triage waits for a round that a failed or cancelled
+review doesn't start.
+
+### 2.3.0 to 2.3.1
+
+A patch release with one fix. In the merge queue, `SDD gates` could fail with
+"queue member doesn't merge cleanly" when pull requests ahead had changed
+neighbouring lines. Nothing was wrong with the pull request itself.
+
+The [upgrade steps](#upgrade-a-repository-created-from-the-template) are enough.
+No workflow, setting or label changed, so you can skip `gh aw compile`,
+**Spec Kit sync** and `setup-repo.sh`. Open pull requests need no update: in the
+merge queue, `SDD gates` uses the scripts of the queued commit, which contains
+the upgraded default branch.
+
+If a pull request fails with this message before you upgrade, wait until the
+ones ahead of it are merged. Then queue it again unchanged.
+
+### 2.2.1 to 2.3.0
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. There's no new secret or label, and the constitution is
+unchanged. You can skip **Spec Kit sync** and `setup-repo.sh`.
+
+After the upgrade is merged, the spec-conformance review that starts by itself
+after fixes is a
+[smaller follow-up](process.md#the-next-review-after-fixes), also for pull
+requests that are already open. They need no update for this.
+
+**Optional: start review triage only on request.** Set the
+[repository variable](setup.md#review-triage-on-request) after the upgrade is
+merged. Then merge the upgraded default branch into open pull requests. Until
+then, reviews and replies can still start triage there, because GitHub may run
+an older copy of the workflow.
+
+**Only if you customized these files:**
+
+- **`sdd-spec-review.md`.** Take it together with `tooling/ci/`. The new scripts
+  start a follow-up review with an input, `since`, that the old workflow doesn't
+  have, so with a mix the follow-up doesn't start.
+- **`sdd-review-triage.md`, `sdd-gates.yml` or `sdd-triage-sweep.yml`.** Take the
+  changes for `SDD_TRIAGE` in all of them before you set the variable. Otherwise
+  triage can still start by itself, or messages promise a round that doesn't
+  come.
+
+### 2.2.0 to 2.2.1
+
+A patch release with one fix. `SDD gates` could stay red with "must own exactly
+one feature directory" when a branch had merged a commit before it reached the
+default branch, for example from the merge queue.
+
+The [upgrade steps](#upgrade-a-repository-created-from-the-template) are enough.
+No workflow, setting or label changed, so you can skip `gh aw compile`,
+**Spec Kit sync** and `setup-repo.sh`.
+
+For open pull requests that don't change `tooling/ci/`, `SDD gates` uses the
+default branch's scripts. If a check is already red because of this bug, rerun
+it after the upgrade is merged; no branch update is needed. For pull requests
+that change `tooling/ci/`, `SDD gates` runs the scripts from the pull request's
+merge commit (or its head for a manually dispatched run). Update those
+branches from the upgraded default branch before running `SDD gates` again.
+
+### 2.1.0 to 2.2.0
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template). There's no
+new secret, label or setting that you need, and the constitution is unchanged.
+**Spec Kit sync** starts by itself when you push the upgrade branch.
+
+On the upgrade pull request itself, *Start review triage where Copilot threads
+wait* fails after a Copilot review. It runs the scripts of your default branch,
+which don't have the new command yet. The check isn't required, and it works
+after the merge.
+
+**For everyone**, after the upgrade is merged:
+
+1. **Open feature pull requests.** Merge the upgraded default branch into them.
+   Until then, their sessions still pause after one phase, and their summaries
+   and hashes keep the old form. No gate reopens, and existing specs and ledgers
+   need no change.
+2. **Findings that Copilot closed as "won't fix".** If nobody answered a valid
+   one, `SDD gates` now fails until a person decides, also on pull requests that
+   passed before. To get it fixed, reply `triage: apply` in the thread. To leave
+   it as it is, unresolve the thread and resolve it yourself, then reply
+   `triage: reject <reason>`.
+3. **Daily AI limit, only if you have none.** Run `setup-repo.sh` to raise it
+   from gh-aw's 5,000 credits to 15,000. This
+   [allows more AI use](setup.md#daily-ai-credit-budget). Otherwise you can skip
+   the script.
+
+You don't have to request reviews for open pull requests: when every finding is
+closed and code changed since, `SDD gates` starts the missing ones on its next
+run. After the upgrade, this can start several at once.
+
+**Only if you customized these files:**
+
+- **`ci.yml` with a `Project checks` that only collects other jobs.** If you gave
+  it the skip condition for 2.1.0, replace it with the
+  [corrected example](setup.md#skip-your-expensive-jobs-when-only-specs-changed).
+  With the old one, a failed job can pass.
+- **`REVIEW.md` or your constitution.** Clarify now picks the recommended visual
+  itself. In your *Interaction* row, accept a `Visual decision:` or
+  `Diagram decision:` line that the approval confirmed, not only a person's own
+  answer. Otherwise the spec-conformance review reports each one.
+- **`copilot-instructions.md`.** Take over the new sentence on escalated threads
+  under *Human gates*. It's outside the `sdd-agents` block.
+- **Review automation.** Take `sdd-gates.yml`, `sdd-triage-sweep.yml`,
+  `sdd-continuation-wait.yml`, `sdd-review-triage.md`, `sdd-spec-review.md` and
+  `tooling/ci/` together. The sweep now requests the reviews that the other two
+  requested before, so with a mix of versions nobody may request them. Keep your
+  project commands and allowed hosts, then run `gh aw compile`.
+
+### 2.0.1 to 2.1.0
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template). There's no
+new secret, variable, label or setting. You can skip `setup-repo.sh`, and
+**Spec Kit sync** starts by itself when you push the upgrade branch.
+
+**For everyone**, after the upgrade is merged:
+
+1. **Your constitution.** Add the template's new point ("An answer or approval
+   counts as a person's when ...") to your *Humans Own Intent and Decisions*
+   principle, in
+   [its own pull request](#upgrade-a-repository-created-from-the-template)
+   (step 6), and raise its version. Your constitution takes precedence over
+   `REVIEW.md`, so a stricter sentence there still blocks approvals that an
+   agent posts for you.
+2. **Open feature pull requests.** Merge the upgraded default branch into them.
+   Until then, their agents and conflict scans use the old version, and
+   automatic continuation doesn't start Copilot's next session: comment
+   `@copilot continue` yourself. No gate reopens, and approvals and finished
+   converge passes stay valid.
+3. **Open pull requests with escalated threads.** Rerun `SDD gates` on them.
+   Threads that Copilot or a maintainer resolved no longer need a reply. If one
+   that triage closed before 2.0 still blocks, reopen and resolve it yourself.
+
+**Only if you customized these files:**
+
+- **`ci.yml`.** Keep your build and test commands. Take the new `changes` job.
+  Append `changes` to the existing `needs` list in `project` and your other
+  expensive jobs (or add `needs: changes` if there are no dependencies), then
+  add the skip condition without replacing existing conditions. Follow the
   [setup examples](setup.md#skip-your-expensive-jobs-when-only-specs-changed),
   especially if `Project checks` collects the results of other jobs or your
   tests read `specs/`.
-- **Your own `REVIEW.md`.** Add the new section *Who decided*. The
-  spec-conformance review, review triage and the agents all refer to it. Leave
-  out any older copy of the rule in your triage instructions.
-- **Your own constitution.** It takes precedence over `REVIEW.md`, so a
-  stricter sentence there still blocks approvals that an agent posts for you.
-  Add the template's new point ("An answer or approval counts as a person's
-  when ...") to your *Humans Own Intent and Decisions* principle, in
-  [its own pull request](#upgrade-a-repository-created-from-the-template)
-  (step 6), and raise its version.
+- **`sdd-gates.yml` or `sdd-triage-sweep.yml`.** Take both, with
+  `sdd-continuation-wait.yml` and `tooling/ci/`. `SDD gates` now starts the
+  sweep, in its own `start` job.
+- **`REVIEW.md`.** Add the new section *Who decided*. The spec-conformance
+  review, review triage and the agents all refer to it. Leave out any older
+  copy of the rule in your triage instructions.
+- **Review and triage files.** `sdd-review-triage.md`, `sdd-spec-review.md`,
+  `review-triager.agent.md` and `spec-reviewer.agent.md` changed. Keep your
+  project commands and allowed hosts, then run `gh aw compile`.
 
 ### 2.0.0 to 2.0.1
 

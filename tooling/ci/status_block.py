@@ -20,7 +20,6 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -122,6 +121,16 @@ def decision_list(questions: list[tuple[str, str]], gate: str, url: str, approva
             lines += ["", "This list has no valid presentation ID. Ask `@copilot` to republish it before answering; "
                       "then you can name any ready items across groups."]
     return lines
+
+
+def current_base(base: dict) -> str:
+    """The base branch's fetched tip, unless GitHub's stored base is newer than this clone. GitHub stores it at the
+    last push, so it can predate commits that are on both branches."""
+    stored = base.get("sha") or ""
+    tip = subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base.get('ref')}^{{commit}}"],
+                         capture_output=True, text=True).stdout.strip()
+    newer = tip and subprocess.run(["git", "merge-base", "--is-ancestor", stored, tip], capture_output=True).returncode == 0
+    return tip if newer else stored
 
 
 def changed_paths(base: str, head: str) -> list[str] | None:
@@ -339,14 +348,14 @@ def continuation_note(repo: str, number: str, ledger_dir: Path, head_sha: str) -
     pr = json.loads(gh("api", f"repos/{repo}/pulls/{number}"))
     if auto_continue.pr_skip_reason(repo, pr) or pr["head"].get("sha") != head_sha:
         return ""
-    if auto_continue.ledger_dir(repo, int(number)) != ledger_dir.as_posix():
+    if auto_continue.ledger_dir(repo, pr) != ledger_dir.as_posix():
         return ""
     comments = json.loads(gh("api", "--paginate", "--slurp", f"repos/{repo}/issues/{number}/comments?per_page=100") or "[]")
     trusted = auto_continue.comment_trust(auto_continue.write_checker(repo, os.environ["BLOCKED_USERS"]))
     earlier = auto_continue.relays([c for page in comments for c in page], trusted)
     # Copilot's runs for the branch: needs `actions: read` (sdd-gates.yml).
     runs = auto_continue.branch_runs(repo, pr["head"]["ref"])
-    decision = auto_continue.decide(ledger, runs, earlier, datetime.now(timezone.utc))
+    decision = auto_continue.decide(ledger, runs, earlier, auto_continue.run_started(repo))
     return auto_continue.status_note(mode, ledger, earlier, decision)
 
 
@@ -423,18 +432,19 @@ def new_body(issue: str, block: str) -> str:
 
 
 def move_footer(body: str, issue: str) -> str:
-    """Only a separately marked, exact reference after the status block belongs to us."""
-    footer = re.search(rf"^{re.escape(REFS)}(\r?\n)Refs #{issue}(?=\r?$)", body, re.M)
-    if (body.count(REFS) != 1 or not footer or footer.start() < body.index(END)
-            or body.splitlines()[0] != f"Closes #{issue}"):
-        raise ValueError("ambiguous managed issue reference")
-    suffix = body[footer.end():]
-    if not suffix.strip():
+    """Keep one marked, exact reference, at the end. Only those after the status block belong to us."""
+    footer_re = re.compile(rf"^{re.escape(REFS)}(\r?\n)Refs #{issue}(?=\r?$)", re.M)
+    first = footer = footer_re.search(body, body.index(END))
+    if not first or not body[first.end():].strip():
         return body
-    before, separator = body[:footer.start()], footer[1] * 2
-    if before.endswith(separator) and suffix.startswith(separator):
-        before = before[:-len(separator)]
-    return before + suffix + separator + footer[0]
+    separator = first[1] * 2
+    while footer:
+        before, suffix = body[:footer.start()], body[footer.end():]
+        if before.endswith(separator) and suffix.startswith(separator):
+            before = before[:-len(separator)]
+        body = before + suffix
+        footer = footer_re.search(body, body.index(END))
+    return body.rstrip("\r\n") + separator + first[0]
 
 
 def build_block(ledger_dir: Path, snapshot: dict, repo: str, head_sha: str, base_sha: str, *,
@@ -501,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
     managed = snapshot["kind"] == "sdd" and REFS in body
     try:
         proposal = move_footer(body, snapshot["issue"]) if managed else body
-        block = build_block(ledger_dir, snapshot, repo, head_sha, pr["base"].get("sha", ""),
+        block = build_block(ledger_dir, snapshot, repo, head_sha, current_base(pr["base"]),
                             number=args.number, legacy=not managed)
     except ValueError as error:
         print(f"Skipping #{args.number}: {error}.", file=sys.stderr)

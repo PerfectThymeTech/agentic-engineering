@@ -15,7 +15,6 @@ implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
-review_rounds: 0
 updated:
 ---
 
@@ -36,7 +35,6 @@ as a person's answer or approval.
 | `approval` | The human approved the plan and tasks for implementation |
 | `converge` | `/speckit-converge` reported `Converged` |
 | `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
-| `review_rounds` | Rounds of automated review triage on the pull request (decisions are in the PR's triage summary comments) |
 
 ## Accepted risks
 
