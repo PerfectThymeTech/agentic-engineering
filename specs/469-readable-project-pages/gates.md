@@ -51,3 +51,4 @@ as a person's answer or approval.
 - 2026-12-29 — analyze passed after 2 pass(es); waiting for approval of the design at e9e0b7de (Q3)
 - 2026-12-29 — approved for implementation: P469b Q3: A for the design at e9e0b7de (https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8196252919), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
 - 2026-12-29 — scope compared before implementation: issue #469, the design at e9e0b7de and the current artifacts agree; the coordinating session asked for all tasks without a stop
+- 2026-12-29 — T001: 12 new tests failed first because short_summary and --upload-to didn't exist, and pass now with test_discovery_answers (80), test_visible_state (14) and test_live_run_findings. The label is 'Decisions' instead of the planned 'Decided', because an open decision stands there too

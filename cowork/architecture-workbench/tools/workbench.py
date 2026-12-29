@@ -1709,18 +1709,97 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
 NAMED_GAPS = 5
 
 
+def _listed(points: list[str]) -> str:
+    return "; ".join(points[:NAMED_GAPS]) + (f"; and {len(points) - NAMED_GAPS} more" if len(points) > NAMED_GAPS else "")
+
+
 def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
     named = []
-    for gap in gaps[:NAMED_GAPS]:
-        ref = gap["id"]
-        detail = ref
+    for gap in gaps:
+        who = ""
         if roles is not None:
-            role, owner = roles.get(ref), gap["owner"]
-            detail += f", {role or owner or UNASSIGNED_ROLE}"
+            role, owner = roles.get(gap["id"]), gap["owner"]
+            who = role or owner or UNASSIGNED_ROLE
             if role and owner and owner != role:
-                detail += f", assigned to {owner}"
-        named.append(f"{gap['question']} ({detail})")
-    return "; ".join(named) + (f"; and {len(gaps) - NAMED_GAPS} more" if len(gaps) > NAMED_GAPS else "")
+                who += f", assigned to {owner}"
+            who += "; "
+        named.append(f"{gap['question']} ({who}{gap['id']})")
+    return _listed(named)
+
+
+def _knows(question: dict) -> str:
+    """Who can answer: the person it was deferred to, otherwise the role."""
+    return ((question.get("deferral") or {}).get("owner") or (question.get("verifyWith") or {}).get("stakeholderRole")
+            or UNASSIGNED_ROLE)
+
+
+def _open_conflicts(project: Project) -> list[dict]:
+    """Contradictions between sources: both statements, their open questions and who can settle them."""
+    found = []
+    for conflict in project.items("CFL"):
+        if conflict["status"] != "open":
+            continue
+        sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
+        if len(sides) < 2:
+            raise WorkbenchError(f"{conflict['id']}: retain both source statements")
+        questions = [q for q in _open_information(project) if q["id"] == conflict.get("question")
+                     or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
+        found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
+                      "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
+    return found
+
+
+def _named_conflicts(conflicts: list[dict]) -> str:
+    return _listed([f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts])
+
+
+def _decision_state(project: Project, dp: dict) -> str:
+    choice, replacement = dp.get("selection"), dp.get("pendingSelection")
+    if not choice:
+        state = "not decided yet" if is_technology_decision(project, dp) else "waits for a person's choice"
+        return f"{dp['title']}: {state} ({dp['id']})"
+    state = ("provisional" if is_provisional(project, dp) else "in force" if dp["status"] == "decided"
+             else "not accepted yet")
+    if replacement:
+        state += f"; proposed instead: {project.item(replacement['option'])['name']}"
+    return f"{dp['title']}: {project.item(choice['option'])['name']} ({state}; {dp['id']})"
+
+
+def short_summary(project: Project) -> str:
+    """What a person needs before an upload or a save. It reads only stored data, never the clock or a path,
+    so the same state gives the same words in Cowork and on the PC."""
+    conflicts = _open_conflicts(project)
+    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
+    questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
+                       key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
+    required = [d for d in project.items("DRV") if d["priority"] == "must" and d.get("status") != "obsolete"]
+    meeting = _meeting(project)
+    following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
+                 else "the date of the next meeting isn't known yet.")
+    return _labelled(("Your sources disagree", _named_conflicts(conflicts)),
+                     ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
+                      or ("" if conflicts else "nothing.")),
+                     ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
+                     ("Required", _listed([f"{d['statement'].rstrip('.')} ({d['id']})" for d in required])),
+                     ("Next", following))
+
+
+def upload_card(project: Project, folder: str) -> dict:
+    """The one question directly before the files of a cycle are uploaded."""
+    cycle = project.open_cycle()
+    if not cycle:
+        raise WorkbenchError("the card before the upload needs an open cycle")
+    if not folder.strip():
+        raise WorkbenchError("--upload-to needs the full target folder", EXIT_USAGE)
+    title = f"Should Cowork upload the files of cycle {cycle}?"
+    note = ("Cowork's own prompt shows only file names. The upload doesn't save anything in the project record yet.")
+    return {"card": {"question": "\n\n".join([title, short_summary(project),
+                                              _labelled(("Target", folder), ("Good to know", note))]),
+                     "header": title, "message": "Nothing is approved or saved by this choice.",
+                     "options": ["Upload", "Not now"],
+                     "descriptions": {"Upload": "Cowork uploads the files to this folder.",
+                                      "Not now": "The files stay here. Name what should change first."}}}
 
 
 def round_summary(project: Project, access: str) -> dict:
@@ -1756,8 +1835,12 @@ def round_summary(project: Project, access: str) -> dict:
     saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        decision = {"question": _dialog_text(title, ("Open for you", _named_gaps(lead)),
-                                             ("Open for others", _named_gaps(customers, roles)), ("Saved", saved)),
+        conflicts = _open_conflicts(project)
+        settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+        mine, theirs = ([gap for gap in gaps if gap["id"] not in settling] for gaps in (lead, customers))
+        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)),
+                                             ("Open for you", _named_gaps(mine)),
+                                             ("Open for others", _named_gaps(theirs, roles)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
                     "options": ["Stop", "Continue"],
                     "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",
@@ -2300,10 +2383,14 @@ def card_sources(project: Project, question: dict) -> dict:
     return {"sources": sources, "sourceText": "\n".join(lines)}
 
 
+def _labelled(*points: tuple[str, object]) -> str:
+    lines = [(label, " ".join(str(value or "").split())) for label, value in points]
+    return "\n\n".join(f"{label}: {value}" for label, value in lines if value)
+
+
 def _dialog_text(title: str, *points: tuple[str, object]) -> str:
     """The question field, the only free text that Cowork's dialog shows: the title, then one line per point."""
-    lines = [(label, " ".join(str(value or "").split())) for label, value in points]
-    return "\n\n".join([title, *(f"{label}: {value}" for label, value in lines if value)])
+    return "\n\n".join(filter(None, [title, _labelled(*points)]))
 
 
 def render_card(project: Project, question: dict, fmt: str = "markdown") -> str | dict:
@@ -5466,17 +5553,9 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
         questions.append((role, topic, q))
-    conflicts = []
-    for conflict in project.items("CFL"):
-        if conflict["status"] == "open":
-            sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
-            if len(sides) < 2:
-                raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-            verifiers = [f"{_plain(role)} ({q['id']})" for role, _, q in questions
-                         if q["id"] == conflict.get("question")
-                         or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
-            owner = ", ".join(verifiers) or UNASSIGNED_ROLE
-            conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_plain, sides)))
+    conflicts = [f"- Two sources disagree: {' / '.join(map(_plain, c['sides']))} "
+                 f"({_plain(c['owner'])} can settle it; {', '.join([c['id'], *c['questions']])})"
+                 for c in _open_conflicts(project)]
 
     def decisions(rel):
         shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
@@ -9613,7 +9692,7 @@ def cmd_question(args: argparse.Namespace) -> int:
         emit(question_budget(project))
         return EXIT_OK
     if args.action == "summary":
-        emit(round_summary(project, args.access))
+        emit(round_summary(project, args.access) if args.upload_to is None else upload_card(project, args.upload_to))
         return EXIT_OK
     if args.action in ("start", "continue"):
         emit(technical_round(project, args.action, args.by, args.round_size))
@@ -11098,6 +11177,8 @@ def build_parser() -> argparse.ArgumentParser:
                                       "stop", "follow-up", "reopen"])
     p.add_argument("--access", choices=["unverified", "read-only", "local-write-candidate"], default="unverified",
                    help="summary: display the current destination check result; never grants access")
+    p.add_argument("--upload-to", metavar="FOLDER",
+                   help="summary: return the card to show directly before the files of a cycle are uploaded")
     p.add_argument("--round-size", type=int, help="start: technical questions per round (5-10, default 5)")
     p.add_argument("--follow-up")
     p.add_argument("--id")
