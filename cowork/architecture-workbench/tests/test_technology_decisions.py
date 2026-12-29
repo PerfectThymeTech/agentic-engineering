@@ -6,7 +6,7 @@ import re
 import unittest
 
 import golden
-from support import ProjectCase, wb
+from support import ProjectCase, review_and_pack, wb
 from test_review_fixes import decision
 
 PERSON = "Test Lead"
@@ -383,6 +383,100 @@ class WorkbenchDecides(DecisionCase):
                 point = self.fresh().item(dp)
                 point["selection"].update(change)
                 self.assertFalse(wb._bound_selection(self.work, point))
+
+
+class FromProvisionalToAccepted(DecisionCase):
+    def messages(self, kind="problems"):
+        return " ".join(m for m in wb.lint_tree(self.work)[kind] if "DP-001" in m)
+
+    def save(self):
+        review_and_pack(self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+        self.project = wb.Project(self.root)
+        self.work = wb.Project(self.tmp / f"work-{len(self.project.cycle_dirs())}")
+
+    def advise(self, dp, **changes):
+        point = self.work.item(dp)
+        point["recommendation"] = self.advice(point["options"], **changes)
+        wb._recommendation_section(self.work, point, True)
+        wb.touch(point, self.work.open_cycle())
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+    def adr(self, dp, option=0):
+        path = f"05-Decisions/ADR-{len(self.work.items('ADR')) + 1:03d}-runtime.md"
+        fields = {"title": "Runtime", "file": path, "decisionPoint": dp,
+                  "chosenOption": self.work.item(dp)["options"][option]}
+        if self.work.item(dp).get("adr"):
+            fields["supersedes"] = self.work.item(dp)["adr"]
+        adr = wb.add_item_with_rules(self.work, "ADR", fields)["id"]
+        wb.write_text(self.work.path(path), "# Runtime\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        return adr
+
+    def test_one_decision_from_the_missing_fact_to_the_named_acceptance(self):
+        dp = self.point(conditional=True)
+        fact = self.fact(dp)
+        code, result = self.decide(dp)
+        self.assertEqual((code, result["provisional"], result["openFacts"]), (0, True, [fact]), result)
+        adr = self.adr(dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, fact):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.save()
+        saved = self.project.item(dp)
+        self.assertTrue(wb.is_provisional(self.project, saved))
+        self.assertEqual(saved["selection"]["by"], "workbench")
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), [])
+
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        self.assertEqual(self.messages(), "")
+        self.assertIn("decide again", self.messages("warnings"))
+        with self.assertRaisesRegex(wb.WorkbenchError, "provisional"):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.advise(dp)
+        self.assertIn("decide again", self.messages())
+        code, result = self.decide(dp)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.messages(), "")
+        self.assertFalse(wb.is_provisional(self.work, self.work.item(dp)))
+        self.work.item(self.work.item(dp)["options"][1])["scores"]["Load"] = 3
+        self.assertIn("decide again", self.messages())
+        self.fresh()
+        wb.accept_adr(self.work, adr, PERSON)
+        for view in self.work.items("DIA"):
+            source = self.work.path(view["source"])
+            wb.write_text(source, source.read_text("utf-8").replace("C001", "C002"))
+            view.update(cycle="C002", adrs=[adr] if view["type"] == "c4-container" else view.get("adrs", []))
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        saved = self.project.item(dp)
+        self.assertEqual((saved["status"], saved["selection"]["by"]), ("decided", "workbench"))
+        self.assertEqual(self.project.item(adr)["acceptedBy"]["by"], PERSON)
+        self.assertEqual(wb.approvals_for(self.project, "CP3", dp), [])
+        self.assertEqual(len(saved["selectionHistory"]), 1)
+
+    def test_an_outdated_decision_cannot_be_saved(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.advise(dp, conditional=True)
+        with self.assertRaisesRegex(wb.WorkbenchError, "decide again"):
+            review_and_pack(self.work)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.commit_cycle(self.project, self.work, PERSON)
+        self.assertEqual(self.project.items("DP"), wb.Project(self.root).items("DP"))
+
+    def test_a_person_can_still_replace_a_rule(self):
+        rule = self.point(("Every change is approved", "Only large changes", "Checked afterwards"))
+        for option, position in ((0, 2), (1, 3)):
+            gate = wb.add_item_with_rules(self.work, "Q", {
+                "purpose": "CP3", "ref": rule, "title": "Which rule?", "whyItMatters": "Test.", "blocks": [rule],
+                "topic": "TOP-business", "depthLevel": "L0"})["id"]
+            wb.mark_asked(self.work, gate)
+            wb.apply_answer(self.work, gate, position, None, PERSON)
+            wb.select_option(self.work, rule, self.work.item(rule)["options"][option], PERSON)
+            if option:
+                self.assertEqual(self.work.item(rule)["pendingSelection"]["by"], PERSON)
+            wb.accept_adr(self.work, self.adr(rule, option), PERSON)
+        self.assertEqual(self.work.item(rule)["selection"]["option"], self.work.item(rule)["options"][1])
 
 
 class EarlierSelections(ProjectCase):

@@ -5066,10 +5066,18 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         if len(set(options)) != 3:
             problems.append(f"{dp['id']}: needs exactly three options, has {len(options)}")
         selection = dp.get("selection") or {}
+        replacement = dp.get("pendingSelection") or {}
+        outdated = (f"{dp['id']}: the comparison or recommendation changed since the Workbench decided; decide again "
+                    "with `option select --reason`")
         if selection and not _bound_selection(project, dp):
-            problems.append(f"{dp['id']}: blocked, inconsistent or unapproved selection (CP3)")
-        if dp.get("pendingSelection") and (dp["status"] != "decided" or not _bound_selection(project, dp, pending=True)):
-            problems.append(f"{dp['id']}: inconsistent replacement selection (CP3)")
+            problems.append(outdated if selection.get("by") == WORKBENCH else
+                            f"{dp['id']}: blocked, inconsistent or unapproved selection (CP3)")
+        if replacement and (dp["status"] != "decided" or not _bound_selection(project, dp, pending=True)):
+            problems.append(outdated if replacement.get("by") == WORKBENCH else
+                            f"{dp['id']}: inconsistent replacement selection (CP3)")
+        if (is_provisional(project, dp, pending=bool(replacement)) and prerequisites(project, dp)
+                and not unresolved(project, dp)):
+            warnings.append(f"{dp['id']}: the missing facts are there; update the recommendation and decide again")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
         if dp.get("recommendation") or dp.get("file"):
