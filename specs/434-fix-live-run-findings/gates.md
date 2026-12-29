@@ -1,0 +1,48 @@
+---
+feature: 434-fix-live-run-findings
+issue: 434
+awaiting: human
+clarify: passed
+clarify_rounds: 0
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 2
+accepted_risks: 0
+approval: pending
+approved_by:
+implement: pending
+converge: pending
+converge_passes: 0
+converge_gap_passes: 0
+updated: 2026-12-29
+---
+
+# Gate ledger: 434-fix-live-run-findings
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Mark a gate as passed only
+after its requirements are met. *Who decided* in `REVIEW.md` says what counts
+as a person's answer or approval.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-29 — agent decision (visual): no new visual and no diagram - only the order of the questions in an existing card changes
+- 2026-12-29 — clarify scan 1: no open question. Issue #434 states what is expected for each point, including Skip whichever button was used; the approval confirms the new arguments of meeting and the changed Skip rule
+- 2026-12-29 — analyze pass 1: two findings, both fixed before any approval: arch-orchestrator/SKILL.md also asks for the check before the last draft review (MEDIUM), and implementation-design.md also states the old reschedule rule (LOW)
+- 2026-12-29 — analyze pass 2: no findings. AC-001: T001, T002, T008; AC-002: T001, T003, T008; AC-003: T001, T004, T008; AC-004: T001, T005, T006, T008; AC-005: T001, T006, T008; AC-006: T001, T005, T008; AC-007: T001, T006, T008; AC-008: T007, T008. No conflict with the constitution
