@@ -1,0 +1,287 @@
+"""The meeting date, closed findings, open questions, risks and Skip, as seen in a live run."""
+
+import shutil
+
+import golden
+from support import ProjectCase, deliver_review, tree, wb
+
+PERSON = "Marvin Buss"
+BASE = golden.WORKBENCH_ROOT
+DATE, TITLE = "2027-02-10", "Design review"
+WHEN = f"{DATE} – {TITLE}"
+
+
+def words(path):
+    return " ".join((BASE / path).read_text("utf-8").split())
+
+
+class LiveRunCase(ProjectCase):
+    def command(self, *argv, ok=True):
+        code, result = self.cli(*argv)
+        self.assertEqual(code == 0, ok, result)
+        return result
+
+    def meeting(self, work, *args, ok=True):
+        return self.command("meeting", "--root", str(work.root), *args, ok=ok)
+
+    def write_pages(self, work, agenda="# Agenda\n\nReview the scope.\n"):
+        pack = wb.meeting_pack(work)
+        for name, text in (("agenda.md", agenda), ("question-sheet.md", "\n".join(q["id"] for q in work.items("Q"))),
+                           ("slide-outline.md", "# Design\n")):
+            wb.write_text(pack / name, text)
+        return pack
+
+    def commit(self, work):
+        wb.summarize_cycle(self.project, work)
+        self.assertTrue(wb.commit_cycle(self.project, work, PERSON)["localVerified"])
+        self.reload()
+        self.assertTrue(wb.lint_tree(self.project)["ok"], wb.lint_tree(self.project)["problems"])
+
+    def assert_everywhere(self, date=DATE, title=TITLE):
+        """The committed record shows this meeting on every page that names the next one."""
+        self.assertEqual(self.project.require_manifest()["state"]["nextMeeting"], {"date": date, "title": title})
+        pack = wb.latest_meeting_pack(self.project)
+        saved = wb.read_json(pack / "meeting.json")
+        self.assertEqual((saved["date"], saved["title"]), (date, title))
+        for page in (wb.START_HERE, wb.CURRENT_STATUS):
+            self.assertIn(f"{date} – {title}", self.project.path(page).read_text("utf-8"))
+        generated = (pack / "agenda.md").read_text("utf-8").split(wb.HANDOFF_END)[0]
+        self.assertIn(date, generated)
+        self.assertIn(title, generated)
+
+
+class MeetingDate(LiveRunCase):
+    # AC-001
+    def test_a_date_set_before_the_pack_is_on_every_committed_page(self):
+        work = self.start_cycle(PERSON)
+        pack = self.meeting(work, "--date", DATE, "--title", "  Design \n review ")["pack"]
+        self.assertTrue(pack.startswith(f"09-Meeting-Packs/{DATE}-design-review-C001-"), pack)
+        work = wb.Project(work.root)
+        self.write_pages(work)
+        deliver_review(work)
+        self.commit(work)
+        self.assert_everywhere(title="Design review")
+
+    def test_a_new_date_keeps_the_pack_and_its_pages(self):
+        work = self.start_cycle(PERSON)
+        first = self.meeting(work)["pack"]
+        before = {**tree(work.root)}
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], first)
+        after = tree(work.root)
+        self.assertEqual({rel for rel in after if after[rel] != before.get(rel)},
+                         {wb.MANIFEST, f"{first}/meeting.json"})
+        self.assertEqual(set(after), set(before))
+        self.assertEqual(self.meeting(work)["pack"], first)
+
+    def test_a_date_can_be_set_after_the_last_review(self):
+        work = self.start_cycle(PERSON)
+        pack = self.write_pages(work)
+        for _ in range(wb.MAX_REVIEW_ITERATIONS):
+            deliver_review(work)
+        self.meeting(work, "--date", DATE, "--title", TITLE)
+        work = wb.Project(work.root)
+        self.assertEqual(wb.latest_meeting_pack(work), work.path(pack.relative_to(work.root).as_posix()))
+        self.command("render", "handoff", "--root", str(work.root))
+        self.commit(wb.Project(work.root))
+        self.assert_everywhere()
+
+    def test_a_value_that_is_not_given_stays(self):
+        work = self.start_cycle(PERSON)
+        original = wb._meeting(work)
+        self.meeting(work, "--date", DATE)
+        self.assertEqual(wb._meeting(wb.Project(work.root)), {**original, "date": DATE})
+        self.meeting(work, "--title", TITLE)
+        self.assertEqual(wb._meeting(wb.Project(work.root)), {"date": DATE, "title": TITLE})
+        self.meeting(work, "--date", "TBD")
+        self.assertEqual(wb._meeting(wb.Project(work.root)), {"date": "TBD", "title": TITLE})
+
+    def test_wrong_values_change_nothing(self):
+        work = self.start_cycle(PERSON)
+        self.meeting(work)
+        before = tree(work.root)
+        for args, reason in ((("--date", "10.02.2027", "--title", TITLE), "yyyy-mm-dd"),
+                             (("--date", "2027-02-30"), "yyyy-mm-dd"), (("--date", ""), "yyyy-mm-dd"),
+                             (("--date", DATE, "--title", "  "), "title")):
+            with self.subTest(args=args):
+                self.assertIn(reason, self.meeting(work, *args, ok=False)["error"])
+                self.assertEqual(tree(work.root), before)
+
+    def test_a_date_needs_an_open_cycle(self):
+        before = tree(self.root)
+        self.assertIn("open cycle", self.meeting(self.project, "--date", DATE, ok=False)["error"])
+        self.assertEqual(tree(self.root), before)
+
+
+class TransferredMeeting(LiveRunCase):
+    def transfer(self, action, draft, *flags):
+        return self.command("cycle", action, "--record", str(self.root), "--draft", str(draft), "--user", PERSON, *flags)
+
+    def cowork_cycle(self):
+        """A cycle that is prepared in Cowork from a copy of the record."""
+        base = wb.Project(self.copy_tree("private-base"))
+        work = wb.Project(self.tmp / "cowork")
+        wb.start_cycle(base, work, PERSON, None, False, False, False)
+        return wb.Project(work.root)
+
+    def manual_draft(self, **meeting):
+        work = self.cowork_cycle()
+        pack = self.write_pages(work)
+        deliver_review(work)
+        draft = self.tmp / "output" / self.root.parent.name / wb.DRAFTS_DIR / "C001"
+        shutil.copytree(work.root, draft)
+        path = draft / pack.relative_to(work.root) / "meeting.json"
+        wb.write_json(path, {**wb.read_json(path), **meeting})
+        return draft
+
+    def import_and_commit(self, draft):
+        checked = self.transfer("preflight", draft)
+        imported = self.transfer("import", draft, "--work", str(self.tmp / "pc"))
+        for key in ("draftDigest", "baseDigest"):
+            self.assertEqual(imported[key], checked[key])
+        self.commit(wb.Project(self.tmp / "pc"))
+
+    # AC-002
+    def test_the_record_takes_the_date_of_a_reviewed_handoff(self):
+        work = self.cowork_cycle()
+        self.meeting(work, "--date", DATE, "--title", TITLE)
+        work = wb.Project(work.root)
+        self.write_pages(work)
+        deliver_review(work)
+        output = self.tmp / "out" / "handoff"
+        self.transfer("handoff", output, "--work", str(work.root))
+        self.import_and_commit(output)
+        self.assert_everywhere()
+
+    def test_the_record_takes_the_date_of_a_staged_draft(self):
+        draft = self.manual_draft(date=DATE, title=TITLE)
+        self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
+        staged = wb.Project(self.tmp / "pc")
+        self.assertEqual(wb._meeting(staged), {"date": DATE, "title": TITLE})
+        self.assertIsNotNone(wb.latest_meeting_pack(staged))
+
+    def test_a_wrong_date_or_title_in_a_draft_is_refused(self):
+        draft = self.manual_draft()
+        path = next((draft / "09-Meeting-Packs").glob("*/meeting.json"))
+        original, before = wb.read_json(path), tree(self.root)
+        for number, values in enumerate(({"date": "10.02.2027"}, {"date": None}, {"title": "Review\n# Approved"},
+                                         {"title": " "}, {"title": 5})):
+            with self.subTest(values=values):
+                wb.write_json(path, {**original, **values})
+                work = self.tmp / f"pc{number}"
+                code, result = self.cli("cycle", "stage", "--record", str(self.root), "--draft", str(draft),
+                                        "--user", PERSON, "--work", str(work))
+                self.assertNotEqual(code, 0, result)
+                self.assertIn("meeting.json", result["error"])
+                self.assertEqual(tree(self.root), before)
+                self.assertFalse(work.exists())
+
+    def test_a_draft_without_a_pack_keeps_the_date_of_the_record(self):
+        work = self.cowork_cycle()
+        draft = self.tmp / "output" / self.root.parent.name / wb.DRAFTS_DIR / "C001"
+        shutil.copytree(work.root, draft)
+        self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
+        self.assertEqual(wb._meeting(wb.Project(self.tmp / "pc")), wb._meeting(self.project))
+
+
+class ClosedFindings(LiveRunCase):
+    # AC-003
+    def test_no_committed_page_lists_a_finding_closed_in_the_last_round(self):
+        work = self.start_cycle(PERSON)
+        self.project, record = work, self.project
+        question = self.add_question()
+        self.project = record
+        closed, still_open = [wb.add_item_with_rules(work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": text,
+            "evidence": [question], "affectedArtifacts": [question], "consequence": "Delay"})["id"]
+            for text in ("Scope is unclear", "The owner is missing")]
+        template = (BASE / "skills/arch-meeting/templates/agenda.template.md").read_text("utf-8")
+        agenda = "\n".join(row for line in template.splitlines() for row in (
+            [line.replace("{F-###}", ref).replace("{blocking}", "major") for ref in (closed, still_open)]
+            if "| {F-###} |" in line else [line]))
+        pack = self.write_pages(work, agenda + "\n")
+        for _ in range(wb.MAX_REVIEW_ITERATIONS - 1):
+            deliver_review(work)
+        self.assertIn(closed, (pack / "agenda.md").read_text("utf-8"))
+        work.item(question)["whyItMatters"] = "It sets the agreed scope."
+        work.save_register(wb.PREFIX_REGISTER["Q"])
+        review = deliver_review(work, "affected", [f"{closed}={question}"])
+        self.assertEqual(review["carriedForward"], [still_open])
+        wb.settle_findings(work)
+        self.command("render", "handoff", "--root", str(work.root))
+        self.commit(wb.Project(work.root))
+        self.assertEqual(self.project.item(closed)["disposition"], "resolved")
+        agenda = (wb.latest_meeting_pack(self.project) / "agenda.md").read_text("utf-8")
+        self.assertIn(still_open, agenda)
+        for name, text in (("agenda", agenda), *((page, self.project.path(page).read_text("utf-8"))
+                                                 for page in (wb.START_HERE, wb.CURRENT_STATUS))):
+            with self.subTest(page=name):
+                self.assertNotIn(closed, text)
+
+    def test_the_agenda_text_does_not_repeat_the_state_of_a_finding(self):
+        text = words("skills/arch-meeting/SKILL.md")
+        self.assertRegex(text, r"(?i)generated part (of the agenda )?lists")
+        self.assertRegex(text, r"(?i)don't repeat its status or severity")
+
+
+class CheckBeforeReview(LiveRunCase):
+    # AC-004
+    def test_the_check_before_the_review_is_only_for_a_draft_folder(self):
+        for page in ("skills/arch-orchestrator/commit-modes.md", "docs/operating-guide.md"):
+            with self.subTest(page=page):
+                self.assertRegex(words(page), r"(?i)private working copy[^.]*the last review runs the same check itself")
+        self.assertRegex(words("skills/arch-orchestrator/SKILL.md"), r"(?i)draft folder[^.]*--before-review|"
+                                                                     r"--before-review[^.]*draft folder")
+
+    def test_the_error_without_a_draft_says_what_to_do(self):
+        work = self.start_cycle(PERSON)
+        code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--work", str(work.root),
+                                "--user", PERSON, "--before-review")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--draft", result["error"])
+        self.assertIn("the last review runs the same check itself", result["error"])
+
+
+class ShownAsTheyAre(LiveRunCase):
+    # AC-005
+    def test_the_brief_lists_the_open_risks_of_the_record(self):
+        step = words("skills/arch-discovery/SKILL.md").split("7. **Brief.**")[1].split("8. **")[0]
+        for part in ("11 risks", "`risks.json`", "RSK-###", '"Not yet known" only'):
+            with self.subTest(part=part):
+                self.assertIn(part, step)
+
+    # AC-006
+    def test_questions_without_any_answer_come_first(self):
+        self.project = self.start_cycle(PERSON)
+        root = str(self.project.root)
+        mine = [self.add_question(title=f"Which option fits scenario {n}?", audience="technical-lead") for n in range(9)]
+        deferred, theirs = [self.add_question(title=title, audience="customer") for title in ("Where?", "How long?")]
+        self.project.item(deferred).update(status="deferred", deferral={"owner": "Alex Smith", "until": "C002"})
+        self.project.save_register(wb.PREFIX_REGISTER["Q"])
+        self.command("question", "start", "--root", root)
+        for qid, answer in zip(mine, (("--choice", "1"), ("--skip",), ("--choice", "2", "--response-source", "delegated"),
+                                      ("--choice", "2", "--response-source", "human"), ("--choice", "1"))):
+            self.command("question", "card", "--root", root, "--id", qid, "--mark-asked", "--format", "native")
+            self.command("question", "answer", "--root", root, "--id", qid, "--by", PERSON, *answer)
+        summary = self.command("question", "summary", "--root", root)
+        self.assertEqual([gap["id"] for gap in summary["leadGaps"]], [*mine[5:], *mine[:3], mine[4]])
+        self.assertEqual([gap["id"] for gap in summary["customerGaps"]][-2:], [theirs, deferred])
+        shown = summary["decision"]["question"]
+        self.assertTrue(all(qid in shown for qid in mine[5:]), shown)
+
+    # AC-007
+    def test_a_card_that_comes_back_without_a_choice_is_skip(self):
+        pages = ("skills/_shared/interaction-standard.md", "skills/arch-clarify/SKILL.md",
+                 "skills/arch-clarify/question-contract.md", "tests/contract-tests/default-unknown.test.md",
+                 "docs/operating-guide.md")
+        for page in pages:
+            with self.subTest(page=page):
+                text = words(page)
+                self.assertRegex(text, r"(?i)comes back[^.]* without a choice")
+                self.assertNotRegex(text, r"(?i)couldn't tell whether|empty result alone|missing result alone|"
+                                          r"returned ambiguously|If Cowork returns no signal|empty return with no action")
+        rule = words(pages[0])
+        for case in ("error", "cancellation", "interruption", "still open"):
+            with self.subTest(case=case):
+                self.assertRegex(rule, rf"(?i)[^.]*\b{case}[^.]*(no answer|not an answer)")
+        self.assertRegex(rule, r"(?i)skipped gate (approves|grants) nothing")
+        self.assertRegex(rule, r"(?i)list of open questions")

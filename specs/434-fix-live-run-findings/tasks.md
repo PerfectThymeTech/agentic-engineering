@@ -7,7 +7,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 1: Tests
 
-- [ ] T001 Add `tests/test_live_run_findings.py` with the cases for AC-001 to AC-007: the date and title through the real command line (no pack, existing pack, after the last review, one value only, wrong values, no open cycle), through handoff, import and commit and through a manual draft, a finding closed in the last round before a commit, the order in the Stop or Continue card, and the texts for AC-003 to AC-005 and AC-007. Verify: every case for changed behavior fails on the unchanged code for its own reason.
+- [X] T001 Add `tests/test_live_run_findings.py` with the cases for AC-001 to AC-007: the date and title through the real command line (no pack, existing pack, after the last review, one value only, wrong values, no open cycle), through handoff, import and commit and through a manual draft, a finding closed in the last round before a commit, the order in the Stop or Continue card, and the texts for AC-003 to AC-005 and AC-007. Verify: every case for changed behavior fails on the unchanged code for its own reason.
 
 ## Phase 2: Code and texts
 
