@@ -156,16 +156,17 @@ Actual grouping, identity, write access, synchronization and current cloud
 revision require separate tenant checks. No cloud save is inferred from a
 successful local command.
 
-### Observed in one pilot (reported 2026-12-22)
+### Observed in one pilot (reported 2026-12-22) and one live run (2026-12-29)
 
-A separate, authorized pilot used synthetic files outside any real record.
+The pilot and the live run used synthetic files outside any real record.
 These are observations of one tenant, not documented behavior. Check them
 again in each session.
 
 | Observed | What it does not show |
 | --- | --- |
 | The task had no mounted folder, yet the connector created a new Markdown file in the confirmed destination. | An empty task folder doesn't mean the connector can't transfer files, and a picked reference isn't a mounted folder. |
-| Every create needed its own native approval. The card identified the destination without its name. | One confirmation of a summary doesn't replace the platform's approvals. |
+| In the pilot, every create needed its own native approval. The card identified the destination without its name. | One confirmation of a summary doesn't replace the platform's approvals. |
+| In the live run, a request to save three small files gave one prompt: "Approve 3 actions: Upload file content", "3 of 3 items selected" and "Select all", with the buttons "Cancel", "Upload" and "More options". Under "More options": "Allow in this session / Covers: new uploads / Cowork will still ask before anything high-risk." | Only three files were tried. They are three uploads behind one prompt, not an all-or-nothing save. One zip stays the standard. |
 | Two content files and then a manifest were created separately. Each matched on its first download and in the synced PC copy. A fresh task read all three again. | Matching files are uploads, not one save of several files or a committed cycle. |
 | A create that must not replace was refused when the name existed (HTTP 409). The original was unchanged. | An uncertain upload still needs a check at the destination, never another name. |
 | A second download in the same conversation could return the old copy. The item's details offered a version tag and a different hash, not SHA-256. | A repeated download isn't fresh proof, and metadata isn't bound to downloaded bytes. |
@@ -173,8 +174,8 @@ again in each session.
 | On the PC, the helper committed a disposable scripted record locally, manifest last. Later, all its files matched the cloud copy by size and hash. | The helper itself verified only the local save; the comparison was separate. |
 
 **Still unverified:** exclusive ownership through the connector, recovery of
-an interrupted connector save, independent confirmation of one, and one save
-of several files. Only Yes and No on a two-option card also needs a live
+an interrupted connector save, independent confirmation of one, one prompt
+for more than three files, and an all-or-nothing save of several files. Only Yes and No on a two-option card also needs a live
 check. `mediated check` therefore stays `unsupported`, and the synced
 desktop handoff stays the recommended route.
 
