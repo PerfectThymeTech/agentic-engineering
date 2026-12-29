@@ -84,6 +84,17 @@ class Facts(FactCase):
         self.assertEqual(self.from_file(question, evidence)[0], 0)
         self.assertEqual(self.work.item(question)["answer"]["by"], self.work.item(evidence)["sourceTitle"])
 
+    def test_a_numbered_file_answer_shows_the_choice_and_the_original_statement(self):
+        question = self.fact(self.point())
+        words = "Two people in the office configure all the tools."
+        evidence = self.statement(words)
+        self.assertEqual(self.from_file(question, evidence, 2)[0], 0)
+        answer = self.work.item(question)["answer"]
+        self.assertNotEqual(answer["text"], words)
+        brief = self.pages()
+        for text in (f"Answer: {answer['text']}", f"Statement: {words}", AUTHOR, "2026-01-15", evidence):
+            self.assertIn(text, brief)
+
     def test_what_does_not_count(self):
         dp = self.point()
         question = self.fact(dp)

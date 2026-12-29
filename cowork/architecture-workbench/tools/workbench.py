@@ -5383,12 +5383,14 @@ def _answer_lines(project: Project) -> list[str]:
             lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
         source, date = entry["responseSource"], entry["at"][:10]
         source = f"{entry['source']}, " + ("response source unknown" if source == "unknown" else f"{source} response")
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}"]
         if entry["source"] == "file":
             statement = project.item(entry["evidence"])
             date = statement["sourceDate"]
             source = f"from a file: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
-        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}",
-                  f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}"]
+            if statement["statement"] != entry["answer"]:
+                lines.append(f"  - Statement: {_plain(statement['statement'])}")
+        lines.append(f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}")
     proposals = current_proposals(project)
     if proposals:
         lines.append("### Proposals awaiting a person's confirmation")
