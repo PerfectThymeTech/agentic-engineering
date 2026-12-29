@@ -256,10 +256,11 @@ def _bank_files() -> list[Path]:
 
 
 def _point_to_bank(folder: Path) -> None:
+    bank = "references/arch-clarify-question-bank.md"
     for path in folder.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
         for name in (p.name for p in _bank_files()):
-            text = text.replace(f"`{name}`", "`references/arch-clarify-question-bank.md`")
+            text = re.sub(rf"(?<!<!-- ){re.escape(name)}", bank, text)
         path.write_text(text, encoding="utf-8", newline="\n")
 
 
@@ -284,7 +285,7 @@ def build_single(out: Path) -> Path:
     note = ("> **Single-skill package.** To run a sub-skill, read "
             "`references/<sub-skill>.md` and follow it. The files it names are sections at the end of that file, "
             "titled with their original path. This skill's own files are `references/arch-orchestrator-<file>.md`. "
-            "The question bank, `references/arch-clarify-question-bank.md`, ends with technology-decisions.md.\n\n")
+            "The question bank, `references/arch-clarify-question-bank.md`, ends with the technology decisions.\n\n")
     (target / "SKILL.md").write_text(header + note + _body(text), encoding="utf-8", newline="\n")
     for path in sorted(p for p in orchestrator.rglob("*") if p.is_file() and p.name != "SKILL.md"):
         name = "arch-orchestrator-" + path.relative_to(orchestrator).as_posix().replace("/", "-")

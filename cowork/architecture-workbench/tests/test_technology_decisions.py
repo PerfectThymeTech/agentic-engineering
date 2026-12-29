@@ -196,6 +196,11 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing: "):
             self.assertTrue(part in text, part)
 
+    def test_question_contract_allows_products_only_to_ask_for_facts(self):
+        contract = self.text("arch-clarify/question-contract.md")
+        self.assertIn("existing licences, tools in use or prescribed technologies", contract)
+        self.assertIn("Never ask anyone to choose, confirm or rank a technology", contract)
+
 
 class HandOver(ProjectCase):
     golden_name = "rich-context"
@@ -380,6 +385,18 @@ class WorkbenchDecides(DecisionCase):
         self.assertEqual(wb.approvals_for(self.work, "CP3", dp), [])
         self.assertEqual(point["history"][-1]["by"], "workbench")
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m], [])
+
+    def test_selection_schema_distinguishes_workbench_from_legacy_choices(self):
+        point = self.work.item(self.point())
+        choice = {"option": point["options"][0], "by": "workbench", "at": "2026-01-01T00:00:00Z"}
+        for field in ("selection", "pendingSelection"):
+            for value, valid in ((None, True), (choice, False), ({**choice, "reason": " "}, False),
+                                 ({**choice, "reason": REASON}, True),
+                                 ({**choice, "reason": REASON, "question": "Q-001"}, False),
+                                 ({**choice, "by": PERSON, "question": "Q-001"}, True)):
+                with self.subTest(field=field, value=value):
+                    errors = wb.schemas().validate({**point, field: value}, "option", "decisionPoint")
+                    self.assertEqual(not errors, valid, errors)
 
     def test_the_name_workbench_is_never_a_person(self):
         for name in ("workbench", "Workbench", "the Workbench"):
@@ -607,6 +624,40 @@ class Objections(DecisionCase):
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
 
+    def test_answering_a_pending_successors_fact_routes_the_reopened_cycle_to_decision_review(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        effective = dict(self.work.item(dp)["selection"])
+        fact = self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.object(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [first]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+
+        code, before = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertEqual((code, before["mode"]), (0, "follow-up"))
+        wb.apply_answer(self.fresh(), fact, 2, None, PERSON, from_request=True)
+        code, after = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertEqual((code, after["mode"]), (0, "decision-review"))
+        self.assertIn(dp, after["reason"])
+        self.assertEqual(self.fresh().cycle_record("C002")["mode"], "follow-up")
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        successor = self.adr(dp, 1)
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+        wb.accept_adr(self.work, successor, PERSON)
+        self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
+        self.assertEqual(self.work.item(first)["status"], "superseded")
+
     def test_the_pages_show_who_decided_why_and_what_is_missing(self):
         dp = self.point(conditional=True)
         fact = self.fact(dp)
@@ -829,47 +880,6 @@ class PullRequestFindings(DecisionCase):
         modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
         row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
         self.assertIn("provisional", row)
-
-    def test_a_provisional_successor_is_decided_and_accepted_in_a_later_cycle(self):
-        dp = self.point()
-        self.assertEqual(self.decide(dp)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp), PERSON)
-        effective = dict(self.work.item(dp)["selection"])
-        fact = self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
-                                     PERSON)[0], 0)
-        self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
-        supply_views(self.work)
-        for view in self.work.items("DIA"):
-            if view["type"] == "c4-container":
-                view["adrs"] = [self.work.item(dp)["adr"]]
-        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
-        self.save()
-        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
-        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
-        mode = wb.select_mode(self.work)
-        self.assertEqual(mode["mode"], "decision-review", mode)
-        self.assertEqual(self.work.item(dp)["selection"], effective)
-        self.advise(dp, rec=1)
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
-        self.assertEqual(wb.select_mode(self.work)["mode"], "decision-review")
-        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
-        self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
-
-    def test_the_schema_knows_the_form_of_a_workbench_decision(self):
-        dp = self.point()
-        self.assertEqual(self.decide(dp)[0], 0)
-        self.assertTrue(wb.validate_tree(self.work)["ok"])
-        for change in ({"reason": None}, {"question": "Q-001"}):
-            with self.subTest(change=change):
-                point = self.fresh().item(dp)
-                kept = dict(point["selection"])
-                point["selection"] = {k: v for k, v in (kept | change).items() if v is not None}
-                self.work.save_register(wb.PREFIX_REGISTER["DP"])
-                self.assertFalse(wb.validate_tree(self.fresh())["ok"])
-                self.work.item(dp)["selection"] = kept
-                self.work.save_register(wb.PREFIX_REGISTER["DP"])
 
     def test_the_page_keeps_the_parts_of_the_decision_text(self):
         dp = self.point()

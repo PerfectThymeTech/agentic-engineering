@@ -1155,7 +1155,8 @@ class NewJoinerAndCoworkOnly(ProjectCase):
             bank = single / "references" / "arch-clarify-question-bank.md"
             self.assertIn("# Technology decisions", bank.read_text(encoding="utf-8"))
             for path in single.rglob("*.md"):
-                self.assertNotIn("`technology-decisions.md`", path.read_text(encoding="utf-8"), path.name)
+                text = path.read_text(encoding="utf-8").replace("<!-- technology-decisions.md -->", "")
+                self.assertNotIn("technology-decisions.md", text, path.name)
             options = (single / "references" / "arch-options.md").read_text(encoding="utf-8")
             self.assertIn("`references/arch-clarify-question-bank.md`", options)
 
