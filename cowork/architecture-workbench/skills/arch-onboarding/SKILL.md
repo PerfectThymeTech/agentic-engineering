@@ -112,7 +112,7 @@ Only proceed below for a verified empty, writable new destination.
    the latest review report, and add the instruction: "Use the Architecture
    Design Workbench. Canonical record: {SharePoint URL}. Start with
    00-Start-Here/START-HERE.md." If Workspaces aren't available or can't be
-   shared (assumption A6), record the exception: `START-HERE.md` is the
+   shared (assumption A6), leave the name empty: `START-HERE.md` is the
    entry point.
 6. **Initial sources (R9).** Ask for the Teams channel, key mail threads,
    meeting series, and files, unless the request or the attached Workspace
@@ -186,7 +186,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 | Assumption | If it's not available |
 | --- | --- |
 | A4 SharePoint writes | Create the tree under `/tmp`, post the full target path and the file names, and follow *Upload the files* after step 8; readiness R6 stays failed until the named person's step 9 on the PC |
-| A6 Workspaces | Record an R8 exception; `START-HERE.md` is the entry point |
+| A6 Workspaces | Leave the name empty; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
 | A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
 
@@ -198,7 +198,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
   "version": "2.0.0",
   "cycle": "C000",
   "status": "ok",
-  "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner, R8 no Workspace).",
+  "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner).",
   "writes": [
     { "path": "00-Start-Here/project-manifest.json", "op": "create" },
     { "path": "00-Start-Here/START-HERE.md", "op": "create" },

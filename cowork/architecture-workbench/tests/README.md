@@ -115,7 +115,9 @@ the shared list, the question bank and these projects, and covers decisions,
 missing facts, objections and handed-over questions. `test_final_decisions.py`
 covers when a decision becomes final: facts from any source, thin projects, test
 agents, the stored text and the approval of the documentation. It runs each
-project with its facts as answers and as a note, seeded and thin. In a real run
+project with its facts as answers and as a note, seeded and thin.
+`test_readable_pages.py` covers the summary before an upload, pages that never
+contradict each other, cited sources and plain words. In a real run
 answer only from the notes and `facts.md`, and never name a technology.
 
 All golden projects are test records (`project.testRecord`, local backend):

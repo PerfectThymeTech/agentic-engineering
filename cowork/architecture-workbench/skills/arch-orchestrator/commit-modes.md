@@ -167,12 +167,12 @@ project follow `arch-onboarding`, steps 4 to 9.
    empty folder. Never overwrite a file. If the cycle folder already exists
    before the upload, don't upload into it: name it and ask the person to
    delete it.
-3. **Name the target on a card.** Text before a tool call is folded away; the
-   text of a card stays visible. In a cycle, put this above the question of the
-   Stop or Continue card and every later card: "At the end, Cowork uploads the
-   cycle's files to <full target folder>. The prompt shows only file names."
-   If the cycle had no card, show one directly before the upload, with
-   `fileCount` and the same folder, and ask whether to go on.
+3. **Ask on a card.** Text before a tool call is folded away; the text of a card
+   stays visible. Directly before each upload of a cycle, show the card from
+   `question summary --root <work> --upload-to "<full target folder>"`
+   unchanged. It names contradictions, open questions and decisions. Without the
+   helper, write the same points yourself. For a new project, ask with
+   `fileCount` and the folder. Upload only after **Upload**.
 4. **Upload.** Call the OneDrive upload tool directly, once per file, with all
    N calls in parallel in one single step. Don't call it from a script, and
    don't create folders first: the upload creates them. If the tool can't take
@@ -286,7 +286,11 @@ write the record:
    missing input, never fabricate a clean review or an approval.
 4. Never write `project-manifest.json`, `START-HERE.md`,
    `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
-   The import skips them if they're in the draft.
+   The import skips them if they're in the draft. Without the helper, write the
+   other generated pages from the registers: `context-summary.md`, and
+   `question-sheet.md` and `cycle-summary.md` between the marks
+   `<!-- workbench:state -->` and `<!-- /workbench:state -->`. The first
+   `render handoff` on the PC replaces them.
 5. Run all safe work. Never invent a review receipt or approval. Use a
    unique work folder outside sync. With helper access and a draft folder,
    **before spending the last review** run the command below with

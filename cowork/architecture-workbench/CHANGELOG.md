@@ -133,6 +133,26 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   layouts. The single-skill entry had 17 characters left without notice.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
+- Ask about each upload of a cycle on one card that shows contradictions
+  between sources first, then open questions with who can answer them, the
+  decisions, the requirements, the next meeting and the target folder
+  (`question summary --upload-to`). The card for Stop or Continue names
+  contradictions first, too.
+- Write the cycle summary, the question sheet and the context summary
+  completely from the registers (`render handoff`, `render context-summary`).
+  Own text that names a finding is reported with its line. An earlier context
+  summary is replaced once. The backlog shows the next meeting, and each save
+  records the new sources and the current readiness.
+- List what is open on the status page in one table: what it is, who can settle
+  it, what it means, reference. All findings and readiness notes use plain
+  words. A mandatory requirement without a part of the solution is a finding
+  only once a part is designed; before that, one line says how many wait.
+- Report a product in the brief, an option or the reason of a decision that the
+  cited evidence doesn't mention (EV-06). The reviewer compares the rest of each
+  cited statement (EV-07).
+- Settle a finding of an earlier cycle that the checks no longer report. As
+  before, finish a cycle with the package it was started with.
+- Keep the check of a long source location fast.
 
 ### Workbench 1.3.1 candidate
 

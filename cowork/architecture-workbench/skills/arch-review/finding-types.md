@@ -17,7 +17,7 @@ orchestrator's envelope check does too (CT-11).
 | `DIAGRAM_ADR_MISMATCH` | ADR not reflected | `arch-visualize` | Update the diagram |
 | `STALE_DECISION` | New evidence invalidates an ADR | `arch-adr` | Supersede |
 | `UNVERIFIED_FEASIBILITY` | Unverified product behavior | `arch-research` | Check documentation and separate deployment uncertainty |
-| `COVERAGE_GAP` | A must-driver without a response | `arch-options` or `arch-visualize` | Add a decision point or a component |
+| `COVERAGE_GAP` | A mandatory requirement without a part of the solution | `arch-options` or `arch-visualize` | Add a decision point or a component |
 | `UNNECESSARY_COMPONENT` | A component without rationale | `arch-visualize` or `arch-adr` | Remove or justify |
 | `MEETING_PACK_GAP` | A blocking question isn't on the agenda | `arch-meeting` | Regenerate the pack |
 | `RECORD_INCOMPLETE` | Missing cycle files | `orchestrator-commit` | Re-commit |

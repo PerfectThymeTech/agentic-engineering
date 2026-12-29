@@ -90,8 +90,7 @@ Follow the collection flow of design §11.3.
 Register candidate product pages from `arch-research` as `web-public`.
 Apply the same governance and CP1 checks before inclusion. Return approved
 IDs to the orchestrator for `arch-research` to record scoped claims; do not
-duplicate them as customer evidence. Retain disagreements and unresolved
-deployment conditions in the context summary.
+duplicate them as customer evidence.
 
 1. **Propose sources.** List the registered sources with `status: proposed`,
    anything new since the last cycle (new transcripts in the meeting series,
@@ -157,7 +156,8 @@ deployment conditions in the context summary.
      `description`, `status: open`). Reference the conflict in each item's
      `conflictsWith`. The orchestrator routes it to `arch-clarify`.
    - **New**: add it.
-      Add items with `workbench.py add --root <work> --prefix EVD --file -`
+
+   Add items with `workbench.py add --root <work> --prefix EVD --file -`
    (a JSON list adds several). The helper refuses items from excluded
    sources and turns inferred items into low-confidence opinions.
    If a statement answers an open question, record it at once:
@@ -166,10 +166,9 @@ deployment conditions in the context summary.
 8. **Freshness.** Evidence older than 90 days is `possibly-stale` and at most
    `low` confidence unless a later source repeats it.
 9. **Mark the sources processed**: `lastProcessedCycle` = this cycle.
-10. **Regenerate `context-summary.md`** from
-    `templates/context-summary.template.md`: what we know per topic (with
-    EVD IDs), open conflicts, gaps (core topics with little or no evidence),
-    skipped sources and why.
+10. **Context summary.** `workbench.py render context-summary --root <work>`
+    writes it from the registers. Say why a source was skipped in its
+    `lastError`.
 11. **Routed `MISSING_EVIDENCE` findings:** look for a source for the
     statement the finding names. If you find one, add the evidence and
     report it. For EV-06 (a statement names something its source doesn't),
@@ -184,7 +183,7 @@ deployment conditions in the context summary.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A3 reading Microsoft 365 content | Ask the person to attach the files, paste the text, or attach the transcript (`.docx`, `.vtt`); record the gap in the context summary |
+| A3 reading Microsoft 365 content | Ask the person to attach the files, paste the text, or attach the transcript (`.docx`, `.vtt`); record the gap in the source's `lastError` |
 | A3 recordings | Use the meeting's transcript or recap; a recording without a transcript is skipped and logged |
 | A7 MCP sources (GitHub, Azure DevOps) | Ask for an export or a paste; register it as a `user` source |
 
@@ -213,4 +212,3 @@ deployment conditions in the context summary.
 
 - `source-types.md`: what each source type yields and its default confidence.
 - `confidence-rubric.md`: confirmed, high, medium, low.
-- `templates/context-summary.template.md`: the context summary.

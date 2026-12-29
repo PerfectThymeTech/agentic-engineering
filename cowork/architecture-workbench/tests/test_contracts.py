@@ -241,8 +241,8 @@ class NativeInteractions(ProjectCase):
         wb.render_handoff(saved)
         for page in (pack / "agenda.md", saved.path("11-Cycle-History/C001/cycle-summary.md")):
             text = page.read_text(encoding="utf-8")
-            self.assertIn(f"{fid} unresolved; verify with Business owner ({qid})", text)
-            self.assertIn("1 open information question;", text)
+            self.assertIn(f"(Business owner can settle it; {fid}, {qid})", text)
+            self.assertIn("1 open question;", text)
             for ref in saved.item(fid)["evidence"]:
                 self.assertIn(saved.item(ref)["statement"], text)
 
@@ -332,7 +332,7 @@ class NativeInteractions(ProjectCase):
         self.assertEqual(saved.item(gate)["answerEvents"][-1]["action"], "skip")
         self.assertEqual(saved.cycle_record("C001")["approvals"], [])
         self.assertEqual(wb.question_budget(saved)["asked"], 0)
-        self.assertNotIn(gate, wb.render_current_status(saved).split("## Checkpoints waiting for a decision")[-1])
+        self.assertNotIn(gate, wb.render_current_status(saved).split("## What is open")[-1])
 
 
 class DepthGating(ProjectCase):
@@ -377,8 +377,8 @@ class ProcessCheckpoints(ProjectCase):
         self.assertIn("checkpoint stays pending", result["message"])
         self.assertNotIn(qid, wb.render_backlog(self.reload()))
         status = wb.render_current_status(self.project)
-        self.assertIn("## Checkpoints waiting for a decision", status)
-        self.assertIn(qid, status.split("## Checkpoints waiting for a decision")[1])
+        self.assertIn("## What is open", status)
+        self.assertIn(qid, status.split("## What is open")[1])
         self.assertEqual([p for p in wb.lint_tree(self.project)["problems"] if qid in p], [])
         with self.assertRaises(wb.WorkbenchError):
             wb.add_item_with_rules(self.project, "Q", {"variant": "source-inclusion", "title": "x?",

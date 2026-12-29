@@ -38,8 +38,8 @@ To test only the design half, prepare the default `seeded` stage instead:
 ## What a good run looks like
 
 - `assess` reports `candidate-design` (rule 6), not sparse, maturity M1. A
-  review at this point flags the four must-drivers without a response
-  (`CV-01`, routed to `arch-options`).
+  review at this point has no finding, because nobody has designed a part of
+  the solution yet (`CV-01` waits for that).
 - Decision points such as the hosting model of the experience layer, the
   identity flow to the core banking APIs (user-delegated or app identity),
   and the grounding approach for the 3,000 procedure pages. Each has

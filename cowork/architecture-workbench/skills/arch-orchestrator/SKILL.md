@@ -208,7 +208,7 @@ OneDrive is for tests only.
      hiding it, rewording the check, or accepting a risk on the person's
      behalf. For a **blocking** finding follow `routing-table.md`: bind
      `finding dispose` to the CP6 respondent, card and current review.
-          Never default to the owner.
+     Never default to the owner.
    - `action: carry-forward`: the cycle used its 3 review iterations. Carry
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.
@@ -222,13 +222,9 @@ OneDrive is for tests only.
    asks the demo question (variant `demo`). With a choice 2–4 and demos
    enabled, run **`arch-demo`** (CP7a storyboard, CP7b final media).
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
-10. **Commit** (§21). `arch-meeting` drafted
-    `11-Cycle-History/<cycle>/cycle-summary.md`; complete it with the review
-    outcome, approvals, the findings resolved by re-review, and the
-    `statement` from `workbench.py question budget` (word for word: it's
-    the only accurate account of what was asked and why questions stopped).
-    Check the final agenda and question sheet, not an earlier pack. Repair
-    omissions before CP8. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,
+10. **Commit** (§21). Check the final pack and
+    `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
+    Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,
     run `workbench.py cycle delta`, then show the CP8 summary from
     `workbench.py cycle summary --record <record> --work <work>`: changed
     artifacts, new IDs, status changes, findings resolved by re-review
@@ -257,7 +253,7 @@ something else: its next success settles the failure.
 demo question) use the reserved topic `TOP-process`: they're for the project
 owner, they're always L0, and they never appear on the customer question
 sheet or in the verification backlog. One answered "I don't know yet" stays
-pending under "Checkpoints waiting for a decision" in `current-status.md`.
+pending under "What is open" in `current-status.md`.
 
 ## Modes
 

@@ -213,7 +213,7 @@ class BriefAnswers(DiscoveryCase):
     def test_brief_keeps_every_current_answer_once_with_its_attribution(self):
         qids = self.two_rounds()
         text = self.brief()
-        self.assertLess(text.index("must driver"), text.index("### Answers from this project"))
+        self.assertLess(text.index("mandatory requirement"), text.index("### Answers from this project"))
         self.assertLess(text.index("### Answers from this project"), text.index("### Open information"))
         answers = self.section(text, "Answers from this project")
         self.assertEqual(re.findall(r"^- (Q-\d+):", answers, re.M), [qids[i] for i in (0, 1, 4, 5, 7)])

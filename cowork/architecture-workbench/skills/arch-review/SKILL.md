@@ -114,7 +114,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    references). This is a documented exclusion, never a resolution. It
    cannot suppress an existing finding.
 3. **Judgement checks.** Run the rest of `review-checklist.md` yourself: EV-02
-   (low confidence shown as confirmed), CS-01 (diagram and brief agree on
+   (low confidence shown as confirmed), EV-07 (cited evidence says what the text says), CS-01 (diagram and brief agree on
    names and count), CS-04 (terminology), CS-05 (data flows match the
    security view), CP-01 to CP-06 (completeness by topic and Well-Architected
    pillar), DQ-02 (negative consequences), DQ-05 (options materially
@@ -146,10 +146,10 @@ Review the brief normally; this is not a waiver of any finding or approval.
    brief-only correction (including glossary wording), cite
    `00-Start-Here/architecture-brief.md` in the original finding and use
    `--no-longer-detected F-###=00-Start-Here/architecture-brief.md`.
-   For a defect only in the question sheet or agenda cite the exact active
-   `09-Meeting-Packs/<meeting-instance>/question-sheet.md` or `agenda.md` in the original
-   finding's `affectedArtifacts`. On re-review compare the authored wording
-   and cite that same full path after `--no-longer-detected F-###=`.
+   For a wrong question cite the question, not the sheet. For a defect only in
+   the agenda cite the exact active `09-Meeting-Packs/<meeting-instance>/agenda.md`
+   in the original finding's `affectedArtifacts`. On re-review compare the
+   authored wording and cite that path after `--no-longer-detected F-###=`.
    A generated refresh, an unrelated page or a rescheduled pack cannot
    prove the fix. Keep the person's actual answer intact in the register.
    Never invent a register change. For an earlier correction that you

@@ -757,8 +757,8 @@ class SaveTexts(unittest.TestCase):
     # AC-003
     def test_the_last_card_names_the_target_folder(self):
         for onboarding, _, rules in self.each():
-            self.assert_in_order(rules, "Stop or Continue card and every later card", "<full target folder>",
-                                 "The prompt shows only file names", "If the cycle had no card", UPLOAD)
+            self.assert_in_order(rules, "Directly before each upload of a cycle, show the card",
+                                 '--upload-to "<full target folder>"', "Upload only after **Upload**", UPLOAD)
             steps = plain(section(onboarding, "## Procedure"))
             self.assert_in_order(steps, "8. **Optional", "upload prepare", "Cowork now uploads <fileCount> files to "
                                  "<full target folder>. The prompt shows only file names.", "I don't know yet",
