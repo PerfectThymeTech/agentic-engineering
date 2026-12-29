@@ -45,15 +45,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** BCM plans, process documentation, incident history of similar services
 - **Typically blocks:** Degradation design; redundancy level
 
-### QB-REL-03 · Which regional footprint fits the reliability need?
+### QB-REL-03 · What must happen if a whole data center region fails?
 
-- **Why it matters:** Regional topology is the largest driver of reliability cost and complexity, and must match data residency rules.
+- **Why it matters:** Protection against such a rare failure is the largest cost driver for reliability, and copies must fit the rules for where data may be.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. One region with availability-zone redundancy**: ➕ good resilience at moderate cost · ➖ a full regional outage stops the service · → zone-redundant services; backups restorable to a second region
-  - **B. Two regions, active and passive (warm standby)**: ➕ survives regional loss · ➖ standby cost; failover must be tested · → asynchronous data replication; failover runbook or automation
-  - **C. Two or more regions, active and active**: ➕ near-continuous availability and local latency · ➖ roughly doubles compute and replication cost; data consistency is hard · → global load balancing and multi-region data stores
-- **Explain (choice 5):** Cloud regions are separate data center locations. One region with several zones covers most failures; a second region covers rare large outages, at a higher price.
+  - **A. We wait until it is back; smaller failures must not stop us**: ➕ good protection at moderate cost · ➖ a large failure stops the service · → one region, protected against the loss of a single building
+  - **B. It must run elsewhere within hours**: ➕ survives the loss of a region · ➖ a second place costs money and must be tested · → a prepared second region and a tested plan
+  - **C. Users must not notice it**: ➕ almost no interruption · ➖ about twice the cost; keeping data equal is hard · → several regions work at the same time
+- **Explain (choice 5):** Cloud providers have separate data center locations. The loss of a whole location is rare. The answer decides whether we pay for a second one.
 - **Likely knows:** Platform / infrastructure owner, Enterprise architect
 - **Look for evidence in:** Landing zone design, DR standards, residency requirements
 - **Typically blocks:** Regional topology; data replication; cost
@@ -202,27 +202,27 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-performance` · L3 Design detail
 
-### QB-REL-14 · How should capacity be secured for peak load?
+### QB-REL-14 · What matters most when many people use the solution at the same time?
 
-- **Why it matters:** Elastic, reserved, and throttled capacity models trade cost predictability against guaranteed throughput (an ATAM-style trade-off between cost and performance).
+- **Why it matters:** You can pay for speed at the peak, plan a fixed amount, or let people wait.
 - **Ask when:** L2 answered (QB-REL-13) and a decision point on capacity or model throughput depends on it.
 - **Options:**
-  - **A. Elastic autoscale on consumption-based services**: ➕ pay for what is used · ➖ shared capacity may throttle at peak · → autoscale rules and quota monitoring; retry with back-off
-  - **B. Reserved or provisioned capacity (for example provisioned model throughput)**: ➕ guaranteed throughput and predictable latency · ➖ paid even when idle · → capacity reservations sized for peak; spill-over to consumption
-  - **C. Throttling and queueing with fair-use limits per user**: ➕ protects the system and cost · ➖ some users wait at peak · → rate limits at the gateway; queue with status feedback
-- **Explain (choice 5):** We can rent capacity on demand, reserve a fixed amount so it is always there, or limit how many requests each user can send at once so everyone gets a fair share.
+  - **A. Everybody gets an answer as fast as usual, even if it costs more**: ➕ no waiting · ➖ cost rises with use · → capacity grows and shrinks with the use
+  - **B. Speed and cost must be predictable**: ➕ known cost and stable speed · ➖ paid even when nobody uses it · → capacity is reserved for the expected peak
+  - **C. Waiting a little is fine if the cost stays low**: ➕ protects the budget · ➖ some people wait at the peak · → limits per person and a visible waiting state
+- **Explain (choice 5):** Think of a shop on a busy Saturday: open more tills, always staff the same number, or let people queue. The answer decides how capacity is planned.
 - **Likely knows:** Platform / infrastructure owner, Finance / procurement
 - **Look for evidence in:** Capacity plans, existing reservations, cost reports
 - **Typically blocks:** Capacity model; gateway design; cost model
 
-### QB-REL-15 · Where may caching or precomputation trade freshness for speed?
+### QB-REL-15 · How old may an answer or a list be if that makes it appear faster?
 
-- **Why it matters:** Caching and precomputation are the strongest latency levers but conflict with data freshness and permission trimming.
+- **Why it matters:** Prepared results are fast, but they can be outdated or show something that a person may no longer see.
 - **Ask when:** L2 answered (QB-REL-12) and a decision point on caching or data freshness depends on it.
 - **Options:**
-  - **A. No caching; always live**: ➕ always current and permission-correct · ➖ higher latency and back-end load · → every request hits sources and models
-  - **B. Cache reference data and frequent answers with a time limit**: ➕ faster and cheaper for repeated questions · ➖ stale answers within the cache window; per-user permissions complicate caching · → cache keyed by permission scope with expiry
-  - **C. Precompute results or summaries on a schedule**: ➕ instant responses for known questions · ➖ only works for predictable content · → scheduled jobs and a results store; freshness labels in the UI
+  - **A. It must always be current**: ➕ never outdated; rights are always checked · ➖ slower, and more load on the sources · → every request reads the sources
+  - **B. Some minutes or an hour are fine**: ➕ faster and cheaper for frequent questions · ➖ may be outdated for a short time · → results are kept for a limited time, separately for each group of rights
+  - **C. A result from last night is fine**: ➕ appears at once · ➖ only for questions that are known in advance · → results are prepared on a schedule and show their date
 - **Explain (choice 5):** If 500 people ask "what is the travel policy?" each day, we could compute the answer every time, remember it for an hour, or prepare it overnight.
 - **Likely knows:** Product owner, Enterprise architect
 - **Look for evidence in:** Query logs, FAQ statistics, data freshness requirements

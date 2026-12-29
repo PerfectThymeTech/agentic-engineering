@@ -114,15 +114,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Governance process, pattern catalog, previous review outcomes
 - **Typically blocks:** Delivery plan; decision sequencing
 
-### QB-DLV-08 · How will code and configuration move between environments?
+### QB-DLV-08 · What must happen before a change goes live?
 
-- **Why it matters:** The promotion mechanism decides reproducibility, auditability, and the effort per release.
+- **Why it matters:** The rules for changes decide how much is automated, what is recorded and how much effort a release takes.
 - **Ask when:** L2 answered (QB-DLV-05) and a decision point on deployment depends on it.
 - **Options:**
-  - **A. Fully automated pipelines with approval gates**: ➕ repeatable and auditable · ➖ setup effort; requires IaC · → CI/CD pipelines with environment approvals
-  - **B. Platform solution packages promoted through built-in pipelines (for example managed solutions in low-code platforms)**: ➕ fits low-code tooling · ➖ limited for Azure resources and custom code · → packaging standards; separate IaC for Azure parts
-  - **C. Manual deployment with checklists**: ➕ no tooling needed · ➖ error-prone; drift between environments · → detailed deployment runbooks; configuration audits
-- **Explain (choice 5):** When a change is ready, how does it get from test to production? Automatically through a pipeline, as an exported package, or by someone repeating the steps by hand?
+  - **A. Automatic checks and a recorded approval**: ➕ repeatable and easy to prove · ➖ effort to set up · → changes go live automatically after approval
+  - **B. A test by the people who use it, then a release by an administrator**: ➕ little preparation · ➖ depends on careful testing · → a test environment and a simple way to move a tested version
+  - **C. Somebody makes the change by hand and writes it down**: ➕ no preparation · ➖ easy to make mistakes; places drift apart · → a checklist for each change and regular comparisons
+- **Explain (choice 5):** When a change is ready, who checks it and how does it reach the people who use it? The answer decides which environments and which automation the solution needs.
 - **Likely knows:** Delivery lead, Platform / infrastructure owner
 - **Look for evidence in:** DevOps standards, existing pipelines, ALM guidance
 - **Typically blocks:** Pipeline design; environment strategy
@@ -159,15 +159,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-platform` · L1 Direction
 
-### QB-DLV-11 · Where should the solution's Azure resources be placed?
+### QB-DLV-11 · Which rule decides where new cloud resources are placed?
 
-- **Why it matters:** The subscription model sets isolation, policy inheritance, cost tracking, and blast radius.
+- **Why it matters:** Such rules set the separation from other projects, the cost overview and the lead time.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. Dedicated application landing zone subscriptions per environment**: ➕ clear isolation, cost tracking, and policy scope · ➖ more subscriptions to provision and manage · → subscription per environment in the right management group
-  - **B. A shared subscription with other workloads**: ➕ fast; no new subscription needed · ➖ shared quotas and blast radius · → resource-group-level isolation and tagging
-  - **C. A sandbox or standalone subscription outside the landing zone (pilot)**: ➕ fastest start with few restrictions · ➖ must be migrated before production · → migration path to the landing zone documented
-- **Explain (choice 5):** An Azure subscription is like a separate account for resources and billing. The solution can get its own, share one with other projects, or start in a sandbox for a pilot.
+  - **A. Each application gets its own separate area**: ➕ clear separation and cost · ➖ more areas to request and manage · → separate areas for test and production
+  - **B. New applications share an area with others**: ➕ fast; nothing to request · ➖ shared limits; problems can affect others · → separation and cost by naming and rights only
+  - **C. There is no rule yet, or this is only a trial**: ➕ fastest start · ➖ must be moved before real use · → a plan for moving it later
+- **Explain (choice 5):** A cloud account can be divided like a building into rooms. Some organizations give each application its own room, others share one, and trials are often done outside. The answer decides what we have to request and how the cost is shown.
 - **Likely knows:** Platform / infrastructure owner
 - **Look for evidence in:** Subscription vending process, management group design, landing zone documentation
 - **Typically blocks:** Subscription layout; policy inheritance
@@ -215,15 +215,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-platform` · L3 Design detail
 
-### QB-DLV-15 · Which platform services should the workload consume rather than deploy itself?
+### QB-DLV-15 · Which central services does your organization provide for new solutions?
 
-- **Why it matters:** Consuming central services (DNS, egress, monitoring, API gateway) reduces workload effort but creates platform dependencies.
+- **Why it matters:** Central services save effort but add dependencies on the team that runs them.
 - **Ask when:** L2 answered and a decision point on shared services depends on it.
 - **Options:**
-  - **A. Consume central services (private DNS, firewall egress, central logging, shared gateway)**: ➕ less to build and operate; consistent governance · ➖ dependent on platform team capacity and change cycles · → dependency on platform service SLAs and request processes
-  - **B. Consume some; deploy workload-specific ones (own gateway, own monitoring workspace)**: ➕ autonomy where it matters · ➖ partial duplication · → documented split of shared versus owned services
-  - **C. Self-contained workload with its own services**: ➕ full autonomy and speed · ➖ duplication and weaker central visibility · → workload deploys all supporting services; platform integration minimal
-- **Explain (choice 5):** The platform team may already offer shared building blocks like logging and internet access. Using them saves effort, but ties the project to that team's processes.
+  - **A. There are some, and using them is mandatory**: ➕ less to build; the same rules for everybody · ➖ depends on that team's capacity and times · → uses the central services; their request times belong in the plan
+  - **B. There are some, but they are optional**: ➕ can be used where they help · ➖ partly double work · → decided for each service, with the reason
+  - **C. There are none**: ➕ no dependency · ➖ everything must be set up and looked after · → the solution brings its own supporting services
+- **Explain (choice 5):** For example, one team may already offer logging, internet access or a shared entry point for all applications. The answer decides what the solution has to bring along itself.
 - **Likely knows:** Platform / infrastructure owner, Enterprise architect
 - **Look for evidence in:** Platform service catalog, landing zone documentation, shared services SLAs
 - **Typically blocks:** Component boundaries; operations model

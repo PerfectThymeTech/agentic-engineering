@@ -2,8 +2,9 @@
 <!-- render handoff supplies current selection, blockers, linked ADRs,
      totals and sensitivity limits. Keep authored reasoning outside it. -->
 
-> AI-generated option assessment. A person selects the option (CP3), and an
-> accepted ADR records the decision (CP5).
+> AI-generated option assessment. {Technology: decided by the Workbench from the
+> facts; a person can object. | Rule or risk: a person selects the option (CP3).}
+> An ADR that a named person accepts records the decision (CP5).
 
 ## Criteria
 | Criterion | Source | Weight |
@@ -53,7 +54,9 @@ Sensitivity and trade-off points: {…}
 - {Evidence that would flip the recommendation}
 
 ## Decision
-{Decision rationale only; use the generated current decision above for status and links.}
+{For a technology the text of technology-decisions.md: decision, why, deciding
+facts, what would change it. Otherwise the rationale only. The generated current
+decision above has status and links.}
 
 ## Links
 - Drivers: {DRV-###} · Quality scenarios: {QAS-###} · Questions: {Q-###} · ADR: {ADR-### or –}

@@ -1,6 +1,6 @@
 ---
 name: arch-clarify
-description: Ask the technical lead focused questions one at a time in repeatable rounds of five to ten. Preserve answers, pause at Stop or Continue, and keep customer requirements on the meeting sheet. Uses the six-choice contract, progressive depth, reviewer routes and separate human checkpoints.
+description: Ask what the solution needs, never which technology to use, one question at a time in repeatable rounds of five to ten. Preserve answers, pause at Stop or Continue, and keep customer requirements on the meeting sheet. Uses the six-choice contract, progressive depth, reviewer routes and separate human checkpoints.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -11,9 +11,10 @@ metadata:
 # Clarification
 
 You turn the project's gaps into good questions, with the same six choices
-every time (design §13). Ask one useful technical question at a time.
-Keep customer gaps on the meeting sheet and technical gaps in the lead's
-backlog. Record exactly what the person chose. You never answer a
+every time (design §13). Ask one useful question at a time about what the
+solution needs. You never ask for a technology: `technology-decisions.md` says
+which facts decide it, and `arch-options` decides. Keep gaps that others must
+close on the meeting sheet. Record exactly what the person chose. You never answer a
 question yourself, and an unknown stays an unknown: it goes to the backlog,
 not into the design as an assumption.
 
@@ -51,9 +52,13 @@ the three options: `question add` rejects anything else.
 - **One at a time.** Use only `question next`'s `ask` item. Reassess the
   gaps after every answer. Never ask for a batch of answers, duplicate a
   known fact or add filler. No gaps means no questions.
-- **Separate the audiences.** The user is the technical lead. Show a
-  justified Microsoft fit and its trade-offs, then ask for their judgment.
-  Never send them to another lead. Questions in `forMeeting` go to the
+- **Never ask for a technology.** No question asks to choose, confirm or rank
+  a product or a technology, or whether to use AI. A source that lists a
+  technology as undecided names a decision for the Workbench, not a question.
+  Name a product only to ask for a fact: licences people have, tools they use
+  or technologies that are prescribed. If `question add` warns, reword it.
+- **Separate the audiences.** The user leads the project: ask them first for
+  the deciding facts, also about users and rules. Questions in `forMeeting` go to the
   customer sheet and backlog. Don't use `--person-requested` to bypass
   audience or round controls.
 - **Count what was asked, not what was written.** Technical limits apply
@@ -95,11 +100,11 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 ### Technical round control
 
-Use `audience: technical-lead` for guidance (verification role `Technical lead`)
-and `audience: customer` for requirements. For example, ask the lead which
-integration pattern fits verified delivery needs; ask the customer about
-delivery deadlines and data residency. Do not put an audience or round on
-checkpoint cards. Before
+Use `audience: technical-lead` for facts that the person in Cowork can know
+(verification role `Technical lead`) and `audience: customer` for facts that
+only others know. For example, ask the lead who will maintain the solution, not
+which service should run it; ask the customer where data must stay. Do not
+put an audience or round on checkpoint cards. Before
 any live information question run `question budget --root <work>`. If this
 cycle has no `round` and there are new information questions, run `question
 start --root <work>` once (default five; `--round-size 5` through `10`).
@@ -136,6 +141,13 @@ explicit continuation (cumulative count, name, actual zoned time).
    decisions: a gap they already close needs no question. For each remaining
    gap, open conflict, routed finding, and decision point that's blocked,
    write a candidate question at the allowed depth.
+   For a technology decision take the missing facts from
+   `technology-decisions.md`, the one that separates most candidates first.
+   Before you choose the next card or prepare a meeting page, replace every
+   open question that asks for a technology, also one of an earlier cycle: add
+   the question about the deciding fact and link it with
+   `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
+   The history stays, and the decision waits for the new question.
    Start from the question bank: pick the file for the topic
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
@@ -184,6 +196,9 @@ explicit continuation (cumulative count, name, actual zoned time).
      person names who will find out and by when, record it as a deferral:
      `workbench.py question defer --root <work> --id Q-### --owner "<name>" --until <date or C###> --by "<name>"`.
      Deferring is a follow-up to choice 1, never a seventh choice.
+     If somebody else can know a deciding fact, add the question for them
+     (`audience: customer`, their role) and hand it over:
+     `question follow-up` as in step 2, always for the same fact.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists
      decision points this unblocked. State the consequence briefly.
    - **5:** pass the explanation as `--text`, in plain language: what it
@@ -286,6 +301,7 @@ representative.
 
 ## Files
 
+- `technology-decisions.md`: the facts and candidates of each technology decision (shared with `arch-options`).
 - `question-contract.md`: the six-choice contract, answer handling, free-text classification, variants, and priority.
 - `question-bank/`: eleven files of starting questions by topic and level (`business-context.md`, `users-and-channels.md`, `identity-and-access.md`, `data.md`, `integration.md`, `ai-and-agents.md`, `reliability.md`, `security-and-compliance.md`, `operations.md`, `cost.md`, `delivery-constraints.md`).
 - `templates/question.template.md`: the question card and the JSON you pass to `question add`.

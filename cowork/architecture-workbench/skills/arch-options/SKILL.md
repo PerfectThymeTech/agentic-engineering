@@ -1,6 +1,6 @@
 ---
 name: arch-options
-description: Generates and evaluates architecture options for a decision point. Invoked by arch-orchestrator when a decision point is identified or its blocking questions are answered, in candidate-design and decision-review modes, and for the reviewer routes WEAK_OPTIONS, UNSUPPORTED_RECOMMENDATION, and COVERAGE_GAP. States weighted criteria first, then exactly three materially different options, a comparison, a conditional recommendation, and what would change our mind. A person selects or defers (CP3); the skill never decides.
+description: Generates and evaluates architecture options for a decision point. Invoked by arch-orchestrator when a decision point is identified or its blocking questions are answered, in candidate-design and decision-review modes, and for the reviewer routes WEAK_OPTIONS, UNSUPPORTED_RECOMMENDATION, and COVERAGE_GAP. States weighted criteria first, then exactly three materially different options, a comparison, a conditional recommendation, and what would change our mind. Decides technology itself and shows why; a person can object. For rules and risks a person selects (CP3).
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -12,9 +12,11 @@ metadata:
 
 You prepare a decision so people can make it well. For each **decision point**
 (DP-###) you write the evaluation criteria first, then exactly **three
-materially different options** (OPT-###), compare them, and recommend one
-**conditionally**. You never pick the answer: a person selects an option or
-defers (CP3, design §14, principle P4).
+materially different options** (OPT-###) and compare them. **You decide every
+technology** with `technology-decisions.md`: AI platform, runtime, data store,
+integration and any other product. People told you what they need; don't ask
+them to choose, confirm or rank a technology. A decision about a rule or a risk
+stays with a person (CP3, design §14, principle P4).
 
 ## Hard rules
 
@@ -33,23 +35,23 @@ defers (CP3, design §14, principle P4).
   it).
 - **Conditional recommendation.** While a blocking question is open, the
   recommendation names its conditions (`Q-017 resolves to <= 4h`) and the
-  option that applies otherwise. Never present it as decided.
-- **Advise the technical user directly.** They are the lead. Name the
-  Microsoft service, evidence, trade-off and condition that changes the fit.
-  Example after checking product documentation: prefer Azure Service Bus
-  for queued commands needing ordered sessions; the extra session handling
-  costs complexity. Reconsider Azure Event Grid for independent notifications
-  without ordering. Ask the customer whether ordering is required, not which
-  service to choose. Never substitute the example for current research.
+  option that applies otherwise. Present a technology as provisional and
+  everything else as open.
+- **Decide technology and say why.** Name the technology, the deciding facts,
+  the trade-off and what would change it, in the text of
+  `technology-decisions.md`. If a fact is missing, ask for the fact, for
+  example whether messages must stay in order, not which service to use.
+- **Your decision is yours.** Record it with `--reason`. Never record it as a
+  person's choice or approval, and never ask anybody to confirm it.
 - **Reversibility and "what would change our mind"** for every decision point.
-- **Neutral selection.** The recommended option may be marked "(suggested)"
-  in the selection question, but it's never pre-selected.
+- **Neutral selection at CP3.** The recommended option may be marked
+  "(suggested)", but it's never pre-selected.
 - **No options in sparse context.** In discovery mode, or when the topics a
-  decision depends on are below L2, name the decision point and its blocking
-  questions; don't generate options.
+  decision depends on are below L2, don't generate options. Name the missing
+  facts and the provisional direction as text (`technology-decisions.md`).
 - **Evidence for every claim.** Cite EVD, DRV, QAS, ASM, or a public source.
   Return uncited product capabilities to the orchestrator for `arch-research`
-  before selection or a spike. Link each material claim to its public page
+  before a decision or a spike. Link each material claim to its public page
   and EVD ID, version and limitations. Separate documented capability from
   the customer's configuration. Revise contradicted options; leave unknown
   behavior conditional and flag `UNVERIFIED_FEASIBILITY` for review.
@@ -76,9 +78,9 @@ in your result envelope's summary. The person's PC checks everything at
 ## Outputs
 
 `03-Options/options.json` (DP-### and OPT-### items),
-`03-Options/DP-###-<slug>.md` (one assessment per decision point), the
-selection question in `questions.json`, and traceability links
-(`DRV → DP` as `depends-on`).
+`03-Options/DP-###-<slug>.md` (one assessment per decision point), a
+selection question in `questions.json` only for a rule or a risk, and
+traceability links (`DRV → DP` as `depends-on`).
 
 ## Procedure
 
@@ -87,13 +89,22 @@ selection question in `questions.json`, and traceability links
    ways with different consequences (hosting, identity model, integration
    style, data store, agent autonomy, region topology). Name it, list the
    drivers it serves and the questions that block it. Skip decisions that
-   are already fixed by a constraint: record the constraint instead.
+   are already fixed by a constraint: record the constraint instead. A
+   prescribed technology still gets its decision, so that people see what
+   follows from it.
 2. **Criteria first.** From the drivers and quality scenarios, write 3–6
    weighted criteria (weight 1–3), each with its source
    (`evaluation-criteria.md`).
 3. **Three options.** Write three options with different dominant
-   trade-offs. For each: fits when, advantages, disadvantages, risks, evidence
-   needed, reversibility (easy, moderate, expensive). Add them first:
+   trade-offs. For a technology take the best candidates of
+   `technology-decisions.md` that no fact rules out. If fewer than three
+   remain, add ruled-out ones with `ruledOutBy` (the Q-###, EVD-### or
+   DRV-### that rules them out); their total doesn't count. A prescribed
+   technology is one of the three, and its driver goes into `ruledOutBy` of
+   the other two, whatever their totals. Keep the order of the list, from
+   simple to complex: on a tie the helper takes the earlier option. For each: fits
+   when, advantages, disadvantages, risks, evidence needed, reversibility
+   (easy, moderate, expensive). Add them first:
    `workbench.py next-id --root <work> OPT` and
    `workbench.py add --root <work> --prefix OPT --file -` with a list of
    three items, each with `decisionPoint`, `name`, `reversibility`,
@@ -102,24 +113,28 @@ selection question in `questions.json`, and traceability links
    adequate, ●●● strong) and note sensitivity points and trade-offs.
 5. **Conditional recommendation.** The option the weighted criteria favor,
    the open questions it depends on as conditions, and the option that
-   applies otherwise. If the criteria don't separate the options, say so and
-   recommend none.
+   applies otherwise. For a technology the highest total among the options
+   that aren't ruled out wins; on a tie, the earlier one. For a rule or a risk,
+   if the criteria don't separate the options, say so and recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
    After steps 7 and 8, run `render handoff --root <work>` to recompute totals and
    the maximum single-criterion gains. Do not claim that a change flips a
-   ranking if the maximum gain cannot close the gap. Tie: withhold an
-   unconditional recommendation. Order conditional branches explicitly;
-   describe any overlap, precedence and fallback without asserting that an
+   ranking if the maximum gain cannot close the gap. Tie on a rule or a risk:
+   withhold an unconditional recommendation. Order conditional branches
+   explicitly; describe any overlap, precedence and fallback without asserting that an
    unverified condition is true.
 7. **Register the decision point**: `workbench.py add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three IDs), `blockedBy`, `drivers`, `recommendation`
-   (`{option, conditional, conditions, routes}`), and `status: proposed`.
+   (`{option, conditional, conditions, routes}`), and `status: proposed`. Also
+   set `kind`: `technology`, or `rule` for a rule or a risk, also when it
+   mentions a product ("Data stays in SharePoint"). Without it the helper goes
+   by the option names.
    For a conditional recommendation, use ordered `routes` of `{when, option}`
-   covering every option, including the fallback if neither prerequisite
-   holds. The first route names the preferred option. Don't maintain a second
-   prose model. Never recommend anything when the evidence is insufficient.
+   covering every option that isn't ruled out, including the fallback if
+   neither prerequisite holds. The first route names the preferred option.
+   Don't maintain a second prose model. Never recommend anything when the evidence is insufficient.
    The helper refuses a decision point without criteria or with options that
    don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
@@ -129,7 +144,23 @@ selection question in `questions.json`, and traceability links
    no recommendation. Put the rationale in Comparison. Keep historical
    1.2.0 prose unchanged until the criteria and routes are reviewed; never
    invent missing routes or approvals. Reuse the generated text everywhere.
-9. **CP3: selection.** First check both `Q.blocks` and `DP.blockedBy`.
+9. **Decide the technology.** With all facts, make the recommendation
+   unconditional. With an open fact, keep it conditional; the decision is then
+   provisional. A technology that a person selected in an earlier version stays
+   as their requirement; only their own objection replaces it. Record it and show the text:
+   `workbench.py option select --root <work> --dp DP-### --option OPT-### --reason "<the text>"`.
+   - Decide again when a fact arrives or the comparison changes (`lint` says
+     so). Write the recommendation section first (step 8).
+   - A person objects: weigh it, update the comparison if it changes
+     something, and add `--objection "<their words>" --objection-by "<name>"`,
+     also when the decision stays. For an earlier human choice that stays,
+     pass the same option; the objection is recorded without changing the
+     choice or its approval, even if someone else objected.
+   - After an accepted ADR the comparison stays as it was accepted. Change only
+     the recommendation; the new decision is a proposed replacement until CP5.
+   - Without helper access, show the text and say that it isn't recorded yet.
+10. **CP3: only for a rule or a risk.** The helper refuses a card about a
+   technology. First check both `Q.blocks` and `DP.blockedBy`.
    A missing, skipped, partial or deferred fact keeps the recommendation
    conditional. Don't ask for a selection until the prerequisites are
    resolved. Create the selection question with `purpose: CP3`
@@ -154,7 +185,7 @@ selection question in `questions.json`, and traceability links
    effective selection and option statuses remain unchanged until named
    CP5 on its successor. Choice 1 keeps the gate pending in current status,
    not on the customer sheet.
-10. **Routed findings.** `WEAK_OPTIONS`: replace the weakest option with one
+11. **Routed findings.** `WEAK_OPTIONS`: replace the weakest option with one
     that has a different trade-off profile (keep the IDs of the options you
     keep; new options get new IDs; mark the replaced one `rejected` with a
     rationale). `UNSUPPORTED_RECOMMENDATION`: re-score and rewrite the
@@ -163,8 +194,9 @@ selection question in `questions.json`, and traceability links
 
 ## User interactions
 
-CP3, the selection question: six choices, the three options in positions
-2–4. "I don't know yet" and deferral keep the decision open.
+None for a technology: show the decision. For a rule or a risk CP3, the
+selection question: six choices, the three options in positions 2–4. "I
+don't know yet" and deferral keep the decision open.
 
 ## Fallbacks
 
@@ -180,27 +212,26 @@ CP3, the selection question: six choices, the three options in positions
   "skill": "arch-options",
   "version": "2.0.0",
   "cycle": "C004",
-  "status": "needs-user-input",
-  "summary": "DP-004 hosting model: 3 options; conditional recommendation OPT-011 if Q-017 resolves to <= 4h, otherwise OPT-010.",
+  "status": "ok",
+  "summary": "DP-004 runtime: provisional decision OPT-011 (Azure Functions); Q-017 (who maintains it) is missing, otherwise OPT-010.",
   "writes": [
     { "path": "03-Options/options.json", "op": "update" },
-    { "path": "03-Options/DP-004-hosting-model.md", "op": "create" },
-    { "path": "06-Questions-Assumptions-Risks/questions.json", "op": "update" }
+    { "path": "03-Options/DP-004-runtime.md", "op": "create" }
   ],
   "stateChanges": [
     { "entity": "DP-004", "op": "create" },
     { "entity": "OPT-010", "op": "create" },
     { "entity": "OPT-011", "op": "create" },
-    { "entity": "OPT-012", "op": "create" },
-    { "entity": "Q-031", "op": "create" }
+    { "entity": "OPT-012", "op": "create" }
   ],
   "routes": [],
-  "userPrompts": [{ "question": "Q-031", "checkpoint": "CP3", "text": "Which option should we take for DP-004?" }],
+  "userPrompts": [],
   "errors": []
 }
 ```
 
 ## Files
 
+- `technology-decisions.md`: facts, candidates and the decision rule (shared with `arch-clarify`).
 - `evaluation-criteria.md`: deriving and weighting criteria, the scoring scale, and making options materially different.
 - `templates/option-assessment.template.md`: the decision point assessment.

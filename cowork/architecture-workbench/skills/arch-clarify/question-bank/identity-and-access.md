@@ -60,15 +60,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-identity` · L2 Constraint
 
-### QB-IDN-04 · Should the solution act with the user's own permissions or with its own?
+### QB-IDN-04 · Who should appear as the one who acted, and must the solution also run when nobody is signed in?
 
-- **Why it matters:** Delegated (on-behalf-of) versus application permissions is the key boundary for least privilege, oversharing, and audit attribution.
+- **Why it matters:** This decides whose rights apply, what the records show and whether the solution can work in the background.
 - **Ask when:** L1 answered (QB-IDN-03).
 - **Options:**
-  - **A. Delegated: always on behalf of the signed-in user**: ➕ never exceeds the user's rights; clear audit attribution · ➖ no background work without a user; consent required · → on-behalf-of token flow through every tier; per-user throttling
-  - **B. Application permissions: its own service identity**: ➕ supports background jobs and aggregated views · ➖ broad standing access; the app must enforce authorization itself · → admin-consented app permissions scoped as narrowly as possible; strong audit
-  - **C. Hybrid: delegated for reads, application identity for specific writes**: ➕ least privilege for reads, controlled automation for actions · ➖ two models to secure and explain · → per-operation identity matrix; app-level authorization checks for writes
-- **Explain (choice 5):** Think of a helper. It can borrow your badge and only open doors you can open (delegated), carry its own master key (application), or borrow your badge to look but use its own key for a few specific tasks (hybrid).
+  - **A. The person who uses it; it works only while they are signed in**: ➕ never more rights than the person; clear records · ➖ no work in the background · → acts with the rights of the signed-in person
+  - **B. The solution itself; it also runs when nobody is signed in**: ➕ works on a schedule and for many people · ➖ standing rights that must be limited · → needs its own account with narrow rights and a responsible person
+  - **C. The person for reading, the solution for certain changes**: ➕ people see only what they may see; some steps run on their own · ➖ two rules to explain and check · → needs a list of changes that the solution may make itself
+- **Explain (choice 5):** Think of a helper. They can use your key and enter only your rooms, or they have their own key and also work when you are away. The answer decides which rights the solution gets and what an audit shows.
 - **Likely knows:** Identity architect, Security / compliance officer
 - **Look for evidence in:** App consent policy, Graph permission standards, prior security reviews
 - **Typically blocks:** Token flow; agent identity; audit attribution
@@ -101,15 +101,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-identity` · L3 Design detail
 
-### QB-IDN-07 · How should workload and agent identities be managed?
+### QB-IDN-07 · Which rules apply when software signs in to other software?
 
-- **Why it matters:** Non-human identities hold standing access; credential type and lifecycle decide secret-leak risk and operational overhead.
+- **Why it matters:** Such accounts have standing access. The rules decide how they are protected and who answers for them.
 - **Ask when:** L2 answered (QB-IDN-04) and a decision point on workload identity depends on it.
 - **Options:**
-  - **A. Managed identities only, no secrets**: ➕ no credentials to rotate or leak · ➖ works only for Azure-hosted workloads and supported targets · → managed identity per workload component; role assignments in IaC
-  - **B. App registrations with certificates or federated credentials**: ➕ works across tenants, clouds, and CI/CD · ➖ certificate and trust lifecycle to manage · → workload identity federation for pipelines; certificate rotation process
-  - **C. A dedicated identity per agent with an owner and lifecycle (for example Microsoft Entra Agent ID)**: ➕ per-agent audit, policy, and kill switch · ➖ newer capability; governance processes still maturing · → agent registry and sponsor per agent; Conditional Access for agents
-- **Explain (choice 5):** Software also needs to log in to other systems. It can use an Azure-managed identity with no password, a registered app with a certificate, or a dedicated identity per AI agent that can be tracked and switched off individually.
+  - **A. No stored passwords or keys are allowed**: ➕ nothing can be stolen or expire · ➖ not every system supports this · → only sign-in without stored secrets; exceptions need a decision
+  - **B. Certificates or keys are allowed if they are renewed regularly**: ➕ works with almost every system · ➖ renewal must be organized · → safe storage, renewal dates and a responsible person
+  - **C. Each agent or application needs its own account with a named owner**: ➕ each one can be checked and switched off · ➖ more accounts to look after · → a register with owners and regular checks
+- **Explain (choice 5):** Software also has to sign in when it reads or changes data elsewhere. Your organization may have rules for this, for example that no password may be stored. The answer decides how the solution signs in.
 - **Likely knows:** Identity architect, Platform / infrastructure owner
 - **Look for evidence in:** Workload identity standards, Key Vault usage, secret-scanning reports
 - **Typically blocks:** Agent identity; secret management; pipeline authentication

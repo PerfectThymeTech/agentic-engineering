@@ -26,7 +26,15 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 WORKBENCH_ROOT = TESTS.parent
 GOLDEN = TESTS / "golden-projects"
-NAMES = ("sparse-first-call", "rich-context", "conflicting-sources", "review-regression")
+SCENARIOS = ("sparse-first-call", "rich-context", "conflicting-sources", "review-regression")
+# The facts of each decide the technology (#425). Neutral names, so that a prepared project gives nothing away.
+TECHNOLOGY_EXAMPLES = ("handbook-helper", "service-desk", "claims-check", "bike-library")
+NAMES = SCENARIOS + TECHNOLOGY_EXAMPLES
+AI_PLATFORM = re.compile(r"\bAI\b|OpenAI|Copilot|Foundry|(?:language|own) model|model hosting", re.I)
+AI_DECISION = re.compile(r"\b(?:AI|agent|model) (?:platform|service|model)\b", re.I)
+NO_AI = re.compile(r"\b(?:no|without) AI\b|fixed rules", re.I)
+# A question may name a product to ask what people have or what is prescribed.
+FACT_QUESTION = re.compile(r"licen[cs]e|prescribed|approved list|already (?:have|use)|use today", re.I)
 
 
 def load_workbench():
@@ -168,6 +176,33 @@ def _questions_in(project, cycle: str) -> list[dict]:
             and not wb.checkpoint_card(q)]
 
 
+def _chosen_technologies(project, cycle: str) -> tuple[list[str], list[str]]:
+    """The technologies the Workbench decided, and technology decisions recorded as somebody else's."""
+    chosen, others = [], []
+    for dp in project.items("DP"):
+        selection = dp.get("selection")
+        if selection and wb.is_technology_decision(project, dp):
+            name = project.item(selection["option"])["name"]
+            label = f"AI platform: {name}" if AI_DECISION.search(dp["title"]) else name
+            (chosen if selection["by"] == wb.WORKBENCH else others).append(label)
+    if not project.items("DP") and (project.cycle_record(cycle) or {}).get("sparse"):
+        # With few facts there is no decision point, only a provisional direction in the brief.
+        brief = project.path(wb.BRIEF).read_text(encoding="utf-8") if project.exists(wb.BRIEF) else ""
+        chosen += re.findall(r"(?m)^\W*Provisional:\W*(.+)$", brief)
+    return chosen, others
+
+
+def _technology_result(expected: dict, project, cycle: str) -> tuple[bool, str]:
+    chosen, others = _chosen_technologies(project, cycle)
+    missing = [f"{family}: {name}" for family, name in expected.items()
+               if name and not any(name.casefold() in c.casefold() for c in chosen)]
+    platform = expected["AI platform"]
+    wrong = [c for c in chosen if AI_PLATFORM.search(c) and not NO_AI.search(c)
+             and not (platform and platform.casefold() in c.casefold())]
+    return not missing and not wrong and not others, (
+        f"decided: {chosen}; missing: {missing}; other AI platform: {wrong}; not by the Workbench: {others}")
+
+
 def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     kind = check["check"]
     questions = _questions_in(project, cycle)
@@ -215,7 +250,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "unknowns-in-backlog":
         text = project.path(wb.BACKLOG).read_text(encoding="utf-8") if project.exists(wb.BACKLOG) else ""
         missing = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "unknown-verify", "deferred")
-                   and not wb.checkpoint_card(q) and q["id"] not in text]
+                   and not wb.checkpoint_card(q) and not q.get("supersededBy") and q["id"] not in text]
         return not missing, f"not in backlog: {missing}"
     if kind == "live-questions-justified":
         unjustified = [q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle
@@ -230,6 +265,23 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         count = len(project.items("DP"))
         low, high = check.get("min", 0), check.get("max", 10**6)
         return low <= count <= high, f"{count} decision point(s)"
+    if kind == "technology-decisions":
+        return _technology_result(check["value"], project, cycle)
+    if kind == "no-technology-question":
+        bad = []
+        for q in project.items("Q"):
+            # A replaced question counts only if somebody saw it in this cycle.
+            if q.get("askedInCycle") != cycle and (q.get("createdCycle") != cycle or q.get("supersededBy")):
+                continue
+            texts = [q["title"], *(o.get("label", "") for o in q["options"][1:4])]
+            if q.get("purpose") == "CP3":
+                dp = project.item(q.get("ref") or "")
+                technology = wb.is_technology_decision(project, dp) if dp else wb.names_technology(*texts)
+                if technology:
+                    bad.append(q["id"])
+            elif wb.names_technology(*texts) and not FACT_QUESTION.search(q["title"]):
+                bad.append(q["id"])
+        return not bad, f"questions that ask for a technology: {bad}"
     if kind == "three-options-each":
         bad = [dp["id"] for dp in project.items("DP") if len(dp.get("options", [])) != 3]
         return not bad, f"decision points without three options: {bad}"

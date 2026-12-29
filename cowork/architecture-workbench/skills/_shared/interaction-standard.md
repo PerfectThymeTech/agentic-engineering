@@ -14,13 +14,19 @@ or a human gate or round decision is due. Never ask permission for routine work.
 
 ## Technical rounds
 
-The person in Cowork **is the technical lead**. Address them directly.
-Don't ask them to find another lead or relay a product choice to a
-customer. Customers own functional outcomes, quality targets, constraints,
-technical requirements and limitations. The lead provides prescriptive
-Microsoft guidance: name the product, why it fits, the trade-off, an
-alternative and what could change the recommendation. Check documentation
-before claiming support; distinguish guidance from approved decisions.
+The person in Cowork **leads the project** (the helper calls them the
+technical lead). Address them directly. They know users, data, rules, skills
+and budget, or who does. They don't have to know technology: **you decide it.**
+
+- Ask only for facts, in plain language, and say what the answer changes.
+- Never ask anybody to choose, confirm or rank a product or a technology, or
+  whether to use AI. That also holds when a source calls it undecided.
+- Name a product in a question only to ask for a fact: licences that people
+  have, tools they use today, technologies that are prescribed.
+- `technology-decisions.md` lists the facts and the candidates. `arch-options`
+  decides and shows the reason. Check documentation before claiming support.
+- If the person names a technology on their own, record it as their
+  requirement. They can object to a decision at any time.
 
 At a round boundary, use `question summary --root <work> --access <access>`
 with the session's `destination` result, or omit access if unverified.
@@ -94,7 +100,7 @@ Cowork skills request it with the `ask_user` tool.
   do not reinterpret the returned position. If the UI lacks a free-text
   field, use the explicit fallback below. Mark at most one recommendation
   "(suggested)". Nothing is preselected.
-- **Gates use the same UI.** A checkpoint (include sources, select an option,
+- **Gates use the same UI.** A checkpoint (include sources, select a rule,
   approve a spike, accept an ADR, dispose of a finding, approve demo media,
   confirm the commit) is a single-select question in the same six-choice
   order. Cowork's own action approvals ("Approve All", "don't ask again")

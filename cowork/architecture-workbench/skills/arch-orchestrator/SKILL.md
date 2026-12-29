@@ -28,9 +28,9 @@ There is no separate audit or checklist mode. Work through the cycle:
   the Workspace or project files the person attached, answered questions,
   and accepted decisions first. Never ask the person to restate something
   the record or their request already says.
-- **One technical lead.** The technical user gives Microsoft guidance.
-  Ask them directly about design trade-offs. Customer requirements and
-  constraints go to the customer sheet, not to a second lead.
+- **Ask for needs, decide technology.** Ask the person only for facts
+  (`technology-decisions.md`). Facts that only others know go to the
+  customer sheet.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
@@ -61,7 +61,7 @@ when an answer is required. No closing prompt or command narration.
   An unknown that blocks becomes a live question; one that doesn't goes to
   the backlog. "I don't know yet" is always choice 1 and the default, and it
   never creates an assumption.
-- **Humans decide.** Never answer a question, select an option, accept an
+- **Humans decide the rest.** Never answer a question, choose at CP3, accept an
   ADR, accept a risk, opt into a spike or demo, share anything, or confirm a
   commit on the person's behalf. Silence isn't consent, and an inferred fact
   is never an approval. Save explicit Skip; no signal leaves the card pending.
@@ -158,25 +158,25 @@ in every summary. Personal OneDrive is for tests only.
    capability gaps run **`arch-research`** before asking for facts, choosing
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
-4. **Deepen discovery.** Run **`arch-clarify`** for technical rounds,
-   five questions by default, ten maximum per round. Ask only `question next`'s
-   `ask` card. Resume the pending card or `round-decision` before moving on.
-   Give the destination-first `question summary`, then wait for Stop or
-   Continue when offered. No filler. Stop preserves gaps for follow-up;
-   record `question stop` before review. Never design a target while sparse.
-   After the last answer, unless this cycle added DPs, refresh the handoff
-   and read its saved mode as described in `modes.md`.
-   In discovery, draw only supported provisional context. For a sparse
-   one-line brief without a design use `cycle provisional` in `modes.md`.
-   Go to step 7. For
-   `follow-up`, update the backlog then go to step 7. For `validation`,
-   recheck the exact approved spike plan with `gate spike`, run only if
-   allowed, update affected proposals, then go to step 7.
-5. **Decide.** If `assess` shows decision points whose blocking questions
-   are answered, or a first design is allowed (`modes.md`), run **`arch-options`**: exactly
-   three options per decision point. Check feasibility gaps with
-   **`arch-research`**, revise options, then the person selects or defers (CP3).
-   Only a material testable gap left after research warrants the **spike gate**:
+4. **Deepen discovery.** Run **`arch-clarify`** (five questions per round by
+   default, ten max). Ask only `question next`'s `ask` card. Resume any pending
+   card or `round-decision` first. Give the destination-first `question summary`
+   and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
+   record `question stop` before review. After the last answer, refresh the
+   handoff per `modes.md` unless this cycle added DPs.
+   Never design a target while sparse; name a provisional direction as text.
+   In discovery, draw only supported provisional context, use `cycle
+   provisional` for a sparse brief (`modes.md`), then go to step 7.
+   For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
+   Otherwise update the backlog and do step 5 for undecided technologies or any
+   explicit objection, even to an accepted decision. Do step 6 only if the
+   objection yields a final replacement. Go to step 7. For `validation`,
+   use `gate spike` to recheck the exact approved plan; run only if allowed,
+   update affected proposals, then go to step 7.
+5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
+   undecided technologies and objections to **`arch-options`** (three options
+   each). Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
+   A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.
@@ -280,7 +280,7 @@ each one.
 | --- | --- | --- |
 | CP1 | Confirm the sources to include (not again for sources the person named or attached in this request, or that an earlier cycle included) | arch-context |
 | CP2 | Answer or defer the questions that block | arch-clarify |
-| CP3 | Select an option or defer | arch-options |
+| CP3 | Select an option for a rule or a risk | arch-options |
 | CP4 | Approve a spike plan and timebox | arch-spike |
 | CP5 | Accept an ADR, with a named decider | arch-adr |
 | CP6 | Disposition of blocking findings | arch-review → you |

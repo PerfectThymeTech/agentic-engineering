@@ -22,9 +22,9 @@ export. Never run an unknown helper from a project folder.
 **Example prompt for an existing project** (attach its exact folder first):
 
 > Continue architecture discovery from this shared Architecture folder.
-> Use the existing answers. I'm the technical lead. Check published product
-> limits before recommending a spike. Ask me up to five technical questions
-> at a time, one card at a time, and wait for Stop or Continue. Keep customer
+> Use the existing answers. Ask me what the solution needs and decide the
+> technology yourself. Check published product limits before recommending a
+> spike. Ask me up to five questions at a time, one card at a time, and wait for Stop or Continue. Keep customer
 > requirements on the meeting sheet. Prepare the reviewed brief for my
 > separate save confirmation.
 
@@ -35,7 +35,7 @@ synthetic walkthrough, the lead checked the [Microsoft Graph batch
 limit](https://learn.microsoft.com/en-us/graph/json-batching). The published
 20-request limit did **not** establish tenant access. After five answers the
 lead resumed at the round decision, chose Continue, skipped one technical
-question and stopped. The lead kept the unresolved integration pattern;
+question and stopped. How soon the other system must know stayed open;
 the customer received the data-residency question. One reviewed folder
 went through preflight and import, followed by a separate named local
 commit. A second operator reopened the same record and continued at C002
@@ -51,9 +51,9 @@ reviewer independence, permissions, installation or sync.
 | --- | --- |
 | Primary owner (architect) | Runs cycles, answers or routes questions, confirms commits (CP8) |
 | Secondary owner | Takes over the lock when the primary owner is away |
-| Deciders | Select options (CP3), accept ADRs (CP5), decide blocking findings (CP6) |
+| Deciders | Select options for rules and risks (CP3), accept ADRs (CP5), decide blocking findings (CP6) |
 | Reviewers | Read the review reports; never edit artifacts |
-| Technical user (technical lead) | Guides Microsoft product fit, trade-offs and alternatives directly |
+| Project lead in Cowork (technical lead) | Answers questions about needs, or says who knows; can object to a technology decision |
 | Customer stakeholders | Supply functional and non-functional requirements, technical requirements, limitations and constraints |
 | New joiners | Read `00-Start-Here/START-HERE.md`; no chat history needed |
 
@@ -334,11 +334,9 @@ If two sources disagree, cite both, link the evidence to the open conflict
 and keep both claims **unresolved**. Do not present either as verified.
 
 Expect the claim, source title and URL, publisher, consultation date,
-scope, trade-off and remaining uncertainty. Tell the lead which Microsoft
-product best fits the known constraints and what would change that advice.
-For example, compare queued commands in Azure Service Bus with notifications
-in Azure Event Grid **after** checking current service support. Ask the
-customer about delivery guarantees, not which service to buy. Only a
+scope, trade-off and remaining uncertainty. The Workbench uses it to rule
+technologies out or in. It asks people about needs, for example whether
+messages must stay in order, not which service to use. Only a
 material unanswered behavior warrants proposing an approved experiment.
 
 ## Agent-mediated saves
@@ -583,6 +581,27 @@ Show known deployment at M3 and always at M4. Missing sources block handoff.
 `no-current-render` when no image is verified. Only an observed renderer
 failure or absence explains why. Inspect legibility separately.
 
+**Technology decisions.** The Workbench asks for facts and decides whether AI
+is needed, the AI platform, the runtime, the data store and the integration. It
+shows the decision, why, the deciding facts and what would change it.
+
+- **Provisional** means that a fact is missing; the text names it and who can
+  know it. In a first conversation it is only a direction in the brief.
+- **You disagree:** say so and why. Your words, your name and the outcome are
+  recorded, also when the decision stays.
+- **A technology is prescribed:** say so. It counts as your requirement and
+  rules out the others.
+- **You don't have to confirm it.** A named person still accepts the decision
+  record (CP5) and confirms the save (CP8).
+
+```text
+python tools/workbench.py option select --root WORK --dp DP-001 --option OPT-001 --reason "Decision: ... Why: ... Deciding facts: ... This would change it: ..."
+```
+
+Add `--objection "<words>" --objection-by "<name>"` for an objection. An open
+question of an earlier cycle that asks for a technology is replaced with
+`question follow-up --id Q-007 --follow-up Q-012`; its history stays.
+
 **Decision boundaries.** Link questions that prevent selection to a DP
 (`blockedBy` or the question's `blocks`). For acceptance-only conditions,
 put the question ID in the proposed ADR's `conditions` and the ADR ID in
@@ -620,8 +639,8 @@ Never use takeover to bypass an active writer or partial publication.
 
 Say "Continue architecture design for {slug}" (or "Run…" the first time).
 Name or attach the sources you want used: the skills read them, the record,
-and earlier decisions first. Answer technical questions directly as the lead.
-Keep missing customer requirements for the meeting's question sheet.
+and earlier decisions first. Answer what you know about users, data, rules,
+skills and budget. What others know goes to the meeting's question sheet.
 Each question is one native choice
 dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
@@ -648,8 +667,9 @@ that card without spending another slot or starting a new round.
 | --- | --- | --- |
 | Lock and mode | "Cycle C004 started in candidate-design mode" | Resume or discard an unfinished cycle |
 | Sources (CP1) | New transcripts, mails, files | Include all, selected, or none |
-| Questions (CP2) | One technical question at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
-| Options (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
+| Questions (CP2) | One question about your needs at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
+| Technology | The decision, why, the deciding facts and what would change it; "Provisional" while a fact is missing | Nothing; object if you disagree |
+| Rules and risks (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
 | ADRs (CP5) | ADRs as `proposed` | A decider accepts, keeps proposed, or rejects |
@@ -714,8 +734,10 @@ evidence of its identity.
 
 Finish pending work with its original build or recover the complete base,
 then back up the idle record and skills. Compare `build-info` in both
-locations. A historical decision stays on record, but reselect on a fresh
-CP3 card before a new acceptance. Keep retired IDs and use explicit statuses.
+locations. A historical decision stays on record, but before a new acceptance
+the Workbench decides a technology again, and a person reselects a rule or a
+risk on a fresh CP3 card. Don't go back to an older package once a project has
+a decision of the Workbench. Keep retired IDs and use explicit statuses.
 An unchanged 1.2.0 proposal or old `otherwise` recommendation can stay in
 the record during unrelated work. Before deciding again, capture actual
 routes and regenerate the assessment section; never infer the missing

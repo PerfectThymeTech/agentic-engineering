@@ -22,6 +22,10 @@
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 3 }
     },
+    "ruledOutBy": {
+      "description": "Questions, evidence or requirements that rule this option out. It can't be recommended, and its total doesn't count.",
+      "$ref": "common.schema.json#/$defs/idList"
+    },
     "status": { "type": "string", "enum": ["candidate", "recommended", "selected", "rejected"] }
   },
   "$defs": {
@@ -42,6 +46,7 @@
       "properties": {
         "id": { "$ref": "common.schema.json#/$defs/decisionPointId" },
         "title": { "type": "string", "minLength": 1 },
+        "kind": { "description": "The Workbench decides a technology; a person decides a rule or a risk at CP3. Without a kind the option names decide.", "enum": ["technology", "rule"] },
         "file": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
         "blockedBy": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
         "criteria": {
@@ -68,7 +73,7 @@
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "conditional": { "type": "boolean" },
             "routes": {
-              "type": "array", "minItems": 3,
+              "type": "array", "minItems": 1,
               "items": {
                 "type": "object", "required": ["when", "option"],
                 "properties": {
@@ -83,17 +88,39 @@
         },
         "pendingSelection": { "$ref": "#/$defs/decisionPoint/properties/selection" },
         "selection": {
-          "description": "The person's choice at checkpoint CP3.",
+          "description": "The person's choice at checkpoint CP3, or the Workbench's own technology decision (by: workbench, with a reason and without a question or approval).",
           "type": ["object", "null"],
           "required": ["option", "by", "at"],
+          "if": { "type": "object", "required": ["by"], "properties": { "by": { "const": "workbench" } } },
+          "then": {
+            "required": ["reason"],
+            "properties": { "reason": { "pattern": "\\S" }, "question": false }
+          },
           "properties": {
             "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
             "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "recommendationAtSelection": { "$ref": "#/$defs/decisionPoint/properties/recommendation" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
+            "reason": { "description": "Why, the deciding facts and what would change the decision.", "type": "string", "minLength": 1 },
             "at": { "type": "string", "format": "date-time" },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
+          }
+        },
+        "objections": {
+          "description": "Objections to a technology decision, each with the technology that applies afterwards and why. Append-only.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["by", "text", "at", "cycle", "option", "reason"],
+            "properties": {
+              "by": { "type": "string", "minLength": 1 },
+              "text": { "type": "string", "minLength": 1 },
+              "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+              "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+              "option": { "$ref": "common.schema.json#/$defs/optionId" },
+              "reason": { "type": "string", "minLength": 1 }
+            }
           }
         },
         "drivers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/driverId" } },

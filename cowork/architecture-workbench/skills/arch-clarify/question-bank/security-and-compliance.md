@@ -114,15 +114,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Existing threat models, pen-test findings, security architecture standards
 - **Typically blocks:** Front door design; gateway controls; audit design
 
-### QB-SEC-08 · At the boundary between the solution and back-end systems, data, and models, how should STRIDE threats be controlled?
+### QB-SEC-08 · What must be guaranteed when the solution reaches other systems, data or AI models?
 
-- **Why it matters:** Back-end boundaries are where agents and services hold standing access; information disclosure and elevation of privilege here have the widest blast radius.
+- **Why it matters:** Here the solution holds standing access, so a mistake has the widest effect.
 - **Ask when:** L2 answered and a decision point on integration, data access, or agent tools depends on it.
 - **Options:**
-  - **A. Network isolation plus managed identities (private endpoints, no public data planes)**: ➕ removes network-level disclosure and spoofing paths · ➖ network complexity and lead time · → private endpoints and DNS; managed identities with least-privilege roles
-  - **B. Per-call authorization with user context and audit of every call**: ➕ limits blast radius; addresses repudiation · ➖ more latency and token handling · → on-behalf-of flows to back ends; audit log per tool call
-  - **C. Mediated access through a gateway with policies, quotas, and content inspection**: ➕ central enforcement and visibility · ➖ gateway becomes a critical component · → API gateway in front of back ends and models; policies as code
-- **Explain (choice 5):** Behind the scenes the solution talks to databases, business systems, and AI models. We decide whether to protect that mainly by keeping traffic private, by checking the user's rights on every call, or by routing everything through a controlled gateway.
+  - **A. No connection may run over the public internet**: ➕ outsiders can't reach the systems · ➖ more network work and lead time · → closed connections; plan time for the network team
+  - **B. Each single access must be checked and traceable to a person**: ➕ limits damage; clear evidence · ➖ more checks and records · → rights are checked at each access and recorded
+  - **C. All access must go through one controlled point**: ➕ the same rules and overview for everything · ➖ this point must never fail · → one shared access point with rules, limits and records
+- **Explain (choice 5):** The solution talks to databases, business systems or AI models. Your rules may demand closed connections, a check for each access, or one controlled entrance. The answer decides how these connections are built.
 - **Likely knows:** Security / compliance officer, Platform / infrastructure owner, Integration owner
 - **Look for evidence in:** Network security standards, API gateway policies, existing threat models
 - **Typically blocks:** Network design; integration security; agent tool access

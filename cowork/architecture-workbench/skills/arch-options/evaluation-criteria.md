@@ -31,8 +31,10 @@ Use 3–6 criteria. More dilutes the comparison.
 | 1 | ●○○ | Weak: meets it poorly or not at all |
 
 Record the scores in each option's `scores` (`{"Availability": 3, ...}`) and
-in the comparison table. The weighted sum guides the recommendation; it
-doesn't make it. A weight-3 criterion scored 1 needs a sentence on why the
+in the comparison table. For a technology the weighted sum decides among the
+options that no fact rules out (`technology-decisions.md`), and "Simple to run"
+is always a criterion with weight 3. For a rule or a risk it only guides the
+recommendation. A weight-3 criterion scored 1 needs a sentence on why the
 option is still in the set.
 
 ## Trade-off analysis (ATAM style)

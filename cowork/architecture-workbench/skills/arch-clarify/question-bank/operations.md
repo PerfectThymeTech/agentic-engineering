@@ -73,15 +73,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** SLA catalog, incident management process, service tier definitions
 - **Typically blocks:** Monitoring design; support model
 
-### QB-OPS-05 · Which monitoring and service management tools must be used?
+### QB-OPS-05 · Which rules or tools exist for watching the solution and reporting problems?
 
-- **Why it matters:** Mandated tooling determines telemetry export, alert routing, and integration effort.
+- **Why it matters:** Prescribed tools decide where messages go and what has to be connected.
 - **Ask when:** L1 answered (QB-OPS-02).
 - **Options:**
-  - **A. Azure-native monitoring (Azure Monitor, Application Insights, Log Analytics)**: ➕ built-in integration, low effort · ➖ may duplicate an existing enterprise tool · → diagnostic settings and workbooks in the design
-  - **B. Existing enterprise tools (third-party observability and ITSM platforms) are mandatory**: ➕ one pane of glass for operations · ➖ export and integration effort; licence cost · → telemetry export pipeline; alert-to-ticket integration
-  - **C. Built-in admin analytics of the SaaS or low-code platform only**: ➕ nothing to build · ➖ limited depth and alerting · → rely on platform admin centers; gaps documented
-- **Explain (choice 5):** Operations teams usually have tools they already watch. Should the solution report into Azure's own tools, into the company's existing monitoring and ticketing systems, or only into the product's admin portal?
+  - **A. None are prescribed; the team that runs it decides**: ➕ free choice of the simplest way · ➖ may not match what others use · → uses what the chosen technology brings along
+  - **B. The organization's monitoring and ticket tools are mandatory**: ➕ one place for all problems · ➖ effort for the connection; possible licence cost · → messages go to these tools and open tickets
+  - **C. Nobody watches it all the time; simple reports are enough**: ➕ nothing to build · ➖ problems are noticed late · → regular reports and a contact for problems
+- **Explain (choice 5):** Operations teams often have tools that they already watch. Do they have to see this solution there, too, or is an e-mail to the responsible person enough? The answer decides what has to be connected.
 - **Likely knows:** Operations lead, Platform / infrastructure owner
 - **Look for evidence in:** Monitoring standard, ITSM integration guides, tool licences
 - **Typically blocks:** Telemetry architecture; alert routing
@@ -114,15 +114,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Monitoring standards, existing dashboards, KPI definitions
 - **Typically blocks:** Telemetry design; alerting
 
-### QB-OPS-08 · How should infrastructure and configuration be managed?
+### QB-OPS-08 · Who may change settings and content after go-live?
 
-- **Why it matters:** The configuration approach decides reproducibility across environments, drift risk, and who can change behavior such as prompts or topics.
+- **Why it matters:** This decides how changes are made, checked and repeated in test and production.
 - **Ask when:** L2 answered (QB-OPS-06) and a decision point on deployment or environments depends on it.
 - **Options:**
-  - **A. Everything as code (infrastructure, configuration, prompts) through pipelines**: ➕ reproducible, reviewable, auditable · ➖ business users cannot change content directly · → IaC and configuration repositories; no manual portal changes
-  - **B. Infrastructure as code; business configuration in an admin interface**: ➕ business agility for content and topics · ➖ configuration drift between environments · → export and promotion process for business configuration
-  - **C. Manual configuration with documented runbooks**: ➕ low initial effort · ➖ error-prone and hard to reproduce · → detailed runbooks and configuration audits
-- **Explain (choice 5):** Should every setting, including the AI's instructions, be stored as code and deployed automatically, or may business admins change some settings in a portal, or is everything set up by hand?
+  - **A. Only the technical team, with a review**: ➕ every change can be checked and repeated · ➖ business people have to ask for changes · → all settings are kept in one versioned place
+  - **B. The business may change content or rules itself; the team does the rest**: ➕ fast changes where they matter · ➖ test and production can drift apart · → a simple page for the business, and a way to carry its changes over
+  - **C. One administrator changes everything by hand**: ➕ little preparation · ➖ easy to make mistakes; depends on one person · → a written guide and regular checks
+- **Explain (choice 5):** For example, may the service team change the text of an answer itself, or does a technician have to do it? The answer decides which settings need a simple page and which stay with the technical team.
 - **Likely knows:** Platform / infrastructure owner, Operations lead
 - **Look for evidence in:** IaC standards, platform governance, existing deployment practices
 - **Typically blocks:** Deployment pipeline; environment promotion

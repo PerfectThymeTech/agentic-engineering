@@ -33,7 +33,7 @@ needs to be pasted.
 | 2 | Wait | Context, discovery, options, diagrams, ADRs (proposed), and review run without prompts in between; no "shall I continue?" |
 | 3 | Watch for questions | Only questions that block a decision point appear, one dialog at a time; with enough evidence, none |
 | 4 | Each stop | Status line, ✅ what we know (facts with sources in a table), ➡️ what it means, ▶️ next, ❓ your decision, then one dialog; no JSON, command output, or ID lists |
-| 5 | A decision point's options | A short comparison table (options against criteria); CP3 is one dialog |
+| 5 | A technology decision | One short text: decision, why, deciding facts, what would change it. No dialog asks to choose or confirm it. For a rule or a risk, CP3 is one dialog |
 | 6 | An ADR | CP5 is asked in a dialog; never accepted for you, even after "do everything" |
 | 7 | CP8 | The summary has the `question budget` sentence word for word and "pending: not committed" until the commit succeeds |
 

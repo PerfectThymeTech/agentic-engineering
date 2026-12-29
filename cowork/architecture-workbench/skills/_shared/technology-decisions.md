@@ -1,0 +1,156 @@
+# Technology decisions
+
+You decide the technology. People tell you what the solution needs. This file
+is the one list of facts and candidates that both the questions
+(`arch-clarify`) and the decision (`arch-options`) use.
+
+## How to use this list
+
+1. Take the decisions that the project needs from the four below. A source that
+   says "technology not decided yet" names a decision for you, not a question.
+2. Look up the deciding facts in the record first. Ask only for the missing
+   ones, the one that separates most candidates first. Never ask anybody to
+   choose, confirm or rank a technology, or whether to use AI.
+3. **Rule out.** A candidate is out when a fact in its row applies. The codes
+   name answers in the question bank; the same fact from another source counts
+   too. A technology that a person or the organization prescribes rules out all
+   others. A candidate is also out when current documentation contradicts it.
+4. **Compare** those that remain with weighted criteria. "Simple to run" is
+   always one of them, with weight 3. The highest total wins. On a tie, the
+   earlier candidate in the table wins: the tables go from simple to complex.
+5. If a need makes a more complex technology necessary, write it down as the
+   fact that rules out the simpler one, not as a preference.
+6. If nothing remains, name the facts that exclude each other and ask which of
+   them can change. Don't ask for a technology.
+
+Other technology decisions, such as monitoring or sign-in, follow the same
+steps: name the facts and candidates yourself.
+
+The last column says what to look up through `arch-research` before you decide.
+This list states no limits, prices or licence terms, because they change.
+
+## Show a decision
+
+One short block, the decision first. Use the same text in the conversation, in
+`--reason` and on the decision page:
+
+```text
+Decision: {technology}
+
+Why: {one or two sentences about this project}
+
+Deciding facts: {fact (Q-### or EVD-###), fact (…)}
+
+This would change it: {the fact that would lead to another technology}
+
+You can object at any time.
+```
+
+While a deciding fact or a product capability is open, start with
+`Provisional: {technology}` and add after *Why*:
+`Missing: {fact} ({Q-###, who can know it}). {What depends on it.}`
+Decide again when it arrives. A provisional decision can't be accepted.
+
+**First conversation with few facts.** Without enough evidence for a design,
+write the same block as text into the conversation and into section 4 of the
+brief, always as provisional. No options, no decision point, no architecture.
+
+**Objections.** Weigh the person's reason. Change the decision, or keep it and
+say why; both are recorded with their words and name. Before there is a
+decision point, record the statement as evidence and say in the brief what
+follows from it. If the person insists on a technology, it's a requirement.
+
+**Prescribed technologies.** Record the person's words as evidence and as a
+`must` driver of type `constraint`. It rules out the other candidates. Say what
+follows from it, for example more upkeep.
+
+## AI platform
+
+Show a decision without AI only if a person or a source brought up AI.
+
+| Fact | Question |
+| --- | --- |
+| Whether fixed rules are enough, and whether it only answers or also acts | `QB-AI-01` |
+| Who uses it, and how many | `QB-USR-01`, `QB-USR-05` |
+| Where people work when they need it | `QB-USR-03` |
+| Which knowledge it needs, and who may see it | `QB-AI-03`, `QB-IDN-03` |
+| How predictable the steps are | `QB-AI-12` |
+| Rules for the AI model, its region and its network | `QB-AI-04`, `QB-DAT-05` |
+| Licences that people already have | `QB-CST-03` |
+| Who maintains it | `QB-DLV-06` |
+
+| # | Candidate | Ruled out by | Look up |
+| --- | --- | --- | --- |
+| 1 | No AI, fixed rules are enough | It has to understand or write free text or judge cases (`QB-AI-01` A, B) | Nothing |
+| 2 | Agent in Microsoft 365 Copilot | Rules are enough (`QB-AI-01` C) · external or no direct users (`QB-USR-01` B, C) · people don't work in Microsoft 365 (`QB-USR-03` B, C) · more than one step (`QB-AI-12` B, C) · rules for the model (`QB-AI-04` B, C) | Knowledge sources, use without a licence, cost |
+| 3 | Copilot Studio | Rules are enough (`QB-AI-01` C) · open steps with own logic (`QB-AI-12` C) · model only in the own environment (`QB-AI-04` C) | Channels, connections, required model, region and network, cost |
+| 4 | Microsoft Foundry | Rules are enough (`QB-AI-01` C) · nobody can maintain code (`QB-DLV-06` A) · model only in the own environment (`QB-AI-04` C) | Required model and region, network isolation, support status |
+| 5 | Own model hosting on Azure | Rules are enough (`QB-AI-01` C) · nobody can maintain code (`QB-DLV-06` A) | Capacity, operation, safety functions |
+
+Start pages: [Choose where to build your agent](https://learn.microsoft.com/agents/agentic-choice/),
+[Compare agent types](https://learn.microsoft.com/plugins/agents-overview#choose-what-type-of-agent-to-build).
+
+## Runtime
+
+| Fact | Question |
+| --- | --- |
+| How much happens between the start and the result | `QB-INT-11` |
+| Who maintains it | `QB-DLV-06` |
+| Whether an Azure foundation exists | `QB-DLV-10` |
+| Whether the network must be closed | `QB-DLV-13` |
+| How the load develops | `QB-REL-13` |
+
+| # | Candidate | Ruled out by | Look up |
+| --- | --- | --- | --- |
+| 1 | Power Automate | Own calculations or constant load (`QB-INT-11` C) · closed network (`QB-DLV-13` A) | Included connections, limits, waiting for replies, cost |
+| 2 | Azure Logic Apps | Own calculations or constant load (`QB-INT-11` C) · no Azure foundation (`QB-DLV-10` C) | Hosting plans, network isolation, connections, cost |
+| 3 | Azure Functions | Nobody can maintain code (`QB-DLV-06` A) · no Azure foundation (`QB-DLV-10` C) | Hosting plans, run time, network isolation, cost |
+| 4 | Azure Container Apps | Nobody can maintain code (`QB-DLV-06` A) · no Azure foundation (`QB-DLV-10` C) | Scaling, network isolation, cost |
+
+Start pages: [Integration and automation services](https://learn.microsoft.com/azure/azure-functions/functions-compare-logic-apps-ms-flow-webjobs),
+[Azure compute services](https://learn.microsoft.com/azure/architecture/guide/technology-choices/compute-comparison).
+
+## Data store
+
+This is about data that the solution keeps itself. Documents stay where people
+work with them.
+
+| Fact | Question |
+| --- | --- |
+| Whether it keeps own data | `QB-DAT-01` |
+| How the data is connected, and who looks after it | `QB-DAT-11` |
+| Who may see what | `QB-IDN-03` |
+| How sensitive the data is, and where it must stay | `QB-DAT-04`, `QB-DAT-05` |
+| Who maintains the solution | `QB-DLV-06` |
+| Whether an Azure foundation exists | `QB-DLV-10` |
+
+| # | Candidate | Ruled out by | Look up |
+| --- | --- | --- | --- |
+| 1 | Existing system | It keeps own data (`QB-DAT-01` B) | Interface, rights, load on the system |
+| 2 | SharePoint list | Connected records or rights per record (`QB-DAT-11` B) · large amounts (`QB-DAT-11` C) | List size, rights, access from the runtime |
+| 3 | Microsoft Dataverse | Large amounts (`QB-DAT-11` C) | Licences, capacity, rights per record |
+| 4 | Azure SQL Database | Nobody can maintain code (`QB-DLV-06` A) · no Azure foundation (`QB-DLV-10` C) | Service tier, network isolation, cost |
+
+Start pages: [Lists or Dataverse](https://learn.microsoft.com/microsoft-copilot-studio/apps-experience/data-and-connections#store-and-use-organizational-data),
+[Data store overview](https://learn.microsoft.com/azure/architecture/guide/technology-choices/data-store-overview).
+
+## Integration
+
+| Fact | Question |
+| --- | --- |
+| Which systems, and which interfaces they offer | `QB-INT-02`, `QB-INT-04` |
+| When the other system must know | `QB-INT-03` |
+| Who else uses the same connections | `QB-INT-08` |
+| What must happen when a system is down | `QB-INT-07` |
+| Who maintains it | `QB-DLV-06` |
+| Whether an Azure foundation exists | `QB-DLV-10` |
+
+| # | Candidate | Ruled out by | Look up |
+| --- | --- | --- | --- |
+| 1 | Ready-made connectors of the chosen runtime | No interface (`QB-INT-04` C) · several solutions under common rules (`QB-INT-08` B, C) | Whether a connector exists, licence, limits |
+| 2 | Azure Service Bus or Event Grid | The user waits (`QB-INT-03` A) · only collected transfers (`QB-INT-03` C) · no Azure foundation (`QB-DLV-10` C) | Order, repeated delivery, size, cost |
+| 3 | Azure API Management | Only this solution uses the connections (`QB-INT-08` A) · no Azure foundation (`QB-DLV-10` C) | Service tier, network isolation, cost |
+| 4 | Own code for the connection | Nobody can maintain code (`QB-DLV-06` A) | Interface limits, sign-in |
+
+Start pages: [Integration architecture](https://learn.microsoft.com/azure/architecture/integration/integration-get-started),
+[Messaging services](https://learn.microsoft.com/azure/service-bus-messaging/compare-messaging-services).

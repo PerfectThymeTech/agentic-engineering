@@ -119,7 +119,8 @@ Review the brief normally; this is not a waiver of any finding or approval.
    security view), CP-01 to CP-06 (completeness by topic and Well-Architected
    pillar), DQ-02 (negative consequences), DQ-05 (options materially
    different, not variants of one), DQ-06 (the recommendation follows the
-   weighted criteria), QQ-02 (neutral, answerable questions), FE-01 (a
+   weighted criteria), DQ-07 (technology decisions name their facts), QQ-02
+   (neutral, answerable questions), QQ-04 (no question asks for a technology), FE-01 (a
    design element depends on undocumented or unverified product behavior),
    and the AI checks
    of CP-05 (human approval for consequential

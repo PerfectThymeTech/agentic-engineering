@@ -72,9 +72,10 @@ and 6 and checks the contract.
 }
 ```
 
-Use `audience: technical-lead` for a design trade-off instead. Adapt the
-three choices to the known constraints and explain which Microsoft service
-you recommend and why. Do not ask the lead to invent a recovery objective.
+Use `audience: technical-lead` for a fact that the person in Cowork can know,
+such as who will maintain the solution. Describe needs in plain words and say in
+`consequence` what each answer changes. Never offer technologies as choices; the
+Workbench decides them (`technology-decisions.md`).
 A variant question needs no `forward`:
 
 ```json

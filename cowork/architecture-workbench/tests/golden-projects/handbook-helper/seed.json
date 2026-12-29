@@ -1,0 +1,173 @@
+{
+  "init": {
+    "name": "Handbook helper",
+    "slug": "adatum-handbook-helper",
+    "customer": "Adatum",
+    "initiative": "Answers about the employee rules",
+    "classification": "Internal",
+    "engagementType": "MVP",
+    "primaryOwner": "Marvin Buss",
+    "secondaryOwner": "Nora Lind",
+    "deciders": [
+      "Marvin Buss"
+    ],
+    "workspace": "Adatum – Architecture",
+    "nextMeetingDate": "2027-01-12",
+    "nextMeetingTitle": "Design review",
+    "testRecord": true
+  },
+  "attest": {
+    "R5": "pass",
+    "R6": "pass",
+    "R7": "pass"
+  },
+  "stages": {
+    "onboarded": {
+      "files": {
+        "01-Evidence/sources/project-notes.md": "@inputs/project-notes.md"
+      },
+      "items": {
+        "SRC": [
+          {
+            "id": "SRC-001",
+            "type": "sharepoint",
+            "title": "Notes: employee rules",
+            "location": "01-Evidence/sources/project-notes.md",
+            "date": "2026-12-07",
+            "status": "proposed"
+          }
+        ]
+      }
+    },
+    "seeded": {
+      "patch": {
+        "SRC-001": {
+          "status": "included",
+          "includedBy": {
+            "by": "Marvin Buss",
+            "at": "2026-12-11T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        }
+      },
+      "items": {
+        "EVD": [
+          {"id": "EVD-001", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "Adatum has 300 office employees in one company.", "statementType": "fact", "topics": ["TOP-business", "TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-002", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "Employees ask HR the same questions about travel, holidays and equipment again and again.", "statementType": "fact", "topics": ["TOP-business", "TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-003", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "The goal is that an employee finds the right rule within a minute without asking HR.", "statementType": "fact", "topics": ["TOP-business", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-004", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "The first release only answers questions; it changes nothing in other systems.", "statementType": "fact", "topics": ["TOP-scope", "TOP-ai", "TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-005", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "Questions that don't concern the employee rules are not part of the first release.", "statementType": "fact", "topics": ["TOP-scope", "TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-006", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "The rules are in documents on one SharePoint site that every employee can open.", "statementType": "fact", "topics": ["TOP-data", "TOP-identity", "TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-007", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "HR updates the documents itself, and a change must be visible the next day.", "statementType": "fact", "topics": ["TOP-data", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-008", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "All employees have Microsoft 365 Copilot licences and work in Teams all day.", "statementType": "fact", "topics": ["TOP-users", "TOP-identity"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-009", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "Everybody signs in with the company account.", "statementType": "fact", "topics": ["TOP-identity", "TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-010", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "The documents are internal and contain no personal data.", "statementType": "fact", "topics": ["TOP-data", "TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-011", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "If the helper isn't available, people ask HR as they do today.", "statementType": "fact", "topics": ["TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-012", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "An answer within ten seconds is fine.", "statementType": "fact", "topics": ["TOP-performance", "TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-013", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "There are no rules for the AI model beyond the normal contracts.", "statementType": "fact", "topics": ["TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-014", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "No other system has to be connected.", "statementType": "fact", "topics": ["TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-015", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: employee rules", "sourceDate": "2026-12-07", "speakerOrAuthor": "Nora Lind (HR lead)", "statement": "The helper doesn't exchange data with payroll or time recording.", "statementType": "fact", "topics": ["TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []}
+        ],
+        "DRV": [
+          {
+            "id": "DRV-001",
+            "type": "business-goal",
+            "statement": "An employee finds the right rule within a minute",
+            "priority": "should",
+            "topics": [
+              "TOP-business"
+            ],
+            "sourceRefs": [
+              "EVD-003"
+            ],
+            "status": "confirmed"
+          }
+        ]
+      },
+      "depth": [
+        {
+          "topic": "TOP-business",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-002",
+            "EVD-003"
+          ]
+        },
+        {
+          "topic": "TOP-users",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-008",
+            "EVD-009"
+          ]
+        },
+        {
+          "topic": "TOP-scope",
+          "level": "L2",
+          "basis": [
+            "EVD-002",
+            "EVD-004",
+            "EVD-005"
+          ]
+        },
+        {
+          "topic": "TOP-identity",
+          "level": "L2",
+          "basis": [
+            "EVD-006",
+            "EVD-008",
+            "EVD-009"
+          ]
+        },
+        {
+          "topic": "TOP-data",
+          "level": "L2",
+          "basis": [
+            "EVD-006",
+            "EVD-007",
+            "EVD-010"
+          ]
+        },
+        {
+          "topic": "TOP-integration",
+          "level": "L2",
+          "basis": [
+            "EVD-004",
+            "EVD-014",
+            "EVD-015"
+          ]
+        },
+        {
+          "topic": "TOP-ai",
+          "level": "L2",
+          "basis": [
+            "EVD-004",
+            "EVD-005",
+            "EVD-006",
+            "EVD-013"
+          ]
+        },
+        {
+          "topic": "TOP-reliability",
+          "level": "L2",
+          "basis": [
+            "EVD-010",
+            "EVD-011",
+            "EVD-012"
+          ]
+        },
+        {
+          "topic": "TOP-performance",
+          "level": "L2",
+          "basis": [
+            "EVD-003",
+            "EVD-007",
+            "EVD-012"
+          ]
+        }
+      ]
+    }
+  }
+}

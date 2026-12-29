@@ -18,8 +18,8 @@ never modifies the record or requests that confirmation.
 **Try the full workflow.** Attach a colleague's existing Architecture
 folder or select an empty group-owned destination. Start with “We want to
 shorten the time spent routing requests.” Check cited product limits,
-answer one card at a time as technical lead, and stop or continue after
-five questions. Unknown customer requirements stay on the meeting sheet.
+answer one question about your needs at a time, and stop or continue after
+five. The Workbench decides the technology and says why; you can object. Unknown customer requirements stay on the meeting sheet.
 An independently reviewed provisional brief needs no invented design.
 Transfer one reviewed folder if necessary, then confirm the exact summary.
 Local verification is not proof of cloud sync. See the [operating guide](docs/operating-guide.md#start-here).
@@ -52,6 +52,7 @@ limit) one stage earlier. The approach and the local setup are in
 - **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
 - **Gaps found in v2 and in the first Cowork run, and how v3 and v3.1 resolve them:** [`docs/design-gaps.md`](docs/design-gaps.md)
 - **How the skills ask and present:** [`skills/_shared/interaction-standard.md`](skills/_shared/interaction-standard.md) (one native single-select question at a time; packaged into every skill)
+- **How technology is decided:** [`skills/_shared/technology-decisions.md`](skills/_shared/technology-decisions.md) (facts, candidates and the decision text; packaged into every skill)
 
 ## Skills
 
@@ -63,7 +64,7 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-discovery` | Topic depth L0–L4, drivers, quality scenarios, brief | — |
 | `arch-research` | Check public product documentation before experiments; cite scope, limitations and deployment unknowns | CP1 via context |
 | `arch-clarify` | One six-choice card at a time, repeatable technical rounds and separate customer follow-ups | CP2 |
-| `arch-options` | Criteria first, exactly three options, conditional recommendation | CP3 |
+| `arch-options` | Criteria first, exactly three options; decides technology and shows why | CP3 for rules and risks |
 | `arch-visualize` | C4 and Microsoft solution diagrams with a status legend | — |
 | `arch-adr` | ADRs, always proposed until a named decider accepts | CP5 |
 | `arch-spike` (optional) | Timeboxed, approved, throwaway spikes | CP4 |

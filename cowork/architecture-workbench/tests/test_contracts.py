@@ -7,11 +7,14 @@ contract-tests/ and the golden-project evaluation (run-golden.py evaluate).
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import io
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import golden
 from support import ProjectCase, deliver_review, disposition_card, forward, load_tool, review_and_pack, wb
@@ -1123,6 +1126,47 @@ class NewJoinerAndCoworkOnly(ProjectCase):
         gate_card = wb.render_card(self.reload(), self.project.item(gate), "native")
         self.assertIn("checkpoint stays pending", gate_card["skip"])
         self.assertIn("nothing is approved", gate_card["message"])
+
+    def test_both_layouts_have_room_for_a_second_shared_file(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "_shared"
+            shared.mkdir()
+            shutil.copy2(packager.SHARED_DIR / "interaction-standard.md", shared)
+            (shared / "second-list.md").write_text("# Second list\n\nOnly here.\n", encoding="utf-8")
+            with mock.patch.object(packager, "SHARED_DIR", shared):
+                self.assertEqual(packager.check_layouts("both"), [])
+                out = Path(tmp) / "out"
+                packager.build_multi(out)
+                packager.build_single(out)
+            for skill in packager.skill_folders():
+                self.assertTrue((out / "multi" / skill.name / "second-list.md").is_file())
+            single = out / "single" / "arch-workbench"
+            self.assertFalse((single / "second-list.md").exists())
+            bank = (single / "references" / "arch-clarify-question-bank.md").read_text(encoding="utf-8")
+            self.assertIn("<!-- second-list.md -->", bank)
+            self.assertIn("Only here.", bank)
+
+    def test_the_single_skill_names_only_files_that_it_has(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            packager.build_single(Path(tmp))
+            single = Path(tmp) / "single" / "arch-workbench"
+            bank = single / "references" / "arch-clarify-question-bank.md"
+            self.assertIn("# Technology decisions", bank.read_text(encoding="utf-8"))
+            for path in single.rglob("*.md"):
+                text = path.read_text(encoding="utf-8").replace("<!-- technology-decisions.md -->", "")
+                self.assertNotIn("technology-decisions.md", text, path.name)
+            options = (single / "references" / "arch-options.md").read_text(encoding="utf-8")
+            self.assertIn("`references/arch-clarify-question-bank.md`", options)
+
+    def test_check_only_reports_a_layout_with_too_many_files(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        output = io.StringIO()
+        with mock.patch.object(packager, "MAX_COMPANIONS", 19), mock.patch.object(packager, "check_all", return_value={}), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(packager.main(["--check-only", "--layout", "single"]), 1)
+        self.assertIn("arch-workbench: 20 companion files (max 19)", output.getvalue())
 
     def test_every_packaged_skill_carries_the_interaction_standard(self):
         packager = load_tool("package_skills", "package-skills.py")

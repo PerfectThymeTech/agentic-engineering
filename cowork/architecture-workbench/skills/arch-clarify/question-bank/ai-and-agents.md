@@ -17,15 +17,15 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-ai` · L0 Relevance
 
-### QB-AI-01 · Does the solution use generative AI, and does it only answer or also take actions?
+### QB-AI-01 · Does the solution have to understand or write free text, or judge cases that fixed rules can't describe, and does it also act on its own?
 
-- **Why it matters:** Action-taking agents carry far higher risk than answer-only assistants: they need human oversight, scoped identities, and action audit trails.
+- **Why it matters:** If fixed rules are enough, the solution stays simpler, cheaper and easier to check. If it also acts on its own, it needs human oversight, limited rights and a record of its actions.
 - **Ask when:** Always first for this topic.
 - **Options:**
-  - **A. Answers only (search, summarize, draft; a person acts)**: ➕ lower risk; mistakes are visible before use · ➖ automation benefit stays limited · → read-only access; grounding and transparency dominate the design
-  - **B. Takes actions in other systems (create, update, send, approve)**: ➕ end-to-end automation and larger benefit · ➖ errors have real consequences · → tool permissions, human approval, and action logging become mandatory
-  - **C. Not applicable (no generative AI in the solution)**: ➕ no AI-specific risks · ➖ none; revisit if AI is added later · → topic closed; documented as out of scope
-- **Explain (choice 5):** An assistant that drafts an email for you to send only answers. An agent that sends the email itself, books a meeting, or changes a record takes actions.
+  - **A. Yes, but it only answers or drafts; a person acts**: ➕ mistakes are visible before they have an effect · ➖ people still do the work in the other systems · → read-only access; sources and transparency matter most
+  - **B. Yes, and it also acts in other systems (create, update, send, approve)**: ➕ saves whole steps · ➖ errors have real consequences · → rights, human approval and a record of actions become mandatory
+  - **C. No, fixed rules are enough**: ➕ predictable, and simple to test and explain · ➖ can't handle cases that nobody described · → the design works with rules only; the topic is closed and the reason recorded
+- **Explain (choice 5):** Rules are enough if you can write down every case, for example "take the first person who is free and has the right skill". They aren't enough if somebody has to read an e-mail and work out what it means. The answer decides whether the design contains AI at all, and how much control it needs.
 - **Likely knows:** Product owner, AI / data science lead
 - **Look for evidence in:** Use-case descriptions, RFP, user stories, demo recordings
 - **Typically blocks:** Agent architecture; permission model; oversight design
@@ -45,56 +45,69 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Delegation-of-authority policy, approval matrices, risk register, AI governance policy
 - **Typically blocks:** Approval workflow; action design; risk acceptance
 
-### QB-AI-03 · Which knowledge sources should answers be grounded on?
+### QB-AI-03 · Where is the knowledge that the answers must be based on?
 
-- **Why it matters:** Grounding sources determine retrieval architecture, permission trimming, freshness, and the main hallucination and oversharing risks.
+- **Why it matters:** The place of the knowledge and the rights on it decide how the solution finds answers and how it keeps people from seeing too much.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. Microsoft 365 content the user can already access (SharePoint, OneDrive, Teams, mail)**: ➕ no new index; permissions respected by the platform · ➖ answer quality depends on content hygiene and permissions · → Microsoft Graph or Copilot grounding; oversharing clean-up before go-live
-  - **B. Curated business documents and line-of-business data in a dedicated index**: ➕ controlled scope and quality · ➖ ingestion, chunking, and permission sync to build · → own search index and ingestion pipeline; security trimming design
-  - **C. General model knowledge plus web search**: ➕ broad coverage without content work · ➖ unverifiable, may contradict company rules · → web grounding policies and citations; not suitable for company-specific facts
-- **Explain (choice 5):** Grounding means the AI answers from sources we choose rather than from memory. For example, the HR policy library in SharePoint, a curated set of product manuals, or public web results.
+  - **A. In files and messages that the users can already open (for example SharePoint, Teams or mail)**: ➕ the existing rights stay in force · ➖ answers are only as good as the content and its rights · → uses the content where it is; check for content that too many people can open
+  - **B. In selected documents or business systems that somebody maintains**: ➕ controlled scope and quality · ➖ content and rights must be kept in step · → needs prepared access to these sources, including who may see what
+  - **C. In public sources**: ➕ broad coverage without own content · ➖ can't be checked fully and may contradict company rules · → needs sources with every answer; not suitable for company-specific facts
+- **Explain (choice 5):** For example, the rules for travel are in a folder that everybody can open, product manuals are looked after by one team, and public facts are on websites. The answer decides how the solution gets to its knowledge and who sees what.
 - **Likely knows:** AI / data science lead, Product owner
 - **Look for evidence in:** Content inventory, SharePoint site maps, knowledge-base exports
 - **Typically blocks:** Retrieval architecture; data access model
 
-### QB-AI-04 · Where may the AI models run, and who chooses them?
+### QB-AI-04 · Which rules apply to the AI model that processes the data?
 
-- **Why it matters:** Model hosting decides data flow, residency, model choice, capacity control, and operational responsibility.
+- **Why it matters:** Rules for the model, its place and its network rule out solutions that can't meet them.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. The platform's built-in models (for example Microsoft 365 Copilot or Copilot Studio managed models)**: ➕ no model operations; covered by platform commitments · ➖ limited model choice and tuning · → SaaS or low-code agent platform; platform data handling terms apply
-  - **B. Models deployed in the customer's own Azure subscription (for example through Azure AI Foundry)**: ➕ choice of models, regions, and capacity · ➖ customer operates quotas, deployments, and upgrades · → model deployments in the landing zone; private networking and quota management
-  - **C. Self-hosted or open-weight models in a controlled environment**: ➕ maximum control and isolation · ➖ GPU capacity, patching, and safety tooling to build · → GPU compute, model serving, and own content safety layer
-- **Explain (choice 5):** You can use the AI that comes built into products you already license, run chosen models in your own Azure account, or host models entirely yourself, for example for very strict data rules.
+  - **A. No special rules beyond the normal contracts and data protection**: ➕ least effort; the provider looks after the model · ➖ little influence on which model is used · → the model that comes with the solution is enough
+  - **B. A certain model, a certain region or a closed network is required**: ➕ control over model, place and network · ➖ somebody has to look after models and changes · → only solutions that let us choose model, region and network remain
+  - **C. The model must run in the organization's own environment**: ➕ highest control · ➖ own computing power, updates and safety functions · → the organization runs the model itself; needs specialists
+- **Explain (choice 5):** Some organizations accept the model that a service brings along. Others may only use an approved model, only data centers in one country, or nothing outside their own network. The answer decides which kinds of solution are possible at all.
 - **Likely knows:** AI / data science lead, Enterprise architect, Security / compliance officer
 - **Look for evidence in:** AI policy, approved services list, data protection assessments, existing Azure AI deployments
 - **Typically blocks:** Model hosting; region selection; agent platform choice
 
+### QB-AI-12 · How predictable are the steps from a request to the result?
+
+- **Why it matters:** Finding an answer needs much less than a fixed procedure, and a fixed procedure much less than a case that is different each time.
+- **Ask when:** L0 answered: the solution has to understand or write free text, or to judge cases.
+- **Options:**
+  - **A. One step: find or write the answer**: ➕ simple to build and to check · ➖ can't carry out a procedure · → only knowledge and instructions are needed
+  - **B. A fixed order of steps, such as asking back, checking and opening a ticket**: ➕ can be described and tested step by step · ➖ changes when the procedure changes · → needs a procedure with connections to other systems
+  - **C. Open: the next step depends on the case and on our own rules or calculations**: ➕ handles difficult cases · ➖ much more to build, test and look after · → needs own logic and people who can develop it
+- **Explain (choice 5):** Answering "How many days off do I have?" is one step. Reporting a broken laptop always follows the same steps. Checking an insurance claim can take a different path each time. The answer decides how powerful the technology must be and who can maintain it.
+- **Likely knows:** Product owner, Business owner
+- **Look for evidence in:** Process descriptions, example cases, work instructions
+- **Typically blocks:** AI platform; agent design; who maintains it
+
 ## `TOP-ai` · L2 Constraint
 
-### QB-AI-05 · How fresh must the grounding knowledge be?
+### QB-AI-05 · How fresh must the knowledge behind the answers be?
 
-- **Why it matters:** Freshness sets the indexing pattern and is a measurable quality attribute (time from source change to correct answer).
+- **Why it matters:** The time from a change to a correct answer decides how the solution reads its sources, and it can be measured.
 - **Ask when:** L1 answered (QB-AI-03).
 - **Options:**
-  - **A. Near real time (minutes), through live lookups or tool calls**: ➕ always current answers · ➖ latency and load on source systems · → runtime tool calls instead of indexing; source capacity in scope
-  - **B. Hourly or daily index refresh**: ➕ good balance of freshness and cost · ➖ short windows of outdated answers · → incremental indexing with change detection and freshness indicators
-  - **C. Curated corpus updated on release (weekly or less often)**: ➕ fully reviewed, stable content · ➖ outdated between releases · → content approval workflow; version-stamped answers
+  - **A. Within minutes**: ➕ answers are always current · ➖ more load on the source systems · → reads the source for each answer; the source must cope with this
+  - **B. By the next day**: ➕ good balance of freshness and effort · ➖ answers can be outdated for a short time · → regular updates; show how old the information is
+  - **C. With the next approved release of the content**: ➕ only checked content is used · ➖ outdated between releases · → approval of content; answers name the version
 - **Explain (choice 5):** If a policy changes today, when must the assistant answer with the new version? Within minutes, by tomorrow, or after the next content release?
 - **Likely knows:** Product owner, AI / data science lead
 - **Look for evidence in:** Content update frequency, source system change logs, publishing processes
 - **Typically blocks:** Ingestion pattern; index design
 
-### QB-AI-06 · Under whose identity should the agent act?
+### QB-AI-06 · When the agent changes something, who should appear as the one who did it, and must it also work when nobody is signed in?
 
-- **Why it matters:** User-delegated versus agent identity decides least privilege, audit attribution, and whether actions can run without a user present.
+- **Why it matters:** This decides whose rights apply, what the records show and whether the agent can work in the background.
 - **Ask when:** L1 answered (QB-AI-02).
 - **Options:**
-  - **A. The signed-in user's identity (delegated, on behalf of)**: ➕ never exceeds the user's rights; clear attribution · ➖ no background or scheduled actions · → on-behalf-of token flow; per-user consent and throttling
-  - **B. Its own agent or application identity**: ➕ runs unattended and across users · ➖ standing permissions; the agent must enforce authorization · → dedicated agent identity with narrowly scoped permissions and an owner
-  - **C. Mixed: reads as the user, acts through its own identity for specific actions**: ➕ least privilege for reads; controlled automation · ➖ two models to secure and explain · → per-tool identity matrix; action-level authorization checks
-- **Explain (choice 5):** When the agent updates a record, is it "you" doing it with your permissions, or the agent with its own account, like a system user? Audit logs will show different names.
+  - **A. The person who uses it; it works only while they are signed in**: ➕ never more rights than the person; clear records · ➖ no work in the background or on a schedule · → acts with the rights of the signed-in person
+  - **B. The agent itself; it also works when nobody is signed in**: ➕ works unattended and for many people · ➖ standing rights that must be limited · → needs its own account with narrow rights and a responsible person
+  - **C. The person for reading, the agent for certain actions**: ➕ people see only what they may see; some steps run on their own · ➖ two rules to explain and check · → needs a list of actions that the agent may do itself
+- **Explain (choice 5):** If the agent updates a customer record, should the history say "Jane Doe" or "service agent"? And should it still work at night when Jane is not there? The answer decides which rights the agent gets and what an audit shows.
 - **Likely knows:** Identity architect, Security / compliance officer
 - **Look for evidence in:** Identity standards, app consent policy, audit requirements
 - **Typically blocks:** Agent identity; tool permissions; audit design

@@ -114,15 +114,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Steering committee decisions, risk register, prior project post-mortems
 - **Typically blocks:** Hosting model; build vs. buy; redundancy level
 
-### QB-BUS-08 · Where should the data for KPI measurement come from?
+### QB-BUS-08 · Where do the numbers for the success measures exist today?
 
-- **Why it matters:** KPIs that rely on custom events need instrumentation designed in, not bolted on after go-live.
+- **Why it matters:** Measures that need new data must be planned from the start.
 - **Ask when:** L2 answered (QB-BUS-04) and a decision point on telemetry or analytics depends on it.
 - **Options:**
-  - **A. Built-in platform analytics (for example Copilot or Teams usage reports)**: ➕ no build effort · ➖ limited to what the platform exposes · → no custom telemetry store; KPIs limited to usage
-  - **B. Custom telemetry from the solution feeding a BI model**: ➕ any KPI can be computed · ➖ build effort and privacy review for user-level data · → telemetry schema, analytics store, and dashboards become components
-  - **C. Measured in business systems or surveys outside the solution**: ➕ trusted source of truth · ➖ slow feedback and weak attribution · → integration or manual reporting; solution only tags its transactions
-- **Explain (choice 5):** To prove "time saved", someone has to collect numbers. They can come from the product's own reports, from events we add to the solution, or from systems like CRM and employee surveys.
+  - **A. Simple usage figures are enough, such as the number of users and uses**: ➕ almost no effort · ➖ says little about the benefit · → no extra data collection
+  - **B. They don't exist yet; the solution must record them**: ➕ measures can fit the goal exactly · ➖ effort, and a privacy check for data about people · → recording, storing and showing them becomes part of the solution
+  - **C. In existing business systems or surveys**: ➕ trusted source · ➖ slow feedback; the effect is harder to assign · → the solution marks its cases so that they can be found there
+- **Explain (choice 5):** To show "time saved", somebody has to collect numbers. Perhaps counting uses is enough, perhaps the solution has to record times, or the numbers are already in another system. The answer decides whether recording is part of the solution.
 - **Likely knows:** Product owner, Business owner
 - **Look for evidence in:** Existing BI reports, analytics platform standards, works council agreements on user monitoring
 - **Typically blocks:** Telemetry architecture; privacy review scope
@@ -172,15 +172,15 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Backlog, statement of work exclusions, workshop notes, RFP
 - **Typically blocks:** MVP architecture; permission scopes; channel choice
 
-### QB-BUS-12 · Where does the solution's own responsibility end and existing systems begin?
+### QB-BUS-12 · What does the solution have to build on?
 
-- **Why it matters:** The C4 system-context boundary decides which components we design and own versus which we only integrate with.
+- **Why it matters:** This sets the boundary: what we design and look after ourselves, and what belongs to others.
 - **Ask when:** L0 answered: the topic applies.
 - **Options:**
-  - **A. The solution owns its UI, logic, and data store**: ➕ full control of the design · ➖ more to build, secure, and operate · → full C4 container design; own data lifecycle
-  - **B. The solution extends an existing platform (for example Copilot, Teams, or a CRM)**: ➕ reuses identity, UI, and governance · ➖ bound by the platform's limits and roadmap · → few own components; platform constraints become architecture constraints
-  - **C. The solution orchestrates existing systems and owns no master data**: ➕ no new system of record · ➖ depends on many owners and interfaces · → integration and identity propagation dominate the design
-- **Explain (choice 5):** Picture a box around "our solution". Is it a new application, an add-on to something you already use, or a coordinator between systems you already have?
+  - **A. Nothing; it can stand on its own**: ➕ free design · ➖ more to build, secure and look after · → own user interface, logic and data
+  - **B. One system that people already use and that must stay**: ➕ people keep their familiar tool and sign-in · ➖ limits of that system apply · → extends this system; its limits become limits of the design
+  - **C. Several existing systems that must work together**: ➕ no second place for the same data · ➖ depends on several owners and interfaces · → connects systems and keeps no master data of its own
+- **Explain (choice 5):** Think of a box around "our solution". Is it something new, an addition to a tool that people already use, or the link between systems that you already have? The answer decides how much we build and who else must be involved.
 - **Likely knows:** Enterprise architect, Product owner
 - **Look for evidence in:** Enterprise architecture repository, CMDB, existing context diagrams, RFP
 - **Typically blocks:** System context; ownership model; integration scope

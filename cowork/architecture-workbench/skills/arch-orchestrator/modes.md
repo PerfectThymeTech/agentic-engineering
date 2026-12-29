@@ -25,10 +25,10 @@ original for an unverified baseline review and do not claim transfer.
 | 1 | No manifest | Onboarding | `arch-onboarding` only |
 | 3 | Open blocking findings | `review` | Route the findings first (`routing-table.md`), then continue |
 | 2 | Sparse, or under 50% of the applicable core topics at L1 or deeper | `discovery` | Context, discovery, L0/L1 questions, provisional context or the early brief below, first-call meeting pack |
-| 4 | Decision points whose blocking questions are all answered | `decision-review` | Options and selection (CP3), ADRs (CP5) |
+| 4 | Open or proposed decision points, or pending Workbench successors, whose blocking questions are all answered | `decision-review` | Options, technology decisions, CP3 only for rules and risks, ADRs (CP5). For a successor, keep the effective ADR until named CP5. |
 | 5 | An approved spike is pending | `validation` | `arch-spike`, then update decision points and ADRs |
 | 6 | All applicable core topics at L2 or deeper, and no decision points yet | `candidate-design` | Identify decision points, generate options, container and Microsoft solution views |
-| 7 | Otherwise | `follow-up` | Meeting preparation and backlog |
+| 7 | Otherwise | `follow-up` | Meeting preparation and backlog. `arch-options` names a provisional choice and its missing facts for undecided technologies, and handles explicit objections, including the first objection to an accepted decision. Only a final replacement goes to CP5. |
 
 ## Core topics
 
@@ -90,10 +90,12 @@ review route. A skipped or deferred prerequisite in either `Q.blocks` or
 Context is **sparse** when the computed maturity is M0, or the applicable core
 topics have fewer than 3 current evidence items each on average. Then:
 
-1. Don't generate a target architecture.
+1. Don't generate a target architecture. You may name a provisional
+   technology direction as text in the conversation and in section 4 of the
+   brief (`technology-decisions.md`).
 2. `arch-visualize` may draw a **preliminary context diagram**, marked
    assumed or unresolved.
-3. `arch-clarify` uses L0 and L1 questions only. Technical guidance can
+3. `arch-clarify` uses L0 and L1 questions only. Questions to the lead can
    continue in rounds of five (maximum ten) on explicit request. Reassess
    allowed depth after each answer. The old eight-question limit applies
    only to legacy sparse interviews without technical rounds. Customer

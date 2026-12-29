@@ -94,6 +94,18 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   and say that the working copy may still be there. With Python 3.14 they
   took it for a missing folder. The same applies to the cycle files in it, so
   an unfinished working copy isn't deleted or replaced.
+- Ask what the solution needs, and decide the technology. No question offers a
+  technology or asks whether to use AI: 25 questions of the bank are reworded
+  and 3 are new. One shared list names the candidates and the facts that rule
+  them out. The Workbench decides with `option select --reason`, shows why, and
+  marks a decision as provisional while a fact is missing. Objections are kept
+  with their outcome. CP3 stays for rules and risks; CP5 and CP8 stay with a
+  named person. Don't go back to an older package once a project has such a
+  decision.
+- Hand an unanswered question over to the person who can know the answer, or
+  replace an old question about a technology, with `question follow-up`.
+- `package-skills.py --check-only` also checks the generated files of both
+  layouts. The single-skill entry had 17 characters left without notice.
 - Routing, question and mapping evidence contracts changed. Finish pending
   cycles on their original build before moving to this 13-role candidate.
 

@@ -14,6 +14,38 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 
 ---
 
+## Technology decisions
+
+The [specification](../../../specs/425-workbench-decides-technology/spec.md)
+takes precedence over older text about CP3 below.
+
+- People answer questions about needs. No question, card or page asks them to
+  choose, confirm or rank a technology, or whether to use AI.
+- `skills/_shared/technology-decisions.md` is the only list of candidates, of
+  the facts that rule them out, and of what to look up. `arch-clarify` asks
+  from it and `arch-options` decides with it.
+- A decision point has `kind: technology` or `kind: rule`. Without it the
+  option names decide. The Workbench records a technology decision with
+  `option select --reason`: `selection.by` is `workbench`, there is a reason,
+  and no card and no approval. Every other decision point needs a person at
+  CP3.
+- A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
+  total decides, on a tie the earlier one: the list goes from simple to complex.
+- A decision is provisional while a fact or condition is open. This is computed,
+  not stored. It can be saved but not accepted. A changed comparison or
+  recommendation needs a new decision before acceptance.
+- Objections stay on the decision point with their outcome, also when nothing
+  changes. After CP5 the comparison is frozen, and another decision is a
+  proposed replacement until a named person accepts its record.
+- An unanswered question can be handed over to another one with `question
+  follow-up`. It keeps its status, answers and round and leaves the open lists.
+- `lint` warns, without judging free text, when a fixed requirement names an
+  option but rules nothing out, when a replacement has another topic, or when
+  a decision text lacks its fixed parts.
+
+An older build doesn't know a decision by `workbench` and reports it as
+unapproved. Don't go back to an older package after the first one.
+
 ## Workbench 1.3.1 stabilization (design v3.2)
 
 The [stabilization specification](../../../specs/169-stabilize-cowork-handoff/spec.md)
@@ -253,7 +285,7 @@ A Cowork-native **architecture facilitator** that guides the people involved thr
 | P1 | **Cowork only** | All entry points, choices and outputs happen in Cowork |
 | P2 | **Unknown beats assumption** | "I don't know" is option 1 and the default; creates an open question, never an assumption |
 | P3 | **Broad before deep** | Progressive depth L0→L4 per topic |
-| P4 | **Humans decide** | Options are recommendations; ADRs are accepted only by named humans |
+| P4 | **Humans decide** | The Workbench decides technology from their facts and gives the reason; people decide rules and risks, can object, and accept every ADR |
 | P5 | **Independent review** | Reviewer is a separate skill with read-only access to artifacts |
 | P6 | **Every finding has a route** | Reviewer findings map to an earlier stage |
 | P7 | **Durable by default** | SharePoint is the system of record; nothing lives only in conversation |
@@ -1296,7 +1328,7 @@ Rules added in v3:
 |---|---|---|---|
 | CP1 | Confirm sources to include (v3.1: not again for sources the person named or attached in this request, or that an earlier cycle included) | context | Permissions and sensitivity |
 | CP2 | Answer the questions that block, or defer an unknown with an owner and date | clarify | No assumptions |
-| CP3 | Select option or defer | options | Humans decide |
+| CP3 | Select an option for a rule or a risk, or defer. Not for technology | options | Humans decide |
 | CP4 | Approve spike | spike | Cost, access, data |
 | CP5 | Accept ADR with named decider | adr | Accountability |
 | CP6 | Disposition of blocking findings, including confirming that a blocking finding a re-review no longer detects is resolved | review → orchestrator | No silent acceptance |
@@ -1312,7 +1344,7 @@ Rules added in v3:
 
 Rules added in v3.1:
 
-- **Gates and information questions are different.** A gate (CP1, CP3–CP8) is a permission or a commitment: include these sources, select this option, run this spike, accept this ADR, accept this risk, approve this demo media, commit this cycle. Only a named person gives it, and only for the item in front of them. An information question (CP2) asks for a fact the design needs; it's asked live only when it blocks the next step (§13.2).
+- **Gates and information questions are different.** A gate (CP1, CP3–CP8) is a permission or a commitment: include these sources, select this rule, run this spike, accept this ADR, accept this risk, approve this demo media, commit this cycle. Only a named person gives it, and only for the item in front of them. An information question (CP2) asks for a fact the design needs; it's asked live only when it blocks the next step (§13.2).
 - **Authorization reuse is CP1 only, and only explicit.** Each approval records its `basis` in `cycle.json` (§8.9):
 
   | `basis` | Meaning | Allowed for |
@@ -1785,6 +1817,7 @@ Added in v3.1. The person asked for displayed text that's visually appealing: ic
 - Generate exactly **three materially different** options per decision point (different trade-off profiles, not variants of one).
 - Evaluation criteria MUST be listed **before** options are evaluated.
 - Recommendation is **conditional** and lists the conditions (open questions) it depends on.
+- The Workbench decides technology itself and shows why; a person decides rules and risks (*Technology decisions* above).
 - Include reversibility and "what would change our mind".
 
 ### 14.2 Option assessment template

@@ -58,6 +58,19 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Data catalog, data ownership register, supplier contracts
 - **Typically blocks:** Data-sharing agreements; integration scope
 
+### QB-DAT-11 · How is the data that the solution keeps itself connected, and who looks after it?
+
+- **Why it matters:** A simple list needs far less than connected records with separate rights or large amounts of data.
+- **Ask when:** L0 answered: the solution stores its own data (QB-DAT-01 option B).
+- **Options:**
+  - **A. One or a few simple lists that a team looks after by hand**: ➕ everybody can see and correct them · ➖ no complex rules or links · → a shared list is enough
+  - **B. Several kinds of records that refer to each other, or people may see only some of them**: ➕ clear structure and rights · ➖ needs a data model and somebody responsible · → needs connected records with rights for each record
+  - **C. Large amounts that programs write and read all the time**: ➕ fast even with a lot of data · ➖ needs technical care · → needs a technical data store that developers look after
+- **Explain (choice 5):** A list of volunteers with their skills is a simple list. Customers with contracts and contacts are connected records. Measurements every second are large amounts. The answer decides where the data is kept.
+- **Likely knows:** Business owner, Product owner
+- **Look for evidence in:** Existing lists and forms, data descriptions, number of records
+- **Typically blocks:** Data store; rights; effort
+
 ## `TOP-data` · L2 Constraint
 
 ### QB-DAT-04 · What is the highest classification of data the solution handles?
@@ -114,14 +127,14 @@ exactly three neutral options for positions 2-4.
 - **Look for evidence in:** Privacy policy, DPIA templates, records of processing
 - **Typically blocks:** Logging design; test data strategy; conversation history
 
-### QB-DAT-08 · How fresh and accurate must data be when the solution uses it?
+### QB-DAT-08 · How current and accurate must the data be when the solution uses it?
 
-- **Why it matters:** Freshness and quality targets decide between live access, replication, and batch copies, and who corrects bad data.
+- **Why it matters:** This decides how the solution gets its data, and who corrects errors.
 - **Ask when:** L2 answered and a decision point on data movement or caching depends on it.
 - **Options:**
-  - **A. Live from the source at request time**: ➕ always current · ➖ source load and availability become our problem · → synchronous API calls; source capacity and latency in scope
-  - **B. Near real time through replication or change feeds (minutes)**: ➕ current enough while decoupled from the source · ➖ replication pipeline to operate · → change data capture or events into our store or index
-  - **C. Batch copy (daily or weekly) with quality checks**: ➕ simple and cheap; quality gate before use · ➖ answers can be up to a day or more out of date · → scheduled ingestion with validation rules and freshness indicators
+  - **A. Current at the moment of use**: ➕ never outdated · ➖ depends on the source being available and fast enough · → reads the source each time; its load and speed matter
+  - **B. A few minutes old is fine**: ➕ works on when the source is busy · ➖ changes must be passed on all the time · → changes are passed on to the solution as they happen
+  - **C. Up to a day or a week old is fine, but checked**: ➕ simple, cheap and checked before use · ➖ can be a day or more out of date · → regular copies with checks and a visible date
 - **Explain (choice 5):** If a price list changes at 10:00, when must the solution know? Immediately, within a few minutes, or by tomorrow? And who fixes it when the data is wrong?
 - **Likely knows:** Business owner, Service owner
 - **Look for evidence in:** Source system documentation, data quality reports, integration catalog

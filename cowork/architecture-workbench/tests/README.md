@@ -107,6 +107,13 @@ independence or subjective quality.
 | `rich-context` | Transcripts, an RFP, prior decks | Candidate design; 2+ decision points; context, container, sequence, Microsoft solution and security/data-flow sources |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | Track a conflict question; ask only on request or a real dependency. Skip keeps both accounts open |
 | `review-regression` | Seeded: ADR not in a diagram, driver without a component, question without an owner | The reviewer finds all three with the correct routes; after the fixes, the orchestrator settles them as "resolved by re-review" (D1) |
+| `handbook-helper`, `service-desk`, `claims-check` | Notes about needs, no technology; `facts.md` has the missing answers | The facts lead to an agent in Microsoft 365 Copilot, Copilot Studio and Microsoft Foundry, without a question about the platform |
+| `bike-library` | Notes of a volunteer group that list runtime and data store as undecided | No AI, Power Automate and a SharePoint list, without a question about any of them |
+
+The last four test technology decisions. `test_technology_decisions.py` reads
+the shared list, the question bank and these projects, and covers decisions,
+missing facts, objections and handed-over questions. In a real run answer only
+from the notes and `facts.md`, and never name a technology.
 
 All golden projects are test records (`project.testRecord`, local backend):
 readiness shows R5 as an exception, and START-HERE carries the test banner.
