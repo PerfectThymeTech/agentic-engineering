@@ -170,12 +170,16 @@ in every summary. Personal OneDrive is for tests only.
    In discovery, draw only supported provisional context. For a sparse
    one-line brief without a design use `cycle provisional` in `modes.md`.
    Go to step 7. For `follow-up`, if `assess` now says `decision-review`,
-   do steps 5–6. Otherwise update the backlog, do step 5 for undecided
-   technologies, then go to step 7. For `validation`,
+   do steps 5–6. Otherwise update the backlog and do step 5 for undecided
+   technologies or an explicit objection, even to an accepted decision with
+   no pending successor. For the objection do step 6 only if it produces a
+   final replacement; then go to step 7, also when the decision stays or
+   its replacement is provisional. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If a decision point's questions are answered, a first
-   design is allowed (`modes.md`), or a technology is undecided, run
+   design is allowed (`modes.md`), a technology is undecided, or a person
+   objects to a technology decision, run
    **`arch-options`**: exactly three options each. Check feasibility gaps with
    **`arch-research`**. It decides technology; relay objections to it. Only a
    rule or a risk goes to CP3.

@@ -658,6 +658,28 @@ class Objections(DecisionCase):
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
 
+    def test_the_first_objection_on_reopen_is_routed_without_a_pending_successor(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [first]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+
+        self.assertEqual(wb.select_mode(self.work)["mode"], "follow-up")
+        self.assertNotIn("pendingSelection", self.work.item(dp))
+        orchestrator = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
+        follow_up = orchestrator.partition("For `follow-up`,")[2].partition("For `validation`")[0]
+        self.assertRegex(follow_up, r"step 5.{0,150}objection.{0,80}accepted")
+        self.assertRegex(follow_up, r"step 6 only if.{0,100}final replacement")
+        self.assertEqual(self.object(dp)[0], 0)
+        self.assertEqual(self.work.item(dp)["objections"][-1]["text"], self.words)
+        self.assertNotIn("pendingSelection", self.work.item(dp))
+        self.assertEqual(self.work.item(first)["status"], "accepted")
+
     def test_a_successor_cannot_bypass_a_current_prescription(self):
         rule = wb.add_item_with_rules(self.work, "DRV", {
             "type": "constraint", "statement": "Power Automate is prescribed.", "priority": "must",
