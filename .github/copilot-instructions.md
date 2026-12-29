@@ -22,7 +22,7 @@ non-negotiable.
   `@copilot P42 Q1: B, Q2: yes`, using the displayed presentation ID.
 - Bugs follow the same pipeline at a smaller scale. The bug issue gets its own
   `specs/<NNN>-<slug>/` directory whose spec states the expected behavior and
-  names any requirement it restores (for example,
+  names every requirement it restores (for example,
   `Restores FR-003 of specs/042-photo-albums`). Its first task is a failing
   test that reproduces the bug. Never edit the original feature's directory.
 - Ideas that might not be worth building start from an *Idea assessment*
@@ -50,12 +50,17 @@ non-negotiable.
 - Review threads are handled by the SDD review triage
   (`.github/agents/review-triager.agent.md`): it applies, rejects, or
   escalates each one. Never resolve an escalated thread without a person's
-  `triage:` decision in that thread.
+  decision. To post one for them, first resolve the threads they rejected or
+  whose fix they verified, then send all `triage:` replies in one review. Write
+  `triage: fixed <commit>` when the finding was right and is fixed (leave the
+  thread open if triage should verify the fix), and `triage: reject <reason>`
+  only when it's wrong or not wanted.
 
 ## Working in parallel
 
 - Edit only your own feature directory. Never rename, renumber, or edit
-  another feature's `specs/` directory.
+  another feature's `specs/` directory. If you merge another open pull
+  request's branch to build on it, write `Builds on #N` in the description.
 - Idea assessments are the one per-issue exception inside `.specify/`: an
   assessment owns only `.specify/assessments/<NNN>-<slug>/`.
 - Shared assets (the rest of `.specify/`, `tooling/`, `.github/`, and the
@@ -82,6 +87,18 @@ non-negotiable.
   CI rejects tags and branches.
 - Helper scripts use Bash and Python 3 (standard library only). Run them from
   the repository root.
+
+## This project's working rules
+
+This section belongs to the project: template upgrades keep it. Add the rules
+that you would otherwise repeat in every approval. The SDD agents follow them.
+They can't weaken a rule of the constitution or skip a gate.
+
+Also name your commands here: the quick check after each task, and the full suite
+that converge runs when CI isn't finished. The second one must run every test,
+because converge accepts no partial run.
+
+<!-- Example, not a rule yet: "Quick check: `make check`. Full suite: `make test`." -->
 
 <!-- sdd-agents:start -->
 <!-- Template upgrades replace this block, through sdd-agents:end, as a unit (docs/versioning.md). Keep your own instructions outside it. -->
@@ -184,9 +201,9 @@ a repair.
   Unknowns retain plausible obligations. No track waives a gate.
   They're the feature's deliverables, not notes. Only the human gates wait
   for a person: clarify and analyze questions that you may not settle,
-  approval to implement, and an open converge question (a budget or phase
-  pause isn't a gate; the next session goes on). Never add a gate of your own
-  or ask permission for the next step.
+  approval to implement, and an open converge question (a budget pause isn't
+  a gate; the next session goes on). Never add a gate of your own or ask
+  permission for the next step.
 - The clarify loop repeats until a fresh scan finds nothing left to ask. The
   analyze loop repeats until a pass finds no unresolved findings.
 - Implement only after the ledger shows `approval: approved`. Converge until
@@ -231,9 +248,12 @@ a repair.
   requests use `type(scope): description` (`feat` for features, `fix` for
   bugs; scope from the feature slug). Put `Closes #<issue>` first and
   `<!-- sdd-refs -->` followed by `Refs #<issue>` last, after any Copilot
-  suffix. Keep the authored summary stage-neutral. Use `/speckit-agentic-pr`
-  to refresh owned content only. Preserve custom titles and author edits;
-  older status-only PRs get a preview, not a rename or a new footer.
+  suffix. The summary describes the finished feature, never the stage or what
+  is missing so far, also when Copilot asks for the title and description at
+  the end of a session. In later sessions, answer with the current ones. Never
+  ask a person to edit the summary. Use `/speckit-agentic-pr` to refresh
+  owned content only. Preserve custom titles and author edits; older
+  status-only PRs get a preview, not a rename or a new footer.
   Find the PR by branch or closing issue, not title.
 - Push after every logical step: one Conventional Commit per task, with the
   task ticked `[X]` in `tasks.md` in the same commit, and one per round of
@@ -242,6 +262,13 @@ a repair.
   session on GitHub Actions ends at its time limit (59 minutes, setup
   included), and work you haven't pushed is lost. Refresh the pull request
   status block with `/speckit-agentic-pr` after each phase.
+- Test what you changed. After each task, run the project's quick check (named in
+  *This project's working rules*, otherwise its linter) and the tests that the
+  task names. Leave the full suite to CI, unless CI has none. Only converge needs
+  its result: a finished green run for the pushed head counts, otherwise run the
+  suite there yourself.
+- Choose the simplest test that proves the behavior. Put cases with the same
+  setup into one table.
 - Respect the session budget: run `gates.py budget --feature-dir <dir>`
   before each task and before each clarify, analyze, or converge round. When
   it exits non-zero, pause cleanly: merge the default branch,
@@ -249,17 +276,17 @@ a repair.
   push, refresh the status block, and end with **How to continue**
   (`@copilot continue`). A hook also checks the budget after every tool
   call and adds a ⏱️ stop notice to the tool's result under the reserve:
-  pause the same way as soon as you see it. One implement session takes at
-  most one `tasks.md` phase, and at most 10 of its tasks (`gates.py progress`
-  names them); then pause the same way.
-- Keep the branch mergeable. When you resume a branch, and before you end a
-  session that pushed, merge the default branch: `git fetch origin main` and
-  `git merge --no-edit origin/main`. A cloud agent's clone is shallow, so
+  pause the same way as soon as you see it. Otherwise go on with the next
+  phase, and with converge when every task is done.
+- Keep the branch mergeable. When you resume a branch, before the first task,
+  and before the last push of a session, merge the default branch:
+  `git fetch origin main` and `git merge --no-edit origin/main`. Never merge a
+  commit from a `gh-readonly-queue/*` branch. A cloud agent's clone is shallow, so
   run `git fetch --unshallow origin` first when
   `git rev-parse --is-shallow-repository` prints `true`; never merge with
   `--allow-unrelated-histories`. Never rebase or force-push. Resolve
-  conflicts, then re-run the tests. GitHub runs no pull request checks while
-  a pull request conflicts with its base.
+  conflicts, then rerun the tests that they affect. GitHub runs no pull request
+  checks while a pull request conflicts with its base.
 - Never end a session with uncommitted changes or a stale pull request
   status block: commit and push the ledger too, and refresh the status block
   with `/speckit-agentic-pr`.
@@ -271,7 +298,9 @@ workflow, which follows `.github/agents/review-triager.agent.md`. It applies,
 rejects, or escalates each thread. When a person asks you to address review
 comments yourself, follow the same rubric and reply format, and also:
 
-1. Fix the code, or explain in a reply why a comment doesn't apply.
+1. Fix the code, or explain in a reply why a comment doesn't apply. First look
+   for the same mistake in the rest of the pull request's own change, fix all
+   places together and name them in the reply.
 2. If the fix changes behavior, update `spec.md`, `plan.md`, or `tasks.md`
    first. That reopens gates as described above.
 3. Run the affected tests. Don't run `/speckit-converge` again unless step 2

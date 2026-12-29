@@ -3,11 +3,14 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
+from textwrap import dedent
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -289,7 +292,63 @@ class FakeGitHub:
         return json.dumps([{"issues/7/timeline": self.timeline, "pulls/7/reviews": self.reviews}[path]])
 
 
-class RequestTest(Repository):
+class FollowUpScopeTest(Repository):
+    """What the spec-conformance review's own step prepares for its agent."""
+
+    def prepare(self, since="", action=""):
+        """Run the step on the checked-out branch; return the scope and the changes of a follow-up."""
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash isn't installed")
+        source = (ROOT / ".github/workflows/sdd-spec-review.md").read_text(encoding="utf-8")
+        step = source.split("  - name: Write the pull request's changes for the agent\n", 1)[1]
+        script = dedent(step.split("    run: |\n", 1)[1].split("\nsafe-outputs:\n", 1)[0])
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        with tempfile.TemporaryDirectory() as out:
+            script = script.replace("/tmp/gh-aw/pr", Path(out).as_posix())
+            script = f"gh() {{ echo main {self.git('rev-parse', 'HEAD')}; }}\n{script}"
+            env = dict(os.environ, PR="7", GITHUB_REPOSITORY="o/r", SINCE=since, ACTION=action)
+            result = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True, encoding="utf-8",
+                                    timeout=30)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            changes = Path(out, "since.patch")
+            return (Path(out, "scope.txt").read_text(encoding="utf-8").strip(),
+                    changes.read_text(encoding="utf-8") if changes.exists() else None)
+
+    def test_a_follow_up_gets_only_what_the_pull_request_changed(self):
+        self.main_changes("other.py", "from main\n")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.write("fix.py", "fixed\n")
+        self.commit("fix")
+        scope, changes = self.prepare(self.reviewed)
+        self.assertEqual(scope, f"Follow-up review of the changes since {self.reviewed}")
+        self.assertIn("+fixed", changes)
+        for already_reviewed_or_from_main in ("reviewed 30", "other.py"):
+            self.assertNotIn(already_reviewed_or_from_main, changes)
+
+    def test_a_resolved_conflict_stays_a_follow_up_and_shows_the_resolution(self):
+        self.main_changes("app.py", CODE.replace("line 30\n", "main 30\n"))
+        self.main_changes("other.py", "from main\n")
+        self.git("merge", "-q", "main", check=False)
+        self.write("app.py", CODE.replace("line 30\n", "both 30\n"))
+        self.commit("resolve")
+        scope, changes = self.prepare(self.reviewed)
+        self.assertIn("Follow-up", scope)
+        self.assertIn("+both 30", changes)
+        self.assertNotIn("other.py", changes)
+
+    def test_every_other_review_is_complete_and_says_why(self):
+        self.assertEqual(self.prepare(), ("Complete review", None))
+        self.assertEqual(self.prepare(action="labeled"), ("Complete review, requested by a person", None))
+        self.git("reset", "-q", "--soft", "main")
+        self.commit("force-pushed")
+        for since in (self.reviewed, "a" * 40, "--help"):
+            with self.subTest(since):
+                self.assertEqual(self.prepare(since), (
+                    f"Complete review, because the last reviewed commit {since} can't be compared", None))
+
+
+class LivePullRequest(Repository):
     def setUp(self):
         super().setUp()
         self.git("update-ref", "refs/remotes/origin/main", "main")
@@ -307,17 +366,18 @@ class RequestTest(Repository):
         self.write("app.py", Path("app.py").read_text(encoding="utf-8") + "more\n")
         return self.commit("fix")
 
-    def request(self, expected, mutations=0, *options):
-        before, out = len(self.hub.mutations), io.StringIO()
+
+class RequestTest(LivePullRequest):
+    def request(self, expected, mutations=0):
+        before = len(self.hub.mutations)
         self.hub.reads = 0
-        with contextlib.redirect_stdout(out):
-            code = code_review.main(["request", "--number", "7", *options])
-        printed = out.getvalue()
-        self.assertEqual(printed.count("\n"), 1)
-        self.assertEqual(printed.partition(":")[0].strip(), expected, printed)
-        self.assertEqual(code, expected == "failed")
+        try:
+            outcome = code_review.request(code_review.GitHub("o/r", code_review.sweep.gh_text), 7)
+        except (code_review.Ineligible, TypeError) as error:
+            outcome = f"failed: {error}"
+        self.assertEqual(outcome.partition(":")[0], expected, outcome)
         self.assertEqual(len(self.hub.mutations) - before, mutations)
-        return printed
+        return outcome
 
     def reviewed_then_pushed(self):
         self.hub.reviewed()
@@ -392,34 +452,6 @@ class RequestTest(Repository):
         self.assertEqual(coverage.reviewed, self.hub.reviews[0]["commit_id"],
                          "a change request does not count as coverage")
 
-    def test_a_triage_round_requests_only_for_its_own_material_push(self):
-        self.reviewed_then_pushed()  # as a draft, so this review isn't counted
-        self.hub.ready(requested_by=None)
-        start = self.git("rev-parse", "HEAD")
-        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — review round 1\n")
-        bookkeeping = self.commit("ledger")
-        self.request("bookkeeping", 0, "--before", start, "--after", bookkeeping)
-        self.request("unproven", 0, "--before", "", "--after", bookkeeping)
-        self.request("unproven", 0, "--after", bookkeeping)
-        self.request("moved", 0, "--before", start, "--after", start)
-        self.request("requested", 1, "--before", "a" * 40, "--after", bookkeeping)
-        self.request("pending", 0, "--before", "a" * 40, "--after", bookkeeping)
-        self.hub.reviewed()
-        repaired = self.push()
-        self.request("requested", 1, "--before", bookkeeping, "--after", repaired)
-        self.request("pending", 0, "--before", bookkeeping, "--after", repaired)
-
-    def test_someone_elses_push_before_the_round_reads_or_writes_is_left_to_the_gates(self):
-        self.hub.ready()
-        self.reviewed_then_pushed()
-        start = self.git("rev-parse", "HEAD")
-        pushed = self.push()
-        self.push()
-        self.request("moved", 0, "--before", start, "--after", pushed)
-        self.git("reset", "-q", "--hard", pushed)
-        self.hub.before_recheck = self.push
-        self.request("moved", 0, "--before", start, "--after", pushed)
-
     def test_evidence_that_lands_before_the_write_prevents_the_request(self):
         for landed, expected in ((lambda: self.hub.asked("github-actions[bot]"), "pending"),
                                  (lambda: self.hub.reviewed(), "covered"),
@@ -439,12 +471,9 @@ class RequestTest(Repository):
         self.request("blocked")
         start = self.git("rev-parse", "HEAD")
         self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 — review round 1\n")
-        ledger = self.commit("ledger")
+        self.commit("ledger")
         self.request("blocked")
-        self.request("bookkeeping", 0, "--before", start, "--after", ledger)
-        self.request("blocked", 0, "--before", "a" * 40, "--after", ledger)
         repaired = self.push()
-        self.request("moved", 0, "--before", ledger, "--after", ledger)
         unproven = {"missing": "a" * 40, "short": repaired[:7], "absent": None}
         for name, commit in unproven.items():
             with self.subTest(name):
@@ -453,9 +482,9 @@ class RequestTest(Repository):
         self.hub.reviews[-1]["commit_id"] = start
         self.git("reset", "-q", "--soft", "main")
         self.commit("replace the reviewed commit")
-        self.request("blocked", 0, "--before", ledger, "--after", self.git("rev-parse", "HEAD"))
+        self.request("blocked")
         self.git("reset", "-q", "--hard", repaired)
-        self.request("requested", 1, "--before", ledger, "--after", repaired)
+        self.request("requested", 1)
         self.request("pending")
         self.assertEqual(code_review.coverage(self.hub.reviews, "main", repaired).reason,
                          code_review.CHANGES_REQUESTED, "the request never supersedes the change request")
@@ -463,18 +492,16 @@ class RequestTest(Repository):
     def test_a_failed_review_is_not_requested_again_for_the_same_head(self):
         self.hub.ready()
         self.hub.reviewed()
-        start = self.head()
         pushed = self.push()
-        delivery = ("--before", start, "--after", pushed)
-        self.request("requested", 1, *delivery)
+        self.request("requested", 1)
         self.hub.reviewed(body=ERROR)
-        for options in (delivery, delivery, ()):
-            self.request("attempted", 0, *options)
+        for _ in range(2):
+            self.request("attempted")
         self.assertFalse(code_review.coverage(self.hub.reviews, "main", pushed).covered, "an error isn't coverage")
         self.hub.asked("marvinbuss")
-        self.request("pending", 0, *delivery)
+        self.request("pending")
         self.hub.reviewed(body=ERROR)
-        self.request("attempted", 0, *delivery)
+        self.request("attempted")
         self.push()
         self.request("requested", 1)
 
@@ -492,6 +519,266 @@ class RequestTest(Repository):
         self.hub.pr["requested_reviewers"] = []
         self.hub.ready(requested_by="marvinbuss")
         self.request("pending")
+
+
+
+class NextReviewTest(LivePullRequest):
+    """What `due` finds in SDD gates, and what `next` then starts in the sweep."""
+
+    def setUp(self):
+        super().setUp()
+        self.threads, self.runs, self.sessions, self.calls = [], [], [], []
+        self.feature = "specs/007-login"
+        self.hub.pr.update(labels=[], user={"login": "Copilot", "type": "Bot"},
+                           assignees=[{"login": "marvinbuss", "type": "User"}])
+        person = lambda login: login == "marvinbuss"
+        sweep, sessions = code_review.sweep, code_review.auto_continue
+        for patcher in (mock.patch.object(sweep, "gh_text", self.gh),
+                        mock.patch.object(sweep, "fetch_threads", lambda *a: self.threads),
+                        mock.patch.object(sweep, "decision_checker", lambda repo: person),
+                        mock.patch.object(sweep, "gh_pages", lambda path: [{"workflow_runs": self.runs}]),
+                        mock.patch.object(sessions, "ledger_dir", lambda *a: self.feature),
+                        mock.patch.object(sessions, "branch_runs", lambda *a: self.sessions),
+                        mock.patch.dict("os.environ", DEFAULT_BRANCH="main")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def gh(self, args, *, timeout=None):
+        if args[0] == "api":
+            data = self.hub.gh(args, timeout=timeout)
+            if args[-1] == "repos/o/r/pulls/7":
+                pr = json.loads(data)
+                pr["head"].update(ref="copilot/x", repo={"full_name": "o/r"})
+                return json.dumps(pr)
+            return data
+        self.calls.append(args)
+        if args[2] == code_review.SPEC_WORKFLOW:
+            self.assertIn('"actor":"marvinbuss"', " ".join(args))
+            self.started("in_progress")
+        if "--remove-label" in args:
+            self.hub.pr["labels"] = []
+        return ""
+
+    def started(self, status="completed", title="SDD spec-conformance review: PR #7"):
+        self.runs.append({"id": len(self.runs) + 1, "display_title": title, "status": status, "head_branch": "copilot/x",
+                          "created_at": self.hub.now() if status == "completed" else "2026-12-31T00:00:00Z"})
+
+    def spec_reviewed(self, verdict="\u274c Changes requested"):
+        """The review's run ends with its review, an open thread and the label."""
+        for run in self.runs:
+            run["status"] = "completed"
+            run["created_at"] = min(run["created_at"], self.hub.now())
+        self.hub.reviewed(user={"login": "github-actions[bot]", "type": "Bot"}, body=(
+            f"## Review\n\n**Verdict:** {verdict}\n\n<!-- gh-aw-agentic-workflow: SDD spec-conformance review, "
+            "engine: copilot, id: 5, workflow_id: sdd-spec-review, run: u -->"))
+        self.hub.pr["labels"] = [{"name": code_review.SPEC_LABEL}]
+        self.opened("github-actions")
+
+    def opened(self, login):
+        self.threads.append({"id": str(len(self.threads)), "isResolved": False, "comments": [
+            {"databaseId": len(self.threads) + 1, "author": {"login": login, "__typename": "Bot"}, "body": "Finding",
+             "createdAt": self.hub.now(), "url": f"https://github.com/o/r/pull/7#discussion_r{len(self.threads) + 1}", "lastEditedAt": None, "isMinimized": False}]})
+
+    def close_threads(self):
+        for thread in self.threads:
+            thread.update(isResolved=True, resolvedBy={"login": "github-actions"})
+
+    def since(self):
+        """The commit that a follow-up review starts from, or [] for a complete one."""
+        return [arg.removeprefix("since=") for args in self.calls for arg in args if arg.startswith("since=")]
+
+    def steps(self):
+        return code_review.due(code_review.GitHub("o/r", self.gh), 7)[:2]
+
+    def next(self):
+        """Run the sweep's command; return the workflows it started."""
+        self.calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(code_review.main(["next", "--number", "7"]), 0, out.getvalue())
+        return [args[2] for args in self.calls if args[0] == "workflow"]
+
+    def ready_and_reviewed(self):
+        """Both first reviews ran; the spec review requests changes."""
+        self.hub.ready()
+        self.started()
+        self.hub.reviewed()
+        self.spec_reviewed()
+
+    def manual_spec_request(self):
+        label = {"name": code_review.SPEC_REQUEST}
+        self.hub.pr["labels"].append(label)
+        self.hub.event("labeled", "marvinbuss", label=label)
+        self.hub.timeline[-1]["actor"]["type"] = "User"
+        return datetime.fromisoformat(self.hub.timeline[-1]["created_at"])
+
+    def test_closed_findings_remove_the_label_and_changed_code_gets_one_new_review(self):
+        self.ready_and_reviewed()
+        self.opened("copilot-pull-request-reviewer")
+        self.push()
+        self.assertEqual(self.steps(), ([], ""), "findings are open")
+        self.threads[0]["isResolved"] = True
+        self.assertEqual(self.steps(), (["label"], ""), "the last finding of the spec review is closed")
+        self.close_threads()
+        self.assertEqual(self.steps(), (["spec", "label", "copilot"], ""))
+        self.assertEqual(self.next(), [code_review.SPEC_WORKFLOW, "sdd-triage-sweep.yml"])
+        self.assertEqual(self.since(), [self.reviewed])
+        self.assertEqual((self.hub.pr["labels"], len(self.hub.mutations)), ([], 1))
+        self.assertEqual(self.steps(), ([], ""), "at most one review per head")
+        self.runs[-1]["status"] = "completed"
+        self.hub.reviewed()
+        self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED), "a run without a review isn't repeated")
+
+    def test_no_writer_to_start_the_follow_up_keeps_the_spec_label(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        with mock.patch.object(code_review.sweep, "decision_checker", return_value=lambda login: False):
+            self.assertEqual(self.steps(), (["copilot"], code_review.SPEC_NOBODY), "a person hears about it")
+            self.assertEqual(self.next(), ["sdd-triage-sweep.yml"], "Copilot can still review")
+        self.assertEqual(self.hub.pr["labels"], [{"name": code_review.SPEC_LABEL}])
+
+    def test_a_manual_spec_request_waits_for_actions_to_list_its_run(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        asked = self.manual_spec_request()
+
+        with mock.patch.object(code_review, "datetime") as clock:
+            clock.now.return_value = asked
+            self.assertEqual(self.steps(), (["copilot"], ""))
+            self.assertEqual(self.next(), ["sdd-triage-sweep.yml"])
+            self.started("in_progress")
+            self.hub.reviewed()
+            self.assertEqual(self.steps(), ([], ""))
+
+            self.runs[-1].update(status="completed", created_at=self.hub.now())
+            self.assertEqual(self.steps(), (["label"], code_review.SPEC_FAILED), "an unproductive run is reported")
+
+    def test_a_manual_spec_request_after_due_takes_precedence_over_the_sweep(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+
+        def after_due(*args):
+            self.manual_spec_request()
+            return []
+
+        with mock.patch.object(code_review.auto_continue, "branch_runs", side_effect=after_due):
+            self.assertEqual(self.next(), [])
+        self.assertEqual(self.calls, [], "leave the label-triggered review to run first")
+
+    def test_unchanged_code_gets_no_new_review(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.write(LEDGER, Path(LEDGER).read_text(encoding="utf-8") + "- 2026-12-03 \u2014 review round 1\n")
+        self.commit("ledger")
+        self.assertEqual(self.steps(), (["label"], ""))
+        self.assertEqual((self.next(), self.hub.pr["labels"]), ([], []))
+        self.assertEqual(self.steps(), ([], ""))
+
+    def test_the_second_automatic_review_is_the_last_and_a_person_goes_on(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        self.next()
+        self.hub.reviewed()
+        self.spec_reviewed()
+        self.close_threads()
+        self.push()
+        self.assertEqual(self.steps(), (["label"], code_review.SPEC_ENDED))
+        self.assertEqual((self.next(), self.hub.pr["labels"]), ([], []))
+        self.assertEqual(self.steps(), ([], code_review.SPEC_ENDED), "the notice stays until a person acts")
+        # A review that a person asks for neither counts nor is blocked.
+        self.hub.event("labeled", "marvinbuss", label={"name": code_review.SPEC_REQUEST})
+        self.hub.timeline[-1]["actor"]["type"] = "User"
+        self.started()
+        self.spec_reviewed("\u2705 Conforms")
+        self.close_threads()
+        self.assertEqual(self.steps(), (["label"], ""))
+
+    def test_a_review_that_a_person_requested_does_not_use_up_an_automatic_one(self):
+        self.ready_and_reviewed()
+        self.hub.event("labeled", "marvinbuss", label={"name": code_review.SPEC_REQUEST})
+        self.hub.timeline[-1]["actor"]["type"] = "User"
+        self.started()
+        self.spec_reviewed()
+        self.close_threads()
+        self.push()
+        self.assertIn("spec", self.steps()[0])
+
+    def test_a_first_review_that_a_conflict_prevented_starts_once_the_conflict_is_resolved(self):
+        self.hub.ready()
+        self.hub.pr["mergeable"] = False
+        asked = self.manual_spec_request()
+        self.assertEqual(self.steps(), ([], ""))
+        self.hub.pr["mergeable"] = True
+        self.started(title="SDD spec-conformance review: other label")
+        with mock.patch.object(code_review, "datetime") as clock:
+            clock.now.return_value = asked + timedelta(minutes=5)
+            self.assertEqual(self.steps(), (["spec"], ""), "a stale label doesn't block the first spec review")
+            self.assertEqual(self.next(), [code_review.SPEC_WORKFLOW])
+            self.assertEqual(self.since(), [], "a first review is complete")
+            self.assertEqual(self.steps(), ([], ""))
+
+    def test_a_review_that_a_person_asked_for_stays_complete_when_the_sweep_starts_it(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        asked = self.manual_spec_request()
+        with mock.patch.object(code_review, "datetime") as clock:
+            clock.now.return_value = asked + timedelta(minutes=5)
+            self.assertIn(code_review.SPEC_WORKFLOW, self.next(), "the label started no run")
+        self.assertEqual(self.since(), [])
+
+    def test_a_completed_first_spec_run_without_a_review_notifies_instead_of_retrying(self):
+        self.hub.ready()
+        for title in ("SDD spec-conformance review: PR #7", "SDD spec-conformance review"):
+            with self.subTest(title=title):
+                self.runs.clear()
+                self.started(title=title)
+                self.assertEqual(self.steps(), ([], code_review.SPEC_FAILED))
+
+    def test_becoming_ready_again_on_a_reviewed_commit_is_no_failed_review(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.hub.pr["labels"] = []
+        self.hub.draft()
+        self.hub.ready()
+        self.started()
+        self.assertEqual(self.steps(), ([], ""))
+
+    def test_nothing_starts_while_copilot_or_triage_works_or_for_a_draft(self):
+        self.ready_and_reviewed()
+        self.close_threads()
+        self.push()
+        self.sessions = [{"id": 1, "path": code_review.auto_continue.AGENT_PATH, "status": "in_progress",
+                          "created_at": "2026-12-02T00:00:00Z"}]
+        self.assertEqual((self.next(), self.calls), ([], []))
+        self.sessions = []
+        labels = self.hub.pr["labels"]
+        self.hub.pr["labels"] = [*labels, {"name": "sdd:review-triage"}]
+        self.assertEqual(self.steps(), ([], ""))
+        self.hub.pr["labels"] = labels
+        self.assertEqual(self.steps()[0], ["spec", "label", "copilot"], "triage's own push gets its reviews after the round")
+        self.hub.draft()
+        self.assertEqual(self.steps(), ([], ""))
+
+    def test_copilot_is_requested_for_features_and_for_its_own_findings(self):
+        self.hub.ready()
+        self.started()
+        self.hub.reviewed()
+        self.push()
+        self.assertEqual(self.steps()[0], ["copilot"], "the gate needs it")
+        self.hub.pr["labels"] = [{"name": "sdd:exempt"}]
+        self.assertEqual(self.steps()[0], [], "a push alone needs no review here")
+        self.opened("copilot-pull-request-reviewer")
+        self.assertEqual(self.steps()[0], [])
+        self.close_threads()
+        self.assertEqual(self.steps()[0], ["copilot"])
+        self.hub.pr["labels"] = []
+        self.hub.reviewed(state="CHANGES_REQUESTED")
+        self.assertEqual(self.steps(), ([], f"{code_review.SPEC_FAILED}. {code_review.COPILOT_ENDED}"),
+                         "both reviews need a person")
 
 
 if __name__ == "__main__":

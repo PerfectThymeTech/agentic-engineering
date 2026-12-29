@@ -8,26 +8,332 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-29
+
+This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
+a finding is, reviewers name every place of the same mistake at once, and you
+write your project's own working rules down once instead of repeating them in every
+approval.
+
+You need no new setting, secret, label or permission. If you adapted `REVIEW.md`
+or `.github/copilot-instructions.md`, take over the new sections. After the
+upgrade, merge the default branch into open pull requests. See the
+[upgrade notes from 2.4.0](docs/versioning.md#240-to-250).
+
+### Added
+
+- **Your project's own working rules.** `.github/copilot-instructions.md` has a
+  section for them, which upgrades keep. Also name your quick check and your full
+  test suite there. The agent follows this section, so `@copilot approve` is enough
+  to start the implementation (#423).
+- **How serious a finding is.** `REVIEW.md` says what BLOCKING, MAJOR and MINOR
+  mean. A missing test for behavior that is right is MAJOR, no longer BLOCKING
+  (#421).
+- **How your project reads a rule.** When reviewers read a rule in different ways,
+  record in `REVIEW.md` which reading applies. Reviews then don't raise it again.
+  Upgrades keep your entries (#421).
+
+### Changed
+
+- After each task, the implementing agent runs the quick check and the tests that
+  the task names, and leaves the full suite to CI. The converge pass still needs a
+  full result. The agent also merges the default branch before the first task, and
+  never a commit of the merge queue (#423).
+- Reviewers list every place of the same mistake in one finding, and whoever fixes
+  it fixes all places together (#422).
+- The converge pass and `REVIEW.md` ask three more questions: What happens when
+  something changes while the code waits? Which test fails if an acceptance
+  scenario breaks? Which test runs both real sides where two parts of the project
+  exchange data? (#402, #424)
+- New tests that depend on time, focus, a connection or load run at least 10
+  times before the commit. The process guide says
+  [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
+  (#403).
+- Review triage reads the constitution and `REVIEW.md` from the base branch, as the
+  spec-conformance review does. A pull request can't change the rules for its own
+  findings (#421).
+
+### Fixed
+
+- `gates.py check` finds the commit of every recorded reproduction and
+  regression. For some entries, it found none or a wrong one and called the
+  evidence stale or missing (#419).
+- A cited requirement, chapter or line range stays valid when another part of the
+  document changes. Before, such a change on `main` reset an approved repair
+  (#427).
+
+## [2.4.0] - 2026-12-28
+
+In this minor release, pull requests say more often why they stand still: when a
+check failed in the merge queue, when a draft has a merge conflict, and when a
+review or triage round failed. A feature can also build on another open pull
+request, and `triage: fixed` says that a finding was right.
+
+You need no new setting, secret, label or permission. After the upgrade, merge
+the default branch into open pull requests. A review or triage run now has a
+limit of 400 AI credits. See the
+[upgrade notes from 2.3.3](docs/versioning.md#233-to-240).
+
+### Added
+
+- `triage: fixed <commit or reason>` says that a finding was right and is fixed.
+  Resolve the thread first, and it's done at once: no triage round starts and
+  `SDD gates` checks again. Until now, only `triage: reject` did that, so many
+  correct findings were recorded as rejected. If you adapted `REVIEW.md` or the
+  human gates in `.github/copilot-instructions.md`, take over the new sentences
+  (#401).
+
+### Changed
+
+- The spec-conformance review and review triage no longer open an issue when they
+  fail. The pull request says so instead, also when the agent failed or never
+  started, or when the review reached its daily AI limit (#405).
+
+### Fixed
+
+- A feature can [build on another open pull request](docs/process.md#working-in-parallel).
+  In a draft, `SDD gates` only names the pull request to merge first, and
+  automatic continuation works. Write `Builds on #123` in the description, so
+  that reviewers don't report the other feature's files (#397).
+- Cancelled reviews and triage rounds use up less of the daily AI limit. gh-aw
+  counts the most that one run may use when it has no usage data. That is now 400
+  credits instead of 1,000, and no run may use more (#399).
+- The [setup guide](docs/setup.md#one-source-for-the-agents-rules) says where the
+  profiles of the reviewer and review triage load from, and that open pull
+  requests need the default branch merged to use a change (#406).
+- The text of a spec-conformance review names the file and line of each finding
+  without a dead `#aw_` link to its comment (#395).
+- The upgrade notes [from 2.3.1 to 2.3.2](docs/versioning.md#231-to-232) say that
+  open pull requests need the upgraded default branch for the new review rules.
+  They said the opposite (#395).
+- A draft with a merge conflict no longer stands still. When no Copilot session
+  runs there, automatic continuation starts the next one, or you get the usual
+  conflict notice (#398).
+- When a check fails in the merge queue and GitHub removes the pull request, a 🔔
+  names the check that failed first and what to do. It goes away once you queue
+  the pull request again or push to it (#400).
+
+## [2.3.3] - 2026-12-28
+
+This patch release fixes the reviews in three places. Pull requests in a stack
+are reviewed like any other, triage leaves the template's files alone when you
+upgrade, and it no longer objects again to a decision that you confirmed.
+
+You need no new setting, secret or label. In the upgrade pull request itself,
+answer findings in template files yourself, because your old triage still runs
+there. See the [upgrade notes from 2.3.2](docs/versioning.md#232-to-233).
+
+### Fixed
+
+- In a pull request that upgrades a repository to a newer template version,
+  review triage no longer changes the template's files. It rejects such a finding
+  or asks you (#385).
+- `triage: reject` in a resolved thread needs no triage round anymore, also when
+  triage had fixed the finding and resolved the thread itself (#385).
+- The [upgrade steps](docs/versioning.md#upgrade-a-repository-created-from-the-template)
+  keep the `.registry` entries of your own extensions and presets (#385).
+- A pull request with another one stacked on it is reviewed and triaged like any
+  other. Before, its spec-conformance review and triage rounds could be skipped
+  without naming the stack as the reason, even when the pull request on top was
+  already merged or closed. `sdd:re-review` and `triage:` replies then had no
+  effect (#389).
+- Review triage accepts a decision that you confirm. It may question
+  `triage: apply` or your instructions once. After that, it carries them out, or
+  closes the thread if a verified fix is already there, and names its doubt in
+  one sentence. Before, it could escalate the same objection again (#391).
+
+## [2.3.2] - 2026-12-27
+
+This patch release fixes two things in the reviews. A repair of one fault isn't
+blocked anymore because the fault breaks several requirements, and two reviews
+that run at the same time now lead to one triage round instead of two.
+
+The usual upgrade steps are enough unless you customized `sdd-spec-review.md`.
+See the [upgrade notes from 2.3.1](docs/versioning.md#231-to-232).
+
+### Fixed
+
+- A repair of one fault stays lightweight when the fault breaks several approved
+  requirements. The spec-conformance review used to block it, although
+  `SDD gates` had selected that track (#376).
+- When both reviews of a pull request run at the same time, one triage round
+  handles the findings of both. Before, Copilot's findings got a round of their
+  own a few minutes earlier. The round also starts when the spec-conformance
+  review fails or is cancelled. If you customized `sdd-spec-review.md`, take it
+  together with `tooling/ci/` (#378).
+
+## [2.3.1] - 2026-12-27
+
+This patch release fixes one bug in `SDD gates` in the merge queue. The usual
+upgrade steps are enough, and open pull requests need no update. See the
+[upgrade notes from 2.3.0](docs/versioning.md#230-to-231).
+
+### Fixed
+
+- `SDD gates` no longer fails in the merge queue when several queued pull
+  requests change neighbouring lines. It merges only the pull request itself, as
+  GitHub does, and no longer the ones ahead a second time (#373).
+
+## [2.3.0] - 2026-12-27
+
+After fixes, the spec-conformance review no longer starts over: it looks at the
+earlier findings and at what changed since. And if you prefer to have all
+findings fixed in one go, review triage can now wait until you ask for it.
+
+The usual upgrade steps are enough unless you customized the review workflows.
+See the [upgrade notes from 2.2.1](docs/versioning.md#221-to-230).
+
+### Added
+
+- With the repository variable `SDD_TRIAGE=on-request`, review triage no longer
+  starts by itself after a review or a reply. Add `sdd:re-triage` when you want a
+  round ([setup](docs/setup.md#review-triage-on-request)). Without the variable,
+  nothing changes (#369).
+
+### Changed
+
+- The spec-conformance review that starts by itself after fixes is now a
+  [follow-up](docs/process.md#the-next-review-after-fixes). It checks the earlier
+  findings, what the pull request changed since the last review, and what that
+  breaks. Anything else is a note in the review's text, which doesn't block the
+  merge, so read the notes before you merge. The first review and `sdd:re-review`
+  still check everything (#368).
+
+## [2.2.1] - 2026-12-27
+
+This patch release fixes one bug in `SDD gates`. After upgrading, rerun checks
+that are red because of this bug. If the pull request changes `tooling/ci/`,
+update its branch from the upgraded default branch first. See the
+[upgrade notes from 2.2.0](docs/versioning.md#220-to-221).
+
+### Fixed
+
+- `SDD gates` compares a pull request with its target branch as it is now. A
+  branch that had merged a commit before it reached the default branch stayed
+  red, because the commit's features counted as part of the pull request.
+  Automatic continuation, the next review and the status block had the same
+  problem (#364).
+
+## [2.2.0] - 2026-12-26
+
+With this release you have less to restart by hand. Copilot sessions work until
+their time is nearly up, the next review after fixes starts by itself, and your
+replies and pushes no longer stop a review triage round.
+
+Follow the usual upgrade steps, then merge the upgraded default branch into open
+feature pull requests. The
+[upgrade notes from 2.1.0](docs/versioning.md#210-to-220) have the details, also
+for customized workflows.
+
+### Changed
+
+- Copilot gets further in one session. It goes on with the next phase, and then
+  compares the code with the spec (converge), until fewer than 12 minutes
+  remain. Before, it paused after one phase or 10 tasks. Converge also accepts a
+  passing check of the pull request instead of running the tests again. Local
+  sessions have no time limit, so they no longer pause between phases (#339).
+- The [next review](docs/process.md#the-next-review-after-fixes) starts by
+  itself. When every finding is closed and code changed, `SDD gates` removes
+  `sdd:spec-changes-requested` and starts the reviews that are missing, no matter
+  who fixed the findings. After two automatic reviews of a kind, you decide
+  whether you want another. If code changed after the second spec-conformance
+  review requested changes, a 🔔 says so. For Copilot, the `SDD gates` summary
+  lists the files that changed since (#340).
+- Rejecting an escalated finding is quicker. Resolve its thread first, then reply
+  `triage: reject <reason>`, and it's done without a triage round. If an earlier
+  `SDD gates` run is still red, a passed one now reruns it for you, and triage
+  reruns only the runs that the merge box counts (#343).
+- You answer fewer questions. Clarify picks a layout or diagram itself when it has
+  a clear recommendation and names it, and your approval confirms it. A branch
+  with outdated review automation is now a line in an open notice, not a comment
+  of its own (#346).
+- `setup-repo.sh` sets a daily limit of 15,000 AI credits for each agentic
+  workflow if you have none. That
+  [allows more AI use](docs/setup.md#daily-ai-credit-budget) than gh-aw's own
+  5,000. It never changes a limit you set (#350).
+
+### Fixed
+
+- Review triage rounds no longer get lost. If you reply in a thread during a
+  round, only that thread waits for the next one. If you push, the round starts
+  again on the new commit. If the daily AI limit skips a round, the pull request
+  says so and tells you how to start it again (#341, #350).
+- If your `Project checks` only collects the results of other jobs, the skip
+  condition from the 2.1.0 guide could let a failed job pass. The guide now
+  [shows the right one](docs/setup.md#skip-your-expensive-jobs-when-only-specs-changed)
+  (#346).
+- A valid finding that Copilot closed as "won't fix" waits for a person, even if
+  nobody answered it (#346).
+- When a spec lacks its `sdd-scope` block, `SDD gates` says so and how to add it,
+  instead of listing about 25 pieces of missing evidence. Review triage may use
+  `jq`, and says that something blocks the merge only when a check does (#346).
+- A pull request that became ready during a merge conflict gets its first review
+  once the conflict is resolved (#340).
+- The summary of a feature pull request describes the finished feature, not the
+  current stage, so you no longer have to edit it. A duplicate or incomplete
+  issue reference no longer stops the status block from updating (#344).
+- Secret scanners such as `detect-secrets` no longer flag new hashes in specs
+  and ledgers, which now start with `commit:` or `sha256:`. Existing files stay
+  valid, but a scanner can still flag the hashes in them (#345).
+
+## [2.1.0] - 2026-12-26
+
+With this release you wait less and get fewer comments. Notices come only when
+something new needs you, review triage asks for fewer replies and pushes only
+fixes, CI skips `Project checks` when only specs changed, and the next Copilot
+session starts sooner with automatic continuation on.
+
+Follow the usual upgrade steps. After the merge, add one new point to your
+constitution and merge the upgraded default branch into open feature pull
+requests. The [upgrade notes from 2.0.1](docs/versioning.md#201-to-210) have
+the details, also for customized files.
+
 ### Changed
 
 - In a pull request, CI skips `Project checks` when only files under `specs/`
   differ from the base or from the last green commit. The merge queue and
   `main` still run everything. If you customized `ci.yml`, see the
-  [upgrade note](docs/versioning.md#201-to-the-next-release) (#342).
+  [upgrade note](docs/versioning.md#201-to-210) (#342).
 
 ### Fixed
 
+- `SDD intake` and `Assess intake` take a runner only for their own label
+  (`sdd:ready`, `assess:ready`). Until now, every label on an issue started two
+  jobs that did nothing and delayed the real intake (#346).
+- Review triage counts only rounds that pushed a fix towards its limit of two,
+  and starts again after a person's decision or someone else's push. An open
+  approval question no longer holds back unrelated fixes. Triage no longer
+  writes its rounds to `gates.md`, so a round without a fix pushes nothing. The
+  counter `review_rounds` is gone; existing ledgers may keep it (#336).
+- Resolved review threads no longer need a reply each. A thread that its own
+  reviewer or a person with write access resolved is handled, unless a
+  `triage: apply` or `triage: <instructions>` in it is still open. A passing
+  check of the pull request now proves that a finding is fixed, triage records
+  it as fixed instead of rejected, and with more than 30 threads the next round
+  starts by itself. If you customized the triage files, see the
+  [upgrade notes](docs/versioning.md#201-to-210) (#335).
+- The next Copilot session no longer starts late or twice. `SDD gates` starts
+  the triage sweep only when it has something to do, and at most one sweep per
+  pull request waits. `@copilot+<model> continue` counts as your own
+  continuation, and the automatic comment keeps the model you last named. With
+  automatic continuation on, see the
+  [upgrade note](docs/versioning.md#201-to-210) for open pull requests (#338).
 - One rule now says whose answers and approvals count, for everyone who checks
   them: *Who decided* in `REVIEW.md`. The posting account's access decides, also
   when an agent posted it under a person's standing instruction. The
   spec-conformance review no longer blocks such approvals, raises settled
   decisions again or asks for a restart when the approval came after the first
   tasks. The constitution (3.0.2) refers to the rule. If you have your own,
-  [add the rule there too](docs/versioning.md#201-to-the-next-release) (#334).
+  [add the rule there too](docs/versioning.md#201-to-210) (#334).
 - `SDD conflicts` scans no longer wait behind the scans of every other branch,
   which could take up to 50 minutes. Each branch has its own queue, where a
   newer push replaces the waiting scan. Open pull requests get this once they
   merge the default branch (#332).
+- 🔔 notices come less often and name only what is open. Each pull request has
+  one notice comment for questions, approvals, escalated threads, conflicts and
+  finished drafts. It's edited, and replaced only when something new needs you.
+  No notice comes after you answered. When a pull request becomes ready, you get
+  only GitHub's review request (#337).
 
 ## [2.0.1] - 2026-12-26
 
@@ -781,7 +1087,16 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...v2.5.0
+[2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
+[2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
+[2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
+[2.3.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.0...v2.3.1
+[2.3.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.1...v2.3.0
+[2.2.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.6.0...v2.0.0
 [1.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v1.5.0...v1.6.0

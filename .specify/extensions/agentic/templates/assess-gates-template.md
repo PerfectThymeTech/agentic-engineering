@@ -12,7 +12,6 @@ verdict: pending
 clarify_rounds: 0
 approval: pending
 approved_by:
-review_rounds: 0
 updated:
 ---
 

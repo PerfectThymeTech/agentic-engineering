@@ -28,7 +28,7 @@ that state, and resumes exactly where the last session stopped. See the
 | Answer questions asynchronously (`@copilot P42 Q1: B …`) | ✅ | ✅ | ✅ | ✅ | `gh pr comment` |
 | Answer questions live (one reply across groups) | — | via CLI remote control | ✅ local session | ✅ agent mode | ✅ |
 | Review, request changes, merge (**Merge when ready** adds it to the merge queue) | ✅ | ✅ | ✅ (via GitHub) | ✅ | `gh pr merge` |
-| Get notified when you're needed (a 🔔 comment @mentions you once per waiting round; see [Notifications](setup.md#notifications)) | ✅ | ✅ push notifications | ✅ | — | — |
+| Get notified when you're needed (one 🔔 comment per pull request @mentions you; see [Notifications](setup.md#notifications)) | ✅ | ✅ push notifications | ✅ | — | — |
 
 ## Two kinds of cloud sessions
 
@@ -105,8 +105,8 @@ everyone else, including you on your phone, sees the new state.
    thread is resolved.
 2. Tap **Merge when ready** (or **Enable auto-merge**). You can do this before
    the checks finish: GitHub waits for them, adds the pull request to the
-   merge queue, and squash-merges it after the queue's checks pass. You get a
-   notification when it merges or if a check fails in the queue.
+   merge queue, and squash-merges it after the queue's checks pass. If a check
+   fails there, a 🔔 on the pull request names it.
 3. Changed your mind? Tap **Disable auto-merge**, or **Remove from queue** on
    the web.
 

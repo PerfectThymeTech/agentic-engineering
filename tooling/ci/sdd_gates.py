@@ -6,7 +6,10 @@ Rules:
     paths below) must own exactly one feature directory under specs/, unless
     it carries the ``sdd:exempt`` label. The directory must be new on the
     branch, or its ledger issue must be one the pull request closes, so an
-    old, already-merged feature can't vouch for unrelated changes.
+    old, already-merged feature can't vouch for unrelated changes. Another
+    feature's directory that comes unchanged from an open pull request's
+    branch belongs to that one: a note in a draft, and once ready, that pull
+    request must merge first.
   * Each feature directory touched must have a valid gates.md. Draft pull
     requests only need a valid ledger; ready pull requests need every gate
     passed (``gates.py check --require merge``).
@@ -15,7 +18,7 @@ Rules:
     commit that recorded the approval (git history of gates.md). Missing
     approval history blocks advancement. Ticking or adding tasks isn't drift.
   * Ready pull requests (exempt ones included) need every review thread
-    resolved and no review triage in progress. The SDD review triage resolves
+    handled and no review triage in progress. The SDD review triage resolves
     the threads it applies or rejects; escalated threads wait for a human.
   * Ready feature pull requests need a completed Copilot code review that
     covers their content, until two reviews completed since they last became
@@ -34,8 +37,9 @@ Merge groups also require QUEUE_ENTRIES, QUEUE_BASE_REF, QUEUE_PR and
 APPROVAL_HISTORY (the pull request's own head, set only in the merge queue)
 from the live queue and event. COPILOT_REVIEWS and PR_EVENTS (JSON Lines
 files with all reviews and events of the pull request) and BASE_REF (its base
-branch), optional RESOLVED_THREADS (the escalated threads that are resolved on
-GitHub), GITHUB_STEP_SUMMARY and GITHUB_OUTPUT.
+branch), optional GITHUB_STEP_SUMMARY and GITHUB_OUTPUT. Outside the merge
+queue, the fetched tip of BASE_REF replaces BASE_SHA: GitHub stores the base
+when the branch is pushed, so it can predate commits that are on both branches.
 """
 
 from __future__ import annotations
@@ -50,9 +54,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import auto_continue  # noqa: E402  (tooling/ci, next to this script)
+from auto_continue import closes_feature, closing_issues, own_features  # noqa: E402
 
 GATES = Path(".specify/extensions/agentic/scripts/python/gates.py")
-CLOSING_RE = re.compile(r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 REFERENCE_RE = re.compile(r"(?i)\b(?:refs?|references|part of|close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)")
 ASSESSMENTS = ".specify/assessments"
 
@@ -84,6 +89,43 @@ def feature_dirs(paths: list[str]) -> list[str]:
     return sorted(dirs)
 
 
+SourceAttribution = Callable[[list[str], list[str]], tuple[dict[str, Optional[int]], list[str]]]
+
+
+def builds_on(repo: str, number: int, base: str, head: str) -> SourceAttribution:
+    """Return the source PR for each directory (0 for none, None if unknown) and non-inherited behavior paths."""
+    def find(dirs: list[str], behavioral: list[str]) -> tuple[dict[str, Optional[int]], list[str]]:
+        if not dirs:
+            return {}, behavioral
+        try:
+            pulls = [p for page in auto_continue.gh_pages(f"repos/{repo}/pulls?state=open&per_page=100") for p in page]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return dict.fromkeys(dirs), behavioral
+        sources: dict[str, Optional[int]] = dict.fromkeys(dirs, 0)
+        inherited_heads = set()
+        for directory in dirs:
+            for pull in pulls:
+                if pull["number"] == number or not closes_feature(directory, closing_issues(pull["body"])):
+                    continue
+                tip = pull["head"]["sha"]
+                changed_here = _git("rev-list", "-1", head, f"^{base}", f"^{tip}", "--", directory)
+                if changed_here == "":
+                    sources[directory] = pull["number"]
+                    inherited_heads.add(tip)
+                    break
+                if changed_here is None:
+                    sources[directory] = None
+
+        if behavioral and 0 not in sources.values():
+            # Attribute only paths the dependency itself changed and that still match its tree.
+            inherited = set()
+            for tip in sorted(inherited_heads):
+                inherited.update(set(changed_files(base, tip)) - set(_changed(tip, head)))
+            behavioral = [p for p in behavioral if p not in inherited]
+        return sources, behavioral
+    return find
+
+
 def assessment_dirs(paths: list[str]) -> list[str]:
     dirs = set()
     for path in paths:
@@ -94,12 +136,20 @@ def assessment_dirs(paths: list[str]) -> list[str]:
     return sorted(dirs)
 
 
+def _changed(*revisions: str) -> list[str]:
+    # No rename detection: a move touches both paths.
+    return subprocess.check_output(["git", "diff", "--name-only", "-z", "--no-renames", *revisions, "--"]
+                                   ).decode("utf-8").split("\0")[:-1]
+
+
 def changed_files(base: str, head: str) -> list[str]:
-    out = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...{head}"],
-        check=True, capture_output=True, text=True, encoding="utf-8",
-    ).stdout
-    return [line for line in out.splitlines() if line.strip()]
+    return _changed(f"{base}...{head}")
+
+
+def still_different(paths: list[str], base: str, head: str) -> list[str]:
+    """Leave out what the base has by now, for example from a squash-merged pull request that this one builds on."""
+    now = set(_changed(base, head))
+    return [path for path in paths if path in now]
 
 
 def listed_files(path: str) -> list[str]:
@@ -108,7 +158,8 @@ def listed_files(path: str) -> list[str]:
 
 def queue_members(entries: list, base: str, group: str, branch: str, number: int,
                   head: str) -> dict[str, list[str]]:
-    """Bind the checked tree to the live queue prefix ending at this PR."""
+    """Bind the checked tree to this PR on top of the live queue entries ahead of it. GitHub builds each group from
+    the one before it, or from the branch, so `base` already contains every earlier entry (#373)."""
     def sha(value: str) -> bool:
         return isinstance(value, str) and bool(re.fullmatch("[0-9a-f]{40}", value))
 
@@ -119,7 +170,6 @@ def queue_members(entries: list, base: str, group: str, branch: str, number: int
         raise ValueError("unverified merge-group base, revision or checkout")
     members = {}
     numbers = set()
-    tree = base
     for position, entry in enumerate(entries, 1):
         pr = entry["pullRequest"]
         revision, owner = pr["headRefOid"], pr["number"]
@@ -130,27 +180,21 @@ def queue_members(entries: list, base: str, group: str, branch: str, number: int
         fork = (_git("merge-base", "--all", base, revision) or "").strip()
         if not sha(fork):
             raise ValueError("missing or ambiguous merge base")
-        # Repeat the queue's own merge. GitHub reports a stale base for a PR behind its branch,
-        # and a file changed on both sides matches neither side.
-        tree = (_git("merge-tree", "--write-tree", f"--merge-base={fork}", tree, revision) or "").strip()
-        if not sha(tree):
-            raise ValueError("queue member doesn't merge cleanly")
-        # No rename detection: a move touches both paths.
-        members[revision] = subprocess.check_output(
-            ["git", "diff", "--name-only", "-z", "--no-renames", fork, revision, "--"]).decode("utf-8").split("\0")[:-1]
+        members[revision] = _changed(fork, revision)
         if owner == number:
             if revision != head or entry["headCommit"]["oid"] != group:
                 raise ValueError("stale queue entry or PR head")
             break
     else:
         raise ValueError("missing queue entry")
+    # Repeat the queue's own merge. GitHub reports a stale base for a PR behind its branch,
+    # and a file changed on both sides matches neither side.
+    tree = (_git("merge-tree", "--write-tree", f"--merge-base={fork}", base, head) or "").strip()
+    if not sha(tree):
+        raise ValueError("queue member doesn't merge cleanly")
     if _git("rev-parse", f"{group}^{{tree}}") != tree + "\n":
         raise ValueError("combined tree does not match the verified member changes")
     return members
-
-
-def closing_issues(body: str) -> set[int]:
-    return {int(n) for n in CLOSING_RE.findall(body or "")}
 
 
 def referenced_issues(body: str) -> set[int]:
@@ -296,7 +340,8 @@ def approval_drift(feature_dir: str, history: str = "HEAD", *, gate_output: str 
 
 def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     """Identifies the question round a ledger waits on, so each new round notifies once:
-    the phase, the ledger's round counters, and questions.md's gate and round."""
+    the phase, the ledger's round counters, and questions.md's gate and round. '' when no
+    question is open and no approval is due, whatever the ledger's `awaiting` says."""
     # Unkeyed `get` returns only stored values. Preserve the keyed defaults for sparse ledgers.
     assessment = ledger.get("kind") == "assess"
     parts = [label, ledger.get("clarify_rounds", "0").strip(),
@@ -306,15 +351,15 @@ def waiting_round(ledger_dir: Path, label: str, ledger: dict[str, str]) -> str:
     questions = ledger_dir / "questions.md"
     front = re.match(r"\A---\r?\n(.*?)\r?\n---", questions.read_text(encoding="utf-8"), re.DOTALL) \
         if questions.exists() else None
+    if not label.endswith(":approval") and not (front and re.search(r"^status:\s*open\s*$", front.group(1), re.M)):
+        return ""
     for key in ("gate", "round"):
         found = re.search(rf"^{key}:\s*(\S+)", front.group(1), re.MULTILINE) if front else None
         parts.append(found.group(1) if found else "")
     return "|".join(parts)
 
 
-def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool,
-                    resolved: int = 0) -> list[str]:
-    """`resolved` of the `escalated` threads are resolved on GitHub without a decision."""
+def review_problems(draft: bool, unresolved: int, escalated: int, triage_running: bool) -> list[str]:
     if draft:
         return []
     problems = []
@@ -328,11 +373,13 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
         parts = []
         if escalated:
             parts.append(f"{escalated} escalated to a human: reply in the thread with "
-                         "`triage: apply` or `triage: reject <reason>`"
-                         + (f". {resolved} of them already resolved on GitHub, but without a decision: "
-                            "open the resolved conversation and reply there" if resolved else ""))
+                         "`triage: apply` or `triage: reject <reason>`. If it's already fixed, resolve the thread "
+                         "and reply `triage: fixed <commit>`")
         if waiting:
-            parts.append(f"{waiting} waiting for triage: the SDD review triage handles them, or add `sdd:re-triage`")
+            parts.append(f"{waiting} open: fix them, resolve the threads and reply `triage: fixed <commit>`, or add "
+                         "`sdd:re-triage` to start review triage"
+                         if os.environ.get("SDD_TRIAGE", "").lower() == "on-request" else
+                         f"{waiting} waiting for triage: the SDD review triage handles them, or add `sdd:re-triage`")
         problems.append(f"{unresolved} review thread(s) still open or undecided ({'; '.join(parts)}).")
     return problems
 
@@ -355,19 +402,20 @@ def review_required(reviews_file: str, events_file: str, base_branch: str, head:
     try:
         if not base_branch:
             return True, REVIEWS_NOT_LOADED
-        reviews = _json_lines(reviews_file)
-        result = code_review.coverage(reviews, code_review.base_ref(base_branch), head)
+        reviews, events, base = _json_lines(reviews_file), _json_lines(events_file), code_review.base_ref(base_branch)
+        result = code_review.coverage(reviews, base, head)
         if result.covered:
-            return False, ""
-        if not code_review.changes_requested(reviews) and code_review.requirement_ended(
-                reviews, _json_lines(events_file)):
+            ended = code_review.spec_follow_up(reviews, events, base, head) == "ended"
+            return False, f"{code_review.SPEC_ENDED}." if ended else ""
+        if not code_review.changes_requested(reviews) and code_review.requirement_ended(reviews, events):
             return False, (f"No further Copilot code review is required: {code_review.LIMIT} completed since the pull "
                            f"request became ready. Before merging, check what no review saw: {result.reason}. "
                            "To have it reviewed, re-request a review from Copilot.")
     except (OSError, ValueError):
         return True, REVIEWS_NOT_LOADED
-    return True, (f"Copilot code review required: {result.reason}. Re-request a review from Copilot unless one is "
-                  "already running; this check refreshes when it finishes.")
+    return True, (f"Copilot code review required: {result.reason}. One is requested automatically once every finding "
+                  "is closed and Copilot isn't working. If that doesn't happen, re-request a review from Copilot; this "
+                  "check refreshes when it finishes.")
 
 
 def evaluate(paths: list[str], draft: bool, exempt: bool,
@@ -376,7 +424,7 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
              unresolved: int = 0, escalated: int = 0, triage_running: bool = False,
              references: Optional[set[int]] = None, approval_history: str = "HEAD", queue_head: str = "",
              review: Callable[[], tuple[bool, str]] = lambda: (True, REVIEWS_NOT_LOADED),
-             resolved: int = 0) -> dict:
+             source: SourceAttribution = lambda dirs, behavioral: ({}, behavioral)) -> dict:
     result = {"ok": True, "messages": [], "features": [], "assessments": [], "phase": "", "label": "",
               "phase_labels": [], "needs_input": escalated > 0, "awaiting_human": False, "waiting_round": "",
               "issue": "", "status_md": "", "ledger_dir": ""}
@@ -391,7 +439,12 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         result["ok"] = False
         result["messages"].append(message)
 
-    for problem in review_problems(draft, unresolved, escalated, triage_running, resolved):
+    def missing_spec(behavior_paths: list[str]) -> None:
+        shown = ", ".join(f"`{p}`" for p in behavior_paths[:10])
+        fail(f"Behavior changes without a feature spec: {shown}. Link an issue and run "
+             "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason.")
+
+    for problem in review_problems(draft, unresolved, escalated, triage_running):
         fail(problem)
 
     if exempt:
@@ -416,16 +469,31 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
         ledgers, kind, allowed = assessments, "assessment", references
     elif not dirs:
         if behavioral:
-            shown = ", ".join(f"`{p}`" for p in behavioral[:10])
-            fail(f"Behavior changes without a feature spec: {shown}. Link an issue and run "
-                 "`/speckit-agentic-start <issue>`, or add the `sdd:exempt` label with a reason.")
+            missing_spec(behavioral)
         else:
             result["messages"].append("No behavior changes and no feature directory: nothing to gate.")
         return result
     else:
+        other_dirs = [d for d in dirs if closes and not closes_feature(d, closes)]
+        sources, own_behavioral = source(other_dirs, behavioral if other_dirs == dirs else [])
+        for d, number in sources.items():
+            if number is None:
+                message = f"Can't tell whether `{d}` comes from another open pull request. Rerun this check."
+            elif number:
+                message = f"Merge #{number} first: this pull request builds on it and includes `{d}`."
+            else:
+                continue
+            result["messages"].append(message) if draft else fail(message)
+        dirs = result["features"] = [d for d in dirs if sources.get(d, 0) == 0]
+        if not dirs:
+            if own_behavioral:
+                missing_spec(own_behavioral)
+            return result
         if len(dirs) > 1:
-            fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ".")
-        ledgers, kind, allowed = dirs, "feature", closes
+            fail("One pull request must own exactly one feature directory; found " + ", ".join(dirs) + ". Another "
+                 "feature's directory may only come unchanged from an open pull request's branch. If that one is "
+                 "merged or has moved on, merge the default branch or its branch again.")
+        ledgers, kind, allowed = own_features(dirs, closes or set()), "feature", closes
         required, message = (False, "") if draft else review()
         if required:
             fail(message)
@@ -464,10 +532,10 @@ def evaluate(paths: list[str], draft: bool, exempt: bool,
                 phase = json.loads(phase_json)
                 result.update(phase=phase["phase"], label=phase["label"],
                               phase_labels=phase.get("phase_labels", []),
-                              awaiting_human=result["awaiting_human"] or phase["needs_input"],
                               needs_input=result["needs_input"] or phase["needs_input"])
                 if phase["needs_input"]:
                     result["waiting_round"] = waiting_round(Path(d), phase["label"], ledger)
+                    result["awaiting_human"] = bool(result["waiting_round"])
             needs_owner = kind == "assessment" or (
                 bool(behavioral) and existed_before is not None and existed_before(d)
             )
@@ -520,7 +588,19 @@ def main() -> int:
                     print(output, *drift, sep="\n", file=sys.stderr)
                     return 1
     else:
+        # Only an older copy of the workflow passes no branch.
+        if branch := os.environ.get("BASE_REF"):
+            base = (_git("rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}^{{commit}}") or "").strip()
+            if not base:
+                # The stored base could hide that a changed feature already existed, so don't fall back to it.
+                print(f"::error::Can't read the current commit of `{branch}`, which this pull request is compared with. "
+                      "Rerun this check.")
+                return 1
+            os.environ["BASE_SHA"] = base  # for gates.py
         paths = listed_files(listed) if listed else changed_files(base, head)
+    if not listed:
+        # In the queue, compare the pull request's own head, like its own run: the group's commit combines changes.
+        paths = still_different(paths, base, own_head or head)
     result = evaluate(paths, draft, exempt, closes, existed_at(base),
                       unresolved=int(os.environ.get("UNRESOLVED_THREADS") or 0),
                       escalated=int(os.environ.get("ESCALATED_THREADS") or 0),
@@ -530,7 +610,8 @@ def main() -> int:
                       review=lambda: review_required(os.environ.get("COPILOT_REVIEWS", ""),
                                                      os.environ.get("PR_EVENTS", ""),
                                                      os.environ.get("BASE_REF", ""), own_head or head),
-                      resolved=int(os.environ.get("RESOLVED_THREADS") or 0))
+                      source=builds_on(os.environ.get("GITHUB_REPOSITORY", ""), int(os.environ.get("QUEUE_PR") or 0),
+                                       base, own_head or head))
 
     summary = ["## SDD gates", "", "✅ Passed" if result["ok"] else "❌ Failed", ""]
     if result["status_md"]:

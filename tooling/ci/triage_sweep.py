@@ -18,7 +18,9 @@ round is running or requested (`sdd:review-triage`, `sdd:re-triage`), where a
 round already started after the latest Copilot review (the lock label was
 added), or where the triage was already dispatched since that review (a
 dispatch that failed is retried, up to 3 times). The triage's own guards
-(roles, pre-check, lock label, round limit) still apply.
+(roles, pre-check, lock label, round limit) still apply. While a
+spec-conformance review runs, it waits too: the round which that review starts
+at its end, however it ends, handles the findings of both.
 
 gh-aw runs a dispatched pull request round only on behalf of a person with
 write access, named in `aw_context`. The sweep names the first of these with
@@ -41,7 +43,8 @@ Environment: GITHUB_REPOSITORY, GH_TOKEN, PR, optional BLOCKED_USERS (gh-aw's
 GH_AW_GITHUB_BLOCKED_USERS: never acted for), optional DRY_RUN=1,
 GITHUB_STEP_SUMMARY, GITHUB_OUTPUT.
 
-The workflow runs one sweep per pull request at a time. After dispatching
+The workflow runs one sweep per pull request at a time, and a newer waiting
+sweep replaces an older one: every sweep reads the live state. After dispatching
 triage, a sweep keeps its slot until the new run shows in the runs list (up to
 DISPATCH_VISIBLE_SECONDS), so the next queued one sees it and skips. Dedupe
 stays best-effort if GitHub takes longer than that to list the run.
@@ -65,7 +68,6 @@ from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_continue  # noqa: E402  (tooling/ci, next to this script)
-import continuation_wait  # noqa: E402
 import triage_decisions  # noqa: E402
 
 # Copilot code review's identity: `Copilot` in REST timelines, the app login in
@@ -84,6 +86,7 @@ LOCK_LABEL = auto_continue.TRIAGE_LOCK_LABEL
 WRITE_ROLES = frozenset({"admin", "maintain", "write"})
 NON_WRITE_ROLES = frozenset({"read", "triage", "none"})
 TRIAGE_WORKFLOW = "sdd-review-triage.lock.yml"
+SPEC_WORKFLOW = "sdd-spec-review.lock.yml"
 # The triage's run-name ends with "PR #<number>".
 RUN_TITLE = re.compile(r"\bPR #(\d+)\s*$")
 RUN_LOOKBACK_DAYS = 30
@@ -93,7 +96,7 @@ MAX_FAILED_DISPATCHES = 3
 # (`triage: explain <question>` asks for more detail).
 # A reply that lists finding IDs (`triage: apply E12 E34`) decides nothing: one reply decides one thread.
 # Capture the verb on the same line, so a pasted list can't turn a later explanation into an apply.
-DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject)[ \t]+(?:E[0-9]+\b|all\b|\*)"
+DECISION = re.compile(r"^[ \t]*triage:(?![ \t]*(?:apply|resolve|reject|fixed)[ \t]+(?:E[0-9]+\b|all\b|\*)"
                       r"(?:[^\r\n]*@|[ \t]*(?:[-,;.*]|E[0-9]+\b|\r?$)))[ \t]*(\w*)", re.I | re.M)
 # Triage runs created this long before a pending reply may still be going.
 ACTIVE_RUN_WINDOW = timedelta(hours=3)
@@ -110,8 +113,8 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
     headRefOid
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { id path line originalLine isResolved isOutdated resolvedBy { login } comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } } } }"""
+      nodes { id path line originalLine isResolved isOutdated resolvedBy { login databaseId } resolutionReason comments(first: 100) { pageInfo { hasNextPage endCursor }
+        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename ... on Bot { databaseId } ... on User { databaseId } } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } }"""
@@ -296,14 +299,15 @@ def untriaged_copilot_threads(threads: list[dict]) -> int:
 
 
 def _kind(comment: dict) -> str:
-    """The kind of a `triage:` reply, as the triage workflow's thread snapshot names it: apply, reject,
-    explain, or instructions."""
+    """The kind of a `triage:` reply: apply, reject, fixed, explain, or instructions."""
     found = DECISION.search(comment.get("body") or "")
     word = found.group(1).lower() if found else ""
-    return word if word in ("apply", "reject", "explain") else "instructions"
+    return word if word in ("apply", "reject", "fixed", "explain") else "instructions"
 
 
-# --- The direct decision rule (specs/283-direct-review-decisions/contracts/decision-rule.md) ---
+# --- The direct decision rule ---
+# The original #283 contract is in specs/283-direct-review-decisions/contracts/decision-rule.md.
+# Later changes: #335, #385, and #401 (`triage: fixed`; see "Answer an escalation" in docs/process.md).
 
 PR_URL = re.compile(r"https://[^#\s]+/pull/[1-9][0-9]*")
 
@@ -311,7 +315,7 @@ PR_URL = re.compile(r"https://[^#\s]+/pull/[1-9][0-9]*")
 class Decision(NamedTuple):
     """A person's decision on one finding: an inline `triage:` reply."""
     url: str
-    action: str  # apply, reject, explain, instructions
+    action: str  # apply, reject, explain, instructions; finding_state turns an unsettled `fixed` into apply
     login: str
     created: str
     edited: str = ""
@@ -335,9 +339,23 @@ def _evidence(body: str, action: str) -> bool:
     return False
 
 
+def _settled(thread: dict, decides: Callable[[str], bool]) -> bool:
+    """Whether the finding's own reviewer or a person with write access resolved the thread. Accounts are compared
+    by ID: Copilot's reviewer and its coding agent share the login `Copilot`. The workflows' account never counts,
+    because triage resolves with it, nor does Copilot giving up on its own valid finding (WONT_FIX)."""
+    by, reviewer = thread.get("resolvedBy") or {}, thread["comments"][0].get("author") or {}
+    login = _login(by)
+    if not thread["isResolved"] or not login:
+        return False
+    if by.get("databaseId") and by["databaseId"] == reviewer.get("databaseId"):
+        return login not in COPILOT_REVIEWERS | TRIAGE_AUTHORS or (
+            login in COPILOT_REVIEWERS and thread.get("resolutionReason") != "WONT_FIX")
+    return login not in COPILOT_REVIEWERS and not login.endswith("[bot]") and decides(login)
+
+
 def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
-    """The one rule every reader uses. It reads no labels and no lock times. A thread resolution, a label
-    or a marker is never a decision or a receipt."""
+    """The one rule every reader uses. It reads no labels and no lock times. A thread that its reviewer or a person
+    with write access resolved is handled, unless a change that a person asked for is still open (#109, #335)."""
     comments = thread.get("comments")
     if not isinstance(comments, list) or not comments or not isinstance(thread.get("isResolved"), bool):
         raise HistoryIncomplete("missing review comments")
@@ -369,7 +387,8 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
 
     # 2. Keep a linked decision in the ordering even if the edit removed its command. The edit check
     # below will invalidate it rather than revive the outcome of an older decision (FR-007).
-    newest = None
+    settled = _settled(thread, decides)
+    newest = change = None
     for i, c in reversed([*enumerate(comments)][1:]):
         if c.get("isMinimized") or not (DECISION.search(c["body"]) or edited_after_link(i, c)):
             continue
@@ -377,13 +396,30 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
         if not author.get("__typename") or not _login(author):
             raise HistoryIncomplete("missing decision author")
         # A superseded decision's access is never looked up: a former collaborator can't stop the read.
-        if newest or author["__typename"] != "User" or not decides(_login(author)):
+        # Only a settled thread looks past a question for the decision before it.
+        if change or (newest and not settled) or author["__typename"] != "User" or not decides(_login(author)):
             continue
         cid = c.get("databaseId")
         if type(cid) is not int or cid <= 0 or c.get("url") != f"{pr_url}#discussion_r{cid}":
             raise HistoryIncomplete("invalid review comment")
-        newest = i, Decision(c["url"], _kind(c), _login(author), c["createdAt"], c.get("lastEditedAt") or "")
+        found = i, Decision(c["url"], _kind(c), _login(author), c["createdAt"], c.get("lastEditedAt") or "")
+        newest = newest or found
+        if found[1].action != "explain":
+            change = found
     escalations = [i for i, c in trusted if ESCALATION.match(c["body"])]
+
+    def carried_out(position: int, decision: Decision) -> bool:
+        """Triage verified the outcome after the decision's last edit. Its replies from before 2.0 have neither a link
+        nor an evidence line, so there the resolution confirms the change."""
+        def reports(c: dict) -> bool:
+            if not (found := links(c)):
+                return c["body"].startswith("Applied in ") or _evidence(c["body"], decision.action)
+            return not found.conflict and found.decisions == {decision.url} and _evidence(c["body"], decision.action)
+
+        return any(i > position and c["createdAt"] >= decision.edited and reports(c) for i, c in trusted)
+
+    if settled and (not change or change[1].action in ("reject", "fixed") or carried_out(*change)):
+        return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
 
     if newest:
         position, decision = newest
@@ -400,6 +436,10 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
         # Edited or minimized triage output is no reply: the open finding still needs triage (step 2).
         if not trusted and not thread["isResolved"]:
             return FindingState(entry, "follow")
+        # Copilot gave up on its own valid finding, and nobody answered it: accepting that is a person's decision.
+        if not trusted and not settled and thread.get("resolutionReason") == "WONT_FIX" \
+                and _login(thread.get("resolvedBy") or {}) in COPILOT_REVIEWERS:
+            return FindingState(entry, "human", "escalated")
         return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
 
     # 3. The root, the latest escalation or the escalation D answered, edited after D, makes D stale. An
@@ -410,6 +450,13 @@ def finding_state(thread: dict, decides: Callable[[str], bool]) -> FindingState:
                      and (_unmodified_reply(c) or (c.get("lastEditedAt") or "") > decision.created)), {})
     if any((c.get("lastEditedAt") or "") > decision.created for c in (root, latest, answered)):
         return FindingState(entry, "human", "stale")
+    # A rejection or "fixed" in a resolved thread leaves nothing to do, whoever resolved it (#385, #401). A later
+    # triage reply may not have known it, so there the steps below decide.
+    if decision.action in ("reject", "fixed") and thread["isResolved"] and not any(i > position for i, _ in replies):
+        return FindingState(entry, "handled", receipt=trusted[-1][1] if trusted else None)
+    # Anywhere else, "fixed" is only a claim: triage checks it like an apply, which needs a verified fix.
+    if decision.action == "fixed":
+        decision = decision._replace(action="apply")
     later = [(i, c, links(c)) for i, c in trusted if i > position]
     if any(found and found.conflict for _, _, found in later):
         return FindingState(entry, "human", "conflict")
@@ -464,6 +511,23 @@ def _runs_for(runs: list[dict], number: int) -> list[dict]:
     return [run for run in runs if (m := RUN_TITLE.search(run.get("display_title") or "")) and int(m.group(1)) == number]
 
 
+def spec_runs(repo: str, pr: dict, since: str) -> list[dict]:
+    """The runs of the spec-conformance review for the pull request since `since`. A run for another label doesn't
+    name the pull request. A branch that lacks this version's workflow names none, so all of its runs count."""
+    pages = gh_pages(f"repos/{repo}/actions/workflows/{SPEC_WORKFLOW}/runs?created=%3E%3D{since}&per_page=100")
+    runs = [run for page in pages for run in page["workflow_runs"]]
+    return _runs_for(runs, pr["number"]) + [
+        r for r in runs if r["display_title"] == "SDD spec-conformance review" and r["head_branch"] == pr["head"]["ref"]]
+
+
+def spec_round_follows(reviews: list[dict], rounds: list[dict], has_write: Callable[[str], bool]) -> bool:
+    """Whether a running spec-conformance review will still start a triage round. gh-aw refuses a review that was
+    started by someone without write access, and after its round started, only cleanup is left."""
+    return any(run["status"] != "completed"
+               and (run["event"] == "workflow_dispatch" or (_is_person(run["actor"]) and has_write(_login(run["actor"]))))
+               and not any(triage["created_at"] >= run["created_at"] for triage in rounds) for run in reviews)
+
+
 def round_started_since(timeline: list[dict], since: str) -> bool:
     return any(event.get("event") == "labeled" and (event.get("label") or {}).get("name") == LOCK_LABEL
                and (event.get("created_at") or "") >= since for event in timeline)
@@ -508,11 +572,13 @@ def candidates(pr: dict, timeline: list[dict]) -> list[str]:
 
 
 def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]], load_runs: Callable[[], list[dict]],
-         has_write: Callable[[str], bool]) -> tuple[str, str, str]:
-    """Decide one pull request: (`skip` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
+         has_write: Callable[[str], bool], load_reviews: Callable[[], list[dict]]) -> tuple[str, str, str]:
+    """Decide one pull request: (`skip` | `wait` | `dispatch` | `ask`, reason, actor). No I/O of its own."""
     reason = precheck(pr)
     if reason:
         return "skip", reason, ""
+    if auto_continue.triage_on_request():
+        return "skip", "review triage starts only on request (SDD_TRIAGE); add `sdd:re-triage`", ""
     since = latest_copilot_review(timeline)
     if not since:
         return "skip", "no Copilot code review", ""
@@ -521,9 +587,13 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
         return "skip", "no Copilot thread waits for triage", ""
     if round_started_since(timeline, since):
         return "skip", "a triage round already ran after the latest Copilot review; add `sdd:re-triage` for another", ""
-    reason = dispatched_since(load_runs(), int(pr["number"]), since)
+    runs = load_runs()
+    reason = dispatched_since(runs, int(pr["number"]), since)
     if reason:
         return "skip", reason, ""
+    if spec_round_follows(load_reviews(), _runs_for(runs, int(pr["number"])), has_write):
+        return "wait", (f"{pending} Copilot thread(s) wait for the running spec-conformance review; the triage round at "
+                        "its end handles both"), ""
     for login in candidates(pr, timeline):
         if has_write(login):
             return "dispatch", f"{pending} Copilot thread(s) wait for triage; started for @{login}", login
@@ -532,11 +602,12 @@ def plan(pr: dict, timeline: list[dict], load_threads: Callable[[], list[dict]],
     return "ask", f"{pending} Copilot thread(s) wait for triage; nobody with write access to act for", ""
 
 
-def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str) -> list[str]:
+def dispatch_command(repo: str, ref: str, number: int, head_sha: str, actor: str, workflow: str = TRIAGE_WORKFLOW,
+                     label: str = "sdd:re-triage") -> list[str]:
     # gh-aw reads item_number in aw_context as a string.
     context = {"item_type": "pull_request", "item_number": str(number), "repo": repo, "pr_head_sha": head_sha,
-               "trigger_label": "sdd:re-triage", "actor": actor}
-    return ["workflow", "run", TRIAGE_WORKFLOW, "--repo", repo, "--ref", ref,
+               "trigger_label": label, "actor": actor}
+    return ["workflow", "run", workflow, "--repo", repo, "--ref", ref,
             "-f", f"item_number={number}", "-f", f"aw_context={json.dumps(context, separators=(',', ':'))}"]
 
 
@@ -660,67 +731,63 @@ def waiting_since(thread: dict, decides: Callable[[str], bool]) -> str:
     return max([c["createdAt"] for c in (comments[0], *replies)] + edited)
 
 
+def replies_revision(comments: list[dict]) -> list:
+    """Changes with every new, edited or hidden reply. The snapshot in sdd-review-triage.md records the same."""
+    return [len(comments), sum(c.get("isMinimized") is True for c in comments),
+            max(c.get("lastEditedAt") or "" for c in comments)]
+
+
+def unchanged(guard: dict, thread: dict | None, state: FindingState | None) -> bool:
+    """Whether a thread still is what the snapshot showed the agent: its finding, its replies, its resolution and its
+    decision. A snapshot from an older copy of the workflow has no `replies`."""
+    if (not thread or thread["comments"][0]["databaseId"] != guard["root"] or thread["isResolved"] != guard["resolved"]
+            or root_revision(thread["comments"][0]) != guard.get("revision") or state.state != "follow"
+            or guard.get("replies") not in (None, replies_revision(thread["comments"]))):
+        return False
+    decision = state.decision
+    if guard.get("action") == "review":
+        return not decision
+    # No lock time decides which wording governs (FR-006).
+    return bool(decision) and (decision.url, decision.action, decision.edited) == (
+        guard.get("source"), guard.get("action", "apply"), guard.get("edited", ""))
+
+
 def validate_live_decisions(repo: str, number: int, decides: Callable[[str], bool]) -> None:
+    """Check the agent's output before publication, and take out what changed during the round. The finish job finds
+    the annotation by its title and starts another round. That needs a new head or a changed thread, so rounds
+    can't keep restarting each other."""
     guards = json.loads(os.environ.get("INLINE_GUARDS") or "[]")
+
+    def publish(items: list[dict], again: bool) -> None:
+        Path(os.environ["GH_AW_AGENT_OUTPUT"]).write_text(json.dumps({"items": items}), encoding="utf-8")
+        if again:
+            print("::notice title=Review triage continues::Another round handles what changed during this one.")
+
     pr = fetch_pr(repo, number)
-    if (pr["state"] != "open" or pr["draft"] or pr["head"]["repo"]["full_name"] != repo
+    if pr["state"] != "open":
+        print(f"PR #{number} is {pr['state']}: nothing is published.")
+        return publish([], False)
+    if (pr["draft"] or pr["head"]["repo"]["full_name"] != repo
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not guards):
         raise ValueError("Decisions require the original locked round on an open same-repository PR.")
+    if any((pr["head"]["sha"], quote(pr["head"]["ref"])) != (g["head"], g["branch"]) for g in guards):
+        print(f"The branch moved from {guards[0]['head'][:7]} to {pr['head']['sha'][:7]}: nothing is published.")
+        return publish([], True)
     _, threads = verified_review_history(repo, number, decides, head=pr["head"].get("sha") or "")
+    live = {t["id"]: (t, finding_state(t, decides)) for t in threads}
+    changed = [g for g in guards if not unchanged(g, *live.get(g["thread"], (None, None)))]
+    url = f"{os.environ.get('GITHUB_SERVER_URL') or 'https://github.com'}/{repo}/pull/{number}"
     items = json.loads(Path(os.environ["GH_AW_AGENT_OUTPUT"]).read_text(encoding="utf-8"))["items"]
-    by_id = {t["id"]: t for t in threads}
-    server = os.environ.get("GITHUB_SERVER_URL") or "https://github.com"
-    url = f"{server}/{repo}/pull/{number}"
-
-    def changed(guard: dict, what: str) -> triage_decisions.RoundStopped:
-        return triage_decisions.RoundStopped(
-            f"Review thread [E{guard['root']}]({url}#discussion_r{guard['root']}) changed during the round: {what}. "
-            "Check the thread, then add `sdd:re-triage`.")
-
-    for guard in guards:
-        if (pr["head"]["sha"], quote(pr["head"]["ref"])) != (guard["head"], guard["branch"]):
-            raise triage_decisions.RoundStopped(
-                f"The branch moved during the round, from `{guard['head'][:7]}` to `{pr['head']['sha'][:7]}`. "
-                "Finish pushing, then add `sdd:re-triage`.")
-        thread = by_id.get(guard["thread"])
-        if not thread or thread["comments"][0]["databaseId"] != guard["root"]:
-            raise changed(guard, "its first comment is gone")
-        if thread["isResolved"] != guard["resolved"]:
-            raise changed(guard, "it was resolved" if thread["isResolved"] else "it was reopened")
-        if root_revision(thread["comments"][0]) != guard.get("revision"):
-            # The snapshot binds every acting thread to the finding text it showed the agent.
-            raise changed(guard, "its finding was edited")
-        # Re-read the live decision with the shared rule: no lock time decides which wording governs (FR-006).
-        state = finding_state(thread, decides)
-        if guard.get("action") == "review":
-            # The same rule as the snapshot: a decision or trusted reply since then supersedes the review.
-            if state.state != "follow" or state.decision:
-                raise changed(guard, "it got a new decision or triage reply")
-            continue
-        source = guard.get("source") or ""
-        if (source and state.receipt and (found := triage_decisions.linked_decisions(
-                state.receipt["body"], source.split("#", 1)[0])) and found.decisions == {source}):
-            raise ValueError(f"E{guard['root']} already carried out its decision; nothing to publish.")
-        decision = state.decision
-        if (state.state != "follow" or not decision or decision.url != source
-                or decision.action != guard.get("action", "apply") or decision.edited != guard.get("edited", "")):
-            raise changed(guard, "its decision changed")
-    triage_decisions.check_inline_outputs(guards, items, url=url)
-
-
-def undecided_resolutions(threads: list[dict], decides: Callable[[str], bool]) -> list[dict]:
-    """Resolved threads that still wait on a person (waiting_since): Copilot code review resolves its own
-    threads when a re-review finds them addressed, outdated or not, and a person can select Resolve; neither
-    decides.
-    (The workflows' GITHUB_TOKEN can't unresolve a thread someone else resolved, so they're flagged
-    instead: SDD gates keeps counting them.)"""
-    return [t for t in threads if t.get("isResolved") and waiting_since(t, decides)]
+    kept, items = triage_decisions.leave_out(guards, changed, items, url)
+    triage_decisions.check_inline_outputs(kept, items, url=url)
+    left = [g["thread"] for g in guards if g not in kept]
+    print(f"Left out {len(left)} of {len(guards)} thread(s): {len(changed)} changed during the round.")
+    publish(items, any(tid in live and live[tid][1].state == "follow" for tid in left))
 
 
 def review_thread_counts(threads: list[dict], decides: Callable[[str], bool]) -> tuple[int, list[str]]:
     """SDD gates' counts: (threads that block the merge, IDs of the escalated ones, which wait on a person).
-    Every open thread blocks, and so does a resolved one that isn't handled: resolving neither decides a
-    finding nor proves that its decision was carried out (#109)."""
+    Every open thread blocks, and so does a resolved one that finding_state doesn't count as handled."""
     blocking = [t for t in threads if finding_state(t, decides).state != "handled" or not t["isResolved"]]
     return len(blocking), sorted(t["id"] for t in blocking if waiting_since(t, decides))
 
@@ -734,7 +801,7 @@ def finding_actions(threads: list[dict], decides: Callable[[str], bool]) -> list
             continue
         state = finding_state(thread, decides)
         why = f" ({state.reason})" if state.reason else ""
-        resolved = ", already resolved on GitHub but undecided" if thread["isResolved"] else ""
+        resolved = ", already resolved on GitHub" if thread["isResolved"] else ""
         lines.append((int(state.entry[1:]), f"- [{state.entry}]({thread['comments'][0]['url']}) · needs a human"
                       f"{why}{resolved}: reply `triage: <decision>` in the thread."))
     for thread in threads:
@@ -778,9 +845,11 @@ def copilot_review_run(run: dict) -> bool:
 
 
 def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstanding: bool = False) -> None:
-    """Refresh stale gates once, using the run-selection policy of triage's finish job. With `since` (from
-    gates_refresh_point), only rerun a run whose latest attempt started before it: a rerun moves
-    `run_started_at`, so each run is repeated at most once per change, and the next sweep takes the next one.
+    """Refresh stale gates once, using the run-selection policy of triage's finish job: the merge box counts only
+    the newest run of each event, also after a rerun of an older one. With `since` (from gates_refresh_point), only
+    rerun a run whose latest attempt started before it: a rerun moves `run_started_at`, so each run is repeated at
+    most once per change. When a rerun review run passes, SDD gates reruns a red `pull_request` run itself, so the
+    review run goes first.
     While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
     The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
@@ -796,22 +865,16 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
 
     # A dispatch can't repair the merge-box check. Prefer rerunning a failed or cancelled PR event.
     def candidate(run: dict) -> bool:
-        # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide a stale pass.
-        return (run.get("event") in ("pull_request", "pull_request_review")
-                and run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
-                and (not run.get("pull_requests")
-                     or any(link.get("number") == number for link in run["pull_requests"]))
-                and not (outstanding and copilot_review_run(run)))
+        return (run.get("conclusion") in ("failure", "cancelled", *(["success"] if outstanding else []))
+                and (not since or (run.get("run_started_at") or since) < since))
 
-    def stale(run: dict) -> bool:
-        return not since or (run.get("run_started_at") or since) < since
-
-    rerun = None
-    for run in sorted(filter(candidate, runs), key=lambda run: run.get("created_at", ""), reverse=outstanding):
-        if not outstanding and not stale(run):
-            continue
-        rerun = run if stale(run) else None
-        break
+    # GitHub holds the runs of Copilot's own reviews or gives them no job, so they don't hide another run.
+    # Two runs can start in the same second, so the ID decides then.
+    newest = {"" if outstanding else run["event"]: run
+              for run in sorted(runs, key=lambda run: (run.get("created_at", ""), run.get("id", 0)))
+              if run.get("event") in ("pull_request", "pull_request_review") and not copilot_review_run(run)
+              and (not run.get("pull_requests") or any(link.get("number") == number for link in run["pull_requests"]))}
+    rerun = max(filter(candidate, newest.values()), key=lambda run: run["event"], default=None)
     if since and not rerun:
         return
     # Both actions share the PR's cancel-in-progress group, including with runs on a newer head.
@@ -821,7 +884,7 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
         return
     if since:
         latest = json.loads(gh_text(["api", f"repos/{repo}/actions/runs/{rerun['id']}"]))
-        if latest.get("status") != "completed" or not candidate(latest) or not stale(latest):
+        if latest.get("status") != "completed" or not candidate(latest):
             print(f"PR #{number}: SDD gates run {rerun['id']} already ran again; deferring refresh.")
             return
     if rerun:
@@ -1104,10 +1167,8 @@ def main() -> int:
         raise
 
 
-def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: bool,
-             handoff: str) -> tuple[list[str], bool]:
+def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: bool) -> tuple[list[str], bool]:
     """Sweep one pull request: (its summary rows, whether its review history was unreadable)."""
-    start_waiter = os.environ.get("START_WAITER", "") == "true"
     continue_on = auto_continue.enabled(os.environ.get("SDD_AUTO_CONTINUE"))
     relay_token = os.environ.get("RELAY_TOKEN", "")
     rows = []
@@ -1118,7 +1179,9 @@ def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: boo
         try:
             timeline, threads = verified_review_history(repo, number, has_write, head=pr["head"].get("sha") or "")
             awaited = any([waiting_since(t, has_write) for t in threads])
-            action, reason, actor = plan(pr, timeline, lambda: threads, lambda: fetch_triage_runs(repo), has_write)
+            # A spec review can still be queued regardless of its age.
+            action, reason, actor = plan(pr, timeline, lambda: threads, lambda: fetch_triage_runs(repo), has_write,
+                                         lambda: spec_runs(repo, pr, pr["created_at"]))
         except (HistoryIncomplete, PermissionUnavailable) as err:
             reason = history_error(err)
             print(f"::error::PR #{number}: {reason}")
@@ -1175,6 +1238,8 @@ def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: boo
         try:
             if action == "dispatch":
                 why = "review triage was dispatched in this sweep"
+            elif action == "wait":
+                why = "review triage follows the running spec-conformance review"
             elif awaited:
                 why = "an escalated review thread waits for a human decision"
             elif not (why := auto_continue.pr_skip_reason(repo, pr)):
@@ -1185,8 +1250,7 @@ def sweep_pr(repo: str, pr: dict, has_write: Callable[[str], bool], dry_run: boo
                 else:
                     done, why = auto_continue.check_pr(
                         repo, pr, auto_continue.write_checker(repo, os.environ.get("BLOCKED_USERS", ""), strict=True),
-                        relay_token, dry_run, handoff=handoff,
-                        start_wait=continuation_wait.start if start_waiter and not handoff else None)
+                        relay_token, dry_run)
                     if done == "stop" and auto_continue.CONTINUES_MARK in (pr.get("body") or ""):
                         # The status block still says the next session starts by itself: rerun SDD
                         # gates, whose status refresh shows the stop.
@@ -1203,10 +1267,6 @@ def _main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     repo = os.environ["GITHUB_REPOSITORY"]
-    handoff = os.environ.get("HANDOFF", "")
-    if handoff and not continuation_wait.valid_inputs(os.environ.get("PR", ""), handoff):
-        print("::error::A continuation recheck requires a positive PR number and full handoff digest.")
-        return 1
     raw_pr = os.environ.get("PR", "")
     only = raw_pr.strip().removeprefix("#").lstrip("0")
     if raw_pr and not re.fullmatch(r"[1-9][0-9]*", only):
@@ -1260,10 +1320,10 @@ def _main() -> int:
             return 1
         _, checked = verified_review_history(repo, int(only), has_write)
         unresolved, escalated = review_thread_counts(checked, has_write)
+        write_output(f"untriaged={untriaged_copilot_threads(checked)}")
         write_output(f"unresolved={unresolved}")
         write_output(f"escalated={len(escalated)}")
         write_output(f"escalated_ids={','.join(escalated)}")
-        write_output(f"escalated_resolved={len(undecided_resolutions(checked, has_write))}")
         if (summary := os.environ.get("GITHUB_STEP_SUMMARY")) and (actions := finding_actions(checked, has_write)):
             with open(summary, "a", encoding="utf-8") as fh:
                 fh.write("### Review findings that need a person\n\n" + "\n".join(actions) + "\n")
@@ -1272,7 +1332,7 @@ def _main() -> int:
         # The workflow's concurrency group uses the number as given.
         print("::error::The sweep needs PR as a plain pull request number.")
         return 1
-    rows, failed = sweep_pr(repo, fetch_pr(repo, only), has_write, dry_run, handoff)
+    rows, failed = sweep_pr(repo, fetch_pr(repo, only), has_write, dry_run)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write("### Triage sweep\n\n| PR | Result | Why |\n| --- | --- | --- |\n" + "\n".join(rows) + "\n")

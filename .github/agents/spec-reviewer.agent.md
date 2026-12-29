@@ -59,7 +59,7 @@ of the requirement table, and title the review "Assessment review".
 | Tasks | Every checked `T###` has matching changes. No unchecked tasks remain. Convergence tasks are done. |
 | Plan | The stack, structure, data model, and contracts match `plan.md`, or the plan was updated with a reason. For code that only lives elsewhere or has another name, a reason in `gates.md` is enough (`REVIEW.md`). |
 | Gate ledger | `clarify`, `analyze`, and `approval` match recorded human answers (`## Clarifications`, accepted risks, `approved_by`) and logged agent decisions. *Who decided* in `REVIEW.md` says which answers and approvals count, and when they're settled. Any other agent decision is a violation only if the constitution (principle II) required a human answer. `converge: converged`; later review fixes don't make its evidence stale. |
-| Constitution | No principle is violated. Any violation is BLOCKING. |
+| Constitution | No principle is violated, as read under *How this project reads its rules* in `REVIEW.md`. |
 | Acceptance | The acceptance scenarios in `spec.md` are covered by tests, or by documented manual verification. |
 
 ## Output
@@ -85,7 +85,7 @@ body as follows:
 1. **BLOCKING / MAJOR / MINOR**: <finding> (<file:line>, <FR/T id>). Fix: <concrete fix>.
 
 ### Next step
-<For example: "The SDD review triage applies, rejects, or escalates each finding automatically. Answer any escalated thread with `triage: apply` or `triage: reject <reason>`.">
+<For example: "The SDD review triage applies, rejects, or escalates each finding in its next round. Answer any escalated thread with `triage: apply` or `triage: reject <reason>`.">
 ```
 
 Put every finding that needs a code change in an inline comment on the
@@ -103,6 +103,8 @@ the pull request and remove the other.
 
 - Cite evidence (file and line, requirement ID, task ID) for every claim.
   If you can't find evidence, report it as missing; don't assume it exists.
-- Prefer fewer, high-signal findings. Merge duplicates.
+- Prefer fewer, high-signal findings. *How serious a finding is* in `REVIEW.md`
+  defines BLOCKING, MAJOR and MINOR, and says that the same mistake at several
+  places is one finding.
 - Never weaken the spec to match the code. When they disagree, the fix is in
   the code, or in a spec change that a human approves.

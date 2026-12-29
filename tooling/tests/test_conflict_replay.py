@@ -15,12 +15,16 @@ from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
 
 from tooling.ci import notify
-from tooling.tests.test_pr_state import pull
+from tooling.tests.test_pr_state import auto_continue, pull
 
 
 GITHUB = Path(__file__).resolve().parents[2] / ".github"
 WORKFLOW = GITHUB / "workflows/sdd-conflicts.yml"
 CALLER = GITHUB / "workflows/sdd-conflicts-push.yml"
+
+
+def jobs():
+    return re.split(r"\n  (?:conflicts|harness|start):\n", WORKFLOW.read_text(encoding="utf-8"))[1:]
 
 
 def job_script(job):
@@ -39,7 +43,7 @@ def route(job, branch, default="main", event="push", deleted="false", ref=None, 
 class ConflictWorkflowTest(unittest.TestCase):
     def setUp(self):
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
-        self.conflicts, self.harness = self.workflow.split("\n  conflicts:\n")[1].split("\n  harness:\n")
+        self.conflicts, self.harness, self.start = jobs()
 
     def test_all_branches_use_one_direct_route(self):
         self.assertFalse(CALLER.exists())
@@ -47,14 +51,29 @@ class ConflictWorkflowTest(unittest.TestCase):
                          '  push:\n    branches-ignore:\n'
                          '      - "gh-readonly-queue/**"\n  workflow_dispatch:')
         self.assertEqual(re.findall(r"^ +([\w-]+: (?:read|write))$", self.workflow, re.M),
-                         ["contents: read", "pull-requests: write", "issues: write"])
-        self.assertEqual(self.workflow.count("permissions:"), 1)
+                         ["actions: read", "contents: read", "pull-requests: write", "issues: write", "actions: write"])
+        self.assertEqual(self.workflow.count("permissions:"), 2)
+
+    def test_only_a_job_without_a_checkout_starts_the_sweep_or_the_wait(self):
+        self.assertIn("    permissions:\n      actions: write\n    steps:\n", self.start)
+        self.assertNotIn("uses:", self.start)
+        key = "f" * 64
+        for start, expected in ((f"7=sweep 8={key}",
+                                 "workflow run sdd-triage-sweep.yml -f pr=7 --repo o/r --ref main\n"
+                                 f"workflow run sdd-continuation-wait.yml -f handoff={key} -f pr=8 --repo o/r --ref main\n"),
+                                ("7=$(id)", None), ("x=sweep", None)):
+            with self.subTest(start=start):
+                env = dict(START=start, GITHUB_REPOSITORY="o/r", DEFAULT_BRANCH="main")
+                result = subprocess.run(["bash", "-c", 'gh() { echo "$*"; }\n' + job_script(self.start)], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(expected is None), result.stderr)
+                self.assertIn("::error::" if expected is None else expected, result.stdout)
 
     def test_no_workflow_level_replacement(self):
         self.assertNotIn("\nconcurrency:", self.workflow)
 
     def test_scoped_queues_and_lint_exception(self):
-        self.assertNotIn("needs:", self.workflow)
+        self.assertNotIn("needs:", self.conflicts + self.harness)
         for job, group, queue in (
             (self.conflicts, "sdd-conflicts-${{ github.event_name }}-${{ github.ref }}", ""),
             (self.harness, "sdd-harness-freshness", "      queue: max\n"),
@@ -159,7 +178,7 @@ MIXED = (Push(0, "alpha", FIRST), Push(20, "beta", SECOND), Push(40), Push(60, "
          Push(80, "docs/topic"), Push(100), Push(120, "third"), Push(140, "fourth"))
 JOB_SECONDS = {"conflicts": 20, "harness": 90}
 CHANGE = "d" * 40
-CONFLICTS, HARNESS = WORKFLOW.read_text(encoding="utf-8").split("\n  conflicts:\n")[1].split("\n  harness:\n")
+CONFLICTS, HARNESS, _ = jobs()
 JOBS = {"conflicts": CONFLICTS, "harness": HARNESS}
 
 
@@ -276,7 +295,7 @@ class Repository:
             self.bodies.append(input_text)
             posted = len(self.bodies)
             self.comments[number].append(comment(input_text, posted))
-            marker = re.search(r"<!-- sdd-notify:(?:conflict head|harness sha)=([0-9a-f]{40}) -->", input_text)
+            marker = re.search(r"<!-- sdd-notify:conflict head=([0-9a-f]{40}) -->", input_text)
             self.notices.append((number, marker[1]))
             return "" if outcome == "ambiguous" else f'HTTP/2.0 201 Created\n\n{{"id":{posted}}}'
         if args[:3] == ("api", "--method", "DELETE"):
@@ -289,6 +308,9 @@ class Repository:
         url = urlsplit(args[-1])
         path = url.path.removeprefix("repos/o/r").strip("/")
         query = dict(parse_qsl(url.query))
+        if path == "actions/runs":
+            self.reads["sessions"] += 1
+            return json.dumps([{"workflow_runs": []}])
         if args[:3] == ("api", "--paginate", "--slurp"):
             if path == "pulls":
                 rows = [pr for pr in self.pulls.values() if pr["state"] == "open"
@@ -340,6 +362,7 @@ class Repository:
         with (
             patch.dict(os.environ, env),
             patch.object(notify, "gh", side_effect=self.gh),
+            patch.object(auto_continue, "gh_text", side_effect=lambda args, deadline: self.gh(*args, timeout=deadline - self.now)),
             patch.object(notify.time, "sleep", side_effect=self.sleep),
             patch.object(notify.time, "monotonic", side_effect=lambda: self.now),
             redirect_stdout(StringIO()) as output,
@@ -444,30 +467,31 @@ class ScopedReplayTest(unittest.TestCase):
     def test_recorded_main_and_copilot_offsets_report_costs_separately(self):
         traces = (
             ((Push(0, opens=FIRST), Push(105, opens=SECOND)),
-             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 25, 2),
-             [(FIRST, 20), (SECOND, 125)], [20, 20]),
+             (2, 4, 0, 0, 21, 2), (2, 4, 0, 0, 30, 2),
+             [(FIRST, 20), (SECOND, 125)], 2),
             ((Push(0, "copilot/feature-sdd-conflict-scans", FIRST),
               Push(98, "copilot/feature-sdd-conflict-scans", head_sha="b" * 40),
               Push(160, "copilot/feature-sdd-conflict-scans", head_sha="c" * 40)),
-             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 18, 3),
-             [(FIRST, 20), ((11, "b" * 40), 118), ((11, "c" * 40), 180)], [20, 20, 20]),
+             (3, 3, 0, 3, 9, 3), (3, 3, 0, 3, 18, 1),
+             [(FIRST, 20), ((11, "b" * 40), 118), ((11, "c" * 40), 180)], 1),
         )
-        for events, old_totals, new_totals, expected, delays in traces:
+        for events, old_totals, new_totals, expected, notices in traces:
             with self.subTest(branch=events[0].branch):
                 before, after = baseline(events), replay(events)
                 self.assertEqual(totals(before), old_totals)
                 self.assertEqual(totals(after), new_totals)
                 self.assertEqual(before.posts, expected)
-                self.assertEqual(after.posts, expected)
-                self.assertEqual(before.delays, delays)
-                self.assertEqual(after.delays, delays)
+                # The branch's later pushes keep the same conflict: they announce nothing.
+                self.assertEqual(after.posts, expected[:notices])
+                self.assertEqual(before.delays, [20] * len(expected))
+                self.assertEqual(after.delays, [20] * notices)
 
     def test_copilot_burst_replaces_only_the_waiting_scan(self):
         events = (Push(0, "copilot/topic", FIRST), Push(1, "copilot/topic", head_sha="b" * 40),
                   Push(2, "copilot/topic", head_sha="c" * 40))
         before, after = baseline(events), replay(events)
         self.assertEqual(totals(before), (3, 2, 1, 3, 6, 1))
-        self.assertEqual(totals(after), (3, 2, 1, 3, 10, 1))
+        self.assertEqual(totals(after), (3, 2, 1, 3, 13, 1))
         self.assertEqual(before.posts, [((11, "c" * 40), 20)])
         self.assertEqual(after.posts, before.posts)
         self.assertEqual(after.delays, [18])
@@ -493,10 +517,20 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(repo.notices, [FIRST, FIRST])
                 self.assertEqual([row["id"] for row in repo.comments[11]], [1])
 
-    def test_only_an_earlier_notice_for_the_same_commit_is_a_duplicate(self):
+    def test_a_clean_scan_lets_the_next_conflict_notify_again(self):
+        repo = Repository([pull(11, ref="work")])
+        repo.run("conflicts", Push(0))
+        repo.pulls[11] = pull(11, True, "blocked", ref="work")
+        repo.run("conflicts", Push(30))  # For example, a revert on main: no SDD gates run on the pull request.
+        self.assertEqual(repo.comments[11], [])
+        repo.pulls[11] = pull(11, ref="work")
+        repo.run("conflicts", Push(60))
+        self.assertEqual(repo.notices, [FIRST, FIRST])
+
+    def test_a_newer_or_forged_conflict_notice_is_not_a_duplicate(self):
         notice = f"<!-- sdd-notify:conflict head={FIRST[1]} -->"
         forged = {**comment(notice, 1), "user": {"login": "mallory"}}
-        for other in (comment(notice, 99), comment(notice.replace("a" * 40, "b" * 40), 1), forged):
+        for other in (comment(notice, 99), forged):
             with self.subTest(other=other):
                 repo = Repository([pull(11, ref="work")])
                 repo.bodies.append("")  # The scan's own notice gets ID 2.
@@ -508,7 +542,7 @@ class ScopedReplayTest(unittest.TestCase):
         repo = Repository([pull(11, ref="work", base="release")])
         repo.race, repo.refuse_delete = lambda: repo.run("conflicts", Push(0, "release")), True
         repo.run("conflicts", Push(0, "work"))
-        self.assertIn("::warning::Couldn't check #11 for a duplicate conflict notice.", repo.output)
+        self.assertIn("::warning::Couldn't remove an outdated notice on #11.", repo.output)
 
     def test_possible_default_pushes_are_isolated_even_for_number_like_names(self):
         for branch in ("main", "1e3", "0xff"):
@@ -518,7 +552,7 @@ class ScopedReplayTest(unittest.TestCase):
                 self.assertEqual(after.starts, {"conflicts": [(1, 0), (2, 30), (3, 60)],
                                                 "harness": [(1, 0), (2, 90), (3, 180)]})
                 self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
-                self.assertEqual(totals(after), (3, 6, 0, 0, 37, 2))
+                self.assertEqual(totals(after), (3, 6, 0, 0, 44, 2))
 
     def test_redundant_feature_pushes_preserve_current_shared_head(self):
         result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
@@ -530,11 +564,10 @@ class ScopedReplayTest(unittest.TestCase):
         result = replay((Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(2, "fix")))
         self.assertCountEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20)])
 
-    def test_later_push_advances_every_pull_on_the_same_head(self):
+    def test_later_push_repeats_no_notice_for_the_same_conflict(self):
         events = (Push(0, "fix", FIRST), Push(1, "fix", SECOND), Push(30, "fix", head_sha="c" * 40))
         result = replay(events)
-        self.assertEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20),
-                                        ((11, "c" * 40), 40), ((12, "c" * 40), 40)])
+        self.assertEqual(result.posts, [((11, "b" * 40), 20), ((12, "b" * 40), 20)])
 
     def test_redundant_numeric_default_keeps_every_pending_job(self):
         events = tuple(Push(p.second, "2026", p.opens, default="2026") for p in STAGGERED)
@@ -547,19 +580,19 @@ class ScopedReplayTest(unittest.TestCase):
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 50)])
         self.assertEqual(after.delays, [20, 20])
         self.assertEqual(totals(before), (3, 5, 1, 0, 26, 2))
-        self.assertEqual(totals(after), (3, 6, 0, 0, 37, 2))
+        self.assertEqual(totals(after), (3, 6, 0, 0, 44, 2))
 
     def test_independent_branches_start_at_once_without_losing_a_signal(self):
         before, after = baseline(DISTINCT), replay(DISTINCT)
         self.assertEqual(totals(before), (3, 2, 1, 3, 8, 2))
-        self.assertEqual(totals(after), (3, 3, 0, 3, 14, 2))
+        self.assertEqual(totals(after), (3, 3, 0, 3, 18, 2))
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 36)])
         self.assertEqual(after.delays, [20, 20])
 
-    def test_mixed_burst_reduces_reads_and_preserves_full_work(self):
+    def test_mixed_burst_preserves_read_count_and_full_work(self):
         before, after = baseline(MIXED), replay(MIXED)
         self.assertEqual(totals(before), (8, 10, 0, 6, 52, 2))
-        self.assertEqual(totals(after), (8, 10, 0, 6, 44, 2))
+        self.assertEqual(totals(after), (8, 10, 0, 6, 52, 2))
         self.assertEqual(after.starts["harness"], [(3, 40), (6, 130)])
         self.assertEqual(after.posts, [(FIRST, 20), (SECOND, 40)])
         self.assertEqual(after.delays, [20, 20])
@@ -601,12 +634,11 @@ class ScopedReplayTest(unittest.TestCase):
             repo.pulls[200] = pull(200, ref="release", body="")
             repo.pulls[201] = pull(201, ref="copilot/work", base="release")
             repo.pulls[202] = pull(202, ref="release", repo="fork/r")
-            repo.pulls[203] = pull(203, ref="release", draft=True)
             repo.run("conflicts", Push(20, "release"))
-            self.assertEqual(repo.reads, {"pulls": 4, "detail": 4, "comments": 4, "issue": 1})
+            self.assertEqual(repo.reads, {"pulls": 4, "detail": 4, "comments": 6, "sessions": 2, "issue": 1})
             self.assertEqual(repo.notices, [(200, "a" * 40), (201, "a" * 40)])
             self.assertIn("@alice @bob:", repo.bodies[0])
-            self.assertIn("Merge `main`", repo.bodies[0])
+            self.assertIn("@copilot merge main into this branch and resolve the conflicts", repo.bodies[0])
             self.assertIn("@carol @bob:", repo.bodies[1])
             self.assertIn("@copilot merge release into this branch and resolve the conflicts", repo.bodies[1])
 
@@ -632,18 +664,17 @@ class ScopedReplayTest(unittest.TestCase):
         for recovery in (Push(25), Push(25, "topic", manual=True)):
             with self.subTest(recovery=recovery):
                 repo = Repository([pull(11, base="stable"), pull(12, True, "clean", ref="work"),
-                                   pull(13), pull(14, repo="fork/r"), pull(15, draft=True)])
+                                   pull(13), pull(14, repo="fork/r")])
                 repo.comments[13] = [comment("noise")] * 100 + [comment(f"<!-- sdd-notify:conflict head={'a'*40} -->")]
                 repo.run("conflicts", Push(0, "unrelated"))
                 self.assertEqual(repo.notices, [])
                 for _ in range(2):
                     for job in JOB_SECONDS:
                         repo.run(job, recovery)
-                self.assertEqual(repo.notices, [FIRST, (12, CHANGE)])
+                self.assertEqual(repo.notices, [FIRST], "an outdated branch alone needs no notice")
                 self.assertIn("@carol @bob:", repo.bodies[0])
                 self.assertIn("merge stable into this branch", repo.bodies[0])
-                self.assertIn("**Update branch**", repo.bodies[1])
-                self.assertEqual(repo.reads["comments"], 9)
+                self.assertEqual(repo.reads["comments"], 12)
 
     def test_partial_pages_refused_and_ambiguous_posts_require_recovery(self):
         repo = Repository([pull(11, ref="work"), pull(12, ref="work", sha=SECOND[1])])
@@ -678,10 +709,10 @@ class ScopedReplayTest(unittest.TestCase):
         states = [pull(11, ref="work", sha=c * 40, body="") for c in "abbc"]
         repo = Repository([states[0]])
         repo.changes[11] = states
-        repo.cost = 57
+        repo.cost = 45
         repo.run("conflicts", Push(0, "work"), incomplete=True)
-        self.assertEqual(repo.now, 476)  # settling + eight reads + one shared wait
-        self.assertEqual(repo.timeouts[-1], 61)
+        self.assertEqual(repo.now, 470)  # settling + ten reads + one shared wait
+        self.assertEqual(repo.timeouts[-1], 55)
         self.assertIn("final validation for #11", repo.output)
         self.assertEqual(repo.attempts, [])
         repo.cost = 0

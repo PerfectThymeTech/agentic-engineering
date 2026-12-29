@@ -58,16 +58,16 @@ specify → [human] clarify loop → plan → tasks → [human] analyze loop + a
   `paused ...` in the ledger, pushes, refreshes the status block, and ends
   the session. A hook also checks the budget after every tool call and adds
   a ⏱️ stop notice to the tool's result under the reserve: pause the same way
-  as soon as you see it. One implement session takes at most one `tasks.md` phase, and
-  at most 10 of its tasks (`gates.py progress` names them).
-- Keep the branch mergeable. When you resume an existing branch, and again
-  before you end a session that pushed commits, merge the latest default
+  as soon as you see it. Otherwise go on with the next task, phase or gate.
+- Follow *This project's working rules* in `.github/copilot-instructions.md`.
+- Keep the branch mergeable. When you resume an existing branch, before the
+  first task, and before the last push of a session, merge the latest default
   branch into it: `git fetch origin <default>` and
   `git merge --no-edit origin/<default>` (if git reports a shallow clone, run
   `git fetch --unshallow origin` first). Never rebase or force-push. Resolve
-  conflicts so both sides' changes survive, then re-run the tests. GitHub
-  doesn't run pull request checks (CI, SDD gates) while a pull request
-  conflicts with its base, so a conflict blocks every gate silently.
+  conflicts so both sides' changes survive, then rerun the tests that they
+  affect. GitHub doesn't run pull request checks (CI, SDD gates) while a pull
+  request conflicts with its base, so a conflict blocks every gate silently.
 - End every session with a clean working tree: commit and push everything,
   ledger updates included, and make sure the pull request's status block
   matches the ledger (step 7).
@@ -115,7 +115,7 @@ Decide once, at the start, and reuse the answer for every gate in this session:
      If the ledger's last History entry starts with `paused`, an earlier
      session stopped cleanly with agent work left: log
      `gates.py log "resumed: <next task, round, or pass>"` and continue
-     where it stopped (`gates.py progress` names the next tasks).
+     where it stopped (`gates.py progress` names the next task).
 
    **Use the shared evidence decision.** Before generating artifacts, read
    `gates.py status --feature-dir <FEATURE_DIR> --format json`. Follow
@@ -185,7 +185,7 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 
    After each action, re-read the ledger. If `awaiting` is `human`, stop. If
    the action paused (the ledger's last History entry starts with `paused`),
-   stop too: this session's scope or time budget is used up.
+   stop too: the session's time budget is used up.
 
 6. **Plan input.** Build the `__SPECKIT_COMMAND_PLAN__` arguments from the
    issue's *Technical direction* and *Constraints*, the constitution
@@ -197,17 +197,16 @@ Decide once, at the start, and reuse the answer for every gate in this session:
 7. **Keep the pull request current.** After each phase, run
    `__SPECKIT_COMMAND_AGENTIC_PR__` so the pull request status block shows the
    ledger and any open questions. This is what people see on GitHub Mobile.
-   Don't skip it in a cloud agent session: there, it means writing the status
-   block into the pull request description with your progress report.
+   In a cloud agent session, only the first progress report writes the
+   description. Afterwards `SDD gates` refreshes the status block on each push.
 
 8. **Stop conditions.**
    - Human input needed (open questions or approval): stop after pushing and
      give the "How to answer" instructions.
    - An error you cannot resolve: add a `gates.py log` entry that describes the
      blocker, set `awaiting=human`, push, and explain what is needed.
-   - Paused (a command ended its session scope or hit the time budget with
-     agent work left): stop after pushing. The next session continues from
-     the ledger and the ticked tasks.
+   - Paused (a command hit the time budget with agent work left): stop after
+     pushing. The next session continues from the ledger and the ticked tasks.
    - Pull request ready: stop. Reviews are done by separate agents (Copilot
      code review and the spec-conformance reviewer), and a human merges.
 
