@@ -15,7 +15,7 @@ Observed results go to the ledger history, not here.
 - [X] T003 Use the list in `import_draft`, `_overlay` and `prepare_handoff`, and accept the cycle folder next to the record in `resolve_draft` in `tools/workbench.py` as planned in design items 4 and 5 (AC-005). Verify: import, stage and preflight name missing, changed and additional files and leave no working copy or lock, and `tests/test_sparse_handoff.py` passes.
 - [X] T004 Store the PC path in `init`, `upload prepare` and the import in `tools/workbench.py` as planned in design item 8 (AC-008). Verify: the cases for AC-008 pass, and no stored value contains a profile name or a temporary folder.
 - [X] T005 Add `confirm-access` to `tools/workbench.py` as planned in design item 6 (AC-007). Verify: its file passes the existing check for a shared and a synced test record; No, another answer, no terminal and a synced target write nothing.
-- [ ] T006 Print the blocks in `upload prepare` and `cycle handoff` in `tools/workbench.py` as planned in design item 7 (AC-006, AC-007). Verify: on Windows the blocks for a cycle and for a new project run in PowerShell with an apostrophe in path and name, a second run registers no source twice, and no block has a placeholder.
+- [X] T006 Print the blocks in `upload prepare` and `cycle handoff` in `tools/workbench.py` as planned in design item 7 (AC-006, AC-007). Verify: on Windows the blocks for a cycle and for a new project run in PowerShell with an apostrophe in path and name, a second run registers no source twice, and no block has a placeholder.
 
 ## Phase 3: Texts
 

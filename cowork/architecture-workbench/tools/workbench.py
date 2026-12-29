@@ -39,7 +39,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
-  workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] | check --folder DIR
+  workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] [--helper-path PATH] | check --folder DIR
   workbench.py confirm-access --root ROOT --by NAME --out PRIVATE.json
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
@@ -7008,6 +7008,8 @@ DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
 DRAFTS_DIR = "Architecture-drafts"
 TRANSFER_LIST = "transfer-files.json"
 UNPRINTABLE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder is there, then run upload prepare on this "
+               "folder with --pc-path and --user.")
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
 
@@ -7066,9 +7068,13 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
+    commands = {}
+    with suppress(WorkbenchError):
+        commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
-            "status": "reviewed private handoff, pending: not committed",
-            "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."}
+            "pcCommands": commands, "status": "reviewed private handoff, pending: not committed",
+            "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."
+                    + ("" if commands else f" {ASK_PC_PATH}")}
 
 
 def _pc_path(value: str) -> str:
@@ -7091,6 +7097,80 @@ def _real_pc_path(root: Path) -> str | None:
         return _pc_path(str(path))
     except WorkbenchError:
         return None
+
+
+def _ps(value: str) -> str:
+    """A literal PowerShell text; PowerShell ends it at every kind of apostrophe unless it is doubled."""
+    if '"' in value or UNPRINTABLE_RE.search(value):
+        raise WorkbenchError("a name or path must not contain a double quote or line break", EXIT_USAGE)
+    return "'" + re.sub("['\u2018-\u201b]", r"\g<0>\g<0>", value) + "'"
+
+
+def _ps_path(path: str) -> str:
+    profile, rest = path.startswith("%USERPROFILE%"), path.removeprefix("%USERPROFILE%")
+    if profile:
+        return "$env:USERPROFILE" + (f" + {_ps(rest)}" if rest else "")
+    return _ps(path + "\\" if path.endswith(":") else path)
+
+
+def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None,
+                 sources: bool = False) -> dict[str, str]:
+    """Complete PowerShell blocks for the person's PC. Each one is pasted as a whole and stops at a failure."""
+    new = cycle == "C000"
+    slug = str(entry["project"]["id"] if new else entry.get("projectId")).removeprefix("PRJ-")
+    folder, _, name = _pc_path(pc_path).rpartition("\\")
+    if name.lower() != "architecture" or not is_named_person(user) or not SLUG_RE.match(slug):
+        raise WorkbenchError("the commands for the PC need the project's Architecture folder there, the person's name "
+                             "and the project's ID", EXIT_USAGE)
+    script = Path(__file__).resolve()
+    skill = script.parents[1].name
+    if script.parent.name != "scripts" or not re.fullmatch(r"[\w.-]+", skill):
+        skill = "arch-orchestrator"
+    located = _ps_path(_pc_path(helper)) if helper else (
+        f'"$env:OneDriveCommercial\\Documents\\Cowork\\skills\\{skill}\\scripts\\workbench.py"')
+    start = [f"$wb = {located}",
+             f"$record = {_ps_path(f'{folder}\\{name}')}",
+             f"$who = {_ps(user)}",
+             f'$private = "$env:LOCALAPPDATA\\ArchWorkbench\\{slug}"',
+             '$access = "$private\\access.json"']
+    check = ["if (-not (Get-Command python -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath $wb)) {",
+             '  Write-Host "Nothing was run: Python or the helper is missing. Expected helper: $wb"',
+             "  return",
+             "}"]
+    stop = "if ($LASTEXITCODE) { return }"
+    confirm = ["python $wb confirm-access --root $record --by $who --out $access", stop]
+
+    def block(variables: list[str], *lines: str) -> str:
+        return "& {\n" + "\n".join(f"  {line}" for line in [*start, *variables, *check, *lines]) + "\n}"
+
+    if not new:
+        draft = _ps_path(f"{folder}\\{DRAFTS_DIR}\\{cycle}")
+        work = f'$work = "$private\\{cycle}\\work"'
+        into = "--record $record --draft $draft --work $work --user $who --mapping-evidence $access"
+        if not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
+            return {"first": block([f"$draft = {draft}", work], *confirm, f"python $wb cycle stage {into}")}
+        return {"first": block([f"$draft = {draft}", work], *confirm, f"python $wb cycle import {into}", stop,
+                               "python $wb cycle summary --record $record --work $work --mapping-evidence $access"),
+                "second": block([work], *confirm, "python $wb cycle commit --record $record --work $work "
+                                                  "--confirmed-by $who --mapping-evidence $access")}
+    project = f"$project = {_ps_path(folder)}"
+    shared = not entry["project"].get("testRecord")
+    readiness = "python $wb readiness --root $record --mapping-evidence $access"
+    confirmed = f"{readiness} --attest R5=pass --attest R6=pass --by $who" if shared else readiness
+    if not sources:
+        steps = [f"{confirmed} --no-material-yet --write"]
+    else:
+        # The first readiness ends with 1, because R9 is open until the sources are registered.
+        first = [f"  {confirmed} --write", "  if ($LASTEXITCODE -gt 1) { return }"] if shared else []
+        steps = ['$sources = "$project\\sources.json"', "if (Test-Path -LiteralPath $sources) {", *first,
+                 "  python $wb add --root $record --prefix SRC --file $sources --mapping-evidence $access",
+                 f"  {stop}",
+                 "  New-Item -ItemType Directory -Force -Path $private | Out-Null",
+                 '  Move-Item -LiteralPath $sources -Destination "$private\\sources.json" -Force -ErrorAction Stop',
+                 "}",
+                 "python $wb lint --root $record --mapping-evidence $access", stop, f"{readiness} --write"]
+    return {"first": block([project], "python $wb upload check --folder $project"),
+            "second": block([project], *confirm, *steps)}
 
 
 def _listed_names(names: list[str]) -> str:
@@ -10276,18 +10356,20 @@ def cmd_upload(args: argparse.Namespace) -> int:
         emit({"complete": not any(found.values()), **found, "next": step})
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     cycle, entry = _upload_content(folder)
+    commands = {}
     if args.pc_path is not None:
-        if not is_named_person(args.user) or '"' in args.user or UNPRINTABLE_RE.search(args.user):
-            raise WorkbenchError("--pc-path needs the name of the person who works on the PC as --user, without a "
-                                 "double quote or line break", EXIT_USAGE)
         path = _pc_path(args.pc_path)
         if not path.lower().endswith("\\architecture"):
             path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
+        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path,
+                                cycle == "C000" and bool(read_json(folder / "sources.json")))
         if cycle == "C000":
             entry["locations"]["localPath"] = path
             write_json(folder / "Architecture" / MANIFEST, entry)
     files = _write_transfer_list(folder)
-    emit({"fileCount": len(files), "files": files})
+    emit({"fileCount": len(files), "files": files, "pcCommands": commands,
+          "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
+                  if commands else ASK_PC_PATH})
     return EXIT_OK
 
 
@@ -10338,6 +10420,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--folder", type=Path, required=True, help="the private folder that will be uploaded")
     prepare.add_argument("--pc-path", help="the synced project folder on the person's PC, as the person sees it there")
     prepare.add_argument("--user", default="", help="the person who finishes the save on the PC")
+    prepare.add_argument("--helper-path", help="workbench.py on the PC, if it isn't in the installed skill")
     check = actions.add_parser("check", help="compare an uploaded new project with its list; it only reads")
     check.add_argument("--folder", type=Path, required=True)
     p = command("confirm-access", cmd_confirm_access, root=False,
