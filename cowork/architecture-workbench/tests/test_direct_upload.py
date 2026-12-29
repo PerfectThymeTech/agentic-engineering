@@ -266,6 +266,13 @@ class ProjectUpload(NewProjectCase):
         self.assertIn("must not be a symlink or junction", result["error"])
         self.assertEqual(tree(folder), before)
 
+        # A linked root must be rejected before project content is opened.
+        with mock.patch.object(wb, "_upload_content", side_effect=AssertionError("opened linked root")):
+            result = self.command("upload", "prepare", "--folder", str(link), "--pc-path",
+                                  "D:\\Work\\Example", "--user", PERSON, code=1)
+        self.assertIn("must not be a symlink or junction", result["error"])
+        self.assertEqual(tree(folder), before)
+
     def test_a_project_without_the_list_of_sources_is_not_ready_for_the_upload(self):
         folder = self.create(self.tmp)
         (folder / "sources.json").unlink()

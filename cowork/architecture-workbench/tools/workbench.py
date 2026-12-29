@@ -7061,7 +7061,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                 entry.pop(key, None)
             entry["handoffDigest"] = _handoff_digest(entry, files)
             output.save_cycle_record(entry)
-            files = _write_transfer_list(output.root)
+            files = _write_transfer_list(output.root, _upload_digests(output.root))
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
@@ -7194,18 +7194,26 @@ def _listed_names(names: list[str]) -> str:
     return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
 
 
-def _write_transfer_list(folder: Path) -> list[str]:
-    """List every file with its digest beside the files, so that the PC can name what is missing."""
+def _upload_digests(folder: Path) -> dict[str, str]:
     files = _mediated_inventory(folder)[1]
     files.pop(TRANSFER_LIST, None)
-    write_json(folder / TRANSFER_LIST, {"files": {rel: files[rel]["sha256"] for rel in sorted(files)}})
+    return {rel: detail["sha256"] for rel, detail in files.items()}
+
+
+def _write_transfer_list(folder: Path, files: dict[str, str]) -> list[str]:
+    """List every file with its digest beside the files, so that the PC can name what is missing."""
+    write_json(folder / TRANSFER_LIST, {"files": files})
     return sorted([*files, TRANSFER_LIST])
+
+
+def _guard_upload_root(folder: Path) -> None:
+    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+        raise WorkbenchError("the uploaded folder must not be a symlink or junction")
 
 
 def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
     """Compare a folder with its list. It only reads, also while files are still arriving."""
-    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
-        raise WorkbenchError("the uploaded folder must not be a symlink or junction")
+    _guard_upload_root(folder)
     present = set()
     for path in folder.rglob("*"):
         if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
@@ -10380,7 +10388,9 @@ def cmd_upload(args: argparse.Namespace) -> int:
             step = "Every uploaded file is here. Go on with the next step."
         emit({"complete": not any(found.values()), **found, "next": step})
         return EXIT_FAIL if any(found.values()) else EXIT_OK
+    _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
+    digests = _upload_digests(folder)
     commands = {}
     if args.pc_path is not None:
         path = _pc_path(args.pc_path)
@@ -10391,8 +10401,10 @@ def cmd_upload(args: argparse.Namespace) -> int:
                                 cycle == "C000" or _review_verified(folder, cycle))
         if cycle == "C000":
             entry["locations"]["localPath"] = path
-            write_json(folder / "Architecture" / MANIFEST, entry)
-    files = _write_transfer_list(folder)
+            manifest = f"Architecture/{MANIFEST}"
+            write_json(folder / manifest, entry)
+            digests[manifest] = _digest(folder / manifest)
+    files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands,
           "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
                   if commands else ASK_PC_PATH})
