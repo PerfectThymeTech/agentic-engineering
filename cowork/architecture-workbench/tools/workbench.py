@@ -11284,7 +11284,8 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
     if different and passed != run.old.get("passedList"):  # This command itself changes the project after the check.
         raise WorkbenchError(f"the project differs from the uploaded files ({_listed_names(different)}). Compare them "
                              "with the uploaded project in Cowork", details=found)
-    run.keep(status="started", line=None, passedList=passed)
+    _require_save_terminal()
+    before_access = {rel: _digest(folder / rel) for rel in different}
     run.say("Every uploaded file is here.")
     _confirm_access(record.root, by, run.access, "block")
     shared = not manifest["project"].get("testRecord")
@@ -11299,10 +11300,23 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         return result
 
     with _local_writer(record):
-        ready("R9", attest=["R5=pass", "R6=pass"] if shared else [], write=shared)
-        rows = read_json(folder / "sources.json")
+        listed_digests = _listed_digests(folder)
+        found = _compare_upload(folder, "Architecture/")
+        _require_files(found)
+        after_access = {rel: _digest(folder / rel) for rel in found["changed"] + found["unexpected"]}
+        if listed_digests is None or _digest(listed) != passed or after_access != before_access:
+            raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again", details=found)
+        source_data = (folder / "sources.json").read_bytes()
+        if hashlib.sha256(source_data).hexdigest() != before_access.get("sources.json", listed_digests.get("sources.json")):
+            raise WorkbenchError("sources.json is not from the checked upload. Run the block again")
+        try:
+            rows = json.loads(source_data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise WorkbenchError("sources.json isn't valid JSON. Correct it in Cowork") from exc
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise WorkbenchError("sources.json isn't a list of sources. Correct it in Cowork")
+        run.keep(status="started", line=None, passedList=passed)
+        ready("R9", attest=["R5=pass", "R6=pass"] if shared else [], write=shared)
         registered = {(item.get("title"), item.get("location")) for item in record.items("SRC")}
         missing = [row for row in rows if (row.get("title"), row.get("location")) not in registered]
         if missing and len(missing) < len(rows):
@@ -11321,7 +11335,7 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
     run.say(f"The project is saved in {record.root}. Sources: {len(rows)}. Readiness: {result['readiness']}.",
             *(["\n".join(["Accepted exceptions:", *exceptions])] if exceptions else []),
             f"Nobody needs {TRANSFER_LIST} and sources.json in {folder} any more, so you can delete them.")
-    return _saved_line("C000", _listed_digests(folder))
+    return _saved_line("C000", listed_digests)
 
 
 def build_parser() -> argparse.ArgumentParser:

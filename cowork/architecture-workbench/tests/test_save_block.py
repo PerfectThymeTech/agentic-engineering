@@ -576,6 +576,35 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
         self.assertEqual((code, self.line(text)), (0, expected), text)
         self.assertEqual(self.registered(target), [])
 
+    def test_a_local_project_cannot_be_saved_without_a_terminal(self):
+        _, target, _ = self.uploaded()
+        before = tree(target)
+        code, text = self.save(target / "Architecture", terminal=False)
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertIn("a person has to run this block in PowerShell", text)
+        self.assertEqual(tree(target), before)
+
+    def test_a_project_rechecks_the_upload_after_the_access_questions(self):
+        for refresh_list in (False, True):
+            with self.subTest(refresh_list=refresh_list):
+                self.setUp()
+                _, target, _ = self.uploaded(shared=True)
+                root = target / "Architecture"
+                before = tree(root)
+
+                def finish_syncing():
+                    rows = wb.read_json(target / "sources.json")
+                    rows[0]["title"] = "Updated synthetic source"
+                    wb.write_json(target / "sources.json", rows)
+                    if refresh_list:
+                        wb._write_transfer_list(target, wb._upload_digests(target))
+                    return "yes"
+
+                code, text = self.save(root, "yes", finish_syncing)
+                self.assertNotEqual(code, wb.EXIT_OK, text)
+                self.assertIn("upload changed while waiting for confirmation", text)
+                self.assertEqual(tree(root), before)
+
     def test_a_missing_file_stops_before_every_question(self):
         _, target, _ = self.uploaded()
         (target / "Architecture" / wb.START_HERE).unlink()
