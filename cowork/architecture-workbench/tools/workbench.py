@@ -8816,7 +8816,8 @@ def _commit_blocker(work: Project, review: dict) -> str | None:
 
 
 @_serialized
-def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
+def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None, *,
+                 shown_snapshot: str | None = None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
     written, and it is written last. The working copy's cycle stays open
     (pending, failed, or partial) until the record's manifest is verified, so a
@@ -8827,10 +8828,11 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     if not work.root.is_dir():
         _check_work_belongs(record, work)  # Keep the missing working-copy diagnostic.
     with _local_writer(work):
-        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace)
+        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace, shown_snapshot=shown_snapshot)
 
 
-def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> dict:
+def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
+                  shown_snapshot: str | None = None) -> dict:
     cycle = work.open_cycle()
     if _published(record, work, cycle):
         return _published_result(cycle)
@@ -8854,8 +8856,12 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
         raise WorkbenchError(f"the record moved on to {current} since {cycle} started from {entry['baseCycle']}",
                              EXIT_LOCKED)
     bound = record.require_manifest()["state"]["lock"]
-    if bound.get("workId") != read_json(work.root / WORK_MARKER)["workId"]:
+    marker = read_json(work.root / WORK_MARKER)
+    if bound.get("workId") != marker["workId"]:
         raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
+    if shown_snapshot is not None and (shown_snapshot != marker.get("shownSnapshot")
+                                       or bound.get("flag") in RECOVERY_PHASES and shown_snapshot != bound.get("snapshot")):
+        raise WorkbenchError("the cycle summary changed after it was shown in this window. Run the block again")
     if bound.get("flag") in RECOVERY_PHASES:
         folder = bound.get("publication") or ""
         if not re.fullmatch(r"wb-publish-[a-f0-9]{32}", folder):
@@ -8872,7 +8878,6 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
                 or prepared["approvals"][-1].get("by") != confirmed_by):
             raise WorkbenchError("retry with the original confirmer", EXIT_LOCKED)
         return _write_commit(record, staged, cycle, prepared, writer, work)
-    marker = read_json(work.root / WORK_MARKER)
     _guard_record(record)
     if marker.get("expectedPublication"):
         raise WorkbenchError("missing publication guard; reconcile the prior attempt with the owner", EXIT_PARTIAL)
@@ -11076,29 +11081,43 @@ def _listed_digests(folder: Path) -> dict[str, str] | None:
     return None
 
 
+def _require_save_terminal() -> None:
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError("a person has to run this block in PowerShell and answer there; nothing was written",
+                             EXIT_ONBOARDING)
+
+
 def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
     draft = record.root.parent / DRAFTS_DIR / cycle
     work = Project(run.path.parent / cycle / "work")
-    entry, line = Project(draft).cycle_record(cycle) or {}, _saved_line(cycle, _listed_digests(draft))
-    state = record.require_manifest()["state"]
+    manifest = record.require_manifest()
+    state = manifest["state"]
     lock = state.get("lock") or {}
     if lock.get("flag") in RECOVERY_PHASES and lock.get("cycle") == cycle:
+        _require_save_terminal()
         run.say(f"An earlier run was stopped while it wrote {cycle}. This run finishes it.")
-        return _write_cycle(run, record, work, by, cycle, line)
+        return _write_cycle(run, record, work, by, cycle, _saved_line(cycle, _listed_digests(draft)))
     if cycle_number(state["currentCycle"]) >= cycle_number(cycle):
+        terminal = _terminal_publication_status(record, manifest)
+        if terminal and terminal["state"] != "terminal-verified":
+            raise WorkbenchError(terminal["next"], EXIT_PARTIAL)
         if not (draft / TRANSFER_LIST).is_file():
             raise WorkbenchError(f"{cycle} is already in the project, and there is no upload here to compare it with")
+        entry = Project(draft).cycle_record(cycle) or {}
         if ((record.cycle_record(cycle) or {}).get("drafted") or {}).get("from") != _upload_id(draft, entry):
             raise WorkbenchError(f"{cycle} is already in the project, but this upload isn't. Read the project in Cowork "
                                  "and start the next cycle there")
         run.say(f"{cycle} is already saved. Nothing was changed.")
-        return line
+        return _saved_line(cycle, _listed_digests(draft))
     _require_upload(draft)
-    if not sys.stdin or not sys.stdin.isatty():
-        raise WorkbenchError("a person has to run this block in PowerShell and answer there; nothing was written",
-                             EXIT_ONBOARDING)
+    listed = _digest(draft / TRANSFER_LIST)
+    entry, line = Project(draft).cycle_record(cycle) or {}, _saved_line(cycle, _listed_digests(draft))
+    _require_save_terminal()
     run.say("Every uploaded file is here.")
     _confirm_access(record.root, by, run.access, "block")
+    _require_upload(draft)
+    if _digest(draft / TRANSFER_LIST) != listed:
+        raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
     if not free and ((work.cycle_record(cycle) or {}).get("drafted") or {}).get("from") != _upload_id(draft, entry):
         run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
@@ -11115,24 +11134,23 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
         _import_upload(record, draft, work, by)
     else:
         run.say(f"An earlier run already copied this upload to {work.root}. This run goes on with it.")
-    try:
-        if not free:
+        try:
             start_cycle(record, work, by, None, False, True, False)
-        summary = summarize_cycle(record, work)
+        except WorkbenchError as exc:
+            raise WorkbenchError(f"the working copy stays because it could not be resumed: {exc}",
+                                 exc.code, exc.details) from exc
+    try:
+        summary, shown_snapshot, rendered, problem = _save_cycle_summary(record, work, cycle)
     except WorkbenchError as exc:
         if not _drop_copy(run, record, work, by, cycle):
-            raise WorkbenchError(f"the working copy on the PC was changed after the upload ({exc}). Delete it with the "
-                                 "printed command, then run the block again", exc.code, exc.details) from exc
+            raise WorkbenchError(f"the working copy stays on the PC: {exc}", exc.code, exc.details) from exc
         raise _in_cowork(exc) from exc
-    blockers = summary["openBlockingFindings"]
-    problem = (f"{_count(blockers, 'blocking finding is', 'blocking findings are')} open ({', '.join(blockers)})"
-               if blockers else _commit_blocker(work, summary))
     if problem:
         _drop_copy(run, record, work, by, cycle)
         raise WorkbenchError(f"{problem}. Correct the cycle in Cowork", details=summary)
     changed = [rel for group in summary["changedFiles"].values() for rel in group]
     closed = [f"- {finding['id']}: {finding['note']}" for finding in summary["autoResolved"]]
-    run.say(short_summary(work), f"{_count(changed, 'project file changes', 'project files change')}.",
+    run.say(rendered, f"{_count(changed, 'project file changes', 'project files change')}.",
             *(["\n".join(["Closed by the last review:", *closed])] if closed else []),
             *(f"Warning: {warning}" for warning in summary["warnings"]))
     run.keep(status="waiting for the answer", line=None, summary=summary)
@@ -11142,7 +11160,22 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
                 "the question wasn't answered. Run the block again to go on with it"):
         _drop_copy(run, record, work, by, cycle)
         raise WorkbenchError("the answer was No. Correct the cycle in Cowork, or run the block again", EXIT_ONBOARDING)
-    return _write_cycle(run, record, work, by, cycle, line)
+    return _write_cycle(run, record, work, by, cycle, line, shown_snapshot=shown_snapshot)
+
+
+def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dict, str, str, str | None]:
+    record, work = Project(record.root, record.mapping_evidence), Project(work.root)
+    _check_work_belongs(record, work)
+    with _local_writer(work):
+        shown_snapshot = _snapshot(work, cycle)
+        summary = _summarize_cycle(record, work)
+        blockers = summary["openBlockingFindings"]
+        problem = (f"{_count(blockers, 'blocking finding is', 'blocking findings are')} open ({', '.join(blockers)})"
+                   if blockers else _commit_blocker(work, summary))
+        rendered = short_summary(work) if not problem else ""
+        if shown_snapshot != _snapshot(work, cycle):
+            raise WorkbenchError("the working copy changed while preparing the summary. Run the block again")
+        return summary, shown_snapshot, rendered, problem
 
 
 def _import_upload(record: Project, draft: Path, work: Project, by: str, *, isolated: bool = False) -> None:
@@ -11161,11 +11194,12 @@ def _count(items: list, one: str, more: str) -> str:
     return f"{len(items)} {one if len(items) == 1 else more}"
 
 
-def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: str, line: str) -> str:
+def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: str, line: str, *,
+                 shown_snapshot: str | None = None) -> str:
     """Write a confirmed cycle. The evidence of access may have expired since the first question."""
     _confirm_access(record.root, by, run.access, "block")
     try:
-        result = commit_cycle(record, work, by)
+        result = commit_cycle(record, work, by, shown_snapshot=shown_snapshot)
     except WorkbenchError as exc:
         if exc.code != EXIT_PARTIAL or _recovery_state(record.manifest() or {}) is None:
             raise
@@ -11183,9 +11217,10 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
                              exc.details) from exc
     warnings = result.get("warnings") or []
     run.say(f"{cycle} is saved in {record.root}.", *(f"Warning: {warning}" for warning in warnings))
-    kept = [] if warnings else _delete_leftovers(record, work)
-    run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
-        f"- {folder}" for folder in (work.root.parent, record.root.parent / DRAFTS_DIR / cycle, *kept)))
+    if not warnings and not result.get("alreadyCommitted"):
+        kept = _delete_leftovers(record, work)
+        run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
+            f"- {folder}" for folder in (work.root.parent, record.root.parent / DRAFTS_DIR / cycle, *kept)))
     run.data["warnings"] = warnings
     return line
 
@@ -11199,12 +11234,20 @@ def _discard_command(record: Project, work: Project, by: str) -> str:
 
 def _drop_copy(run: _SaveRun, record: Project, work: Project, by: str, cycle: str) -> bool:
     """Remove a working copy that holds nothing but the upload. Any other one stays, and the result is False."""
-    if read_json(work.root / WORK_MARKER).get("uploadSnapshot") != _snapshot(work, cycle):
-        run.say(f"The working copy in {work.root} was changed after the upload, so it stays. To delete it, run:",
-                _discard_command(record, work, by))
-        return False
     try:
-        discard_cycle(record, work, by)
+        with _local_writer(record), _local_writer(work):
+            marker = read_json(work.root / WORK_MARKER)
+            lock = record.require_manifest()["state"]["lock"]
+            if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
+                    or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+                run.say(f"The working copy in {work.root} stays: it no longer owns this cycle's lock.")
+                return False
+            _check_work_belongs(record, work)
+            if marker.get("uploadSnapshot") != _snapshot(work, cycle):
+                run.say(f"The working copy in {work.root} was changed after the upload, so it stays. To delete it, run:",
+                        _discard_command(record, work, by))
+                return False
+            _discard_cycle(record, work, by)
         run.say("Nothing was saved, and the private working copy was deleted.")
     except (WorkbenchError, OSError) as exc:
         run.say(f"Nothing was saved. The private working copy stays, because it couldn't be deleted: {exc}",

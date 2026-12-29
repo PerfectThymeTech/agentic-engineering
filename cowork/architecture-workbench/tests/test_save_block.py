@@ -35,7 +35,7 @@ class SaveMixin:
             reply = answers.pop(0)
             if isinstance(reply, BaseException):
                 raise reply
-            return reply
+            return reply() if callable(reply) else reply
 
         argv = ["save", "--root", str(record), "--by", by, *(["--cycle", cycle] if cycle else [])]
         with (mock.patch.dict(os.environ, LOCALAPPDATA=str(self.tmp / "local")),
@@ -122,6 +122,21 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.uploaded()
         _, text = self.run_save("no")
         self.assertRegex(text[:text.index(self.prompts[0])], r"\d+ project files? change")
+
+    def test_yes_cannot_confirm_a_summary_from_another_window(self):
+        self.uploaded()
+
+        def summarize_again():
+            (self.work / REMARKS).write_text("New notes\n", encoding="utf-8")
+            wb.summarize_cycle(self.reload(), wb.Project(self.work))
+            return "yes"
+
+        code, text = self.run_save(summarize_again)
+        self.assertNotEqual(code, wb.EXIT_OK, text)
+        self.assertIn("summary changed after it was shown", text)
+        self.assertEqual(self.state()["currentCycle"], "C000")
+        self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "New notes\n")
+        self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
 
     def test_no_leaves_nothing_behind_and_the_same_block_works_again(self):
         expected, before = self.uploaded(), tree(self.project.root)
@@ -311,8 +326,8 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
 
     def test_an_open_blocker_stops_before_the_question(self):
         self.uploaded()
-        summarize = wb.summarize_cycle
-        with mock.patch.object(wb, "summarize_cycle", lambda *args: {
+        summarize = wb._summarize_cycle
+        with mock.patch.object(wb, "_summarize_cycle", lambda *args: {
                 **summarize(*args), "openBlockingFindings": ["F-999"]}):
             code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
@@ -321,7 +336,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C000", None))
 
     def test_an_interrupted_import_is_finished_by_the_same_block(self):
-        for name in ("_overlay", "_move_folder", "summarize_cycle"):
+        for name in ("_overlay", "_move_folder", "_summarize_cycle"):
             with self.subTest(step=name):
                 self.setUp()
                 expected = self.uploaded()
@@ -380,6 +395,28 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn(PERSON, text)
         self.assertEqual(tree(self.project.root), before)
 
+    def test_an_unchanged_copy_stays_if_it_lost_its_lock(self):
+        for when in ("before resume", "while answering No"):
+            with self.subTest(when=when):
+                self.setUp()
+                self.uploaded()
+                self.run_save()
+                project = self.reload()
+                manifest = project.require_manifest()
+                lock = manifest["state"]["lock"]
+
+                def take_over():
+                    lock.update(heldBy="Ann Example", workId="b" * 32)
+                    project.save_manifest(manifest)
+                    return "no"
+
+                if when == "before resume":
+                    take_over()
+                code, text = self.run_save(take_over if when == "while answering No" else "yes")
+                self.assertNotEqual(code, wb.EXIT_OK, text)
+                self.assertTrue(self.work.is_dir(), text)
+                self.assertEqual(self.state()["lock"], lock)
+
     def failing_write(self, arrives=True):
         """The first file is written, but the run fails before it notes that. Or the write itself fails."""
         write = wb._write_verified
@@ -396,6 +433,10 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
             code, text = self.run_save("yes")
         self.assertEqual(code, wb.EXIT_PARTIAL, text)
         self.assert_line(text, r"C001 not saved: .*run the block again.*")
+        before = tree(self.project.root)
+        code, text = self.run_save(terminal=False)
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertEqual(tree(self.project.root), before)
         code, text = self.run_save()
         self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
         self.assertEqual(self.state()["currentCycle"], "C001")
@@ -434,6 +475,15 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn("already", text)
         self.assertEqual(tree(self.project.root), before)
 
+    def test_a_retry_checks_the_advanced_records_inventory(self):
+        self.uploaded()
+        self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
+        (self.project.root / wb.CURRENT_STATUS).write_text("Incomplete synced status\n", encoding="utf-8")
+        code, text = self.run_save()
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assertIn("Terminal receipt or inventory is uncertain", text)
+        self.assert_line(text, r"C001 not saved: .+")
+
     def test_another_upload_of_a_saved_cycle_is_not_called_saved(self):
         draft = self.manual_draft()
         self.prepared(draft)
@@ -462,11 +512,27 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn(str(parent), text)
         self.assertIn("Architecture-drafts", text)
 
+    def test_a_refresh_warning_only_tells_the_operator_to_keep_the_copies(self):
+        expected = self.uploaded()
+        write = wb._write_bytes
+
+        def lock_during_refresh(target, data):
+            if target == self.work / wb.MANIFEST:
+                raise OSError("synthetic sharing violation")
+            write(target, data)
+
+        with mock.patch.object(wb, "_write_bytes", side_effect=lock_during_refresh):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (wb.EXIT_OK, expected), text)
+        self.assertIn(f"Keep {self.work}", text)
+        self.assertNotIn("you can delete", text)
+        self.assertTrue(self.work.is_dir())
+        self.assertEqual(len(list(self.work.parent.glob("wb-publish-*"))), 1)
+
     def test_a_missing_local_folder_names_the_single_commands(self):
         self.uploaded()
         out = io.StringIO()
-        environment = {k: v for k, v in os.environ.items() if k != "LOCALAPPDATA"}
-        with (mock.patch.dict(os.environ, environment, clear=True), contextlib.redirect_stdout(out),
+        with (mock.patch.dict(os.environ, LOCALAPPDATA=""), contextlib.redirect_stdout(out),
               contextlib.redirect_stderr(out)):
             code = wb.main(["save", "--root", str(self.project.root), "--by", PERSON, "--cycle", "C001"])
         self.assertNotEqual(code, 0)
