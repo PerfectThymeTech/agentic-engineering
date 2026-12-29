@@ -32,6 +32,13 @@ def run_script(step):
     return textwrap.dedent(match.group(1))
 
 
+class MergeQueueRulesetTests(unittest.TestCase):
+    def test_default_check_timeout_is_sixty_minutes(self):
+        rules = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
+        merge_queue = next(r for r in rules if r["type"] == "merge_queue")
+        self.assertEqual(merge_queue["parameters"]["check_response_timeout_minutes"], 60)
+
+
 class DependencyReviewTests(unittest.TestCase):
     def test_ruleset_requires_check(self):
         rules = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
