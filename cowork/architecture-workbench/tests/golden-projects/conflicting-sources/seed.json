@@ -6,9 +6,9 @@
     "initiative": "First assessment of claims with AI",
     "classification": "Highly confidential",
     "engagementType": "MVP",
-    "primaryOwner": "Marvin Buss",
+    "primaryOwner": "Vera Lang",
     "secondaryOwner": "Ana Lopez",
-    "deciders": ["Marvin Buss", "Jonas Weber"],
+    "deciders": ["Vera Lang", "Jonas Weber"],
     "workspace": "Fabrikam – Claims Assistant – Architecture",
     "nextMeetingDate": "2026-12-17",
     "nextMeetingTitle": "Working session 3"
@@ -26,8 +26,8 @@
     },
     "seeded": {
       "patch": {
-        "SRC-001": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" },
-        "SRC-002": { "status": "included", "includedBy": { "by": "Marvin Buss", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" }
+        "SRC-001": { "status": "included", "includedBy": { "by": "Vera Lang", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" },
+        "SRC-002": { "status": "included", "includedBy": { "by": "Vera Lang", "at": "2026-12-01T09:00:00Z" }, "lastProcessedCycle": "C000" }
       },
       "items": {
         "EVD": [

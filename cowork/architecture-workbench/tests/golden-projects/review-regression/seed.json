@@ -6,10 +6,10 @@
     "initiative": "Unified servicing agent in Microsoft Teams",
     "classification": "Confidential",
     "engagementType": "MVP",
-    "primaryOwner": "Marvin Buss",
+    "primaryOwner": "Vera Lang",
     "secondaryOwner": "Ana Lopez",
     "deciders": [
-      "Marvin Buss",
+      "Vera Lang",
       "Raj Patel"
     ],
     "workspace": "Woodgrove – Servicing Agent – Architecture",
@@ -107,7 +107,7 @@
         "SRC-001": {
           "status": "included",
           "includedBy": {
-            "by": "Marvin Buss",
+            "by": "Vera Lang",
             "at": "2026-11-25T09:00:00Z"
           },
           "lastProcessedCycle": "C000"
@@ -115,7 +115,7 @@
         "SRC-002": {
           "status": "included",
           "includedBy": {
-            "by": "Marvin Buss",
+            "by": "Vera Lang",
             "at": "2026-11-25T09:00:00Z"
           },
           "lastProcessedCycle": "C000"
@@ -123,7 +123,7 @@
         "SRC-003": {
           "status": "included",
           "includedBy": {
-            "by": "Marvin Buss",
+            "by": "Vera Lang",
             "at": "2026-11-25T09:00:00Z"
           },
           "lastProcessedCycle": "C000"
@@ -131,7 +131,7 @@
         "SRC-004": {
           "status": "included",
           "includedBy": {
-            "by": "Marvin Buss",
+            "by": "Vera Lang",
             "at": "2026-11-25T09:00:00Z"
           },
           "lastProcessedCycle": "C000"

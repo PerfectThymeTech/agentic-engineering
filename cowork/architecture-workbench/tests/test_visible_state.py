@@ -7,7 +7,7 @@ from unittest.mock import patch
 import golden
 from support import ProjectCase, deliver_review, tree, wb
 
-PERSON = "Marvin Buss"
+PERSON = "Vera Lang"
 SKILLS = golden.WORKBENCH_ROOT / "skills"
 PAGE = "https://learn.microsoft.com/entra/identity/"
 

@@ -915,7 +915,7 @@ class PublicResearch(ProjectCase):
         code, result = self.cli(*args, "JSON batching limits")
         self.assertEqual(code, 0, result)
         self.assertEqual(result["query"], "Microsoft Graph JSON batching limits")
-        for unsafe in ("Contoso Bank", "Contoso", "Marvin Buss", "https://private.example", "user@example.org",
+        for unsafe in ("Contoso Bank", "Contoso", "Vera Lang", "https://private.example", "user@example.org",
                        "JSON\nhidden", "secret=private", "C:\\Projects\\Private"):
             code, result = self.cli(*args, unsafe)
             self.assertNotEqual(code, 0)

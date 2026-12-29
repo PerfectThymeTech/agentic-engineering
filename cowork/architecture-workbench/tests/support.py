@@ -252,7 +252,7 @@ class ProjectCase(unittest.TestCase):
         except json.JSONDecodeError:
             return code, text
 
-    def start_cycle(self, user="Marvin Buss") -> wb.Project:
+    def start_cycle(self, user="Vera Lang") -> wb.Project:
         work = wb.Project(self.tmp / "work")
         wb.start_cycle(self.project, work, user, "test", False, False, False)
         return wb.Project(self.tmp / "work")

@@ -6,7 +6,7 @@ from unittest import mock
 import golden
 from support import ProjectCase, deliver_review, tree, wb
 
-PERSON = "Marvin Buss"
+PERSON = "Vera Lang"
 BASE = golden.WORKBENCH_ROOT
 DATE, TITLE = "2027-02-10", "Design review"
 WHEN = f"{DATE} – {TITLE}"

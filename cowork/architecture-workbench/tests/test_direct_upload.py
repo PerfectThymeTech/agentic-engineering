@@ -16,7 +16,7 @@ import golden
 import test_live_run_findings as live
 from support import ProjectCase, deliver_review, load_tool, tree, wb
 
-PERSON = "Marvin Buss"
+PERSON = "Vera Lang"
 QUOTED = "Ann O'Neil"
 BASE = golden.WORKBENCH_ROOT
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
