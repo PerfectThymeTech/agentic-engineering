@@ -340,6 +340,8 @@ class DecisionCase(ProjectCase):
         return " ".join(m for m in wb.lint_tree(self.work)[kind] if "DP-001" in m)
 
     def save(self):
+        if wb.question_budget(self.work)["deciding"]:
+            wb.stop_clarification(self.work, "person-stopped", PERSON)
         review_and_pack(self.work)
         wb.commit_cycle(self.project, self.work, PERSON)
         self.project = wb.Project(self.root)

@@ -124,5 +124,161 @@ class OnlyWhatLeadsElsewhere(MissingCase):
         self.assertEqual(self.text(dp), accepted)
 
 
+class AskedInTheRound(MissingCase):
+    """Somebody is asked for what a decision waits for."""
+
+    def setUp(self):
+        super().setUp()
+        self.dp = self.point()
+
+    def question(self, title="Which model is approved?", level="L3", **extra):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": level, "title": title, "whyItMatters": "Test.",
+            "audience": "customer", "blocks": [self.dp],
+            "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("Model A in the EU", "Model B", "None yet")], **extra})["id"]
+
+    def lead(self, title):
+        return self.question(title, "L0", audience="technical-lead", blocks=[])
+
+    def helper(self, *args):
+        result = self.cli("question", args[0], "--root", str(self.work.root), *args[1:])
+        self.fresh()
+        return result
+
+    def ok(self, *args):
+        code, result = self.helper(*args)
+        self.assertEqual(code, 0, result)
+        return result
+
+    def rounds(self, action="start"):
+        wb.technical_round(self.work, action, PERSON, None)
+
+    def provisional(self, question):
+        self.routes(self.dp, question, other=question)
+        return self.decided(self.dp)
+
+    def next(self):
+        return [entry["id"] for entry in self.ok("next")["ask"]]
+
+    def answer(self, question, choice="2"):
+        self.ok("card", "--id", question, "--mark-asked")
+        return self.ok("answer", "--id", question, "--choice", choice, "--by", PERSON, "--response-source", "human")
+
+    def ready(self):
+        """The check before the last review; it raises for this subject only."""
+        try:
+            wb._preflight(self.project, self.work, "C001", before_review=True)
+        except wb.WorkbenchError as exc:
+            return str(exc)
+        return ""
+
+    def test_the_missing_fact_comes_first_whoever_can_know_it(self):
+        self.lead("What is the budget?")
+        question = self.question(level="L4")
+        self.rounds()
+        self.assertNotEqual(self.next(), [question])
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(self.work.item(question)["audience"], "customer")
+
+    def test_the_whole_way_from_the_question_to_the_saved_decision(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.assertEqual(self.answer(question)["decideAgain"], [self.dp])
+        self.assertIn(question, [a["id"] for a in wb.round_summary(self.work, "private")["findings"]])
+        self.advise(self.dp)
+        result = self.decided(self.dp)
+        self.assertEqual((result["provisional"], result["ask"]), (False, []))
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if question in p or "round" in p], [])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+        self.assertEqual([p for p in wb.lint_tree(self.project)["problems"] if question in p or "round" in p], [])
+
+    def test_a_round_that_ended_by_itself_goes_on(self):
+        self.rounds()
+        self.ok("stop", "--reason", "no-blocking-questions")
+        question = self.question()
+        self.provisional(question)
+        budget = wb.question_budget(self.work)
+        self.assertEqual((budget["roundState"], budget["stopReason"]), ("active", None))
+        self.assertNotIn("no further question", budget["statement"])
+        self.assertNotEqual(self.helper("stop", "--reason", "no-blocking-questions")[0], 0)
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p], [])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(len(self.work.cycle_record("C001")["clarificationHistory"]), 1)
+
+    def test_continue_works_after_a_full_round_that_ended_by_itself(self):
+        self.rounds()
+        for number in range(5):
+            self.answer(self.lead(f"What about part {number}?"))
+        self.ok("stop", "--reason", "no-blocking-questions")
+        question = self.question()
+        self.provisional(question)
+        self.assertEqual(wb.question_budget(self.work)["roundState"], "decision")
+        self.assertEqual(self.next(), [])
+        self.rounds("continue")
+        self.fresh()
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p], [])
+
+    def test_i_do_not_know_leaves_it_with_the_role_that_can(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.answer(question, "1")
+        item = self.work.item(question)
+        self.assertEqual((item["status"], item["audience"], item["verifyWith"]["stakeholderRole"]),
+                         ("unknown-verify", "customer", "Security officer"))
+        self.assertEqual(self.next(), [])
+        self.assertIn(question, [q["id"] for q in wb._open_information(self.work) if not wb._lead_question(q)])
+        self.assertRegex(wb.render_backlog(self.work), rf"(?s)Security officer\W.*\| {question} ")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_an_answer_that_no_longer_counts_may_be_asked_again(self):
+        question, evidence = self.question(), self.statement("Model A is approved.")
+        self.rounds()
+        self.provisional(question)
+        self.assertEqual(self.from_file(question, evidence)[0], 0)
+        self.assertEqual(wb.question_budget(self.work)["deciding"], [])
+        self.change(evidence, freshness="possibly-stale")
+        self.assertEqual(self.next(), [question])
+
+    def test_only_the_persons_stop_ends_it(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.assertIn(question, self.ready())
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.assertEqual((self.next(), self.decided(self.dp)["ask"]), ([], []))
+        self.assertEqual([wb.question_budget(self.work)[k] for k in ("roundState", "stopReason")],
+                         ["stopped", "person-stopped"])
+        self.save()
+
+    def test_a_cycle_without_a_round_is_checked_too(self):
+        self.assertNotIn("nobody was asked", self.ready())
+        question = self.question()
+        self.provisional(question)
+        self.assertIn(question, self.ready())
+        self.assertEqual(self.next(), [question])
+        self.answer(question, "1")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_what_changes_nothing_stays_on_the_meeting_sheet(self):
+        question = self.question()
+        self.rounds()
+        self.decided(self.dp, REASON + f"\n\nCheck before acceptance: the model ({question}).")
+        batch = self.ok("next")
+        self.assertEqual(batch["ask"], [])
+        self.assertIn(question, [e["id"] for e in batch["forMeeting"]] + [e["id"] for e in batch["filteredDeeperThanAllowed"]])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+
 if __name__ == "__main__":
     unittest.main()

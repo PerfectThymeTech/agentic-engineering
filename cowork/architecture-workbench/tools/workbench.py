@@ -1156,6 +1156,21 @@ def _decide_again(project: Project) -> list[str]:
             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection"))) and not missing_facts(project, dp)]
 
 
+def _deciding_questions(project: Project, entry: dict) -> list[str]:
+    """Questions that a provisional decision waits for and that can still be asked in this cycle. Only the person's Stop,
+    or the used-up limit of a first conversation, ends this."""
+    cycle = entry.get("id")
+    if (not cycle or project.open_cycle() != cycle
+            or (entry.get("clarification") or {}).get("stopReason") in ("person-stopped", "cap-reached")):
+        return []
+    found = [ref for dp in project.items("DP") if is_technology_decision(project, dp)
+             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
+             for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
+    return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
+            and (q["status"] == "open" or _lapsed(project, q))
+            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)]
+
+
 def _fact_texts(project: Project, dp: dict) -> list[dict]:
     texts = []
     for ref in dp.get("facts", []):
@@ -1723,7 +1738,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
         raise WorkbenchError("technical rounds require an open cycle")
     entry = project.cycle_record(cycle)
     budget = question_budget(project, cycle, entry=entry)
-    if entry.get("clarification") or any(q["status"] in ("asked", "explained") for q in project.items("Q")):
+    if budget["stopReason"] or any(q["status"] in ("asked", "explained") for q in project.items("Q")):
         raise WorkbenchError("clarification stopped or a card is pending; do not start another round")
     if action == "start":
         if "technicalRounds" in entry or budget["asked"]:
@@ -1735,6 +1750,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
         if size is not None or budget.get("roundState") != "decision" or not is_named_person(by):
             raise WorkbenchError("continue only at a round boundary with a named lead's explicit decision")
         entry["technicalRounds"]["boundaries"].append({"after": budget["asked"], "by": by, "at": iso(now_utc())})
+    _reopen_clarification(entry)
     entry["questions"] = _question_counts(project, cycle, entry=entry)
     project.save_cycle_record(entry)
     return question_budget(project, cycle, entry=entry)
@@ -1847,8 +1863,7 @@ def round_summary(project: Project, access: str) -> dict:
     manifest = project.require_manifest()
     destination = ("Test record: not a system of record" if manifest["project"].get("testRecord")
                    else _folder_url(manifest["locations"]["sharepointRoot"]))
-    asked = {q["id"] for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
-             and q.get("technicalRound") == budget["round"]}
+    asked = {q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
     # A longer list is cut in the decision, so questions nobody has answered yet lead it.
@@ -1905,14 +1920,14 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
-        if reason:
+        if reason and question["id"] not in budget["deciding"]:
             allowed = allowed_level(project, question.get("topic", ""), sparse)
             filtered.append({"id": question["id"], "depthLevel": question.get("depthLevel"),
                              "allowed": level_str(allowed) if allowed is not None else "topic closed",
                              "reason": reason})
             continue
         ranked.append((priority(project, question, cycle, sparse), question))
-    ranked.sort(key=lambda pair: (-pair[0]["score"], id_number(pair[1]["id"])))
+    ranked.sort(key=lambda pair: (pair[1]["id"] not in budget["deciding"], -pair[0]["score"], id_number(pair[1]["id"])))
     entries = []
     for score, question in ranked:
         why = blocking_reason(project, question, mode["mode"])
@@ -1926,7 +1941,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        live = [e for e in entries if not project.item(e["id"]).get("audience")
+        live = [e for e in entries if e["id"] in budget["deciding"] or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -1971,7 +1986,8 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
-    stop = entry.get("clarification") or {}
+    deciding = _deciding_questions(project, entry)
+    stop = {} if deciding else entry.get("clarification") or {}
     # A stop at the sparse limit stays true when the answers end the sparse context.
     cap = SPARSE_MAX_QUESTIONS if sparse or stop.get("stopReason") == "cap-reached" else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
@@ -1988,13 +2004,14 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         number = len(rounds["boundaries"]) + 1
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
-        eligible = [q["id"] for q in outstanding if _lead_question(q) and (q["status"] == "open" or _lapsed(project, q))
-                    and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-                    and not depth_check(project, q, sparse)]
+        eligible = deciding + [
+            q["id"] for q in outstanding if _lead_question(q) and q["id"] not in deciding
+            and (q["status"] == "open" or _lapsed(project, q))
+            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+            and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
                  else "complete" if not eligible else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
-        live = [q["id"] for q in blockers if _lead_question(q) and q["status"] in ("asked", "explained")]
     elif stop.get("stopReason") != "person-stopped":
         live.extend(q["id"] for q in queued[:remaining])
     meeting = [q for q in outstanding if q["id"] not in live and not _lead_question(q)]
@@ -2002,6 +2019,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
+        "deciding": deciding,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
         "unresolvedBlockers": [q["id"] for q in blockers],
         "pendingGates": [q["id"] for q in _pending_gates(project)],
@@ -2081,14 +2099,19 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     return question_budget(project, cycle)
 
 
+def _reopen_clarification(entry: dict) -> None:
+    if entry.get("clarification"):
+        entry.setdefault("clarificationHistory", []).append(entry.pop("clarification"))
+
+
 def _save_interaction(project: Project, question: dict, *, asking: bool = False) -> None:
     project.save_register(PREFIX_REGISTER["Q"])
     cycle = project.open_cycle()
     if not cycle:
         return
     entry = project.cycle_record(cycle)
-    if asking and not checkpoint_card(question) and entry.get("clarification"):
-        entry.setdefault("clarificationHistory", []).append(entry.pop("clarification"))
+    if asking and not checkpoint_card(question):
+        _reopen_clarification(entry)
     entry["questions"] = _question_counts(project, cycle, entry=entry)
     project.save_cycle_record(entry)
     if not asking and not checkpoint_card(question):
@@ -2160,7 +2183,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             question["technicalRound"] = budget["round"]
         elif _lead_question(question):
             raise WorkbenchError("start technical rounds before asking the lead")
-        elif question.get("audience") == "customer":
+        elif question.get("audience") == "customer" and question_id not in budget["deciding"]:
             raise WorkbenchError("customer requirements belong on the meeting sheet, not in the lead interview")
         else:
             why = blocking_reason(project, question)
@@ -2749,7 +2772,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                 "supersededBy": None, "conflictsWith": []}, cycle)
             question.setdefault("currentEvidence", []).append(created)
             result["created"].append(created)
-            if (_lead_question(question) and not from_request
+            if (question.get("technicalRound") and not from_request
                     and (project.cycle_record(cycle) or {}).get("technicalRounds")):
                 # The same lead card stays pending, now showing the new fact, so the
                 # original question can still be answered without using another slot.
@@ -3641,6 +3664,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     project.save_register(PREFIX_REGISTER["DP"])
     _refresh_decisions(project)
     return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing and not kept,
+            "ask": _deciding_questions(project, project.cycle_record(cycle) or {}),
             "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing,
             "text": decision_text(project, dp, pending=replacing and not kept)}
 
@@ -3943,7 +3967,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   [question["id"]], [question["id"]],
                                   "Nobody is asked, so the question stays open."))
         reason = depth_check(project, question, bool(mode.get("sparse")), maturity)
-        if question.get("status") in ("asked", "explained") and reason:
+        if question.get("status") in ("asked", "explained") and reason and not question.get("technicalRound"):
             found.append(_finding("QQ-03", "QUESTION_QUALITY", "minor", "question",
                                   f"{_named(question)} was asked too early: {reason}.",
                                   [question["id"]], [question["id"]],
@@ -5411,7 +5435,7 @@ def _refs(value: object, key: str | None = None):
 def live_reason_valid(project: Project, q: dict) -> bool:
     reason = q.get("askedBecause") or ""
     if reason == TECHNICAL_ROUND:
-        return _lead_question(q) and bool(q.get("technicalRound"))
+        return bool(q.get("technicalRound"))
     if reason == PERSON_REQUESTED:
         return True
     if reason == FROM_REQUEST:
@@ -6262,12 +6286,12 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
     if open_cycle and open_cycle != "C000":
         budget = question_budget(project, open_cycle)
         entry = project.cycle_record(open_cycle) or {}
-        stop = (entry.get("clarification") or {}).get("stopReason")
+        stop = budget["stopReason"]
         rounds = entry.get("technicalRounds")
         if rounds:
             issued = [q for q in project.items("Q") if q.get("askedInCycle") == open_cycle
                       and not checkpoint_card(q) and q.get("askedBecause") != FROM_REQUEST]
-            if any(not _lead_question(q) or q.get("askedBecause") != TECHNICAL_ROUND
+            if any(q.get("askedBecause") != TECHNICAL_ROUND
                    or not 1 <= q.get("technicalRound", 0) <= budget["round"] for q in issued):
                 problems.append(f"{open_cycle}: invalid technical round membership")
             for n, boundary in enumerate(rounds["boundaries"], 1):
@@ -7652,8 +7676,7 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
     marker = read_json(work.root / WORK_MARKER)
     if pending:
         phase, action = "awaiting-answer", "Wait for the pending card; repeat only that card."
-    elif entry.get("technicalRounds") and not entry.get("clarification"):
-        state = question_budget(work, entry=entry)["roundState"]
+    elif (state := question_budget(work, entry=entry).get("roundState", "stopped")) != "stopped":
         phase = "round-decision" if state == "decision" else "technical-round"
         action = next_batch(work)["next"]
     elif marker.get("shownSnapshot") == _snapshot(work, entry["id"]):
@@ -8784,7 +8807,11 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
-    if entry.get("technicalRounds") and not entry.get("clarification"):
+    budget = question_budget(work, entry=entry)
+    if budget["deciding"] and ("round" in budget or budget["remaining"] != 0):
+        raise WorkbenchError(f"a decision waits for {', '.join(budget['deciding'])}, and nobody was asked: ask with "
+                             "`question next`, or record that the person stopped")
+    if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")
     for q in work.items("Q"):
         if (q.get("purpose") == "CP3" and q.get("askedInCycle") == cycle and not q.get("supersededBy")
@@ -9978,7 +10005,7 @@ def cmd_question(args: argparse.Namespace) -> int:
         mode = select_mode(project)
         if question.get("status") == "open":
             reason = depth_check(project, question, bool(mode.get("sparse")))
-            if reason:
+            if reason and question["id"] not in question_budget(project)["deciding"]:
                 raise WorkbenchError(f"don't ask {question['id']} yet: {reason} (depth gating, CT-07)")
         if args.mark_asked:
             mark_asked(project, question["id"], args.person_requested)
