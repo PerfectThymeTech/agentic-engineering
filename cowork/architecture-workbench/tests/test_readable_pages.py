@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import golden
+import test_save_block as blocks  # The module only, so that its cases don't run twice.
 from support import deliver_review, wb
 from test_direct_upload import UploadCase, upload
 from test_final_decisions import EarlyCase
@@ -176,7 +177,7 @@ class UploadCard(PageCase):
         self.assertNotIn(settles, decision["question"])
 
 
-class SameOnThePC(UploadCase):
+class SameOnThePC(blocks.SaveMixin, UploadCase):
     def reviewed_work(self, user=PERSON):
         work = wb.Project(self.tmp / "cowork")
         wb.start_cycle(wb.Project(self.copy_tree("private-base")), work, user, None, False, False, False)
@@ -203,6 +204,16 @@ class SameOnThePC(UploadCase):
             self.assertEqual(wb.short_summary(wb.Project(self.tmp / "pc")), self.shown)
         self.assertIn("Your sources disagree", self.shown)
         self.assertIn("2027-01-14", self.shown)
+
+    def test_the_terminal_shows_the_same_words_as_the_card(self):
+        output, _ = self.handoff()
+        card = wb.upload_card(wb.Project(self.tmp / "cowork"), TARGET)["card"]["question"]
+        upload(output, self.target())
+        code, text = self.save(self.project.root, "no", cycle="C001")
+        self.assertNotEqual(code, 0)
+        self.assertIn(self.shown, card)
+        self.assertIn(self.shown, text[:text.index(self.prompts[0])])
+        self.assertEqual(text.count("Your sources disagree"), 1)
 
 
 OWN_AGENDA = "# Agenda\n\n| # | Item | Minutes |\n| --- | --- | --- |\n| 1 | Loan period | 15 |\n"

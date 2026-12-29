@@ -52,9 +52,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Save from Cowork by uploading the files directly, normally with one prompt,
   also for a new project. The last card names the target folder. The upload
   holds a list of its files, and the PC names what is missing or changed.
-  `upload prepare` and `cycle handoff` return finished PowerShell blocks for
-  the stored PC path; `confirm-access` asks the person there. Until the step on
-  the PC is done, the upload is only a transfer.
+  Until the step on the PC is done, the upload is only a transfer.
+- Finish an upload with one PowerShell block. It calls the new `save` command,
+  which checks the files, asks about sync and access, shows a short summary and
+  asks for the final Yes in the terminal, without a card in Cowork. It prints
+  one line with a check value to copy back. The same block picks up an
+  interrupted run.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

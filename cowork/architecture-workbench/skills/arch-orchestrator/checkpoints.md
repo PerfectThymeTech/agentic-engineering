@@ -16,7 +16,7 @@ default. It never becomes an assumption or a yes.
 | CP6 | Disposition of blocking findings | `arch-review` → orchestrator | Finding-disposition question (topic `TOP-process`: fix now · accept as documented risk · defer with owner). A blocking finding a re-review no longer detects also needs a person to confirm it's resolved | `finding dispose --by` (records CP6 for blocking findings) | No silent acceptance |
 | CP7a | Approve the demo storyboard | `arch-demo` | Approve, revise, or stop | Demo `storyboardApproval`; `approve --checkpoint CP7a --ref DEM-###` | Misrepresentation risk |
 | CP7b | Approve the final demo media | `arch-demo` | Approve, revise, or stop | Demo `finalApproval`; `approve --checkpoint CP7b --ref DEM-###` | Misrepresentation risk |
-| CP8 | Confirm the commit summary | orchestrator (direct mode) or the person's PC (draft mode) | Show `cycle summary`, including the findings resolved by re-review; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
+| CP8 | Confirm the commit summary | orchestrator (direct) or the PC (in the terminal, no card) | Show `cycle summary` with the findings resolved by re-review; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
 
 For CP6, `routing-table.md` defines how to bind the answer to the named actor,
 review and finding. A project role is not evidence of the respondent. A

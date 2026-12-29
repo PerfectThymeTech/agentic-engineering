@@ -1,0 +1,778 @@
+"""One block per save (issue #468): one command on the PC and one line back to Cowork."""
+import contextlib
+import datetime as dt
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import unittest
+from unittest import mock
+
+import test_direct_upload as uploads  # The module only, so that its cases don't run twice.
+from support import tree, wb
+from test_direct_upload import LIST, PERSON, files_of, upload
+
+REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
+LABEL = "Copy this line into Cowork:"
+SAVED = r"C001 saved, \d+ files, check [0-9a-f]{6}"
+
+
+class Closed(BaseException):
+    """The window was closed: nothing of the command runs any more."""
+
+
+class SaveMixin:
+    def save(self, record, *answers, cycle=None, terminal=True, by=PERSON):
+        answers, self.prompts, out = list(answers), [], io.StringIO()
+
+        def answer(prompt=""):
+            self.prompts.append(prompt)
+            print(prompt)
+            if not answers:
+                raise EOFError
+            reply = answers.pop(0)
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply() if callable(reply) else reply
+
+        argv = ["save", "--root", str(record), "--by", by, *(["--cycle", cycle] if cycle else [])]
+        with (mock.patch.dict(os.environ, LOCALAPPDATA=str(self.tmp / "local")),
+              mock.patch("builtins.input", answer),
+              mock.patch.object(sys, "stdin", mock.Mock(isatty=lambda: terminal)),
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(out)):
+            try:
+                code = wb.main(argv)
+            except SystemExit as stop:
+                code = stop.code
+        text = out.getvalue()
+        self.assertNotIn("invalid choice: 'save'", text)
+        self.assertNotRegex(text, r'^\s*[{}]|": ')
+        return code, text
+
+    @staticmethod
+    def line(text):
+        return text.rstrip().splitlines()[-1]
+
+    def assert_line(self, text, pattern):
+        self.assertEqual(text.rstrip().splitlines()[-2], LABEL, text)
+        self.assertRegex(self.line(text), f"^{pattern}$")
+
+
+class SaveCycle(SaveMixin, uploads.UploadCase):
+    def setUp(self):
+        super().setUp()
+        slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
+        self.private = self.tmp / "local/ArchWorkbench" / slug
+        self.work = self.private / "C001/work"
+
+    def uploaded(self, user=PERSON):
+        """A reviewed cycle in the project, and the line that Cowork expects back."""
+        output, result = self.handoff(user)
+        upload(output, self.target())
+        return result.get("savedLine")
+
+    def prepared(self, folder):
+        """A draft that Cowork corrects later: a finished handoff can't be changed."""
+        result = self.command("upload", "prepare", "--folder", str(folder))
+        if self.target().exists():
+            shutil.rmtree(self.target())
+        upload(folder, self.target())
+        return result.get("savedLine")
+
+    def replacement_handoff(self):
+        work, output = wb.Project(self.tmp / "cowork"), self.tmp / "out" / "replacement"
+        (work.root / REMARKS).write_text("A newer note\n", encoding="utf-8")
+        result = wb.prepare_handoff(self.project, work, output, PERSON)
+        return output, result["savedLine"]
+
+    def run_save(self, *answers, **options):
+        return self.save(self.project.root, *answers, cycle="C001", **options)
+
+    def state(self):
+        return self.reload().require_manifest()["state"]
+
+    def details(self):
+        return json.loads((self.private / "last-save.json").read_text(encoding="utf-8"))
+
+    def single(self, *argv):
+        with mock.patch.dict(os.environ, LOCALAPPDATA=str(self.tmp / "local")):
+            return self.cli(*argv)
+
+    def interrupt(self, name):
+        """Close the window at the first call of one helper function."""
+        with mock.patch.object(wb, name, side_effect=Closed), self.assertRaises(Closed):
+            self.run_save("yes")
+
+    def printed_discard(self, text):
+        """The arguments of the discard command that the message prints for PowerShell."""
+        command = next(line for line in text.splitlines() if " cycle discard " in line)
+        return ["cycle", "discard", *(value.replace("''", "'") if value else word for value, word in re.findall(
+            r"'((?:[^']|'')*)'|(\S+)", command.split(" cycle discard ", 1)[1]))]
+
+    def test_yes_saves_and_gives_the_line_that_cowork_expects(self):
+        expected = self.uploaded()
+        code, text = self.run_save("yes")
+        self.assertEqual(code, 0, text)
+        self.assert_line(text, SAVED)
+        self.assertEqual(self.line(text), expected)
+        self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C001", None))
+        self.assertEqual(len(self.prompts), 1, "a local test project is only asked for the final confirmation")
+        name = self.project.require_manifest()["project"]["name"]
+        self.assertIn(f"Save C001 in {name} as {PERSON}?", self.prompts[0])
+        self.assertLess(text.index("last-save.json"), text.index(self.prompts[0]))
+        self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
+
+    def test_the_summary_names_the_changes_before_the_question(self):
+        self.uploaded()
+        _, text = self.run_save("no")
+        self.assertRegex(text[:text.index(self.prompts[0])], r"\d+ project files? change")
+
+    def test_yes_cannot_confirm_a_summary_from_another_window(self):
+        self.uploaded()
+
+        def summarize_again():
+            (self.work / REMARKS).write_text("New notes\n", encoding="utf-8")
+            wb.summarize_cycle(self.reload(), wb.Project(self.work))
+            return "yes"
+
+        code, text = self.run_save(summarize_again)
+        self.assertNotEqual(code, wb.EXIT_OK, text)
+        self.assertIn("summary changed after it was shown", text)
+        self.assertEqual(self.state()["currentCycle"], "C000")
+        self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "New notes\n")
+        self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
+
+    def test_no_leaves_nothing_behind_and_the_same_block_works_again(self):
+        expected, before = self.uploaded(), tree(self.project.root)
+        code, text = self.run_save("no")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assert_line(text, r"C001 not saved: .+")
+        self.assertNotIn("check", self.line(text))
+        self.assertFalse(self.work.exists())
+        self.assertEqual(self.state()["lock"]["heldBy"], None)
+        self.assertEqual({k for k, v in before.items() if tree(self.project.root).get(k) != v} - {wb.MANIFEST}, set())
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_only_yes_counts_as_confirmation(self):
+        self.uploaded()
+        for reply in ("", "ok", "maybe"):
+            with self.subTest(reply=reply):
+                code, _ = self.run_save(reply)
+                self.assertEqual((code, self.state()["currentCycle"]), (wb.EXIT_ONBOARDING, "C000"))
+
+    def test_a_corrected_upload_is_saved_after_no(self):
+        draft = self.manual_draft()
+        first = self.prepared(draft)
+        self.assertEqual(self.run_save("no")[0], wb.EXIT_ONBOARDING)
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
+        second = self.prepared(draft)
+        self.assertNotEqual(first, second)
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, second), text)
+        self.assertEqual((self.project.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
+
+    def test_a_closed_window_at_the_question_continues_with_the_same_block(self):
+        for reply, code in (("yes", 0), ("no", wb.EXIT_ONBOARDING)):
+            with self.subTest(reply=reply):
+                self.setUp()
+                self.uploaded()
+                self.assertEqual(self.run_save()[0], wb.EXIT_ONBOARDING)
+                self.assertTrue(self.work.is_dir())
+                self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+                result, text = self.run_save(reply)
+                self.assertEqual(result, code, text)
+                self.assertRegex(text, r"\d+ project files? change")
+                self.assertEqual(self.state()["lock"]["heldBy"], None)
+                self.assertEqual(self.work.exists(), reply == "yes")
+
+    def test_a_changed_working_copy_stays_after_no(self):
+        self.uploaded()
+        self.run_save()
+        (self.work / REMARKS).write_text("The person's own note\n", encoding="utf-8")
+        code, text = self.run_save("no")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "The person's own note\n")
+        self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+        code, result = self.single(*self.printed_discard(text))
+        self.assertEqual(code, 0, result)
+        self.assertFalse(self.work.exists())
+        self.assertEqual(self.state()["lock"]["heldBy"], None)
+
+    def test_a_working_copy_of_another_upload_stops_with_the_command_that_removes_it(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.run_save()
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
+        expected = self.prepared(draft)
+        code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.prompts, self.state()["currentCycle"]), ([], "C000"))
+        self.assertEqual(self.single(*self.printed_discard(text))[0], 0)
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_without_a_terminal_nothing_is_imported(self):
+        self.uploaded()
+        before = tree(self.project.root)
+        code, text = self.run_save(terminal=False)
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertIn("a person has to run this block in PowerShell", text)
+        self.assertEqual(tree(self.project.root), before)
+        self.assertFalse(self.work.exists())
+
+    def test_files_that_still_arrive_only_need_another_run(self):
+        expected = self.uploaded()
+        for name in (next(name for name in files_of(self.target()) if name.endswith(".md")), LIST):
+            with self.subTest(name=name):
+                path = self.target() / name
+                content = path.read_bytes()
+                path.unlink()
+                before = tree(self.project.root)
+                code, text = self.run_save("yes")
+                self.assertEqual((code, self.prompts), (1, []), text)
+                self.assertNotIn(LABEL, text)
+                self.assertIn("run the block again", text)
+                self.assertEqual(tree(self.project.root), before)
+                path.write_bytes(content)
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_a_draft_without_a_verified_review_is_only_staged(self):
+        draft = self.manual_draft(baseFilesDigest=None)
+        self.prepared(draft)
+        before = tree(self.project.root)
+        code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assert_line(text, r"C001 not saved: .*review.*")
+        self.assertEqual(self.prompts, [])
+        self.assertTrue(self.work.is_dir())
+        self.assertEqual(tree(self.project.root), before)
+
+    def test_a_draft_that_changed_after_its_review_is_only_staged(self):
+        draft = self.manual_draft()
+        page = next(rel for rel in files_of(draft) if re.match("0[2-5]-.*[.]md$", rel))
+        report = "08-Reviews/C001/review-report.md"
+        before = tree(self.project.root)
+        for change in ("another review", "another report", "no receipt", "no review", "edited page", "new page"):
+            with self.subTest(change=change):
+                changed = self.tmp / change
+                shutil.copytree(draft, changed)
+                review = changed / "08-Reviews/C001/review.json"
+                if change == "another review":
+                    wb.write_json(review, {**wb.read_json(review), "outcome": "changes-required"})
+                elif change == "no receipt":
+                    shutil.rmtree(changed / "11-Cycle-History/C001/envelopes")
+                elif change == "no review":
+                    review.unlink()
+                else:
+                    added = {"another report": report, "edited page": page}.get(change, "03-Solution-Design/added.md")
+                    (changed / added).parent.mkdir(exist_ok=True)
+                    with open(changed / added, "a", encoding="utf-8") as text:
+                        text.write("Written after the review.")
+                self.prepared(changed)
+                code, text = self.run_save("yes")
+                self.assertNotEqual(code, 0)
+                self.assert_line(text, r"C001 not saved: .+[.] (Review the cycle first|Correct the cycle in Cowork)[.]")
+                self.assertEqual((self.prompts, tree(self.project.root)), ([], before))
+                shutil.rmtree(self.private)
+
+    def synced(self):
+        """The same upload in a folder that OneDrive syncs, where the person's access has to be confirmed."""
+        output, result = self.handoff()
+        record = self.tmp / "sync/Example/Architecture"
+        shutil.copytree(self.project.root, record)
+        upload(output, record.parent / wb.DRAFTS_DIR / "C001")
+        patcher = mock.patch.dict(os.environ, OneDriveCommercial=str(self.tmp / "sync"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return record, result["savedLine"]
+
+    def expire(self):
+        path = self.private / "access.json"
+        evidence, passed = wb.read_json(path), wb.now_utc() - dt.timedelta(hours=3)
+        wb.write_json(path, {**evidence, "observedAt": wb.iso(passed),
+                             "validUntil": wb.iso(passed + dt.timedelta(minutes=55))})
+
+    def test_an_interrupted_write_asks_for_access_again_when_it_expired(self):
+        record, expected = self.synced()
+        with self.failing_write():
+            code, text = self.save(record, "yes", "yes", cycle="C001")
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.expire()
+        code, text = self.save(record, "yes", cycle="C001")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertEqual(len(self.prompts), 1)
+        self.assertIn(wb.START_QUESTION, self.prompts[0])
+
+    def test_no_with_expired_access_keeps_the_copy_until_the_next_no(self):
+        record, _ = self.synced()
+        with mock.patch.object(wb, "short_summary", lambda work: self.expire() or "Summary"):
+            code, text = self.save(record, "yes", "no", cycle="C001")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertIn("Run the block again and answer No", text)
+        self.assertTrue(self.work.is_dir())
+        code, text = self.save(record, "yes", "no", cycle="C001")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertFalse(self.work.exists())
+        self.assertIsNone(wb.Project(record).require_manifest()["state"]["lock"]["heldBy"])
+
+    def test_an_edited_design_file_in_the_working_copy_stops_with_the_discard_command(self):
+        self.uploaded()
+        self.run_save()
+        page = next(path for path in sorted((self.work / "02-Requirements").rglob("*.md")))
+        page.write_text("The person's own text\n", encoding="utf-8")
+        code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.prompts, page.read_text(encoding="utf-8")), ([], "The person's own text\n"))
+        self.assertEqual(self.single(*self.printed_discard(text))[0], 0)
+        self.assertIsNone(self.state()["lock"]["heldBy"])
+
+    def test_an_open_blocker_stops_before_the_question(self):
+        self.uploaded()
+        summarize = wb._summarize_cycle
+        with mock.patch.object(wb, "_summarize_cycle", lambda *args: {
+                **summarize(*args), "openBlockingFindings": ["F-999"]}):
+            code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.prompts, [])
+        self.assert_line(text, r"C001 not saved: .*F-999.*Cowork.*")
+        self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C000", None))
+
+    def test_an_interrupted_import_is_finished_by_the_same_block(self):
+        for name in ("_overlay", "_move_folder", "_summarize_cycle"):
+            with self.subTest(step=name):
+                self.setUp()
+                expected = self.uploaded()
+                self.interrupt(name)
+                code, text = self.run_save("yes")
+                self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def stopped(self, **changes):
+        """What a run leaves behind when the computer stops between the lock and the working copy."""
+        manifest = self.project.require_manifest()
+        manifest["state"]["lock"] = {"heldBy": PERSON, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None,
+                                     "workId": "a" * 32}
+        self.project.save_manifest(manifest)
+        marker = {"record": str(self.project.root.resolve()), "recordId": manifest["project"]["recordId"],
+                  "cycle": "C001", "work": str(self.work.resolve()), "workId": "a" * 32, **changes}
+        folder = self.work.parent / "tmpabc"
+        folder.mkdir(parents=True)
+        (folder / wb.WORK_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        return folder / wb.WORK_MARKER
+
+    def test_a_lock_of_an_own_stopped_run_is_continued(self):
+        for command in ("save", "import"):
+            with self.subTest(command=command):
+                self.setUp()
+                self.uploaded()
+                self.stopped()
+                if command == "save":
+                    code, text = self.run_save("yes")
+                else:
+                    code, text = self.single("cycle", "import", "--record", str(self.project.root), "--draft",
+                                             str(self.target()), "--work", str(self.work), "--user", PERSON)
+                self.assertEqual(code, 0, text)
+
+    def test_every_other_lock_stays_as_it_is(self):
+        cases = {"no marker": None, "another project": {"recordId": "b" * 32}, "another folder": {"work": "C:/other"},
+                 "another run": {"workId": "b" * 32}, "another cycle": {"cycle": "C002"}}
+        for name, changes in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.uploaded()
+                marker = self.stopped(**(changes or {}))
+                if changes is None:
+                    marker.unlink()
+                before = tree(self.project.root)
+                code, text = self.run_save("yes")
+                self.assertNotEqual(code, 0)
+                self.assert_line(text, r"C001 not saved: .+")
+                self.assertEqual(tree(self.project.root), before)
+
+    def test_the_lock_of_another_person_is_refused(self):
+        self.uploaded()
+        self.stopped()
+        before = tree(self.project.root)
+        code, text = self.run_save("yes", by="Ann O'Neil")
+        self.assertNotEqual(code, 0)
+        self.assertIn(PERSON, text)
+        self.assertEqual(tree(self.project.root), before)
+
+    def test_an_unchanged_copy_stays_if_it_lost_its_lock(self):
+        for when in ("before resume", "while answering No"):
+            with self.subTest(when=when):
+                self.setUp()
+                self.uploaded()
+                self.run_save()
+                project = self.reload()
+                manifest = project.require_manifest()
+                lock = manifest["state"]["lock"]
+
+                def take_over():
+                    lock.update(heldBy="Ann Example", workId="b" * 32)
+                    project.save_manifest(manifest)
+                    return "no"
+
+                if when == "before resume":
+                    take_over()
+                code, text = self.run_save(take_over if when == "while answering No" else "yes")
+                self.assertNotEqual(code, wb.EXIT_OK, text)
+                self.assertTrue(self.work.is_dir(), text)
+                self.assertEqual(self.state()["lock"], lock)
+
+    def failing_write(self, arrives=True):
+        """The first file is written, but the run fails before it notes that. Or the write itself fails."""
+        write = wb._write_verified
+
+        def fail(*args):
+            if arrives:
+                write(*args)
+            raise OSError("synthetic write error")
+        return mock.patch.object(wb, "_write_verified", side_effect=fail)
+
+    def test_an_interrupted_write_is_finished_without_a_second_confirmation(self):
+        expected = self.uploaded()
+        with self.failing_write():
+            code, text = self.run_save("yes")
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assert_line(text, r"C001 not saved: .*run the block again.*")
+        before = tree(self.project.root)
+        code, text = self.run_save(terminal=False)
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertEqual(tree(self.project.root), before)
+        code, text = self.run_save()
+        self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
+        self.assertEqual(self.state()["currentCycle"], "C001")
+
+    def assert_saved_without_matching_upload(self, code, text, draft):
+        self.assertEqual(code, wb.EXIT_OK, text)
+        self.assertIn("C001 is saved in", text)
+        self.assertIn("could not verify the current upload", text)
+        self.assertNotIn(LABEL, text)
+        self.assertNotIn(f"- {draft}", text)
+        self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", None))
+
+    def test_a_replacement_manual_draft_does_not_change_the_commit_result(self):
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted):
+                if interrupted:
+                    self.tearDown()
+                    self.setUp()
+                draft = self.manual_draft()
+                self.prepared(draft)
+
+                def replace_upload():
+                    (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
+                    self.prepared(draft)
+                    return "yes"
+
+                if interrupted:
+                    with self.failing_write():
+                        self.assertEqual(self.run_save("yes")[0], wb.EXIT_PARTIAL)
+                    replace_upload()
+                    code, text = self.run_save()
+                else:
+                    code, text = self.run_save(replace_upload)
+                self.assert_saved_without_matching_upload(code, text, self.target())
+                self.assertEqual(self.state()["currentCycle"], "C001")
+                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"), "Too late\n")
+
+    def test_retry_rejects_an_inventory_not_bound_to_the_saved_handoff(self):
+        for already_saved, complete_list in ((False, False), (True, False), (True, True)):
+            with self.subTest(already_saved=already_saved, complete_list=complete_list):
+                if already_saved:
+                    self.tearDown()
+                    self.setUp()
+                expected = self.uploaded()
+                replacement, newer = self.replacement_handoff()
+                self.assertNotEqual(newer, expected)
+                if already_saved:
+                    self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
+                else:
+                    with self.failing_write():
+                        self.assertEqual(self.run_save("yes")[0], wb.EXIT_PARTIAL)
+                if complete_list:
+                    shutil.copyfile(replacement / REMARKS, self.target() / REMARKS)
+                    self.command("upload", "prepare", "--folder", str(self.target()))
+                else:
+                    shutil.copyfile(replacement / LIST, self.target() / LIST)
+                before = tree(self.target())
+                code, text = self.run_save()
+                if already_saved:
+                    self.assertEqual(code, wb.EXIT_FAIL, text)
+                    self.assertIn("already in the project", text)
+                    self.assertNotRegex(text, SAVED)
+                else:
+                    self.assert_saved_without_matching_upload(code, text, self.target())
+                self.assertEqual(tree(self.target()), before)
+                self.assertEqual(self.state()["currentCycle"], "C001")
+
+    def test_recovery_rechecks_the_upload_after_renewed_access(self):
+        record, expected = self.synced()
+        replacement, newer = self.replacement_handoff()
+        self.assertNotEqual(newer, expected)
+        draft = record.parent / wb.DRAFTS_DIR / "C001"
+        with self.failing_write():
+            self.assertEqual(self.save(record, "yes", "yes", cycle="C001")[0], wb.EXIT_PARTIAL)
+        self.expire()
+
+        def finish_syncing():
+            shutil.copyfile(replacement / LIST, draft / LIST)
+            return "yes"
+
+        code, text = self.save(record, finish_syncing, cycle="C001")
+        self.assert_saved_without_matching_upload(code, text, draft)
+        self.assertEqual(wb.Project(record).require_manifest()["state"]["currentCycle"], "C001")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual((draft / LIST).read_bytes(), (replacement / LIST).read_bytes())
+
+    def test_an_unconfirmed_first_lock_write_is_finished_by_the_same_block(self):
+        self.uploaded()
+        real = wb._checkpoint_publication
+
+        def fail(*args):
+            real(*args)
+            raise OSError("the answer was lost")
+
+        with mock.patch.object(wb, "_checkpoint_publication", side_effect=fail):
+            code, text = self.run_save("yes")
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assert_line(text, r"^C001 not saved: .*run the block again to finish it\.$")
+        code, text = self.run_save()
+        self.assertEqual(code, wb.EXIT_OK, text)
+        self.assertEqual(self.state()["currentCycle"], "C001")
+
+    def test_a_failed_write_that_no_run_can_finish_says_so(self):
+        self.uploaded()
+        with self.failing_write(arrives=False):
+            first = self.run_save("yes")
+        for code, text in (first, self.run_save()):
+            self.assertEqual(code, wb.EXIT_PARTIAL, text)
+            self.assert_line(text, r"C001 not saved: .*can't finish it.*recovery.*")
+        self.assertEqual(self.prompts, [])
+
+    def test_a_second_run_shows_the_line_again(self):
+        expected = self.uploaded()
+        self.run_save("yes")
+        before = tree(self.project.root)
+        code, text = self.run_save()
+        self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
+        self.assertIn("already", text)
+        self.assertEqual(tree(self.project.root), before)
+
+    def test_a_retry_checks_the_advanced_records_inventory(self):
+        self.uploaded()
+        self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
+        (self.project.root / wb.CURRENT_STATUS).write_text("Incomplete synced status\n", encoding="utf-8")
+        code, text = self.run_save()
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assertIn("files of the project are missing or were changed since", text)
+        self.assert_line(text, r"C001 not saved: .+")
+
+    def test_another_upload_of_a_saved_cycle_is_not_called_saved(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.assertEqual(self.run_save("yes")[0], 0)
+        (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
+        self.prepared(draft)
+        code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assert_line(text, r"C001 not saved: .+")
+        self.assertIn("already", text)
+
+    def test_only_own_leftovers_are_deleted(self):
+        self.uploaded()
+        own = {"record": str(self.project.root.resolve()), "work": str(self.work.resolve()),
+               "recordId": self.project.require_manifest()["project"]["recordId"]}
+        parent = self.work.parent
+        cases = {"tmpown": own, "previous-own": own, "wb-publish-own": own, "tmpother": {**own, "work": "C:/other"},
+                 "tmpnone": None, "notes": own}
+        for name, marker in cases.items():
+            (parent / name).mkdir(parents=True)
+            if marker:
+                (parent / name / wb.WORK_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+        code, text = self.run_save("yes")
+        self.assertEqual(code, 0, text)
+        self.assertEqual({p.name for p in parent.iterdir()}, {"work", "tmpother", "tmpnone", "notes"})
+        self.assertIn(str(parent), text)
+        self.assertIn("Architecture-drafts", text)
+
+    def test_unavailable_leftover_directory_does_not_fail_a_saved_cycle(self):
+        expected = self.uploaded()
+        parent = self.work.parent
+        real_iterdir = type(parent).iterdir
+
+        def iterdir(path):
+            if path == parent and self.state()["currentCycle"] == "C001":
+                raise PermissionError("synthetic sharing violation")
+            return real_iterdir(path)
+
+        with mock.patch.object(type(parent), "iterdir", iterdir):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (wb.EXIT_OK, expected), text)
+        self.assertIn(f"Warning: could not check for leftover folders in {parent}", text)
+        self.assertNotIn(f"- {parent}", text)
+        self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
+
+    def test_a_refresh_warning_only_tells_the_operator_to_keep_the_copies(self):
+        expected = self.uploaded()
+        write = wb._write_bytes
+
+        def lock_during_refresh(target, data):
+            if target == self.work / wb.MANIFEST:
+                raise OSError("synthetic sharing violation")
+            write(target, data)
+
+        with mock.patch.object(wb, "_write_bytes", side_effect=lock_during_refresh):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (wb.EXIT_OK, expected), text)
+        self.assertIn(f"Keep {self.work}", text)
+        self.assertNotIn("you can delete", text)
+        self.assertTrue(self.work.is_dir())
+        self.assertEqual(len(list(self.work.parent.glob("wb-publish-*"))), 1)
+
+    def test_a_missing_local_folder_names_the_single_commands(self):
+        self.uploaded()
+        out = io.StringIO()
+        with (mock.patch.dict(os.environ, LOCALAPPDATA=""), contextlib.redirect_stdout(out),
+              contextlib.redirect_stderr(out)):
+            code = wb.main(["save", "--root", str(self.project.root), "--by", PERSON, "--cycle", "C001"])
+        self.assertNotEqual(code, 0)
+        self.assertIn("cycle import", out.getvalue())
+
+
+class SaveProject(SaveMixin, uploads.NewProjectCase):
+    def uploaded(self, case="one", *, shared=False, sources=True):
+        folder = self.create(self.tmp / case, shared, sources)
+        result = self.command("upload", "prepare", "--folder", str(folder))
+        target = self.tmp / "pc" / case / "Example"
+        upload(folder, target)
+        return folder, target, result.get("savedLine")
+
+    def registered(self, target):
+        return [item["title"] for item in wb.Project(target / "Architecture").items("SRC")]
+
+    def test_a_new_project_is_finished_in_one_run(self):
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                _, target, expected = self.uploaded(f"case{shared}", shared=shared)
+                rows = json.loads((target / "sources.json").read_text(encoding="utf-8"))
+                code, text = self.save(target / "Architecture", "yes", "yes", "yes")
+                self.assertEqual(code, 0, text)
+                self.assert_line(text, r"Project saved, \d+ files, check [0-9a-f]{6}")
+                self.assertEqual(self.line(text), expected)
+                self.assertLessEqual(len(self.prompts), 3)
+                self.assertFalse([prompt for prompt in self.prompts if prompt.startswith("Save ")])
+                self.assertEqual(self.registered(target), [row["title"] for row in rows])
+                state = wb.Project(target / "Architecture").require_manifest()["state"]
+                self.assertTrue(state["readiness"].startswith("ready"), text)
+                self.assertTrue((target / "sources.json").is_file())
+                before = tree(target)
+                code, text = self.save(target / "Architecture")
+                self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
+                self.assertEqual(tree(target), before)
+
+    def test_a_project_without_material_is_finished_too(self):
+        _, target, expected = self.uploaded(sources=False)
+        code, text = self.save(target / "Architecture", "yes", "yes", "yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertEqual(self.registered(target), [])
+
+    def test_a_local_project_cannot_be_saved_without_a_terminal(self):
+        _, target, _ = self.uploaded()
+        before = tree(target)
+        code, text = self.save(target / "Architecture", terminal=False)
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertIn("a person has to run this block in PowerShell", text)
+        self.assertEqual(tree(target), before)
+
+    def test_a_project_rechecks_the_upload_after_the_access_questions(self):
+        for refresh_list in (False, True):
+            with self.subTest(refresh_list=refresh_list):
+                self.setUp()
+                _, target, _ = self.uploaded(shared=True)
+                root = target / "Architecture"
+                before = tree(root)
+
+                def finish_syncing():
+                    rows = wb.read_json(target / "sources.json")
+                    rows[0]["title"] = "Updated synthetic source"
+                    wb.write_json(target / "sources.json", rows)
+                    if refresh_list:
+                        wb._write_transfer_list(target, wb._upload_digests(target))
+                    return "yes"
+
+                code, text = self.save(root, "yes", finish_syncing)
+                self.assertNotEqual(code, wb.EXIT_OK, text)
+                self.assertIn("upload changed while waiting for confirmation", text)
+                self.assertEqual(tree(root), before)
+
+    def test_a_missing_file_stops_before_every_question(self):
+        _, target, _ = self.uploaded()
+        (target / "Architecture" / wb.START_HERE).unlink()
+        before = tree(target)
+        code, text = self.save(target / "Architecture", "yes", "yes")
+        self.assertEqual((code, self.prompts), (1, []), text)
+        self.assertNotIn(LABEL, text)
+        self.assertIn("run the block again", text)
+        self.assertEqual(tree(target), before)
+
+    def test_a_run_that_stopped_after_the_sources_continues(self):
+        _, target, expected = self.uploaded()
+        with mock.patch.object(wb, "lint_tree", side_effect=Closed), self.assertRaises(Closed):
+            self.save(target / "Architecture", "yes", "yes")
+        titles = self.registered(target)
+        self.assertTrue(titles)
+        code, text = self.save(target / "Architecture", "yes", "yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertEqual(self.registered(target), titles)
+
+    def test_partly_registered_sources_stop_with_their_names(self):
+        folder = self.create(self.tmp / "part", False, True)
+        rows = json.loads((folder / "sources.json").read_text(encoding="utf-8"))
+        rows.append({**rows[0], "title": "Second synthetic source", "location": "https://example.com/second"})
+        (folder / "sources.json").write_text(json.dumps(rows), encoding="utf-8")
+        self.command("upload", "prepare", "--folder", str(folder))
+        target = upload(folder, self.tmp / "pc/part/Example")
+        project = wb.Project(target / "Architecture")
+        wb.add_item_with_rules(project, "SRC", rows[0])
+        before = self.registered(target)
+        same = {"missing": [], "changed": [], "unexpected": []}
+        with mock.patch.object(wb, "_compare_upload", return_value=same):
+            code, text = self.save(target / "Architecture", "yes", "yes")
+        self.assertNotEqual(code, 0)
+        self.assert_line(text, r"Project not saved: .+")
+        self.assertIn("Second synthetic source", text)
+        self.assertEqual(self.registered(target), before)
+
+    def test_a_first_problem_stops_before_the_sources(self):
+        _, target, _ = self.uploaded()
+        blocked = {"readiness": "not-ready", "blocking": [
+            {"id": "R1", "result": "fail", "note": "Missing project identity"}]}
+        with mock.patch.object(wb, "_evaluate_readiness", return_value=blocked):
+            code, text = self.save(target / "Architecture", "yes", "yes")
+        self.assertNotEqual(code, 0)
+        self.assert_line(text, r"Project not saved: .*Missing project identity.*")
+        self.assertEqual(self.registered(target), [])
+
+    def test_no_to_the_access_question_writes_nothing(self):
+        _, target, _ = self.uploaded(shared=True)
+        before = tree(target)
+        code, text = self.save(target / "Architecture", "no")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assert_line(text, r"Project not saved: .+")
+        self.assertEqual(tree(target), before)
+
+    def test_a_pc_path_that_is_added_later_keeps_the_line(self):
+        folder, _, first = self.uploaded()
+        result = self.command("upload", "prepare", "--folder", str(folder), "--pc-path", r"C:\Synced\Example",
+                              "--user", PERSON)
+        self.assertTrue(first)
+        self.assertEqual(result["savedLine"], first)
+
+
+if __name__ == "__main__":
+    unittest.main()

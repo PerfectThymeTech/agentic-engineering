@@ -1315,7 +1315,7 @@ Rules added in v3.1:
 
 - **Transitions are automatic.** The orchestrator waits in a state only for a person at a checkpoint (§9.4) or a blocking question (§13.2), or after a failure (§23). Nothing else pauses the cycle.
 - **`Clarify` asks only what blocks**, one question at a time, and records why it stopped (`question stop`) before it moves on. Questions that don't block go to the meeting without a prompt.
-- **Draft mode:** `Commit` is the CP8 summary and the hand-over of the PC commands; `Done` reads "drafted, pending: not committed" until `cycle commit` succeeds on the PC (§21.3).
+- **Draft mode:** `Commit` is the hand-over of the PC block, which shows the summary and asks for CP8; `Done` reads "drafted, pending: not committed" until `cycle commit` succeeds on the PC (§21.3).
 
 ### 9.3 Mode selection rules
 
@@ -1348,7 +1348,7 @@ Rules added in v3:
 | CP6 | Disposition of blocking findings, including confirming that a blocking finding a re-review no longer detects is resolved | review → orchestrator | No silent acceptance |
 | CP7a | Approve demo storyboard | demo | Misrepresentation risk |
 | CP7b | Approve final demo media | demo | Misrepresentation risk |
-| CP8 | Confirm commit summary, including every finding resolved by re-review | orchestrator (direct mode) or the person's PC (draft mode, §21.3) | Durable record correctness |
+| CP8 | Confirm commit summary, including every finding resolved by re-review | orchestrator (direct mode) or the person's PC, as a question in the terminal (draft mode, §21.3) | Durable record correctness |
 
 Rules added in v3:
 
@@ -2412,7 +2412,7 @@ Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Co
 | Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | Manual step |
 |---|---|---|---|
 | Yes | Yes | **Direct** | None: Cowork starts, checks, and commits the cycle itself |
-| Yes | No | **Draft** | On the person's PC: `cycle import`, `cycle summary`, `cycle commit` |
+| Yes | No | **Draft** | One block on the person's PC, which runs `save` |
 | No | Yes | **Draft** | The same |
 | No | No | **Draft** | The same |
 
@@ -2423,11 +2423,21 @@ Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Co
 1. Copy `project.id`, `project.recordId` and `state.currentCycle` into the draft cycle's `projectId`, `recordId` and `baseCycle`. Never infer them from the path. Missing ID: back up the idle record, run `readiness --write` once and redraft. Never retrofit a legacy draft. Check the lock before starting.
 2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` if it can create files next to the record; otherwise into its task's output folder as `<project-slug>/Architecture-drafts/<cycle>/` (v3.1, the C001 layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`). It tells the person the exact folder. It writes only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run, each checkpoint approval (with its `basis`, §9.4), and the clarification stop (`clarification.stopReason`, §13.2) to it.
 3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
-4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "drafted, pending: not committed". For normal verified handoff show only import and summary. An explicit output-only test ends in private task output with neither command nor CP8.
+4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "drafted, pending: not committed". For normal verified handoff give only the PC block. An explicit output-only test ends in private task output with neither command nor CP8.
 
 Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written and who runs the deterministic checks; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
 
-On the person's PC, once OneDrive has synced the record and the draft:
+On the person's PC, once OneDrive has synced the record and the draft, the block from `upload prepare` calls one command. Without `--cycle` it saves a new project:
+
+```text
+python workbench.py save --root <record> --by "<name>" [--cycle C###]
+```
+
+- **`save`** compares the uploaded files with `transfer-files.json`, asks about sync and access if needed, imports or resumes the working copy, shows a short summary and asks for CP8. Without a person at a terminal it stops before the import. A draft without a verified review is only staged.
+- It keeps the evidence, the working copy and `last-save.json` in `%LOCALAPPDATA%\ArchWorkbench\<slug>`. The same block resumes an interrupted run or partial commit there, within the recovery rules of §23.
+- Its last line, such as `C001 saved, 54 files, check 7f3a9c`, goes back to Cowork. The check value comes from the uploaded list, so a line of another upload doesn't match. The line is a report; the record is the proof.
+
+The single commands stay available:
 
 ```text
 python workbench.py cycle import  --record <record> --draft <draft or task output folder> --user "<name>"
