@@ -16,8 +16,9 @@ supersedes: "implementation-design.md v3.1 (see change log); v2 in implementatio
 
 ## Technology decisions
 
-The [specification](../../../specs/425-workbench-decides-technology/spec.md)
-takes precedence over older text about CP3 below.
+The specifications [#425](../../../specs/425-workbench-decides-technology/spec.md)
+and [#450](../../../specs/450-finish-technology-decisions/spec.md) take
+precedence over older text about CP3, facts and test projects below.
 
 - People answer questions about needs. No question, card or page asks them to
   choose, confirm or rank a technology, or whether to use AI.
@@ -31,29 +32,45 @@ takes precedence over older text about CP3 below.
   CP3.
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
-- A decision is provisional while a fact or condition is open. This is computed,
-  not stored. It can be saved but not accepted. A changed comparison or
-  recommendation needs a new decision before acceptance.
+- **Facts.** `answered` is the only rule: what a person said, answered on a card
+  or wrote in a file (`question answer --evidence`) counts. An answer from a file
+  counts while its statement is current and in no conflict. "You choose", an
+  assumption and an inference never count.
+- **Its own facts only.** `facts` names what decides. If the full design hasn't
+  begun, the helper marks the decision as `early`: it needs no other topic, no
+  assessment and no view except the context, and discovery goes on.
+- A decision is provisional while `missing_facts` returns something: an open
+  linked question, a fact that no longer counts, or an open condition. This is
+  computed, not stored. It can be saved but not accepted. A changed comparison,
+  recommendation or fact needs a new decision before acceptance.
+- **One text.** The helper writes the first line, the deciding facts and what is
+  missing; `arch-options` gives why, what would change it and what to check
+  before the acceptance. The conversation, `option text`, section 4 of the brief
+  and the decision page show the same text. The helper also writes section 9.
+  Older text in both sections stays below "Written earlier".
+- **Test projects.** A test agent answers and approves like a person there and is
+  stored as "Test agent". A real project refuses that name before a save.
+- **Documentation.** One CP1 approval with the scope `official-docs` covers
+  learn.microsoft.com without its forum, support.microsoft.com and
+  azure.microsoft.com for the whole project. It can be withdrawn.
 - Objections stay on the decision point with their outcome, also when nothing
   changes. After CP5 the comparison is frozen, and another decision is a
   proposed replacement until a named person accepts its record.
 - An unanswered question can be handed over to another one with `question
   follow-up`. It keeps its status, answers and round and leaves the open lists.
 - `lint` warns, without judging free text, when a fixed requirement names an
-  option but rules nothing out, when a replacement has another topic, or when
-  a decision text lacks its fixed parts.
+    option but rules nothing out, when a replacement has another topic, or when
+  a decision text doesn't say what would change it.
 
-An older build doesn't know a decision by `workbench` and reports it as
-unapproved. Don't go back to an older package after the first one.
+An older build doesn't know a decision by `workbench` or an answer from a file
+and refuses the record. Don't go back to an older package after the first one.
 
 ## Workbench 1.3.1 stabilization (design v3.2)
 
 The [stabilization specification](../../../specs/169-stabilize-cowork-handoff/spec.md)
 and [operator guide](operating-guide.md) refine the contracts below. The PC
 overlay, original base fingerprint and receipt chain determine whether a
-draft transfers. A scripted response does not authorize a disposition: on a
-CP6 card it is a proposal, the card is shown again with `question ask` and
-only the person's answer on that card records one.
+draft transfers.
 Skip is an explicit event, silence leaves a pending card, and a later
 recheck never overwrites the earlier resolution. For an uncommitted cycle
 use the decision-first pending summary, not the base record's entry pages.
@@ -960,7 +977,7 @@ Notes (v3.1):
 Notes (v3):
 
 - `status`: `asked` once the card is shown. Choice 5 needs the explanation, stores the latest one in `explanation` (`explainCount` + 1, history "explained (n)") and re-presents the same card with it, so the status is `asked` again; `explained` is only the moment between the two (§8.11).
-- `answerEvents[].responseSource`: who gave the response: `human`, `delegated` (a named person asked the assistant to choose) or `scripted` (test records only). The CLI requires it for choices 2, 3, 4 and 6. Delegated and scripted responses are proposals: the question stays `unknown-verify` and nothing is created or unblocked until a person confirms. Older events have no value and still count.
+- `answerEvents[].responseSource`: who gave the response: `human`, `delegated` (a named person asked the assistant to choose) `scripted` (a test agent, in test records only) or `file` (`evidence` names the statement). The CLI requires it for choices 2, 3, 4 and 6, except with `--evidence`. A delegated response is a proposal: the question stays `unknown-verify` and nothing is created or unblocked until a person confirms. Older events have no value and still count.
 - `answer.confidence`: `user-stated` for an answer given in Cowork. It's allowed here only, never on evidence (§11.2).
 - `deferral`: `{ "owner": "<name>", "until": "<date or C###>" }`. It's set by `question defer --owner --until` after choice 1 and moves the question `unknown-verify → deferred`. Deferral is a follow-up, never a seventh choice (§13.1).
 - `variant`: `standard`, or one of the §13.6 variants. The checkpoint variants (`source-inclusion`, `finding-disposition`, `demo`) default to `"topic": "TOP-process"`, `"depthLevel": "L0"`, `"customerAnswerable": false`, and the role "Project owner" (§12.1).
@@ -1054,7 +1071,7 @@ Fields added or changed in v3.1:
 
 - `questions`: customer questions **asked live** in Cowork this cycle, not questions written. The commit records the counts from `workbench.py question budget`: `asked`, their outcome (`answered`, `unknown`, `explained`), and, counted apart, `explainRepeats`, `checkpointPrompts` (`TOP-process`), `answeredFromRequest` (answers the person gave unprompted), and `notAskedForMeeting` (open questions that go to the meeting). `cap` and `remaining` are the sparse-mode limit of 8 live questions and the slots left (`null` outside sparse context). Lint warns when a stored `asked` differs from the live count.
 - `clarification`: why clarification stopped, set by `question stop --reason no-blocking-questions|person-stopped|cap-reached` (§13.2). The helper refuses a reason the counts contradict: `cap-reached` with slots left, `no-blocking-questions` while a blocking question is still open, or `person-stopped` without a named person.
-- `approvals[].basis` and `quote`: how the person decided (§9.4). `asked` (the default; the field is then left out), `explicit-request` (the person's own words in this request, `quote` required), or `prior-decision` (sources a person included in an earlier cycle). Only CP1 may use the last two.
+- `approvals[].basis` and `quote`: how the person decided (§9.4). `asked` (the default; the field is then left out), `explicit-request` (the person's own words in this request, `quote` required), or `prior-decision` (sources a person included in an earlier cycle). Only CP1 may use the last two. `scope: official-docs` on a CP1 approval covers the official documentation instead of `refs`.
 
 ### 8.10 Skill result envelope
 
@@ -1312,7 +1329,7 @@ Rules added in v3.1:
 | Sparse OR < 50% of applicable core topics at ≥ L1 | Discovery |
 | Decision points with all blocking questions answered | Decision review |
 | Approved spike pending | Validation |
-| Core topics ≥ L2 and no decision points yet | Candidate design |
+| Core topics ≥ L2 and no full design yet | Candidate design |
 | Otherwise | Follow-up (meeting prep + backlog) |
 
 Core topics: business context, users & channels, scope boundaries, identity & access, data, integration, AI/agent behavior (if applicable), non-functional expectations (`TOP-reliability` and `TOP-performance`). A topic closed as not applicable never counts, and neither does the reserved `TOP-process`.
@@ -1496,7 +1513,7 @@ Rules added in v3.1 (source fidelity and portable sources):
 - **A resolved referent is a separate item.** When the skill is confident who "you" or "the team" is, it records that as a separate item with `inferred: true`, an opinion at `low` confidence, and writes a verification question for the meeting.
 - **EV-06 checks it.** `workbench.py add --prefix EVD` warns at intake, and the deterministic review check EV-06 (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its `quote`, `snapshot`, or stored source document doesn't contain (§18.3). Inferred items are exempt.
 - **Use what the record holds before asking.** Sources registered with a project path are read from `01-Evidence/sources/` in the record (§6.1). A document the person attaches without a SharePoint URL is copied there and registered with that path. The skill never asks the person to paste a source the record already holds, and asks for an attachment only when a source can't be read and it matters for the next step.
-- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request, and sources an earlier cycle included, are recorded without asking.
+- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
 
 ---
 
@@ -2161,6 +2178,7 @@ flowchart TD
 | Decision | DQ-04 | Accepted ADRs name the person who accepted them → `STALE_DECISION`, blocking (added in v3) |
 | Decision | DQ-05 | Options are materially different, not variants of one → `WEAK_OPTIONS` (added in v3) |
 | Decision | DQ-06 | Recommendation is consistent with the weighted criteria → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
+| Decision | DQ-08 | No technology decision is provisional although none of its facts is missing → `UNSUPPORTED_RECOMMENDATION`, major (#450) |
 | Question | QQ-01 | Every open question has owner/role and target meeting |
 | Question | QQ-02 | Questions are neutral and answerable by the stakeholder |
 | Question | QQ-03 | No question deeper than topic allowed level, including the L3 and L4 rules of §12.2 (extended in v3) |
@@ -2173,7 +2191,7 @@ Notes (v3):
 
 - QQ-01 to QQ-03 raise the new finding type `QUESTION_QUALITY` (§18.4). Checkpoint questions (`TOP-process`) are out of their scope.
 - With the added checks, every §18.4 finding type has at least one check that raises it (P6).
-- **Deterministic checks** (`workbench.py review checks`): EV-01, EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03, DQ-04, QQ-01, QQ-03, MP-01, PR-01, PR-02 (v3.1 adds EV-06 and makes PR-02 deterministic). All other checks, including DQ-05, DQ-06, and FE-01, are the reviewer's judgement.
+- **Deterministic checks** (`workbench.py review checks`): EV-01, EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03, DQ-04, DQ-08, QQ-01, QQ-03, MP-01, PR-01, PR-02 (v3.1 adds EV-06 and makes PR-02 deterministic). All other checks, including DQ-05, DQ-06, and FE-01, are the reviewer's judgement.
 - **EV-06 (v3.1, source fidelity, §11.4).** It flags names and terms (capitalized words and acronyms) that a statement uses and its quote, snapshot, or stored source document doesn't contain. It skips inferred items and stays silent when no source text is available.
 - **PR-02 (v3.1).** A source-only diagram is a warning in the envelope and the summary, not a finding (§15.6). PR-02 flags only a diagram that has no rendered file and isn't marked `source-only`.
 

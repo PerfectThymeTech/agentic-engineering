@@ -214,8 +214,7 @@ warning names, because it can hold a private copy of the design.
 
 The whole set is added or nothing is. An altered, repeated or outdated set,
 or one for another record, is refused with the reason. Answers keep their
-respondent, time and response type. Delegated and scripted responses stay
-proposals. Review and save the cycle as usual.
+respondent, time and response type. Delegated responses stay proposals. Review and save the cycle as usual.
 
 The digest detects a file that changed after `pack`. It does not show who
 wrote the items or whether the chat recorded them correctly.
@@ -338,7 +337,11 @@ and capability, never a pasted request, private link or customer name.
 `research --root WORK --product "Microsoft Graph" --capability "JSON batching limits"`
 checks the proposed terms offline. It does **not** search or certify the
 text as safe. The host must support approved public search in isolation.
-Source inclusion still requires CP1. If unavailable, use an already
+Source inclusion still requires CP1. One approval covers the official
+Microsoft documentation for the whole project, on the card or in your own words
+(`approve --checkpoint CP1 --official-docs --decision include --by "<name>"`);
+`exclude` withdraws it. Its question forum and every other site are asked
+separately. The brief lists each page that was used. If unavailable, use an already
 authorized reference or keep a named gap rather than inventing a citation.
 If two sources disagree, cite both, link the evidence to the open conflict
 and keep both claims **unresolved**. Do not present either as verified.
@@ -548,12 +551,16 @@ The helper updates delimited sections of the brief, option pages, proposed
 decisions, pending summary and current agenda, question sheet and slides.
 The brief lists every current technical answer under **Answers from this
 project**, by topic: the question, the answer, who gave it and when,
-whether it was asked, volunteered or transferred, and whether a person
+whether it was asked, volunteered, transferred or taken from a file, and whether a person
 answered. A partial answer also stays in **Open information**. A delegated
-or scripted response appears separately under **Proposals awaiting a
+response appears separately under **Proposals awaiting a
 person's confirmation** and never counts as an answer. Skipped, deferred,
 replaced and out-of-scope questions are not listed as answers.
-Keep notes outside `<!-- workbench:state -->` and its closing marker.
+As soon as there is a decision point, the helper also writes sections 4
+(decisions) and 9 (records); earlier text there stays below **Written
+earlier**.
+Keep notes outside `<!-- workbench:state -->`, `<!-- workbench:decisions -->`
+and their closing markers.
 Use `option recommendation --write` for the reserved recommendation
 section in an authored assessment. Only the current meeting is refreshed;
 earlier records and accepted decisions stay frozen. Start a new reader at
@@ -597,8 +604,13 @@ failure or absence explains why. Inspect legibility separately.
 is needed, the AI platform, the runtime, the data store and the integration. It
 shows the decision, why, the deciding facts and what would change it.
 
+- **Final** as soon as its own facts are there, also when other topics are still
+  open. It doesn't matter whether you said a fact, answered a card or gave a file.
 - **Provisional** means that a fact is missing; the text names it and who can
-  know it. In a first conversation it is only a direction in the brief.
+  know it. If little is known in a first conversation, it is only a direction in
+  the brief. When the last fact arrives, the Workbench decides again.
+- **Check before acceptance** lists what doesn't change the decision but should
+  be clear before you accept its record.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and
@@ -607,8 +619,13 @@ shows the decision, why, the deciding facts and what would change it.
   record (CP5) and confirms the save (CP8).
 
 ```text
-python tools/workbench.py option select --root WORK --dp DP-001 --option OPT-001 --reason "Decision: ... Why: ... Deciding facts: ... This would change it: ..."
+python tools/workbench.py option select --root WORK --dp DP-001 --option OPT-001 --fact Q-002 --fact EVD-025 --reason "Why: ... This would change it: ..."
+python tools/workbench.py option text --root WORK
 ```
+
+The helper adds the first line, the deciding facts and what is missing.
+`option text` prints the stored text, the same as in the conversation and in
+section 4 of the brief.
 
 Add `--objection "<words>" --objection-by "<name>"` for an objection. An open
 question of an earlier cycle that asks for a technology is replaced with
@@ -624,12 +641,7 @@ CP5; preserve the earlier decision and its history.
 For blocking findings (CP6) record the actual respondent, prompted choice,
 finding and review together. `question answer --response-source human`
 records a named person's response; `finding dispose` checks it before
-acting. A fresh review requires a fresh response. In fictional tests use
-`--response-source scripted`: the response is a proposal on the same card,
-which stays pending. Fix-now routes are listed separately under
-`scriptedRoutes`, not approvals, until a person answers the card. Show it
-again with `question ask` (no `question reopen`); only the person's
-`--response-source human` answer records a disposition. A recorded name and matching hashes do
+acting. A fresh review requires a fresh response. A recorded name and matching hashes do
 not authenticate someone's identity.
 
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
@@ -678,9 +690,9 @@ that card without spending another slot or starting a new round.
 | Step | What you see | What you decide |
 | --- | --- | --- |
 | Lock and mode | "Cycle C004 started in candidate-design mode" | Resume or discard an unfinished cycle |
-| Sources (CP1) | New transcripts, mails, files | Include all, selected, or none |
+| Sources (CP1) | New transcripts, mails, files; once the official documentation | Include all, selected, or none; the documentation for the whole project |
 | Questions (CP2) | One question about your needs at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
-| Technology | The decision, why, the deciding facts and what would change it; "Provisional" while a fact is missing | Nothing; object if you disagree |
+| Technology | The decision, why, the deciding facts and what would change it; "Provisional" while a fact of its own is missing | Nothing; object if you disagree |
 | Rules and risks (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
@@ -696,10 +708,17 @@ someone takes a question on, defer it to them with a date.
 
 **Who answered.** Every content answer is recorded with
 `--response-source human`, `delegated` or `scripted`. If you say "you
-choose", the choice is `delegated`: a proposal under your name. Proposals,
-and scripted replies in test records, leave the question open and create
-nothing until a person confirms them with `question answer --from-request
---response-source human`. Answers from older versions have no type; they
+choose", the choice is `delegated`: a proposal under your name. It leaves the
+question open and creates nothing until a person confirms it with
+`question answer --from-request --response-source human`. A fact from a file is
+recorded with `question answer --id Q-002 --choice 2 --evidence EVD-026`; it
+counts until the statement is outdated or contradicted, and then you can be
+asked.
+
+**Test projects.** In a test record a test agent can answer and approve
+everything with `--response-source scripted`. It is stored as "Test agent",
+and every page says that it is a test. A real project
+refuses such answers and, before each save, such a name. Answers from older versions have no type; they
 still count and show "response source unknown".
 
 Checkpoint questions (which sources to include, a blocking finding's

@@ -226,7 +226,8 @@ class IdsAndRegisters(ProjectCase):
                                                   "supersedes": "ADR-001"})["id"]
         with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
             wb.accept_adr(work, new, "Marvin Buss")
-        wb.decide_technology(work, "DP-001", "OPT-002", "Azure Container Apps: still the best fit after the new facts.")
+        wb.decide_technology(work, "DP-001", "OPT-002", "Azure Container Apps: still the best fit after the new facts.",
+                             facts=["EVD-001"])
         wb.write_text(work.path(work.item(new)["file"]), "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         wb.accept_adr(work, new, "Marvin Buss")
         wb._preserve_history(self.project, work)

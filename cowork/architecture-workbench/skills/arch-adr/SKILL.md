@@ -62,9 +62,8 @@ scenarios), `06-Questions-Assumptions-Risks/` (assumptions, risks),
 ## Outputs
 
 `05-Decisions/ADR-###-<slug>.md`, its entry in `05-Decisions/decisions.json`,
-traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
-`realized-by`), and the ADR sections of `00-Start-Here/architecture-brief.md`
-(4 solution strategy, 9 decisions).
+and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
+`realized-by`). The helper keeps sections 4 and 9 of the brief.
 
 ## Procedure
 

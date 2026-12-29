@@ -1,6 +1,6 @@
 {
   "scenario": "A volunteer group without an IT team needs a backup when a mechanic cancels.",
-  "facts": {"QB-AI-01": "C", "QB-USR-01": "A", "QB-USR-03": "A", "QB-INT-11": "A", "QB-DAT-01": "B", "QB-DAT-11": "A", "QB-DLV-06": "A", "QB-DLV-10": "C"},
+  "facts": {"QB-AI-01": "C", "QB-USR-01": "A", "QB-USR-03": "A", "QB-CST-03": "B", "QB-INT-11": "A", "QB-DAT-01": "B", "QB-DAT-11": "A", "QB-DLV-06": "A", "QB-DLV-10": "C"},
   "beforeCycle": {"mode": "follow-up", "rule": 7, "sparse": false, "maturity": "M1", "readiness": "ready-with-exceptions", "reviewOutcome": "discovery-incomplete", "findings": []},
   "afterCycle": [
     {"check": "committed", "ref": "§21"},

@@ -640,18 +640,13 @@ class DispositionBinding(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
             self.dispose()
 
-    def test_scripted_routing_never_becomes_a_disposition(self):
+    def test_a_scripted_route_without_an_approval_is_named(self):
         card = disposition_card(self.work, self.fid, self.by, 2, source="scripted")
-        self.assertEqual(card["answerEvents"][-1]["responseSource"], "scripted")
-        self.assertEqual((card["status"], card["answer"]["pos"]), ("unknown-verify", None))
-        self.assertIsNone(self.dispose("open")["approval"])
-        self.assertEqual(self.work.item(self.fid)["disposition"], "open")
-        self.assertFalse(self.work.item(self.fid).get("dispositionBy"))
+        self.assertEqual((card["status"], card["answerEvents"][-1]["responseSource"]), ("answered", "scripted"))
         self.assertEqual(self.work.cycle_record("C001")["approvals"], [])
         self.assertEqual(wb.summarize_cycle(self.project, self.work)["scriptedRoutes"], [self.fid])
-        disposition_card(self.work, self.fid, self.by, 4, source="scripted")
-        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
-            self.dispose()
+        with self.assertRaisesRegex(wb.WorkbenchError, "named actor"):
+            self.dispose("open")
 
     def test_fix_now_is_not_confirmation_of_resolution(self):
         disposition_card(self.work, self.fid, self.by, 2)

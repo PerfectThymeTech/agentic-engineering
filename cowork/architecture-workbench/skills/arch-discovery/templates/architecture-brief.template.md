@@ -7,8 +7,9 @@
 > outline (design §12.4).
 
 <!--
-Section owners: arch-discovery writes 1, 2, 3, 10, 12, 13; arch-adr writes
-4 and 9; arch-visualize writes 5, 6, 7, 8 (with the diagram narratives);
+Section owners: arch-discovery writes 1, 2, 3, 10, 12, 13; the helper writes
+4 and 9 as soon as there is a decision point; arch-visualize writes 5, 6, 7, 8
+(with the diagram narratives);
 arch-review checks that sections and diagrams agree (CS-01, CS-04).
 -->
 
@@ -31,7 +32,7 @@ arch-review checks that sections and diagrams agree (CS-01, CS-04).
 
 ## 4. Solution strategy
 
-Key decisions: {ADR-### – title (status)}.
+_Not yet known._
 
 ## 5. Building blocks
 
@@ -51,9 +52,7 @@ Identity, data, observability, AI safety: {…}
 
 ## 9. Decisions
 
-| ADR | Title | Status | Decision point |
-| --- | --- | --- | --- |
-| {ADR-###} | {…} | {proposed} | {DP-###} |
+_Not yet known._
 
 ## 10. Quality scenarios
 

@@ -8,7 +8,7 @@ default. It never becomes an assumption or a yes.
 
 | # | Checkpoint | Skill | How it's asked | How it's recorded | Can't be skipped because |
 | --- | --- | --- | --- | --- | --- |
-| CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`). A public source without a title or a safe public address can't be included: correct it or exclude it | In this order: `question card --mark-asked` and `question answer` when it was asked, `approve --checkpoint CP1 --ref SRC-### [--basis ...]`, then sources get `status: included` with `includedBy`, or `excluded` | Permissions and sensitivity |
+| CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`). One approval can cover the official documentation (`--official-docs`). A public source without a title or a safe public address can't be included: correct it or exclude it | In this order: `question card --mark-asked` and `question answer` when it was asked, `approve --checkpoint CP1 --ref SRC-### [--basis ...]`, then sources get `status: included` with `includedBy`, or `excluded` | Permissions and sensitivity |
 | CP2 | Answer or defer the questions that block | `arch-clarify` | One six-choice question at a time, only those `question next` puts in `ask`. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question card --mark-asked`, `question answer`, optionally `question defer --owner --until`; `question stop --reason` when clarification ends | No assumptions |
 | CP3 | Select an option or defer, only for a rule or a risk. The Workbench decides technology itself (`option select --reason`); that is no checkpoint | `arch-options` | Six-choice question: the three options in positions 2–4. The helper refuses a card about a technology | `option select --dp --option --by` (records CP3) | Humans decide |
 | CP4 | Approve a spike | `arch-spike` | Spike question (choice 3), then plan and timebox approval | Spike `approval`; `approve --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
@@ -18,14 +18,14 @@ default. It never becomes an assumption or a yes.
 | CP7b | Approve the final demo media | `arch-demo` | Approve, revise, or stop | Demo `finalApproval`; `approve --checkpoint CP7b --ref DEM-###` | Misrepresentation risk |
 | CP8 | Confirm the commit summary | orchestrator (direct mode) or the person's PC (draft mode) | Show `cycle summary`, including the findings resolved by re-review; confirm, fix first, or stop | `cycle commit --confirmed-by` (records CP8) | The durable record must be right |
 
-For CP6, `routing-table.md` defines how to bind `question answer
---response-source human` to the named actor, review and finding. A scripted
-response on a test record is explicitly `--response-source scripted`; never
-put it in `approvals`. It stays a proposal on the same card: show that card
-again with `question ask`, without a reopen, and only the person's answer
-records a disposition. A project role is not evidence of the respondent.
-Source, decision and demo questions accept only `--response-source human`;
-a delegated or scripted reply never approves anything.
+For CP6, `routing-table.md` defines how to bind the answer to the named actor,
+review and finding. A project role is not evidence of the respondent. A
+`delegated` reply never approves anything.
+
+**Test projects.** In a test project "a person" includes the test agent, at
+every checkpoint. Record its replies with `--response-source scripted` and use
+"Test agent" wherever a name is needed, never the account's name. A real
+project refuses both.
 
 CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
 

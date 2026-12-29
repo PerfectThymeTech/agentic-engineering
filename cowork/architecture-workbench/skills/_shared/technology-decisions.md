@@ -29,31 +29,50 @@ steps: name the facts and candidates yourself.
 The last column says what to look up through `arch-research` before you decide.
 This list states no limits, prices or licence terms, because they change.
 
-## Show a decision
+## Decide and show
 
-One short block, the decision first. Use the same text in the conversation, in
-`--reason` and on the decision page:
+**What counts as a fact.** What a person said in the conversation, answered on
+a card or wrote in a file (`question answer --evidence EVD-###`). "You choose",
+an assumption and your own inference don't count.
+
+**What decides.** List the facts that decide in `facts` of the decision point
+(Q, EVD or DRV IDs). Put what is still open into the conditions of the
+recommendation, also by ID: the question, or the research entry that couldn't
+confirm a product fact. A product fact is a condition only if another option
+would win without it. Everything else that is unconfirmed goes after
+`Check before acceptance:`. Use words instead of an ID only if no page could
+be read.
+
+**Decide** with `option select --reason "Why: {one or two sentences about this
+project} This would change it: {the fact that would lead elsewhere}"`. The
+helper writes the rest of this block:
 
 ```text
 Decision: {technology}
 
-Why: {one or two sentences about this project}
+Why: {…}
 
-Deciding facts: {fact (Q-### or EVD-###), fact (…)}
+Deciding facts: {fact (Q-### or EVD-###); …}
 
-This would change it: {the fact that would lead to another technology}
+Missing: {fact (Q-###, who can know it); …}
+
+This would change it: {…}
+
+Check before acceptance: {…}
 
 You can object at any time.
 ```
 
-While a deciding fact or a product capability is open, start with
-`Provisional: {technology}` and add after *Why*:
-`Missing: {fact} ({Q-###, who can know it}). {What depends on it.}`
-Decide again when it arrives. A provisional decision can't be accepted.
+**Show** the returned `text`, or `option text`, unchanged. While something is
+missing it starts with `Provisional: {technology}` and can't be accepted.
+Topics that the decision doesn't need never hold it back. When `question answer`
+returns `decideAgain`, make the recommendation unconditional and decide again
+in the same run.
 
-**First conversation with few facts.** Without enough evidence for a design,
-write the same block as text into the conversation and into section 4 of the
-brief, always as provisional. No options, no decision point, no architecture.
+**First conversation.** If a deciding fact is missing and little is known, name
+the direction only as text, in the conversation and in section 4 of the brief:
+`Provisional: {technology}`, why and what is missing. No decision point, no
+architecture. With all its facts, record the decision.
 
 **Objections.** Weigh the person's reason. Change the decision, or keep it and
 say why; both are recorded with their words and name. Before there is a

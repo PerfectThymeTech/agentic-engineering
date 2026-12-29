@@ -129,6 +129,10 @@ deployment conditions in the context summary.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.
+   If only official documentation is proposed, the card offers it for the whole
+   project. After that answer, or in the person's own words, record it once with
+   `workbench.py approve --checkpoint CP1 --official-docs --decision include --by "<name>"`
+   (`exclude` withdraws it). The helper then includes these pages, also later.
 3. **Fetch.** Read each included source with the person's permissions. If it
    fails, set `lastError` on the source, continue with the others, and
    mention it in your summary (§23). Ask for an attachment only when the
@@ -153,9 +157,12 @@ deployment conditions in the context summary.
      `description`, `status: open`). Reference the conflict in each item's
      `conflictsWith`. The orchestrator routes it to `arch-clarify`.
    - **New**: add it.
-   Add items with `workbench.py add --root <work> --prefix EVD --file -`
+      Add items with `workbench.py add --root <work> --prefix EVD --file -`
    (a JSON list adds several). The helper refuses items from excluded
    sources and turns inferred items into low-confidence opinions.
+   If a statement answers an open question, record it at once:
+   `workbench.py question answer --root <work> --id Q-### --choice N --evidence EVD-###`.
+   If the result has `decideAgain`, tell the orchestrator.
 8. **Freshness.** Evidence older than 90 days is `possibly-stale` and at most
    `low` confidence unless a later source repeats it.
 9. **Mark the sources processed**: `lastProcessedCycle` = this cycle.
@@ -171,11 +178,7 @@ deployment conditions in the context summary.
     re-review can name it. If you find nothing, say so: the orchestrator
     converts the gap into a question.
 
-## User interactions
 
-CP1, the source-inclusion question. Keep the card short: source title, type,
-date, and why it's relevant. Never include a source the person didn't
-confirm.
 
 ## Fallbacks
 

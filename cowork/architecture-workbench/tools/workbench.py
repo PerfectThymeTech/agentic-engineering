@@ -208,6 +208,9 @@ PROCESS_TOPIC = "TOP-process"
 TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
 PROPOSAL_SOURCES = ("delegated", "scripted")
 RESPONSE_SOURCES = ("human", *PROPOSAL_SOURCES)
+TEST_AGENT = "Test agent"
+PERSON_KEYS = ("by", "owner", "acceptedBy", "recordedBy", "requestedBy", "dispositionBy", "cleanupBy", "startedBy",
+               "lockHolder", "heldBy", "primaryOwner", "secondaryOwner", "deciders", "reviewers", "speakerOrAuthor")
 CONTENT_CHOICES = (2, 3, 4, 6)
 PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
 PROCESS_ROLE = "Project owner"
@@ -241,6 +244,14 @@ VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
                          ("include-selected", "Include selected only"),
                          ("exclude-all", "Exclude all and continue with what I provide")),
 }
+# One CP1 approval can cover the maker's own documentation. The question forum there is written by users.
+OFFICIAL_DOCS = "official-docs"
+OFFICIAL_HOSTS = ("learn.microsoft.com", "support.microsoft.com", "azure.microsoft.com")
+OFFICIAL_CHOICES = (
+    ("The official documentation, for the whole project", f"Read pages on {', '.join(OFFICIAL_HOSTS)} without asking again. "
+     "You can withdraw this at any time; every page used is listed."),
+    ("Only these pages", "Ask again for every other page."),
+    ("None of them", "Go on without the documentation; what it would confirm stays open."))
 FREE_TEXT_CLASSES = ("direct", "partial", "new-information", "assumption", "out-of-scope")
 CONSEQUENCES = {
     "source-inclusion": ("Use every listed source.", "Use only the sources you name.", "Leave all new sources out."),
@@ -302,7 +313,9 @@ TECHNOLOGY_RE = re.compile(
     r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
 
 # The fixed parts of the decision block in technology-decisions.md. Their content is for people to judge.
-DECISION_PARTS = {"`Deciding facts`": r"\bdeciding facts?:", "`This would change it`": r"\bwould change it\b"}
+DECISION_PARTS = ("Why", "This would change it", "Check before acceptance")
+GENERATED_PARTS = ("Decision", "Provisional", "Deciding facts?", "Missing")
+OBJECTION_NOTE = "You can object at any time."
 
 # Other platform products that make a decision point a technology decision.
 PLATFORM_RE = re.compile(r"\b(?:Azure|SharePoint|Copilot|Power (?:Apps|BI|Pages|Platform)|"
@@ -425,6 +438,21 @@ def is_named_person(name: str | None) -> bool:
     return bool(name and any(c.isalpha() for c in name) and not NOT_A_DECIDER.match(name)
                 and not re.fullmatch(r"<.*>|\[.*\]|(?:your|full|first last|user) name|name|first last|"
                                      r"placeholder|user|owner|reviewer|microsoft copilot|github copilot", name, re.I))
+
+
+def _is_test_agent(name: str | None) -> bool:
+    return isinstance(name, str) and bool(re.match(r"test agent\b", " ".join(name.split()), re.I))
+
+
+def _test_agents(value: object, key: str = "") -> list[str]:
+    """The test agents that a record names as a person, and scripted answers. Other text may use the words."""
+    if isinstance(value, dict):
+        return ["scripted"] * (value.get("responseSource") == "scripted") + [
+            name for k, v in value.items()
+            for name in _test_agents(v, "by" if (key, k) == ("customerStakeholders", "name") else k)]
+    if isinstance(value, list):
+        return [name for v in value for name in _test_agents(v, key)]
+    return [value] if key in PERSON_KEYS and _is_test_agent(value) else []
 
 
 def names_technology(*texts: str | None) -> bool:
@@ -880,14 +908,77 @@ def _leaf(project: Project, question_id: str) -> str:
 
 
 def answered(project: Project, question_id: str) -> bool:
+    """The one rule for facts: a person said it, answered a card, or wrote it in a file that still holds."""
     question_id = _leaf(project, question_id)
     question = project.item(question_id)
     if not question or prefix_of(question_id) != "Q":
         return False
-    answer = question.get("answer") or {}
-    return (question.get("status") == "obsolete" and answer.get("pos") != 1) or (
-        question.get("status") == "answered" and answer.get("pos") in (2, 3, 4, 6)
-        and is_named_person(answer.get("by")) and answer.get("classification") not in ("partial", "assumption"))
+    events = question.get("answerEvents") or []
+    answer, event, cycle = question.get("answer") or {}, _matching_answer(question), project.open_cycle()
+    if not event and (events or cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))):
+        return False
+    source = (event or {}).get("responseSource")
+    if source == "file":
+        given = not _statement_problem(project, event.get("evidence"))
+    else:
+        given = is_named_person(answer.get("by")) and source != "delegated" and (
+            source != "scripted" or _is_test_project(project))
+    return given and answer.get("pos") in CONTENT_CHOICES and (question.get("status") == "obsolete" or (
+        question.get("status") == "answered" and answer.get("classification") not in ("partial", "assumption")))
+
+
+def _is_test_project(project: Project) -> bool:
+    return bool(project.require_manifest()["project"].get("testRecord"))
+
+
+def _statement_problem(project: Project, ref: str | None) -> str | None:
+    """Why a statement from a file can't answer a question, or None."""
+    evidence = project.item(ref or "") if prefix_of(ref or "") == "EVD" else None
+    if not evidence:
+        return "unknown evidence"
+    source = project.item(evidence.get("sourceId") or "") or {}
+    if source.get("status") != "included":
+        return "its source isn't included"
+    if "web-public" in (source.get("type"), evidence.get("sourceType")):
+        return "public documentation says nothing about this project"
+    if evidence.get("inferred") or evidence.get("statementType") in ("opinion", "question"):
+        return "nobody stated it as a fact"
+    if evidence.get("freshness") != "current" or evidence.get("supersededBy"):
+        return "it's outdated"
+    for conflict in project.items("CFL"):
+        sides = conflict.get("evidence", [])
+        outcome = (conflict.get("resolution") or {}).get("outcome")
+        if evidence["id"] in sides and (conflict.get("status") == "open" or conflict.get("status") == "resolved"
+                                        and outcome != ("source-a", "source-b", "other")[min(sides.index(ref), 2)]):
+            return f"{conflict['id']} contradicts it"
+    return None
+
+
+def _fact_problem(project: Project, ref: str) -> str | None:
+    """Why something can't decide a technology, or None. Product documentation counts here, but answers no question."""
+    item, kind = project.item(ref) or {}, prefix_of(ref)
+    if kind == "Q":
+        return None if answered(project, ref) and not checkpoint_card(item) else "isn't answered"
+    if kind == "EVD" and item.get("sourceType") == "web-public":
+        settled = ((item.get("research") or {}).get("conclusion") in ("supported", "contradicted")
+                   and item.get("freshness") == "current" and not item.get("supersededBy")
+                   and (project.item(item.get("sourceId") or "") or {}).get("status") == "included")
+        return None if settled else "isn't confirmed by the documentation"
+    if kind == "EVD":
+        return _statement_problem(project, ref)
+    if kind == "DRV":
+        return None if item.get("status") == "confirmed" else "isn't a confirmed requirement"
+    return "isn't a question, a statement or a requirement"
+
+
+def _lapsed(project: Project, question: dict) -> bool:
+    """Answered from a file whose statement no longer holds, so the question may be asked again."""
+    return (question.get("status") == "answered" and bool((question.get("answer") or {}).get("evidence"))
+            and not answered(project, question["id"]))
+
+
+def _shown_status(project: Project, question: dict) -> str:
+    return "unknown-verify" if _lapsed(project, question) else question["status"]
 
 
 def checkpoint_card(q: dict) -> bool:
@@ -896,10 +987,12 @@ def checkpoint_card(q: dict) -> bool:
 
 
 def proposal(question: dict) -> dict | None:
-    """The delegated or scripted response an open question carries until a person confirms it."""
+    """The delegated response an open question carries until a person confirms it. Earlier builds also kept a
+    scripted response this way, without a confidence."""
     event = (question.get("answerEvents") or [{}])[-1]
     if (checkpoint_card(question) or question.get("status") in ("answered", "obsolete")
-            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES):
+            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES
+            or event.get("confidence")):
         return None
     return event
 
@@ -910,9 +1003,12 @@ def _attribution(question: dict, response: dict, status: str) -> dict:
     # The confirming event of a proposal has no card, but the question was still asked.
     asked = question.get("askedBecause") != FROM_REQUEST or any(e.get("cardDigest") for e in events)
     source = "transferred" if response.get("transfer") else "asked" if asked else "volunteered"
-    return {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
-            "at": response.get("respondedAt") or response["at"], "source": source,
-            "responseSource": response.get("responseSource") or "unknown", "status": status}
+    entry = {"id": question["id"], "question": question["title"], "answer": response["text"], "by": response["by"],
+             "at": response.get("respondedAt") or response["at"], "source": source,
+             "responseSource": response.get("responseSource") or "unknown", "status": status}
+    if response.get("evidence"):
+        entry.update(source="file", evidence=response["evidence"])
+    return entry
 
 
 def _by_topic(question: dict) -> tuple[int, int]:
@@ -933,6 +1029,8 @@ def current_answers(project: Project) -> list[dict]:
         event = next((e for e in reversed(question.get("answerEvents") or [])
                       if e.get("pos") in CONTENT_CHOICES), {})
         status = "partial" if answer.get("classification") == "partial" else "complete"
+        if status == "complete" and not answered(project, question["id"]):
+            continue
         entries.append({**_attribution(question, {**event, **answer}, status), "topic": question["topic"]})
     return entries
 
@@ -950,6 +1048,15 @@ def _open_information(project: Project) -> list[dict]:
 def _pending_gates(project: Project) -> list[dict]:
     return [q for q in project.items("Q") if checkpoint_card(q) and not q.get("supersededBy")
             and q["status"] in ("open", "asked", "explained", "unknown-verify", "deferred")]
+
+
+def _checkpoint_name(question: dict) -> str:
+    variant = question.get("variant")
+    if variant == "source-inclusion":
+        return "CP1"
+    if variant == "finding-disposition":
+        return f"CP6 ({question.get('ref')})"
+    return question.get("purpose") or "checkpoint"
 
 
 def _fingerprint(value: object) -> str:
@@ -984,21 +1091,130 @@ def _unused_prescriptions(project: Project, dp: dict) -> list[str]:
 
 
 def is_provisional(project: Project, dp: dict, *, pending: bool = False) -> bool:
-    """A decision of the Workbench while a fact or condition is open. Never stored, never true once accepted."""
+    """A decision of the Workbench that still waits for facts or needs re-selection. Never stored."""
     selection = dp.get("pendingSelection" if pending else "selection") or {}
     if selection.get("by") != WORKBENCH or (dp.get("status") == "decided" and not pending):
         return False
-    return bool((selection.get("recommendationAtSelection") or {}).get("conditional") or unresolved(project, dp))
+    return bool((selection.get("recommendationAtSelection") or {}).get("conditional") or missing_facts(project, dp)
+                or _selection_facts_changed(project, dp, selection))
 
 
-def _decision_digest(project: Project, dp: dict) -> str:
+def _open_product_fact(project: Project, ref: str) -> bool | None:
+    """Whether research still couldn't confirm a product fact. None: the reference is no such research."""
+    evidence, seen = project.item(ref) or {}, set()
+    if (evidence.get("research") or {}).get("conclusion") != "unresolved":
+        return None
+    while evidence.get("supersededBy") and evidence["id"] not in seen:
+        seen.add(evidence["id"])
+        evidence = project.item(evidence["supersededBy"]) or {}
+    return _fact_problem(project, evidence.get("id", "")) is not None
+
+
+def _conditions(dp: dict) -> list[str]:
+    """The conditions of the recommendation. "Q-017 resolves to <= 4h" is that question."""
+    named = (dp.get("recommendation") or {}).get("conditions", [])
+    return [match[0] if (match := re.match(r"Q-\d{3,}\b", text)) else text for text in named]
+
+
+def _linked_conditions(project: Project, dp: dict) -> list[str]:
+    """The questions a decision waits for, with those that its conditions name."""
+    linked = list(dp.get("blockedBy", []))
+    for ref in _conditions(dp):
+        if ref in dp.get("facts", []) and _fact_problem(project, ref):
+            continue
+        if prefix_of(ref) == "Q" and not checkpoint_card(project.item(ref) or {"topic": PROCESS_TOPIC}):
+            linked.append(ref)
+        elif FULL_ID_RE.match(ref) and _open_product_fact(project, ref) is None:
+            raise WorkbenchError(f"{ref} is no open fact: a condition is a question, or research that couldn't confirm "
+                                 "a product fact")
+    return list(dict.fromkeys(linked))
+
+
+def missing_facts(project: Project, dp: dict) -> list[str]:
+    """What a technology decision or its proposed replacement still waits for, as IDs, or words without a page."""
+    missing = unresolved(project, dp)
+    missing += [_leaf(project, ref) if prefix_of(ref) == "Q" else ref
+                for ref in dp.get("facts", []) if _fact_problem(project, ref)]
+    for ref in _conditions(dp):
+        if prefix_of(ref) == "Q":
+            missing += [] if answered(project, ref) else [_leaf(project, ref)]
+        elif FULL_ID_RE.match(ref):
+            missing += [ref] if _open_product_fact(project, ref) else []
+        elif "facts" in dp or not prerequisites(project, dp):
+            # Earlier builds repeated a linked question here in other words.
+            missing.append(ref)
+    return list(dict.fromkeys(missing))
+
+
+def _decide_again(project: Project) -> list[str]:
+    """Provisional decisions of the Workbench that miss nothing any more."""
+    return [dp["id"] for dp in project.items("DP") if is_technology_decision(project, dp)
+            and is_provisional(project, dp, pending=bool(dp.get("pendingSelection"))) and not missing_facts(project, dp)]
+
+
+def _fact_texts(project: Project, dp: dict) -> list[dict]:
+    texts = []
+    for ref in dp.get("facts", []):
+        item = project.item(_leaf(project, ref) if prefix_of(ref) == "Q" else ref) or {}
+        text = item.get("statement") or f"{item.get('title')} {(item.get('answer') or {}).get('text')}"
+        texts.append({"ref": ref, "text": " ".join(text.split())})
+    return texts
+
+
+def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> bool:
+    return "facts" in selection and selection["facts"] != _fact_texts(project, dp)
+
+
+def _missing_text(project: Project, ref: str) -> str:
+    item = project.item(ref) if FULL_ID_RE.match(ref) else None
+    if not item:
+        return ref
+    if prefix_of(ref) == "Q":
+        role = (item.get("verifyWith") or {}).get("stakeholderRole")
+        return f"{item['title']} ({ref}{', ' + role if role else ''})"
+    if item.get("research"):
+        return (f"{item['statement']} Looked for: {item['research']['scope']}, in {item.get('sourceTitle')}, "
+                f"{item['research']['consulted']} ({ref})")
+    return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
+
+
+def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
+    """The one text of a technology decision, for the conversation and every page."""
+    selection = dp["pendingSelection" if pending else "selection"]
+    waiting = dp.get("status") != "decided" or pending
+    missing = missing_facts(project, dp) if waiting else []
+    split = re.split(rf"(?:^|(?<=\s))({'|'.join((*DECISION_PARTS, *GENERATED_PARTS))}):\s*", selection["reason"].strip())
+    parts = {"Why": split[0].strip()} if split[0].strip() else {}
+    for name, text in zip(split[1::2], split[2::2]):
+        name = "Deciding facts" if name == "Deciding fact" else name
+        parts[name] = f"{parts[name]} {text.strip()}" if name in parts else text.strip()
+    # Earlier builds stored the whole block. Its last sentence comes at the end again.
+    parts = {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
+    if "facts" in selection:
+        # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
+        shown = _fact_texts(project, dp) if waiting else selection["facts"]
+        parts["Deciding facts"] = "; ".join(f"{fact['text']} ({fact['ref']})" for fact in shown
+                                            if fact["ref"] not in missing)
+    parts["Missing"] = "; ".join(_missing_text(project, ref) for ref in missing)
+    if waiting:
+        later = [ref for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
+                 and adr.get("chosenOption") == selection["option"] for ref in unresolved(project, adr) if ref not in missing]
+        parts["Check before acceptance"] = "; ".join(filter(None, [
+            parts.get("Check before acceptance"), *(_missing_text(project, ref) for ref in dict.fromkeys(later))]))
+    first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
+    order = ("Why", "Deciding facts", "Missing", "This would change it", "Check before acceptance")
+    return "\n\n".join([f"{first}: {project.item(selection['option'])['name']}",
+                         *(f"{name}: {parts[name]}" for name in order if parts.get(name)), OBJECTION_NOTE])
+
+
+def _decision_digest(project: Project, dp: dict, facts: list | None = None) -> str:
     options = []
     for identifier in dp["options"]:
         option = project.item(identifier)
         if not option or option.get("decisionPoint") != dp["id"]:
             raise WorkbenchError(f"{identifier}: not an option of {dp['id']}")
         options.append({k: v for k, v in option.items() if k not in ("updatedAt", "updatedCycle", "history", "status")})
-    return _fingerprint([dp["id"], dp["title"], dp["criteria"], dp.get("recommendation"), options])
+    return _fingerprint([dp["id"], dp["title"], dp["criteria"], dp.get("recommendation"), options, *([facts] if facts else [])])
 
 
 def _choice(project: Project, identifier: str) -> dict:
@@ -1156,26 +1372,32 @@ def prerequisites(project: Project, subject: dict, *, historical: bool = False) 
     return result
 
 
-def unresolved(project: Project, subject: dict) -> list[str]:
-    missing = []
-    cycle = project.open_cycle()
-    for identifier in prerequisites(project, subject):
-        question = project.item(identifier) or {}
-        new_answer = cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))
-        if (not answered(project, identifier) or checkpoint_card(question)
-                or not is_named_person((question.get("answer") or {}).get("by"))
-                or ((question.get("answerEvents") or new_answer) and not _matching_answer(question))):
-            missing.append(identifier)
-    return sorted(missing)
+def unresolved(project: Project, subject: dict, *, accepted: bool = False) -> list[str]:
+    """Linked questions without an answer that counts; an approval is no fact. An accepted record, and with `accepted` the decision
+    point behind it, keeps the file answers it was accepted with."""
+    adr = project.item(subject.get("adr") or "") if accepted else subject
+    at = (adr.get("acceptedBy") or {}).get("at") if adr and adr.get("status") == "accepted" else None
+    kept = {_leaf(project, i) for i in (prerequisites(project, subject, historical=True) if at else ())
+            for e in (project.item(i) or {}).get("answerEvents", [])
+            if e.get("responseSource") == "file" and parse_ts(e["at"]) <= parse_ts(at)}
+    return sorted(i for i in prerequisites(project, subject)
+                  if checkpoint_card(project.item(i) or {}) or i not in kept and not answered(project, i))
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
     successor = dp.get("pendingSelection") or {}
-    if (dp.get("status") not in ("open", "proposed") and successor.get("by") != WORKBENCH) or unresolved(project, dp):
+    if (dp.get("status") not in ("open", "proposed") and successor.get("by") != WORKBENCH) or _waits_for(project, dp):
         return False
     return not any(adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
                    and adr.get("chosenOption") == (successor or dp.get("selection") or {}).get("option")
                    and unresolved(project, adr) for adr in project.items("ADR"))
+
+
+def _waits_for(project: Project, dp: dict) -> list[str]:
+    """A choice that a person made waits for its linked questions only, as when they made it."""
+    choice = dp.get("pendingSelection") or dp.get("selection") or {"by": WORKBENCH}
+    own = choice["by"] == WORKBENCH and is_technology_decision(project, dp)
+    return missing_facts(project, dp) if own else unresolved(project, dp)
 
 
 def _matching_answer(card: dict) -> dict | None:
@@ -1185,13 +1407,13 @@ def _matching_answer(card: dict) -> dict | None:
         return None
     event = events[-1]
     if not event.get("id") or any(event.get(k) != answer.get(k) for k in
-                                  ("by", "at", "pos", "text", "optionId", "classification")):
+                                  ("by", "at", "pos", "text", "optionId", "classification", "evidence")):
         return None
     return event
 
 
 def _cp6_proposal(card: dict) -> dict | None:
-    """The scripted CP6 response a card holds until a person answers it; it never fills `answer`."""
+    """Earlier builds: a scripted CP6 response that the card only holds; it never fills `answer`."""
     events = card.get("answerEvents") or []
     if (card.get("variant") != "finding-disposition" or (card.get("answer") or {}).get("pos") or not events
             or events[-1].get("responseSource") != "scripted" or events[-1].get("pos") not in CONTENT_CHOICES):
@@ -1210,7 +1432,8 @@ def _preserve_dependencies(record: Project, work: Project, subject: dict) -> Non
 
 def _selection_valid(project: Project, dp: dict, option: str | None, by: str | None, card: dict | None = None) -> bool:
     options = dp.get("options", [])
-    if (not is_named_person(by) or unresolved(project, dp) or len(set(options)) != 3 or option not in options
+    accepted = dp.get("status") == "decided" and option == (dp.get("selection") or {}).get("option")
+    if (not is_named_person(by) or unresolved(project, dp, accepted=accepted) or len(set(options)) != 3 or option not in options
             or any((project.item(i) or {}).get("decisionPoint") != dp["id"] for i in options)):
         return False
     if card is None:
@@ -1234,7 +1457,7 @@ def _selection_valid(project: Project, dp: dict, option: str | None, by: str | N
 def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted: bool) -> bool:
     advice = selection.get("recommendationAtSelection") or {}
     try:
-        digest = _decision_digest(project, {**dp, "recommendation": advice})
+        digest = _decision_digest(project, {**dp, "recommendation": advice}, selection.get("facts"))
         if not accepted and dp.get("status") == "decided":
             _check_successor_eligibility(project, dp, advice)
     except WorkbenchError:
@@ -1242,7 +1465,7 @@ def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted
     return (is_technology_decision(project, dp) and bool(str(selection.get("reason") or "").strip())
             and "question" not in selection and selection.get("option") in dp.get("options", [])
             and advice.get("option") == selection["option"] and selection.get("decisionDigest") == digest
-            and (accepted or dp.get("recommendation") == advice))
+            and (accepted or dp.get("recommendation") == advice and not _selection_facts_changed(project, dp, selection)))
 
 
 def _bound_selection(project: Project, dp: dict, *, pending: bool = False) -> bool:
@@ -1313,6 +1536,8 @@ def compute_maturity(project: Project) -> dict:
         missing["M2"].append("no quality scenario")
     if not dps:
         missing["M2"].append("no decision point")
+    elif not _full_design(project):
+        missing["M2"].append("no full design yet, only early technology decisions")
     for dp in dps:
         opts = {o for o in dp.get("options", []) if o in options and options[o].get("decisionPoint") == dp["id"]}
         if len(opts) != 3:
@@ -1348,6 +1573,17 @@ def compute_maturity(project: Project) -> dict:
             "missing": {k: v for k, v in missing.items() if v}}
 
 
+def _full_design(project: Project) -> bool:
+    """A technology decided early doesn't start the full design. Another decision point does, and so does an
+    assessment `candidate-design` that was saved after a decision point."""
+    points = project.items("DP")
+    if not points or any(not dp.get("early") for dp in points):
+        return bool(points)
+    first = min(parse_ts(dp["createdAt"]) for dp in points)
+    return any(entry.get("handoff") and entry.get("mode") == "candidate-design" and parse_ts(entry["handoffAt"]) >= first
+               for entry in map(project.cycle_record, project.cycle_dirs()) if entry)
+
+
 def select_mode(project: Project) -> dict:
     """Mode selection (§9.3), evaluated in order. Uses the computed maturity so a
     project with rich context can leave discovery in its first cycle."""
@@ -1369,17 +1605,18 @@ def select_mode(project: Project) -> dict:
     if sparse or coverage < 0.5:
         return {**base, "mode": "discovery", "rule": 2,
                 "reason": "sparse current evidence or maturity M0" if sparse else "fewer than 50% of core topics at L1"}
+    design_due = core_coverage(project, 2) == 1.0 and not _full_design(project)
     ready = [dp["id"] for dp in project.items("DP") if _ready_for_decision(project, dp)]
-    if ready:
+    if ready and not design_due:
         return {**base, "mode": "decision-review", "rule": 4,
                 "reason": f"decision points with all blocking questions answered: {', '.join(ready)}"}
     pending = [s["id"] for s in project.items("SPK") if s.get("status") == "approved"
                and spike_gate(project, s["id"])["allowed"]]
     if pending:
         return {**base, "mode": "validation", "rule": 5, "reason": f"approved spike pending: {', '.join(pending)}"}
-    if core_coverage(project, 2) == 1.0 and not project.items("DP"):
+    if design_due:
         return {**base, "mode": "candidate-design", "rule": 6,
-                "reason": "all core topics at L2 or deeper and no decision points yet"}
+                "reason": "all core topics at L2 or deeper and no full design yet"}
     return {**base, "mode": "follow-up", "rule": 7, "reason": "otherwise: meeting preparation and backlog"}
 
 
@@ -1508,7 +1745,7 @@ def round_summary(project: Project, access: str) -> dict:
         role = (q.get("verifyWith") or {}).get("stakeholderRole")
         if gaps is customers and role:
             roles[q["id"]] = role
-        gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
+        gaps.append({"id": q["id"], "question": q["title"], "status": _shown_status(project, q),
                      "owner": (q.get("deferral") or {}).get("owner") or role})
         if q["status"] in ("unknown-verify", "deferred") or proposal(q):
             touched.add(q["id"])
@@ -1546,8 +1783,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
     for question in project.items("Q"):
-        if (question.get("status") not in ("open", "asked", "explained") or checkpoint_card(question)
-                or question.get("supersededBy")):
+        if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
+                or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
         if reason:
@@ -1623,7 +1860,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
-    queued = [q for q in blockers if q["status"] == "open" and not q.get("audience")
+    queued = [q for q in blockers if (q["status"] == "open" or _lapsed(project, q)) and not q.get("audience")
               and not depth_check(project, q, sparse)]
     queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
     live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
@@ -1633,7 +1870,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         number = len(rounds["boundaries"]) + 1
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
-        eligible = [q["id"] for q in outstanding if _lead_question(q) and q["status"] == "open"
+        eligible = [q["id"] for q in outstanding if _lead_question(q) and (q["status"] == "open" or _lapsed(project, q))
                     and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
                     and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
@@ -1776,7 +2013,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         touch(question, cycle)
         _save_interaction(project, question, asking=True)
         return {"question": question_id, "status": "asked", "askedBecause": question.get("askedBecause")}
-    if question.get("status") != "open":
+    if question.get("status") != "open" and not _lapsed(project, question):
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
         render_card(project, question, "native")
@@ -2209,35 +2446,52 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                  classification: str | None = None, record_assumption: bool = False,
                  impact: str = "medium", role: str | None = None, meeting: str | None = None,
                  deferral: tuple[str, str] | None = None, from_request: bool = False,
-                 response_source: str | None = None, transferred: dict | None = None) -> dict:
+                 response_source: str | None = None, transferred: dict | None = None,
+                 evidence: str | None = None) -> dict:
     """Apply a person's answer (§13.1, §13.5). Submitting without a choice means
     position 1. Position 1 never creates an assumption. `from_request`: the
     person gave the answer in their own request, unprompted; it isn't counted
     as a question asked live. `transferred`: the original `respondedAt` time and
-    the `transfer` ID of an answer given in another chat."""
+    the `transfer` ID of an answer given in another chat. `evidence`: a statement
+    in a file answers it, so author and words come from there."""
     question = project.item(question_id)
     if question is None:
         raise WorkbenchError(f"unknown question {question_id}", EXIT_USAGE)
     _check_choices(project, question)
+    if evidence:
+        if checkpoint_card(question):
+            raise WorkbenchError("a person answers approvals and decisions, never a file")
+        if question.get("status") in ("asked", "explained"):
+            raise WorkbenchError("the card is pending; wait for its answer or Skip")
+        if choice not in CONTENT_CHOICES:
+            raise WorkbenchError("choose what the statement says: 2, 3 or 4, or 6 for its own words", EXIT_USAGE)
+        problem = _statement_problem(project, evidence)
+        if problem:
+            raise WorkbenchError(f"{evidence} can't answer {question_id}: {problem}")
+        statement = project.item(evidence)
+        by = statement.get("speakerOrAuthor") or statement.get("sourceTitle") or statement["sourceId"]
+        text, classification = (statement["statement"], "direct") if choice == 6 else (None, None)
+        response_source, from_request = "file", True
     if question.get("status") in ("asked", "explained"):
         render_card(project, question, "native")
-    if _cp6_proposal(question) and response_source == "scripted":
-        raise WorkbenchError("this card already holds a scripted response; a person answers it")
+    if response_source == "scripted":
+        if not _is_test_project(project):
+            raise WorkbenchError("scripted responses are only for test records")
+        by = TEST_AGENT
     if question.get("status") == "unknown-verify" and _cp6_proposal(question):
         raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
         raise WorkbenchError("reopen a skipped gate before answering; keep the original response")
-    if question.get("supersededBy") or question.get("status") in ("answered", "obsolete"):
+    if question.get("supersededBy") or (question.get("status") in ("answered", "obsolete")
+                                        and not _lapsed(project, question)):
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
-    if not is_named_person(by) and choice not in (None, 1, 5):
+    if not evidence and not is_named_person(by) and choice not in (None, 1, 5):
         raise WorkbenchError("a named person answers the question")
     if checkpoint_card(question) and from_request:
         raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
     if question.get("variant") == "finding-disposition":
         if response_source not in ("human", "scripted"):
             raise WorkbenchError("CP6 requires explicit --response-source human or scripted")
-        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
-            raise WorkbenchError("scripted CP6 events are only for test records")
         if choice not in (None, 1, 5) and by.strip().casefold() == PROCESS_ROLE.casefold():
             raise WorkbenchError("CP6 requires the respondent's name, not a role")
         if (question["status"] != "asked" or not question.get("pendingCard")
@@ -2246,12 +2500,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     else:
         if response_source is None and choice in CONTENT_CHOICES:
             response_source = "human"
-        if response_source not in (None, *RESPONSE_SOURCES):
+        if not evidence and response_source not in (None, *RESPONSE_SOURCES):
             raise WorkbenchError(f"unknown response source: use one of {', '.join(RESPONSE_SOURCES)}", EXIT_USAGE)
-        if checkpoint_card(question) and response_source not in (None, "human"):
+        if checkpoint_card(question) and response_source == "delegated":
             raise WorkbenchError("approvals and decisions need a human response")
-        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
-            raise WorkbenchError("scripted responses are only for test records")
     if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
         raise WorkbenchError("the pending card changed before the answer")
     if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
@@ -2275,7 +2527,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
-    proposed = None
     verify = question.get("verifyWith") or {}
     if role and _lead_question(question) and role != "Technical lead":
         raise WorkbenchError("keep technical guidance with the current lead; create a separate customer requirement")
@@ -2317,23 +2568,13 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
-    elif pos in CONTENT_CHOICES and response_source == "scripted" and question.get("variant") == "finding-disposition":
-        # A scripted CP6 response is a proposal on this card: no answer, approval or route decision.
-        question["status"] = "unknown-verify"
-        proposed = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
-                    "confidence": None, "classification": classification}
-        result["proposal"] = True
-        result["message"] = ("Scripted test response only, kept as a proposal on this card. No CP6 approval; "
-                             "the finding stays open until a person answers the same card.")
-        change = f"scripted proposal with choice {pos}"
-    elif pos in CONTENT_CHOICES and response_source in PROPOSAL_SOURCES and not checkpoint_card(question):
+    elif pos in CONTENT_CHOICES and response_source == "delegated":
         question["status"] = "unknown-verify"
         question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
                               "confidence": None, "classification": classification}
         result["proposal"] = True
-        result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
-                             "confirms it.")
-        change = f"{response_source} proposal with choice {pos}"
+        result["message"] = "Kept as a delegated proposal; the question stays open until a person confirms it."
+        change = f"delegated proposal with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -2375,14 +2616,14 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         elif classification == "new-information":
             question["status"] = "open"
             source = _user_source(project, by, cycle)
-            evidence = _add_item(project, "EVD", {
+            created = _add_item(project, "EVD", {
                 "answerEvent": event_id, "answerQuestion": question_id,
                 "sourceId": source, "sourceType": "user", "sourceTitle": f"Statement by {by} in Cowork",
                 "sourceDate": transferred["respondedAt"][:10] if transferred else today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
                 "topics": [question["topic"]], "confidence": "medium", "freshness": "current",
                 "supersededBy": None, "conflictsWith": []}, cycle)
-            question.setdefault("currentEvidence", []).append(evidence)
-            result["created"].append(evidence)
+            question.setdefault("currentEvidence", []).append(created)
+            result["created"].append(created)
             if (_lead_question(question) and not from_request
                     and (project.cycle_record(cycle) or {}).get("technicalRounds")):
                 # The same lead card stays pending, now showing the new fact, so the
@@ -2407,8 +2648,11 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             question["rationale"] = f"Out of scope: {text}"
         question["answer"] = answer
         change = f"free-text answer ({classification})"
+    if evidence:
+        question["answer"]["evidence"] = evidence
+        change, by = f"answered from {evidence}", "workbench"
     if pos != 5:
-        event = {"id": event_id, "cycle": cycle, **(proposed or question["answer"]),
+        event = {"id": event_id, "cycle": cycle, **question["answer"],
                  "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
         if question.get("pendingCard") and not from_request:
             event["cardDigest"] = question["pendingCard"]
@@ -2418,8 +2662,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
-            if response_source == "scripted" and not proposed:
-                result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
     touch(question, cycle)
@@ -2428,6 +2670,9 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         for subject in project.items("DP") + project.items("ADR"):
             if question_id in prerequisites(project, subject) and not unresolved(project, subject):
                 result["unblocked"].append(subject["id"])
+        again = _decide_again(project)
+        if again:
+            result["decideAgain"] = again
     result["status"] = question["status"]
     result.setdefault("message", "")
     return result
@@ -2606,12 +2851,83 @@ def _check_research(item: dict, source: dict) -> None:
         raise WorkbenchError("conflicting public references keep the claim unresolved until a person decides")
 
 
+def _decides_early(project: Project, item: dict) -> bool:
+    """Check a new decision point. A technology needs only its own facts, so it may come before the full design."""
+    if "early" in item:
+        raise WorkbenchError("only the helper marks a decision as early")
+    if item.get("kind") == "technology":
+        problems = [f"{ref} {problem}" for ref in item.get("facts") or [] if (problem := _fact_problem(project, ref))]
+        if problems or not item.get("facts"):
+            raise WorkbenchError("name the facts that decide this technology in `facts`"
+                                 + (f": {'; '.join(problems)}. Link an open question in `blockedBy`" if problems else ""))
+    try:
+        _require_decision_handoff(project)
+    except WorkbenchError as refused:
+        if item.get("kind") != "technology":
+            raise
+        if select_mode(project)["sparse"]:
+            missing = unresolved(project, item)
+            if missing or (item.get("recommendation") or {}).get("conditional"):
+                raise WorkbenchError("so early only a final decision can be recorded: first settle "
+                                     + (", ".join(missing) or "its conditions")) from refused
+        return True
+    return False
+
+
+@contextmanager
+def _saved_together(project: Project, rel: str):
+    """Write a register once, after every item was added. A wrong one leaves nothing behind."""
+    register = project.register(rel)
+    before = list(register["items"])
+    project.save_register = lambda other: None if other == rel else Project.save_register(project, other)
+    try:
+        yield
+    except Exception:
+        register["items"][:] = before
+        raise
+    finally:
+        del project.save_register
+    project.save_register(rel)
+
+
+def _add_with_options(project: Project, item: dict) -> dict:
+    """Record a decision point together with its three options, or nothing. Its recommendation may name them."""
+    item = {**item, "id": item.get("id") or next_id(project, "DP")}
+    ids: dict[str, str] = {}
+
+    def known(option: str | None) -> str | None:
+        if option is not None and option not in ids:
+            raise WorkbenchError(f"{option} isn't one of the three options")
+        return ids.get(option)
+
+    with _saved_together(project, PREFIX_REGISTER["DP"]):
+        for option in item["options"]:
+            if not isinstance(option, dict) or option.get("decisionPoint", item["id"]) != item["id"]:
+                raise WorkbenchError("give all three options as objects, or add them first and give their IDs")
+            unknown = [ref for ref in option.get("ruledOutBy") or [] if not project.item(ref)]
+            if unknown:
+                raise WorkbenchError(f"ruledOutBy names unknown {', '.join(unknown)}; record the fact first")
+            ids[option.get("name", "")] = _add_item(project, "OPT", {
+                "status": "candidate", **option, "decisionPoint": item["id"]})
+        if len(ids) != 3 or len(item["options"]) != 3:
+            raise WorkbenchError("a decision needs three different options")
+        advice = item.get("recommendation")
+        if advice:
+            advice = {**advice, **{key: known(advice[key]) for key in ("option", "otherwise") if key in advice}}
+            if "routes" in advice:
+                advice["routes"] = [{**route, "option": known(route.get("option"))} for route in advice["routes"]]
+        result = add_item_with_rules(project, "DP", {**item, "options": list(ids.values()), "recommendation": advice})
+    return {**result, "options": list(ids.values())}
+
+
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
+        item = dict(item)
+        _include_official(project, item)
     if prefix == "Q":
         if "technicalRound" in item or (checkpoint_card(item) and item.get("audience")):
             raise WorkbenchError("only the helper assigns round membership; gates have no information audience")
@@ -2622,6 +2938,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             _refuse_technology_card(project, dp)
             item = {**item, "forward": [_choice(project, i) for i in dp["options"]],
                     "decisionDigest": _decision_digest(project, dp)}
+        proposed = [s for s in project.items("SRC") if s.get("status") == "proposed"]
+        if (item.get("variant") == "source-inclusion" and "forward" not in item and not item.get("options") and proposed
+                and all(map(_official_page, proposed)) and not _documentation_approval(project)):
+            item = {**item, "forward": [{"label": label, "consequence": effect} for label, effect in OFFICIAL_CHOICES]}
         item = normalize_question(item)
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
@@ -2684,9 +3004,16 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         unknown = [ref for ref in item.get("ruledOutBy") or [] if not project.item(ref)]
         if unknown:
             raise WorkbenchError(f"ruledOutBy names unknown {', '.join(unknown)}; record the fact first")
-    if prefix == "DP" or (prefix == "OPT" and not project.item(item.get("decisionPoint") or "")):
-        _require_decision_handoff(project)
+        if not project.item(item.get("decisionPoint") or ""):
+            _require_decision_handoff(project)
     if prefix == "DP":
+        if any(isinstance(option, dict) for option in item.get("options", [])):
+            return _add_with_options(project, item)
+        if is_technology_decision(project, item):
+            item = {**item, "kind": "technology", "id": item.get("id") or next_id(project, "DP"),
+                    "blockedBy": _linked_conditions(project, item)}
+        if _decides_early(project, item):
+            item["early"] = True
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -2695,8 +3022,6 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 raise WorkbenchError(f"{option_id} belongs to {option.get('decisionPoint')}, not {item.get('id')}")
         if not item.get("criteria"):
             raise WorkbenchError("state the evaluation criteria before evaluating options (§14.1)")
-        if is_technology_decision(project, item):
-            item = {**item, "kind": "technology"}
     if prefix == "SPK":
         manifest = project.require_manifest()
         if item.get("dataPolicy") == "customer-data-approved" and not manifest["governance"]["customerDataInSpikes"]:
@@ -2747,6 +3072,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
     identifier = _add_item(project, prefix, item, cycle)
+    if prefix == "DP" and (project.cycle_record(cycle) or {}).get("provisionalEvidence") and project.open_cycle():
+        entry = project.cycle_record(cycle)
+        del entry["provisionalEvidence"]
+        project.save_cycle_record(entry)
     if prefix == "Q":
         if item.get("supersedes"):
             prior = project.item(item["supersedes"])
@@ -2814,6 +3143,32 @@ def _includes(decision: str) -> bool:
                              decision.strip(), re.I))
 
 
+def _official_page(source: dict) -> bool:
+    """A page of the maker's documentation, by exact host. Its forum and unsafe addresses aren't."""
+    if source.get("type") != "web-public" or "reason" in _source_reference({"id": "", **source}):
+        return False
+    address = urlsplit(source["location"])
+    folders = [part.casefold() for part in posixpath.normpath(_unescaped(address.path)).split("/") if part]
+    return address.hostname in OFFICIAL_HOSTS and "answers" not in folders[:2]
+
+
+def _documentation_approval(project: Project, at: str | None = None) -> dict | None:
+    """The approval of the official documentation that applies now, or applied `at` a time."""
+    entries = [a for cycle in project.cycle_dirs() for a in (project.cycle_record(cycle) or {}).get("approvals", [])
+               if a.get("scope") == OFFICIAL_DOCS and (at is None or parse_ts(a["at"]) <= parse_ts(at))]
+    return entries[-1] if entries and _includes(entries[-1]["decision"]) else None
+
+
+def _include_official(project: Project, source: dict) -> None:
+    approval, cycle = _documentation_approval(project), project.open_cycle()
+    governance = project.require_manifest()["governance"]
+    excluded = {_address(s) for s in project.items("SRC")
+                if s.get("status") == "excluded" or s["id"] in governance["excludedSources"]}
+    if (approval and cycle and source.get("status") == "proposed" and _official_page(source)
+            and "web-public" in governance["allowedSourceTypes"] and _address(source) not in excluded):
+        source.update(status="included", includedBy={"by": approval["by"], "at": iso(now_utc()), "cycle": cycle})
+
+
 def _validate_approval(project: Project, base: Project, entry: dict) -> None:
     checkpoint, by = entry["checkpoint"], entry["by"]
     basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
@@ -2830,6 +3185,14 @@ def _validate_approval(project: Project, base: Project, entry: dict) -> None:
         raise WorkbenchError("explicit-request needs the person's own words (--quote)", EXIT_USAGE)
     if checkpoint == "CP8":
         raise WorkbenchError("CP8 is recorded only by cycle commit, after the person sees the summary")
+    if entry.get("scope") == OFFICIAL_DOCS:
+        if checkpoint != "CP1" or refs or basis == "prior-decision":
+            raise WorkbenchError("--official-docs is an approval at CP1 without --ref, asked or in the person's own words")
+        if not _includes(entry["decision"]) and not re.fullmatch(r"excluded?", entry["decision"].strip(), re.I):
+            raise WorkbenchError("the decision about the official documentation is include or exclude", EXIT_USAGE)
+        if "web-public" not in base.require_manifest()["governance"]["allowedSourceTypes"]:
+            raise WorkbenchError("public research is disabled for this project")
+        return
     if not entry["decision"].strip() or not refs or any(not project.item(r) for r in refs):
         raise WorkbenchError(f"{checkpoint} needs a decision and valid register references")
     required = {"CP1": "SRC", "CP2": "Q", "CP3": "DP", "CP4": "SPK", "CP5": "ADR",
@@ -2892,6 +3255,12 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
                     or not parse_ts(last["at"]) <= parse_ts(included["at"]) <= now_utc()):
                 raise WorkbenchError(f"{identifier}: CP1 must precede source inclusion in the current cycle")
             return
+    included = source.get("includedBy") or {}
+    if not entries and included.get("cycle") == cycle and included.get("at") and _official_page(source):
+        # A later withdrawal ends the approval for the next page, not for one that was already used.
+        approval = _documentation_approval(project, included["at"])
+        if approval and approval["by"] == by and parse_ts(included["at"]) <= now_utc():
+            return
     raise WorkbenchError(f"{identifier}: missing matching affirmative CP1 for this source and cycle")
 
 
@@ -2904,7 +3273,8 @@ def _attributed_statement(project: Project, evidence: dict) -> bool:
 
 
 def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
-                    basis: str = "asked", quote: str | None = None, *, cp6_event: dict | None = None) -> dict:
+                    basis: str = "asked", quote: str | None = None, *, cp6_event: dict | None = None,
+                    scope: str | None = None) -> dict:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in this tree; start one with `cycle start`")
@@ -2912,6 +3282,8 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     entry = {"checkpoint": checkpoint, "by": by, "at": iso(now_utc()), "decision": decision, "refs": refs}
     if basis != "asked":
         entry.update(basis=basis, quote=quote)
+    if scope:
+        entry["scope"] = scope
     base = Project(read_json(project.root / WORK_MARKER)["record"]) if project.exists(WORK_MARKER) else project
     _validate_approval(project, base, entry)
     if checkpoint == "CP3":
@@ -2942,6 +3314,10 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     if checkpoint == "CP6":
         _check_cp6(project, record)
     project.save_cycle_record(record)
+    if scope:
+        for source in project.items("SRC"):
+            _include_official(project, source)
+        project.save_register(PREFIX_REGISTER["SRC"])
     return {"cycle": cycle, **entry}
 
 
@@ -3031,6 +3407,7 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
     project.save_register(PREFIX_REGISTER["DP"])
     approval = record_approval(project, "CP3", by, f"selected {option_id}", [dp_id, option_id]) \
         if project.open_cycle() else None
+    _refresh_decisions(project)
     return {"decisionPoint": dp_id, "selected": option_id, "pendingReplacement": replacing, "approval": approval}
 
 
@@ -3046,7 +3423,8 @@ def _retire_cards(project: Project, dp: dict, cycle: str, keep: str | None = Non
 
 
 def decide_technology(project: Project, dp_id: str, option_id: str | None, reason: str, *,
-                      objection: str | None = None, objection_by: str | None = None) -> dict:
+                      objection: str | None = None, objection_by: str | None = None,
+                      facts: list[str] | None = None) -> dict:
     """The Workbench decides a technology. The record names it as the author, never a person or an approval.
     An objection is kept with its outcome, also when the decision stays."""
     dp = project.item(dp_id)
@@ -3057,7 +3435,14 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if not is_technology_decision(project, dp):
         raise WorkbenchError(f"{dp_id} isn't a technology decision; a named person selects it (CP3)")
     if not reason.strip():
-        raise WorkbenchError("a decision needs its reason: why, the deciding facts and what would change it")
+        raise WorkbenchError("a decision needs its reason: why, and what would change it")
+    if re.search(rf"\b(?:{'|'.join(GENERATED_PARTS)}):", reason, re.I):
+        raise WorkbenchError("the helper writes the first line, the deciding facts and what is missing. Give only `Why:`, "
+                             "`This would change it:` and `Check before acceptance:`; name a deciding fact with --fact "
+                             "and a missing one in the conditions of the recommendation")
+    problems = [f"{ref} {problem}" for ref in facts or [] if (problem := _fact_problem(project, ref))]
+    if problems:
+        raise WorkbenchError(f"these facts can't decide {dp_id}: {'; '.join(problems)}")
     objected = objection is not None or objection_by is not None
     if objected and (not (objection or "").strip() or not is_named_person(objection_by)):
         raise WorkbenchError("an objection needs the person's own words (--objection) and name (--objection-by)",
@@ -3073,12 +3458,16 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
                              "requirement; replace it only with their own objection (--objection, --objection-by)")
     if project.exists(WORK_MARKER):
         _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
-    if not project.open_cycle() or select_mode(project)["sparse"]:
-        raise WorkbenchError("a recorded decision needs an open cycle and enough evidence; until then name only a "
-                             "provisional direction in the brief")
+    if not project.open_cycle() or select_mode(project)["sparse"] and not dp.get("early"):
+        raise WorkbenchError("a recorded decision needs an open cycle and enough evidence")
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
-    missing = unresolved(project, dp)
+    proposed = {**dp, **({"facts": list(dict.fromkeys(facts))} if facts else {})}
+    # Questions linked to the point would also hold for the accepted choice, so a replacement keeps them as conditions.
+    linked = _linked_conditions(project, proposed) if not record_only else []
+    if not replacing and not record_only:
+        proposed["blockedBy"] = linked
+    missing = missing_facts(project, proposed)
     cycle = project.current_cycle()
     if not record_only:
         _recommendation_section(project, dp)
@@ -3086,9 +3475,15 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
             raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
         if replacing and not kept:
             _check_successor_eligibility(project, dp, advice)
-        if missing and not advice.get("conditional"):
+        if missing and not advice.get("conditional") and not kept:
             raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
                                  "decision is provisional")
+        if advice.get("conditional") and not missing and not kept:
+            raise WorkbenchError("nothing is missing any more: make the recommendation unconditional and decide again")
+        if not kept:
+            if not proposed.get("facts"):
+                raise WorkbenchError("name the facts that decide this technology with --fact")
+            dp.update(facts=proposed["facts"], blockedBy=proposed.get("blockedBy", []))
         # A person's accepted choice keeps its card until a successor is accepted.
         _retire_cards(project, dp, cycle, effective.get("question") if replacing else None)
     stamp = iso(now_utc())
@@ -3099,10 +3494,13 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if record_only:
         touch(dp, cycle)
         project.save_register(PREFIX_REGISTER["DP"])
+        _refresh_decisions(project)
         return {"decisionPoint": dp_id, "decided": option_id, "by": earlier, "pendingReplacement": False,
                 "provisional": False, "openFacts": missing}
+    wording = _fact_texts(project, dp)
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
-                 "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
+                 "facts": wording, "recommendationAtSelection": copy.deepcopy(advice),
+                 "decisionDigest": _decision_digest(project, dp, wording)}
     # An objection that leaves the accepted decision as it is needs no successor.
     if replacing:
         if dp.get("pendingSelection"):
@@ -3115,8 +3513,10 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} {'stays' if kept else 'decided'}", WORKBENCH))
     touch(dp, cycle)
     project.save_register(PREFIX_REGISTER["DP"])
+    _refresh_decisions(project)
     return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing and not kept,
-            "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing}
+            "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing,
+            "text": decision_text(project, dp, pending=replacing and not kept)}
 
 
 def _adr_digest(project: Project, adr: dict) -> str:
@@ -3151,12 +3551,12 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         _preserve_dependencies(record, project, adr)
     blockers = set(unresolved(project, adr))
     if dp:
-        blockers.update(unresolved(project, dp))
+        blockers.update(_waits_for(project, dp))
     if blockers:
         raise WorkbenchError(f"CP5 for {adr_id} waits for {', '.join(sorted(blockers))}")
     if dp and is_provisional(project, dp, pending=bool(pending)):
         raise WorkbenchError(f"CP5 for {adr_id}: the decision is provisional; decide again when its conditions are met")
-    if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
+    if (not project.open_cycle() or not dp or select_mode(project)["sparse"] and not dp.get("early")
             or (dp.get("adr") and not pending)
             or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
             or (not pending and (not (dp.get("selection") or {}).get("decisionDigest")
@@ -3208,6 +3608,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
             project.save_register(PREFIX_REGISTER["DP"])
     approval = record_approval(project, "CP5", by, f"accepted {adr_id}", [adr_id]) if project.open_cycle() else None
     warning = None if not deciders or by in deciders else f"{by} isn't listed as a decider in the manifest"
+    _refresh_decisions(project)
     return {"adr": adr_id, "acceptedBy": by, "superseded": superseded, "approval": approval, "warning": warning}
 
 
@@ -3332,7 +3733,9 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                       "M4 needs a way to verify every quality scenario."))
     for adr in adrs:
         shown = [d["id"] for d in diagrams if adr["id"] in d.get("adrs", [])]
-        if adr.get("status") == "accepted" and not shown:
+        # Before the full design there is only the context view, which shows no technology.
+        due = _full_design(project) or not (project.item(adr.get("decisionPoint") or "") or {}).get("early")
+        if adr.get("status") == "accepted" and not shown and due:
             found.append(_finding("CS-02", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
                                   f"Accepted {adr['id']} ({adr.get('title')}) isn't reflected in any diagram.",
                                   [adr["id"]], [adr["id"]],
@@ -3353,14 +3756,18 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   f"{dp['id']} doesn't have three options with criteria stated first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
-        unanswered = unresolved(project, dp)
+        unanswered = _waits_for(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",
                                   f"{dp['id']}'s recommendation doesn't list the conditions it depends on "
                                   f"({', '.join(unanswered) or 'conditional without conditions'}).",
-                                  [dp["id"], *unanswered], [dp["id"]],
+                                  [dp["id"], *(ref for ref in unanswered if FULL_ID_RE.match(ref))], [dp["id"]],
                                   "A recommendation looks unconditional while questions are open."))
+    for ref in _decide_again(project):
+        found.append(_finding("DQ-08", "UNSUPPORTED_RECOMMENDATION", "major", "decision",
+                              f"{ref} is still provisional although none of its facts is missing. Decide again.",
+                              [ref], [ref], "People wait for a decision that can be made now."))
     mode = select_mode(project)
     maturity = compute_maturity(project)["maturity"]
     for question in project.items("Q"):
@@ -3593,7 +4000,8 @@ def _meeting_pack(project: Project) -> Path:
     folder = project.path(rel)
     folder.mkdir(parents=True, exist_ok=False)
     write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
-    write_text(folder / "meeting-outcome.md", "# Answers\n\n# Decisions\n\n# Actions\n")
+    outcome = ["# Answers", "", *_banner(project.require_manifest()), "# Decisions", "", "# Actions", ""]
+    write_text(folder / "meeting-outcome.md", "\n".join(outcome))
     entry = project.cycle_record(cycle)
     entry.update(nextMeetingPack=rel, meetingInstance=instance, phase="meeting")
     project.save_cycle_record(entry)
@@ -3634,7 +4042,7 @@ def _finding_key(finding: dict) -> tuple:
 
 
 DETERMINISTIC_CHECKS = frozenset("EV-01 EV-03 EV-04 EV-05 EV-06 CV-01 CV-02 CV-03 CS-02 CS-03 "
-                                 "DQ-01 DQ-03 DQ-04 QQ-01 QQ-03 MP-01 PR-01 PR-02".split())
+                                 "DQ-01 DQ-03 DQ-04 DQ-08 QQ-01 QQ-03 MP-01 PR-01 PR-02".split())
 
 
 def _candidate_id(candidate: dict) -> str:
@@ -3970,7 +4378,7 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or not isinstance(event.get("at"), str) or not _format_ok(event["at"], "date-time")
             or type(iteration) is not int or not 1 <= iteration <= MAX_REVIEW_ITERATIONS):
         raise WorkbenchError(f"CP6 {fid}: missing or mismatched prompted answer")
-    if event["responseSource"] == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+    if event["responseSource"] == "scripted" and not _is_test_project(project):
         raise WorkbenchError(f"CP6 {fid}: scripted response outside a test record")
     path = _round_folder(project, cycle, iteration) / "review.json"
     if (not path.is_file() or event.get("reviewDigest") != card.get("reviewDigest")
@@ -3995,8 +4403,6 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
 
 def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str, ref: str | None) -> dict:
     event, revision = _cp6_response(project, card, fid, project.current_cycle())
-    if event["responseSource"] != "human":
-        raise WorkbenchError("scripted CP6 responses cannot authorize a disposition")
     if (card["status"] != "answered" or card.get("supersededBy") or event["by"] != by
             or not is_named_person(by) or by.strip().casefold() == PROCESS_ROLE.casefold()):
         raise WorkbenchError(f"CP6 {fid}: the named actor must match the answer")
@@ -4017,13 +4423,13 @@ def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str,
 
 def _check_cp6(project: Project, entry: dict) -> list[str]:
     scripted, used = set(), set()
-    cycle = entry["id"]
+    cycle, approved = entry["id"], {a.get("question") for a in entry["approvals"]}
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
                 and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
             event, _ = _cp6_response(project, card, card.get("ref"), cycle)
-            # A scripted fix route lasts until a person answers this card or a newer card replaces it.
-            if (event["responseSource"] == "scripted" and event["pos"] == 2
+            # A scripted fix route without an approval lasts until this card is answered or replaced.
+            if (event["responseSource"] == "scripted" and event["pos"] == 2 and card["id"] not in approved
                     and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
@@ -4083,7 +4489,7 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
         if any(card.get(k) != v for k, v in context.items()):
             raise WorkbenchError(f"CP6 {finding_id}: ask for this finding and current review first")
         event, _ = _cp6_response(project, card, finding_id, cycle)
-        if event["responseSource"] == "scripted" and disposition == "open" and event["pos"] == 2 and event["by"] == by:
+        if _cp6_proposal(card) and disposition == "open" and event["pos"] == 2 and event["by"] == by:
             return {"finding": finding_id, "disposition": "open", "scripted": True, "risk": None, "approval": None}
         binding = _cp6_binding(project, card, finding_id, by, disposition, ref)
         if any(a.get("answerEvent") == binding["answerEvent"] for a in approvals_for(project, "CP6", finding_id)):
@@ -4762,7 +5168,7 @@ def live_reason_valid(project: Project, q: dict) -> bool:
     if reason == PERSON_REQUESTED:
         return True
     if reason == FROM_REQUEST:
-        return bool(q.get("answer") and is_named_person(q["answer"].get("by")))
+        return bool(q.get("answer") and (is_named_person(q["answer"].get("by")) or q["answer"].get("evidence")))
     if reason.startswith("blocks "):
         refs = reason[7:].split(", ")
         return all(prefix_of(i) in ("DP", "ADR") and project.item(i)
@@ -4791,8 +5197,79 @@ HANDOFF_MEETING_PAGES = ("agenda.md", "question-sheet.md", "slide-outline.md")
 OPTION_PAGE = "<!-- workbench:generated-option -->"
 
 
+DECISIONS_START = "<!-- workbench:decisions -->"
+DECISIONS_END = "<!-- /workbench:decisions -->"
+EARLIER = "**Written earlier**"
+DECISIONS_BLOCK = re.compile(
+    rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
+    rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
+)
+
+
 def _authored_text(text: str) -> str:
-    return re.sub(re.escape(HANDOFF_START) + ".*?" + re.escape(HANDOFF_END), "", text, flags=re.S)
+    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END)):
+        text = re.sub(re.escape(start) + ".*?" + re.escape(end), "", text, flags=re.S)
+    return text
+
+
+def shown_decision(project: Project, dp: dict) -> str:
+    """The state of one decision in words: the conversation and the brief show this text unchanged."""
+    choice, replacement = dp.get("selection") or {}, dp.get("pendingSelection") or {}
+    technology = is_technology_decision(project, dp)
+
+    def chosen(selection: dict, *, pending: bool = False) -> str:
+        if selection["by"] == WORKBENCH:
+            return decision_text(project, dp, pending=pending)
+        return f"{project.item(selection['option'])['name']}, chosen by {selection['by']}"
+
+    if choice:
+        text = chosen(choice)
+    else:
+        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp))
+        text = ("Not decided yet." if technology else "Waits for a person's choice (CP3).") + (
+            f"\n\nMissing: {waits}" if waits else "")
+    if replacement:
+        text += f"\n\nProposed replacement, not effective yet:\n\n{chosen(replacement, pending=True)}"
+    return text
+
+
+def _with_decisions(project: Project, text: str) -> str:
+    """The brief with its sections about decisions. Text that somebody wrote there stays below its label."""
+    points = project.items("DP")
+    if not points:
+        return text
+    strategy = []
+    for dp in points:
+        title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
+            f"{dp['id']} {dp['title']}")
+        strategy += [f"### {title}", *map(_plain, shown_decision(project, dp).split("\n\n"))]
+        if dp.get("objections"):
+            strategy.append(_objection_line(dp))
+    records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
+               f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
+    table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
+    for number, content in ((4, "\n\n".join(strategy)),
+                            (9, table if records else "No decision record yet. Section 4 has the decisions.")):
+        heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
+        found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
+        written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
+        rest = text[found.end():] if found else ""
+        section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
+        if written.strip() not in ("", "_Not yet known._"):
+            section += f"\n\n{EARLIER}\n\n{written}"
+        else:
+            section += "\n\n" if rest else "\n"
+        text = (text[:found.start()] if found else f"{text}\n\n") + section + rest
+    return text
+
+
+def _refresh_decisions(project: Project) -> None:
+    path = project.path(BRIEF)
+    if path.is_file():
+        text = path.read_bytes().decode("utf-8")
+        updated = _with_decisions(project, text)
+        if updated != text:
+            write_text(path, updated)
 
 
 def _managed_text(original: str, state: str, path: str) -> str:
@@ -4840,6 +5317,12 @@ def _comparison(project: Project, dp: dict) -> str:
     return "\n".join(rows)
 
 
+def _objection_line(dp: dict) -> str:
+    last = dp["objections"][-1]
+    return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
+            f"Outcome: {last['option']}. {_plain(last['reason'])}")
+
+
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
     label = f"{dp['id']} {dp['title']}"
     label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
@@ -4860,16 +5343,14 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         selected += "; not accepted yet"
     lines = [f"- {label} | {selected}"]
     if own:
-        lines += _reason_lines(choice["reason"])
+        lines += _decision_lines(decision_text(project, dp))
     if replacement:
         kind = "Provisional" if is_provisional(project, dp, pending=True) else "Proposed"
         lines.append(f"  - {kind} replacement: {chosen(replacement)}; not effective.")
         if replacement["by"] == WORKBENCH:
-            lines += _reason_lines(replacement["reason"])
+            lines += _decision_lines(decision_text(project, dp, pending=True))
     if dp.get("objections"):
-        last = dp["objections"][-1]
-        lines.append(f"  - Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
-                     f"Outcome: {last['option']}. {_plain(last['reason'])}")
+        lines.append(f"  - {_objection_line(dp)}")
     advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
         _, totals = _weighted_scores(project, dp)
@@ -4877,8 +5358,11 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         if recommended in totals and totals[recommended] < max(totals.values()):
             advice = "Historical advice differs from the score leader; reassess before any new choice. " + advice
     lines.append("  - Advice: " + advice.replace("\n", "\n    "))
-    if unresolved(project, dp):
-        lines.append(f"  - {'Missing:' if technology else 'CP3 waits for'} " + ", ".join(unresolved(project, dp)))
+    waits = _waits_for(project, dp)
+    if waits and not technology:
+        lines.append("  - CP3 waits for " + ", ".join(waits))
+    elif waits and not choice:
+        lines.append("  - Missing: " + "; ".join(_plain(_missing_text(project, ref)) for ref in waits))
     for adr in project.items("ADR"):
         if adr.get("decisionPoint") == dp["id"]:
             link = _local_link(source, adr["file"], adr["id"])
@@ -4898,9 +5382,9 @@ def _plain(value: object) -> str:
     return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
 
 
-def _reason_lines(reason: str) -> list[str]:
-    parts = [_plain(line) for line in reason.splitlines() if line.strip()]
-    return [f"  - Reason: {parts[0]}"] if len(parts) == 1 else ["  - Reason:", *(f"    - {part}" for part in parts)]
+def _decision_lines(text: str) -> list[str]:
+    """The decision text below the line that names the state and the technology."""
+    return [f"  - {_plain(line)}" for line in text.splitlines()[1:] if line.strip()]
 
 
 def _answer_lines(project: Project) -> list[str]:
@@ -4911,10 +5395,16 @@ def _answer_lines(project: Project) -> list[str]:
         if entry["topic"] != topic:
             topic = entry["topic"]
             lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
-        source = entry["responseSource"]
-        source = "response source unknown" if source == "unknown" else f"{source} response"
-        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}",
-                  f"  - {_plain(entry['by'])}, {entry['at'][:10]}; {entry['source']}, {source}; {entry['status']}"]
+        source, date = entry["responseSource"], entry["at"][:10]
+        source = f"{entry['source']}, " + ("response source unknown" if source == "unknown" else f"{source} response")
+        lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}"]
+        if entry["source"] == "file":
+            statement = project.item(entry["evidence"])
+            date = statement["sourceDate"]
+            source = f"from a file: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
+            if statement["statement"] != entry["answer"]:
+                lines.append(f"  - Statement: {_plain(statement['statement'])}")
+        lines.append(f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}")
     proposals = current_proposals(project)
     if proposals:
         lines.append("### Proposals awaiting a person's confirmation")
@@ -4971,7 +5461,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
-        topic = f"{q['id']} ({_plain(role)}; {q['status']}): {_plain(q['title'])}"
+        topic = f"{q['id']} ({_plain(role)}; {_shown_status(project, q)}): {_plain(q['title'])}"
         if targets:
             topic += " | Blocks: " + ", ".join(targets)
             blockers.append("- " + topic)
@@ -4989,7 +5479,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             conflicts.append(f"- {conflict['id']} unresolved; verify with {owner}: " + " / ".join(map(_plain, sides)))
 
     def decisions(rel):
-        return [line for dp in points for line in _choice_lines(project, dp, rel, dp["id"] in legacy)]
+        shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
+        if rel == BRIEF and points:
+            return [*(lines[0] for lines in shown), "- [Decisions with their reasons](#4-solution-strategy)"]
+        return [line for lines in shown for line in lines]
 
     def views(rel):
         rows = []
@@ -5035,17 +5528,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         dp = project.item(adr["decisionPoint"])
         if not dp or not dp.get("file"):
             raise WorkbenchError(f"{adr['id']}: missing option page")
-        conditions = sorted(prerequisites(project, adr) | prerequisites(project, dp))
+        blockers = _waits_for(project, dp)
+        checks = [ref for ref in unresolved(project, adr) if ref not in blockers]
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
-                             f"CP5 prerequisites: {', '.join(conditions) or 'none registered'}.")
+                             f"Decision blockers: {_plain(', '.join(blockers)) or 'none'}. "
+                             f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
         research.insert(0, "### Product research (not deployment verification)")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
                               *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
-        return docs
+        return _with_notice(project, docs)
     folder = pack.relative_to(project.root).as_posix()
     agenda, sheet, slides = [f"{folder}/{name}" for name in HANDOFF_MEETING_PAGES]
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
@@ -5055,7 +5550,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 for f in open_findings(project, ("blocking", "major"))]
     deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} (checkpoint): {_plain(q['title'])}" for q in _pending_gates(project)]
+    decisions_due = [f"- {q['id']} ({_checkpoint_name(q)}): {_plain(q['title'])}" for q in _pending_gates(project)]
     outstanding = findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
@@ -5070,7 +5565,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         " | ".join(_local_link(summary, ref, label) for ref, label in
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
         *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
-    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
+    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status,
+                             *outstanding, *decisions_due, *decisions(agenda)])
     rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
@@ -5086,7 +5582,23 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                      "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
-    return docs
+    return _with_notice(project, docs)
+
+
+def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
+    """Every generated part of a test project says so, below its first line."""
+    if not _is_test_project(project):
+        return docs
+    return {rel: "\n".join([text.partition("\n")[0], "", TEST_RECORD_BANNER, "", text.partition("\n")[2]]).rstrip()
+            for rel, text in docs.items()}
+
+
+def _page_text(project: Project, original: str, state: str, rel: str) -> str:
+    if rel == BRIEF:
+        # The managed section now carries the notice that onboarding put under the title.
+        original = re.sub(rf"(\r?\n){re.escape(TEST_RECORD_BANNER)}\r?\n\r?\n", r"\1", original, count=1)
+    text = _managed_text(original, state, rel)
+    return _with_decisions(project, text) if rel == BRIEF else text
 
 
 def _link_problems(project: Project, rel: str, text: str) -> list[str]:
@@ -5197,7 +5709,7 @@ def check_handoff(project: Project) -> dict:
         if rel == summary and not text.startswith(HANDOFF_START):
             problems.append(f"{rel}: lead with decision status and blockers")
         try:
-            if _managed_text(text, state, rel) != text:
+            if _page_text(project, text, state, rel) != text:
                 problems.append(f"{rel}: stale generated state; render handoff before review")
         except WorkbenchError as exc:
             problems.append(str(exc))
@@ -5238,7 +5750,7 @@ def render_handoff(project: Project) -> dict:
         if rel.startswith("05-Decisions/") and not path.is_file():
             raise WorkbenchError(f"{rel}: draft the proposed decision before refreshing")
         original = path.read_bytes().decode("utf-8") if path.is_file() else ""
-        text = _managed_text(original, state, rel)
+        text = _page_text(project, original, state, rel)
         if rel == BRIEF:
             text = text.replace("**Status:** not started · reduced arc42 outline",
                                 "**Status:** draft · reduced arc42 outline", 1)
@@ -5274,6 +5786,13 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             for ref in set(_refs(item)):
                 if ref not in known and prefix_of(ref) != "ACT":
                     problems.append(f"{owner}: references unknown {ref}")
+    if not manifest.get("project", {}).get("testRecord"):
+        for name, data in ((MANIFEST, manifest),
+                           *((f"11-Cycle-History/{cycle}/cycle.json", project.cycle_record(cycle, strict=True))
+                             for cycle in project.cycle_dirs(strict=True)),
+                           *((rel, project.register(rel)["items"]) for rel in REGISTERS)):
+            problems += [f"{name}: \"{agent}\" doesn't come from a person; a real project can't use answers of a test agent"
+                         for agent in sorted(set(_test_agents(data)))]
     unlisted = _incomplete_transfers(project)
     if unlisted:
         problems.append(f"transfer of {', '.join(unlisted)} is incomplete; discard this working copy and start again")
@@ -5312,6 +5831,7 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             if linked:
                 problems.append(f"{question['id']}: answered 'I don't know yet' but assumption(s) {linked} exist "
                                 "(CT-06)")
+    repeat = _decide_again(project)
     for dp in project.items("DP"):
         options = dp.get("options", [])
         if len(set(options)) != 3:
@@ -5326,15 +5846,13 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         if replacement and (dp["status"] != "decided" or not _bound_selection(project, dp, pending=True)):
             problems.append(outdated if replacement.get("by") == WORKBENCH else
                             f"{dp['id']}: inconsistent replacement selection (CP3)")
-        if (is_provisional(project, dp, pending=bool(replacement)) and prerequisites(project, dp)
-                and not unresolved(project, dp)):
+        if dp["id"] in repeat:
             warnings.append(f"{dp['id']}: the missing facts are there; update the recommendation and decide again")
         warnings += _unused_prescriptions(project, dp)
         own = next((s for s in (replacement, selection) if s.get("by") == WORKBENCH), None)
         if own and (own is replacement or dp.get("status") != "decided"):
-            absent = [part for part, pattern in DECISION_PARTS.items() if not re.search(pattern, own.get("reason") or "", re.I)]
-            if absent:
-                warnings.append(f"{dp['id']}: the decision text has no part {' and no part '.join(absent)}; use the block "
+            if not re.search(r"\bwould change it\b", own.get("reason") or "", re.I):
+                warnings.append(f"{dp['id']}: the decision text has no part `This would change it`; use the block "
                                 "of technology-decisions.md")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
@@ -5505,7 +6023,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                     problems.append(f"{q['id']}: missing or invalid live reason")
                 if q.get("status") in ("asked", "explained"):
                     warnings.append(f"{q['id']}: pending; wait for the answer or Skip")
-                if (q.get("answer") or {}).get("pos") not in (None, 1, 5) and not is_named_person(q["answer"].get("by")):
+                if ((q.get("answer") or {}).get("pos") not in (None, 1, 5) and not q["answer"].get("evidence")
+                        and not is_named_person(q["answer"].get("by"))):
                     problems.append(f"{q['id']}: answer requires a named person")
             for approval in entry.get("approvals", []):
                 if (not is_named_person(approval.get("by")) or (approval.get("basis", "asked") != "asked"
@@ -5977,7 +6496,7 @@ def icon_version_text(version: str | None) -> str:
 
 
 def render_brief(manifest: dict) -> str:
-    lines = [f"# Architecture brief – {manifest['project']['name']}", "",
+    lines = [f"# Architecture brief – {manifest['project']['name']}", "", *_banner(manifest),
              "**Status:** not started · reduced arc42 outline (design §12.4). `arch-discovery` and later skills "
              "fill the sections; every statement cites its evidence (EVD-###), assumption (ASM-###), or decision "
              "(ADR-###).", ""]
@@ -5991,7 +6510,7 @@ def render_raci(manifest: dict) -> str:
     rows = [("Primary owner", people.get("primaryOwner")), ("Secondary owner", people.get("secondaryOwner") or "–"),
             ("Deciders", ", ".join(people.get("deciders", [])) or "–"),
             ("Reviewers", ", ".join(people.get("reviewers", [])) or "–")]
-    lines = [f"# RACI – {manifest['project']['name']}", "", "| Role | People |", "| --- | --- |"]
+    lines = [f"# RACI – {manifest['project']['name']}", "", *_banner(manifest), "| Role | People |", "| --- | --- |"]
     lines += [f"| {role} | {who} |" for role, who in rows]
     lines += ["", "## Activities", "", "| Activity | Responsible | Accountable | Consulted | Informed |",
               "| --- | --- | --- | --- | --- |",
@@ -6071,34 +6590,37 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     else:
         lines.append("No open blocking findings.")
     pending = _pending_gates(project)
-    major = {f["id"]: f for f in open_findings(project, ("major",))}
+    listed = {q.get("ref") for q in pending if q.get("variant") == "finding-disposition"}
     lines += ["", "## Checkpoints waiting for a decision", ""]
-    if pending or major:
-        lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |"]
-        listed = set()
-        for q in pending:
-            title = _cell(q.get("title"))
-            ref = q.get("ref")
-            if q.get("variant") == "finding-disposition" and ref in major:
-                title = f"CP6 ({ref}): {title}"
-                listed.add(ref)
-            lines.append(f"| {q['id']} | {title} | {q.get('status')} |")
-        lines += [f"| {ref} | CP6: {_cell(f['description'])} | {f['disposition']} |"
-                  for ref, f in major.items() if ref not in listed]
-    else:
-        lines.append("None.")
+    waiting = []
+    for q in pending:
+        name = _checkpoint_name(q)
+        label = f"{name}: " if name != "checkpoint" else ""
+        waiting.append(f"| {q['id']} | {label}{_cell(q.get('title'))} | {q.get('status')} |")
+    waiting += [f"| {f['id']} | CP6: {_cell(f['description'])} | {f['disposition']} |" for f in blocking if f["id"] not in listed]
+    if not any(q.get("variant") == "source-inclusion" for q in pending):
+        waiting += [f"| {source['id']} | CP1: {_cell(source['title'])} | {source['status']} |"
+                    for source in project.items("SRC") if source.get("status") == "proposed"]
+    lines += ["| Question | Checkpoint | Status |", "| --- | --- | --- |", *waiting] if waiting else ["None."]
+    major = [f for f in open_findings(project, ("major",)) if f["id"] not in listed]
+    if major:
+        lines += ["", "## Open review findings", "", "| Finding | Description | Status |", "| --- | --- | --- |"]
+        lines += [f"| {f['id']} | {_cell(f['description'])} | {f['disposition']} |" for f in major]
     counts: dict[str, int] = {}
     for question in project.items("Q"):
         if checkpoint_card(question):
             continue
-        counts[question.get("status", "open")] = counts.get(question.get("status", "open"), 0) + 1
+        status = _shown_status(project, question)
+        counts[status] = counts.get(status, 0) + 1
     lines += ["", "## Questions", "", "| Status | Count |", "| --- | --- |"]
     lines += [f"| {k} | {v} |" for k, v in sorted(counts.items())] or ["| – | 0 |"]
     adrs: dict[str, int] = {}
     for adr in project.items("ADR"):
         adrs[adr["status"]] = adrs.get(adr["status"], 0) + 1
     lines += ["", "## Decisions", "",
-              ", ".join(f"{v} {k}" for k, v in sorted(adrs.items())) or "No ADRs yet.",
+              ", ".join(f"{v} {k}" for k, v in sorted(adrs.items())) or (
+                  "No decision record yet. The [brief](architecture-brief.md) has the decisions."
+                  if project.items("DP") else "No ADRs yet."),
               "", "## Next meeting", ""]
     meeting = state.get("nextMeeting") or {}
     lines.append(" – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD")
@@ -6126,11 +6648,13 @@ def render_backlog(project: Project) -> str:
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
     lines = [f"# Verification backlog – updated {today()}", "",
-             "<!-- Generated by workbench.py render backlog from questions.json. -->", ""]
+             "<!-- Generated by workbench.py render backlog from questions.json. -->", "",
+             *_banner(project.require_manifest())]
     if not groups:
         lines.append("Nothing to verify yet.")
     labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred",
-              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed"}
+              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed",
+              "obsolete": "closed without an answer"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
         lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
@@ -6141,7 +6665,7 @@ def render_backlog(project: Project) -> str:
             blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
-                     labels[question["status"]], ", ".join(blocks) or "–", meeting)
+                     labels[_shown_status(project, question)], ", ".join(blocks) or "–", meeting)
             lines.append("| " + " | ".join(map(_cell, cells)) + " |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
@@ -6535,7 +7059,8 @@ def _handoff_outdated_text(project: Project, cycle: str) -> str:
 
 
 def _new_decision_points(project: Project, cycle: str) -> bool:
-    return any(dp.get("createdCycle") == cycle for dp in project.items("DP"))
+    """Decision points that rest on this cycle's assessment. An early one doesn't."""
+    return any(dp.get("createdCycle") == cycle and not dp.get("early") for dp in project.items("DP"))
 
 
 def _handoff_outdated(project: Project, entry: dict, *, assessment: dict | None = None) -> bool:
@@ -6566,7 +7091,7 @@ def _require_decision_handoff(project: Project) -> None:
     if not entry.get("handoff"):
         raise WorkbenchError("record the post-discovery handoff before creating decision points: "
                              + _handoff_step(project, cycle))
-    if not project.items("DP"):
+    if not _full_design(project):
         _require_first_design_handoff(project, entry)
 
 
@@ -7861,7 +8386,7 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
             if item.get("createdCycle") != cycle:
                 raise WorkbenchError(f"{identifier}: createdCycle must be {cycle} for a new item")
             changed = timestamp(item.get("createdAt"), identifier, started)
-            if prefix_of(identifier) == "DP" and (not handoff or changed < handoff):
+            if prefix_of(identifier) == "DP" and not item.get("early") and (not handoff or changed < handoff):
                 raise WorkbenchError(f"{identifier}: record the discovery handoff before creating a decision point")
         if item.get("updatedAt") != (old or {}).get("updatedAt"):
             changed = timestamp(item.get("updatedAt"), identifier, changed)
@@ -7986,6 +8511,9 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     for dp in work.items("DP"):
         _preserve_dependencies(record, work, dp)
         prior = record.item(dp["id"]) or {}
+        if (dp.get("early") != prior.get("early") if prior else dp.get("early") and not (
+                is_technology_decision(work, dp) and dp.get("facts"))):
+            raise WorkbenchError(f"{dp['id']}: restore the `early` mark that the helper recorded")
         selection = dp.get("selection")
         if selection and not selection.get("decisionDigest") and (
                 not prior or selection != prior.get("selection") or _decision_digest(record, prior) !=
@@ -8026,11 +8554,13 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         item = _provisional_evidence(work, entry)
         _source_permission(record, work, work.item(item["sourceId"]), cycle)
     if assessment["sparse"]:
-        if (entry["mode"] not in ("discovery", "review") or any(not record.item(i["id"]) for prefix in ("DP", "OPT", "ADR")
-                for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
+        early = {dp["id"] for dp in work.items("DP") if dp.get("early")}
+        if (entry["mode"] not in ("discovery", "review") or any(
+                not record.item(i["id"]) and i.get("decisionPoint", i["id"]) not in early
+                for prefix in ("DP", "OPT", "ADR") for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
                     d["type"] != "c4-context" or not d.get("provisional")) for d in work.items("DIA"))):
             raise WorkbenchError("sparse context: no target design, only provisional context")
-    elif not record.items("DP") and work.items("DP"):
+    elif not _full_design(record) and any(not dp.get("early") for dp in work.items("DP")):
         _require_first_design_handoff(work, entry)
     elif not entry.get("handoff") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
         raise WorkbenchError(_handoff_outdated_text(work, cycle))
@@ -8302,8 +8832,8 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
     _check_work_belongs(record, work)
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
-    if not is_named_person(confirmed_by):
-        raise WorkbenchError("a named person confirms the commit summary (CP8)")
+    if not is_named_person(confirmed_by) or _is_test_agent(confirmed_by) and not _is_test_project(work):
+        raise WorkbenchError("a named person confirms the commit summary (CP8); \"Test agent\" only in a test project")
     entry = work.cycle_record(cycle) or {}
     _compatible_build(entry)
     lock = lock_status(record)
@@ -8991,12 +9521,9 @@ def cmd_add(args: argparse.Namespace) -> int:
     project = _project(args)
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
-    if args.prefix == "SRC":
-        # Sources are saved together, so a wrong one leaves nothing behind.
-        project.save_register = lambda rel: None
-    results = [add_item_with_rules(project, args.prefix, item) for item in items]
-    if args.prefix == "SRC" and items:
-        Project.save_register(project, PREFIX_REGISTER["SRC"])
+    together = _saved_together(project, PREFIX_REGISTER["SRC"]) if args.prefix == "SRC" and items else nullcontext()
+    with together:
+        results = [add_item_with_rules(project, args.prefix, item) for item in items]
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -9058,6 +9585,12 @@ def cmd_depth(args: argparse.Namespace) -> int:
 
 def cmd_question(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.evidence and (args.action != "answer" or args.by or args.text is not None or args.response_source
+                          or args.classification or args.record_assumption or args.skip or args.defer_owner
+                          or args.defer_until):
+        raise WorkbenchError("--evidence takes author and words from the statement: use it only with "
+                             "`question answer --id --choice`", EXIT_USAGE)
+    args.by = args.by or "user"
     if args.action == "answer" and not args.skip and args.choice is None:
         if (args.text or "").strip().casefold() == "skip":
             args.skip, args.text = True, None
@@ -9123,12 +9656,12 @@ def cmd_question(args: argparse.Namespace) -> int:
     deferral = (args.defer_owner, args.defer_until) if args.defer_owner or args.defer_until else None
     if deferral and not all(deferral):
         raise WorkbenchError("deferring needs --defer-owner and --defer-until", EXIT_USAGE)
-    if args.choice in CONTENT_CHOICES and not args.response_source:
+    if args.choice in CONTENT_CHOICES and not args.response_source and not args.evidence:
         raise WorkbenchError("say who gave the answer with --response-source "
                              "human, delegated or scripted", EXIT_USAGE)
     emit(apply_answer(project, question["id"], args.choice, args.text, args.by, args.classification,
                       args.record_assumption, args.impact, args.role, args.meeting, deferral, args.from_request,
-                      args.response_source))
+                      args.response_source, evidence=args.evidence))
     if args.render:
         render_all(project)
     return EXIT_OK
@@ -9136,6 +9669,16 @@ def cmd_question(args: argparse.Namespace) -> int:
 
 def cmd_option(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.action == "text":
+        points = [dp for dp in project.items("DP") if args.dp in (None, dp["id"])]
+        if args.dp and not points:
+            raise WorkbenchError("unknown decision point", EXIT_USAGE)
+        texts = [shown_decision(project, dp) if args.dp else f"{dp['id']} {dp['title']}\n\n{shown_decision(project, dp)}"
+                 for dp in points]
+        emit("\n\n".join(texts) or "Nothing is decided yet.", "text")
+        return EXIT_OK
+    if not args.dp:
+        raise WorkbenchError("name the decision point with --dp", EXIT_USAGE)
     if args.action == "recommendation":
         dp = project.item(args.dp)
         if not dp or prefix_of(args.dp) != "DP":
@@ -9145,7 +9688,7 @@ def cmd_option(args: argparse.Namespace) -> int:
         if args.by:
             raise WorkbenchError("--reason records a decision of the Workbench; leave out --by", EXIT_USAGE)
         emit(decide_technology(project, args.dp, args.option, args.reason, objection=args.objection,
-                               objection_by=args.objection_by))
+                               objection_by=args.objection_by, facts=args.fact))
     elif args.objection is not None or args.objection_by is not None:
         raise WorkbenchError("an objection needs its outcome: add --option and --reason, without --by", EXIT_USAGE)
     else:
@@ -9237,7 +9780,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 def cmd_approve(args: argparse.Namespace) -> int:
     emit(record_approval(_project(args), args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
-                         args.quote))
+                         args.quote, scope=OFFICIAL_DOCS if args.official_docs else None))
     return EXIT_OK
 
 
@@ -9933,9 +10476,10 @@ def show_transfer(data: dict) -> dict:
                  "limitations": e["research"]["limitations"]} for e in data["evidence"]]
     answers, proposals = [], []
     for a in data["answers"]:
-        human = a["responseSource"] == "human"
+        human = a["responseSource"] != "delegated"
+        by = TEST_AGENT if a["responseSource"] == "scripted" else a["by"]
         (answers if human else proposals).append({
-            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": a["by"],
+            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": by,
             "at": a["at"], "responseSource": a["responseSource"],
             "status": TRANSFER_STATUS[a.get("classification")] if human else "open"})
     left = [{"ref": o["question"], "question": titles.get(o["question"]) or o["title"], "note": o.get("note")}
@@ -10569,13 +11113,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from-request", action="store_true",
                    help="answer: the person gave this answer in their own request, unprompted")
     p.add_argument("--response-source", choices=RESPONSE_SOURCES,
-                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated and "
-                        "scripted responses stay proposals; scripted only in test records")
+                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated stays a "
+                        "proposal; scripted is a test agent, only in test records")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")
     p.add_argument("--text", help="answer: the person's own words; with --choice 5 the explanation; stop: a note")
-    p.add_argument("--by", default="user")
+    p.add_argument("--evidence", help="answer: the EVD ID of a statement in a file that answers the question")
+    p.add_argument("--by", help="who answered (default: user)")
     p.add_argument("--classification", choices=FREE_TEXT_CLASSES)
     p.add_argument("--record-assumption", action="store_true")
     p.add_argument("--impact", choices=["low", "medium", "high"], default="medium")
@@ -10586,11 +11131,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--render", action="store_true", help="re-render the verification backlog and status")
 
     p = command("option", cmd_option, help="record a technology decision, or a person's option selection (CP3)")
-    p.add_argument("action", choices=["select", "recommendation"])
-    p.add_argument("--dp", required=True)
+    p.add_argument("action", choices=["select", "recommendation", "text"])
+    p.add_argument("--dp", help="the decision point; `text` shows all decisions without it")
     p.add_argument("--option")
     p.add_argument("--by", help="the person who answered the CP3 card")
-    p.add_argument("--reason", help="technology only: why, the deciding facts and what would change the decision")
+    p.add_argument("--reason", help="technology only: `Why:`, `This would change it:` and, if needed, "
+                                    "`Check before acceptance:`; the helper adds the facts")
+    p.add_argument("--fact", action="append", help="with --reason: the ID of a deciding fact; replaces the recorded list")
     p.add_argument("--objection", help="with --reason: a person's own words against the decision")
     p.add_argument("--objection-by", help="the person who objects")
     p.add_argument("--write", action="store_true")
@@ -10647,6 +11194,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--basis", choices=APPROVAL_BASES, default="asked",
                    help="asked (default); explicit-request or prior-decision for CP1 only")
     p.add_argument("--quote", help="explicit-request: the person's own words")
+    p.add_argument("--official-docs", action="store_true",
+                   help=f"CP1: include or exclude the pages of {', '.join(OFFICIAL_HOSTS)} for the whole project")
 
     p = sub.add_parser("lock", help="the project lock in the record's manifest")
     p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")

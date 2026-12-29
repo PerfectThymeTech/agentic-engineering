@@ -103,7 +103,7 @@ retype them. An output-only request gets the items file and no PC commands.
 1. **Pack.** Write one items file outside the record, work and sync, with
    the record ID and current cycle you read. Copy each source, finding and
    answer as recorded: respondent, time and response type included. A
-   delegated or scripted response stays a proposal. Then run
+   delegated response stays a proposal. Then run
    `transfer pack --root "<Architecture>" --file ITEMS --out FILE`.
    If this chat can't run Python, hand over the items file; the person
    runs `pack` on the PC against the synced record.

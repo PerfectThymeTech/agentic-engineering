@@ -34,21 +34,18 @@ stays with a person (CP3, design §14, principle P4).
   evaluate anything. The decision point file keeps that order (`lint` checks
   it).
 - **Conditional recommendation.** While a blocking question is open, the
-  recommendation names its conditions (`Q-017 resolves to <= 4h`) and the
-  option that applies otherwise. Present a technology as provisional and
-  everything else as open.
-- **Decide technology and say why.** Name the technology, the deciding facts,
-  the trade-off and what would change it, in the text of
-  `technology-decisions.md`. If a fact is missing, ask for the fact, for
-  example whether messages must stay in order, not which service to use.
+  recommendation names it as a condition and the option that applies otherwise.
+- **Decide technology** as `technology-decisions.md` says. If a fact is missing,
+  ask for the fact, for example whether messages must stay in order, not which
+  service to use.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
   person's choice or approval, and never ask anybody to confirm it.
 - **Reversibility and "what would change our mind"** for every decision point.
 - **Neutral selection at CP3.** The recommended option may be marked
   "(suggested)", but it's never pre-selected.
-- **No options in sparse context.** In discovery mode, or when the topics a
-  decision depends on are below L2, don't generate options. Name the missing
-  facts and the provisional direction as text (`technology-decisions.md`).
+- **No other options in sparse context.** In discovery mode, or when topics are
+  below L2, decide only technologies whose own facts are there. Rules, risks and
+  the design wait.
 - **Evidence for every claim.** Cite EVD, DRV, QAS, ASM, or a public source.
   Return uncited product capabilities to the orchestrator for `arch-research`
   before a decision or a spike. Link each material claim to its public page
@@ -104,17 +101,13 @@ traceability links (`DRV → DP` as `depends-on`).
    the other two, whatever their totals. Keep the order of the list, from
    simple to complex: on a tie the helper takes the earlier option. For each: fits
    when, advantages, disadvantages, risks, evidence needed, reversibility
-   (easy, moderate, expensive). Add them first:
-   `workbench.py next-id --root <work> OPT` and
-   `workbench.py add --root <work> --prefix OPT --file -` with a list of
-   three items, each with `decisionPoint`, `name`, `reversibility`,
-   `scores` (criterion → 1–3), and `status: candidate`.
+   (easy, moderate, expensive). Give each `name`,
+   `reversibility` and `scores` (criterion → 1–3); step 7 records them.
 4. **Compare.** Score every option on every criterion (●○○ weak, ●●○
    adequate, ●●● strong) and note sensitivity points and trade-offs.
 5. **Conditional recommendation.** The option the weighted criteria favor,
    the open questions it depends on as conditions, and the option that
-   applies otherwise. For a technology the highest total among the options
-   that aren't ruled out wins; on a tie, the earlier one. For a rule or a risk,
+   applies otherwise. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
@@ -126,9 +119,10 @@ traceability links (`DRV → DP` as `depends-on`).
    unverified condition is true.
 7. **Register the decision point**: `workbench.py add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
-   (the three IDs), `blockedBy`, `drivers`, `recommendation`
-   (`{option, conditional, conditions, routes}`), and `status: proposed`. Also
-   set `kind`: `technology`, or `rule` for a rule or a risk, also when it
+   (the three objects of step 3), `facts` for a technology, `blockedBy`,
+   `drivers`, `recommendation` (`{option, conditional, conditions, routes}`,
+   which names options by `name`), and `status: proposed`. The helper records
+   all of it or nothing and returns the IDs. Also set `kind`: `technology`, or `rule` for a rule or a risk, also when it
    mentions a product ("Data stays in SharePoint"). Without it the helper goes
    by the option names.
    For a conditional recommendation, use ordered `routes` of `{when, option}`
@@ -144,13 +138,12 @@ traceability links (`DRV → DP` as `depends-on`).
    no recommendation. Put the rationale in Comparison. Keep historical
    1.2.0 prose unchanged until the criteria and routes are reviewed; never
    invent missing routes or approvals. Reuse the generated text everywhere.
-9. **Decide the technology.** With all facts, make the recommendation
-   unconditional. With an open fact, keep it conditional; the decision is then
-   provisional. A technology that a person selected in an earlier version stays
-   as their requirement; only their own objection replaces it. Record it and show the text:
-   `workbench.py option select --root <work> --dp DP-### --option OPT-### --reason "<the text>"`.
-   - Decide again when a fact arrives or the comparison changes (`lint` says
-     so). Write the recommendation section first (step 8).
+9. **Decide the technology** (`technology-decisions.md`). A technology that a
+   person selected in an earlier version stays as their requirement; only their
+   own objection replaces it.
+   `workbench.py option select --root <work> --dp DP-### --option OPT-### --reason "Why: … This would change it: …" [--fact ID ...]`.
+   - Decide again when a fact arrives or the comparison changes (`decideAgain`,
+     `lint`, `DQ-08`). Write the recommendation section first (step 8).
    - A person objects: weigh it, update the comparison if it changes
      something, and add `--objection "<their words>" --objection-by "<name>"`,
      also when the decision stays. For an earlier human choice that stays,
@@ -158,7 +151,8 @@ traceability links (`DRV → DP` as `depends-on`).
      choice or its approval, even if someone else objected.
    - After an accepted ADR the comparison stays as it was accepted. Change only
      the recommendation; the new decision is a proposed replacement until CP5.
-   - Without helper access, show the text and say that it isn't recorded yet.
+      - Without helper access, write the block yourself and say that it isn't
+     recorded yet.
 10. **CP3: only for a rule or a risk.** The helper refuses a card about a
    technology. First check both `Q.blocks` and `DP.blockedBy`.
    A missing, skipped, partial or deferred fact keeps the recommendation
@@ -189,7 +183,7 @@ traceability links (`DRV → DP` as `depends-on`).
     that has a different trade-off profile (keep the IDs of the options you
     keep; new options get new IDs; mark the replaced one `rejected` with a
     rationale). `UNSUPPORTED_RECOMMENDATION`: re-score and rewrite the
-    recommendation. `COVERAGE_GAP`: add a decision point for the uncovered
+    recommendation; for `DQ-08` decide again. `COVERAGE_GAP`: add a decision point for the uncovered
     driver.
 
 ## User interactions

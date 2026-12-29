@@ -30,8 +30,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Keep every technical answer in the brief, grouped by topic, with its
   question, respondent, date, source, status and ID. Content answers now
   need `--response-source` (`human`, `delegated` or `scripted`). A delegated
-  or scripted response is a labelled proposal: its question stays open until
-  a named person confirms it. Older answers are not rewritten.
+  response is a labelled proposal: its question stays open until a named
+  person confirms it. Older answers are not rewritten.
 - Show the title and address of every public source before a person includes
   it or reads a finding from it. Unsafe or untitled sources are withheld.
 - Check a test record against its own location and ID. A mismatch or a real
@@ -47,10 +47,6 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the transfer ID so an interrupted set is found.
 - A synced test record asks the same Yes/No question before
   `readiness --write`.
-- A scripted CP6 response is a proposal on the same card. `question ask`
-  shows that card again without a reopen, and only the person's answer
-  records a disposition. `scriptedRoutes` lists a scripted fix route until
-  then; a second scripted response is refused.
 - Say what each kind of access allows: a writable task folder, a link, a
   read-only copy or Cowork's own file tools. Uploaded files are never a save.
 - Save from Cowork by uploading the files directly, normally with one prompt,
@@ -107,6 +103,22 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   decision.
 - Hand an unanswered question over to the person who can know the answer, or
   replace an old question about a technology, with `question follow-up`.
+- Make a technology decision final as soon as its own facts are there. A fact
+  counts wherever a person gave it: in the conversation, on a card or in a file
+  (`question answer --evidence`). Other open topics no longer hold it back, also
+  in a first conversation. The last answer names the decision to repeat, and the
+  review reports one that is still provisional without need (`DQ-08`).
+- Take the text and the conditions of a decision from one source. `--reason` now
+  takes only why, what would change it and what to check before the acceptance;
+  the helper adds the deciding facts (`--fact`) and what is missing. The
+  conversation, `option text`, the brief and the decision page show the same
+  text. The helper writes sections 4 and 9 of the brief.
+- Let a test agent answer and approve in a test record (`--response-source
+  scripted`), always named "Test agent". Every generated page says that it is a
+  test, and a real project refuses that name before a save.
+- Approve the official Microsoft documentation once per project
+  (`approve --checkpoint CP1 --official-docs`).
+- Name a checkpoint on the status page only while it waits.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so

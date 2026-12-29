@@ -62,13 +62,14 @@ access or approve anything.
    (CP1) before processing. Register `SRC` as `web-public` with `title`,
    `location` and `status: proposed`. Use clean public page links without
    tokens, redirects or query strings. A request to research is not approval
-   of every search result. Reuse explicit or prior permission only for
-   qualifying sources. The generated card shows each title and address;
-   a source without both is withheld. Resume with the included IDs. Read the actual relevant
+   of every search result. One approval can cover the official documentation;
+   its pages are then included when you register them. Resume with the
+   included IDs. Read the actual relevant
    section; check date, qualifications, exceptions and feature availability.
-   If blocked, excluded, stale, inaccessible or offline, state what could
-   not be checked. Use already authorized material or leave an owner and a
-   next verification step. Never invent a source or a successful lookup.
+   If a page doesn't answer the question, record an entry with the conclusion
+   `unresolved` and what you looked for in `scope`: a decision can name it as
+   what it waits for. If none could be read, say so and leave an owner and a
+   next step. Never invent a source or a successful lookup.
 5. **Record claims.** Add one item per claim and source with
    `python scripts/workbench.py add --root "<work>" --prefix EVD --file -`.
    Use the actual publication/update date for `sourceDate` (if undated,
