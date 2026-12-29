@@ -16,7 +16,8 @@ contract tests CT-01 to CT-07 check it.
 ## Rules
 
 - Exactly **three** forward options (positions 2–4): never two, never four.
-- Options are **neutral**. The recommended option may be marked
+- Options are **neutral** and describe needs or facts, never technologies
+  (`technology-decisions.md`). The recommended option may be marked
   "(suggested)", but it's never pre-selected.
 - A returned Skip or explicitly submitted empty selection applies **choice 1**.
   Check the picker action even if it has no value. An empty result alone
@@ -28,8 +29,8 @@ contract tests CT-01 to CT-07 check it.
 - Explanations (choice 5) can be requested again. After two, suggest
   choice 1. An explanation repeats the same question; it isn't a new one
   (`explainRepeats` in `question budget`).
-- **Technical rounds.** `question start` enables one eligible technical-lead
-  question at a time. Five slots by default, ten maximum. After a full round
+- **Technical rounds.** `question start` enables one eligible question for the
+  technical lead at a time. Five slots by default, ten maximum. After a full round
   with more useful gaps, wait for explicit Stop or Continue. Record the
   named continuation with `question continue`, or a named early or boundary
   stop with `question stop`. This is a process choice, never CP8 or an
@@ -69,6 +70,7 @@ contract tests CT-01 to CT-07 check it.
 | Choice | Status | What happens | Helper |
 | --- | --- | --- | --- |
 | Skip, empty submission, or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
+| 1, but somebody else can know it | unchanged | The question for that person replaces it. The old one leaves the backlog and the blockers; its history stays | `question follow-up --id Q --follow-up Q-new` |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated|scripted>` |
 | 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation (§8.11: asked → explained → asked). Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |

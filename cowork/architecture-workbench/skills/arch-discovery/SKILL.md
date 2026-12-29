@@ -102,7 +102,8 @@ or a target just to make the brief look complete.
 5. **Scope.** Record what's in and explicitly out of the MVP in the brief's
    "Context and scope" section, with evidence IDs.
 6. **Gaps.** Label each gap by who can resolve it. The technical user
-   is the lead: ask for design judgment and Microsoft fit, not a referral.
+   leads the project: ask for facts, never for a technology. For each technology
+   decision name the missing facts of `technology-decisions.md`.
    Customers provide functional and non-functional requirements, technical
    constraints, required integrations and limitations. Reuse prior answers
    and evidence; ask about the missing part only. These are the

@@ -290,6 +290,13 @@ AUTO_RESOLVER = "arch-orchestrator (re-review)"
 NOT_A_DECIDER = re.compile(r"^(ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+(\s*\(.*\))?|system|bot|unknown|tbd|n/?a)$",
                            re.IGNORECASE)
 
+# The products of technology-decisions.md, and questions about whether to use AI.
+TECHNOLOGY_RE = re.compile(
+    r"\b(?:Microsoft 365 Copilot|Copilot Studio|(?:Microsoft|Azure AI) Foundry|Power Automate|(?:Azure )?Logic Apps?|"
+    r"Azure Functions?|(?:Azure )?Container Apps?|SharePoint lists?|(?:Microsoft )?Dataverse|Azure SQL|"
+    r"(?:Azure )?Service Bus|(?:Azure )?Event Grid|(?:Azure )?API Management|(?:own )?model hosting on Azure|"
+    r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
+
 DEMO_DISCLOSURES = (
     "Simulated vs implemented",
     "Synthetic vs real data",
@@ -407,6 +414,10 @@ def is_named_person(name: str | None) -> bool:
     return bool(name and any(c.isalpha() for c in name) and not NOT_A_DECIDER.match(name)
                 and not re.fullmatch(r"<.*>|\[.*\]|(?:your|full|first last|user) name|name|first last|"
                                      r"placeholder|user|owner|reviewer|microsoft copilot|github copilot", name, re.I))
+
+
+def names_technology(*texts: str | None) -> bool:
+    return any(TECHNOLOGY_RE.search(text) for text in texts if isinstance(text, str))
 
 
 def is_project_path(value: str | None) -> bool:
@@ -821,10 +832,13 @@ def _question_chain(project: Project, question_id: str) -> list[str]:
     chain = []
     while True:
         if question_id in seen:
-            raise WorkbenchError(f"{question_id}: circular partial-answer dependency")
+            raise WorkbenchError(f"{question_id}: circular question dependency")
         seen.add(question_id)
         chain.append(question_id)
         question = project.item(question_id) or {}
+        if question.get("supersededBy") and not checkpoint_card(question):
+            question_id = question["supersededBy"]
+            continue
         answer = question.get("answer") or {}
         if answer.get("classification") != "partial" or not answer.get("followUp"):
             return chain
@@ -898,7 +912,8 @@ def current_answers(project: Project) -> list[dict]:
 
 
 def current_proposals(project: Project) -> list[dict]:
-    return [_attribution(q, proposal(q), "open") for q in sorted(project.items("Q"), key=_by_topic) if proposal(q)]
+    return [_attribution(q, proposal(q), "open") for q in sorted(project.items("Q"), key=_by_topic)
+            if proposal(q) and not q.get("supersededBy")]
 
 
 def _open_information(project: Project) -> list[dict]:
@@ -1418,7 +1433,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
     for question in project.items("Q"):
-        if question.get("status") not in ("open", "asked", "explained") or checkpoint_card(question):
+        if (question.get("status") not in ("open", "asked", "explained") or checkpoint_card(question)
+                or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
         if reason:
@@ -2296,13 +2312,34 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     return result
 
 
+def _hand_over(project: Project, question: dict, successor: dict) -> dict:
+    """Replace an unanswered question. Its status, answers and round stay as they were."""
+    question["supersededBy"] = successor["id"]
+    try:
+        _leaf(project, question["id"])
+    except WorkbenchError:
+        del question["supersededBy"]
+        raise
+    cycle = project.current_cycle()
+    question.setdefault("history", []).append(history_entry(cycle, f"replaced by {successor['id']}"))
+    touch(question, cycle)
+    _save_interaction(project, question)
+    return {"question": question["id"], "replacedBy": successor["id"]}
+
+
 def link_follow_up(project: Project, parent: str, child: str) -> dict:
     question = project.item(parent) or {}
     answer = question.get("answer") or {}
+    successor = project.item(child) or {}
+    if (prefix_of(parent) == "Q" == prefix_of(child) and question and successor
+            and answer.get("classification") != "partial" and question["status"] in ("open", "unknown-verify", "deferred")
+            and not question.get("supersededBy") and not checkpoint_card(question) and not checkpoint_card(successor)):
+        return _hand_over(project, question, successor)
     if (answer.get("classification") != "partial" or proposal(question) or answer.get("followUp")
             or not project.item(child)
             or prefix_of(child) != "Q"):
-        raise WorkbenchError("link one outstanding partial answer to a follow-up question")
+        raise WorkbenchError("link one outstanding partial answer, or one unanswered question, to an information "
+                             "question")
     answer["followUp"] = child
     try:
         _leaf(project, parent)
@@ -2467,9 +2504,17 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
             for old in project.items("Q"):
+                if (_lead_question(old) and old["status"] in ("unknown-verify", "deferred")
+                        and item["audience"] == "customer"):
+                    continue
                 if (not checkpoint_card(old) and old["status"] != "obsolete" and old["topic"] == item.get("topic")
                         and " ".join(old["title"].casefold().split()) == title):
                     raise WorkbenchError(f"use the existing question {old['id']} and its recorded context")
+        if not checkpoint_card(item) and names_technology(
+                item.get("title"), *(option.get("label") for option in item["options"][1:4])):
+            warnings.append("this question names a technology: ask for the fact that decides it "
+                            "(technology-decisions.md). Keep the name only to ask what people already have or what "
+                            "is prescribed")
         if _lead_question(item):
             item["customerAnswerable"] = False
             item["verifyWith"] = {"stakeholderRole": "Technical lead", "targetMeeting": "TBD"}
@@ -3097,7 +3142,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
     for question in project.items("Q"):
         if question.get("status") not in ("open", "asked", "explained", "unknown-verify", "deferred"):
             continue
-        if checkpoint_card(question):
+        if checkpoint_card(question) or question.get("supersededBy"):
             continue
         verify = question.get("verifyWith") or {}
         if not verify.get("stakeholderRole") or not verify.get("targetMeeting"):

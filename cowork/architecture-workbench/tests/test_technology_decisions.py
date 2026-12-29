@@ -6,7 +6,10 @@ import re
 import unittest
 
 import golden
+from support import ProjectCase, wb
+from test_review_fixes import decision
 
+PERSON = "Test Lead"
 SKILLS = golden.WORKBENCH_ROOT / "skills"
 LIST = SKILLS / "_shared" / "technology-decisions.md"
 BANK = SKILLS / "arch-clarify" / "question-bank"
@@ -111,6 +114,122 @@ class QuestionBank(unittest.TestCase):
                     self.assertNotRegex(questions[identifier]["Explain (choice 5)"], PRODUCTS)
                     for effect in questions[identifier]["effects"].values():
                         self.assertNotRegex(effect, PRODUCTS)
+
+
+class TechnologyQuestions(ProjectCase):
+    def warnings(self, title, *labels):
+        return wb.add_item_with_rules(self.project, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+            "forward": [{"label": label} for label in labels]})["warnings"]
+
+    def test_a_question_that_offers_a_technology_returns_a_warning(self):
+        for title, labels in (
+                ("How should the finder run?", ("Power Automate cloud flows", "A small hosted service", "Both")),
+                ("Where should the skills live?", ("Keep the spreadsheet", "A SharePoint list", "A small database")),
+                ("Do you confirm Azure Functions as the runtime?", ("Yes", "No", "Later")),
+                ("Should the finder use AI or an agent at all?", ("Rules only", "Suggestions", "An agent")),
+                ("How is a backup chosen?", ("No AI: fixed rules", "A ranking", "By hand"))):
+            with self.subTest(title=title):
+                found = self.warnings(title, *labels)
+                self.assertTrue(any("ask for the fact" in w for w in found), found)
+
+    def test_a_question_about_a_fact_returns_no_warning(self):
+        self.assertEqual(self.warnings("Who will maintain the solution?", "People who configure tools",
+                                       "Developers", "A partner"), [])
+        self.assertEqual(self.warnings("Where do people work when they need it?", "In Microsoft 365, such as Teams",
+                                       "In a browser", "In a business application"), [])
+
+    def test_the_helper_knows_every_product_of_the_list(self):
+        for family in FAMILIES:
+            for name, _ in candidates(family):
+                if name not in ("Existing system", "Ready-made connectors of the chosen runtime",
+                                "Own code for the connection"):
+                    self.assertTrue(wb.names_technology(name), name)
+
+    def test_the_skill_treats_an_undecided_technology_in_a_source_as_a_decision(self):
+        text = (SKILLS / "arch-clarify" / "SKILL.md").read_text(encoding="utf-8")
+        for phrase in ("`technology-decisions.md`", "A source that lists a technology as undecided names a decision"):
+            self.assertTrue(phrase in " ".join(text.split()), phrase)
+
+
+class HandOver(ProjectCase):
+    golden_name = "rich-context"
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.dp = decision(self.work)
+
+    def lead(self, title="Who will maintain it?", **extra):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+            "audience": "technical-lead", "blocks": [self.dp],
+            "forward": [{"label": label} for label in ("Office staff", "Developers", "A partner")], **extra})["id"]
+
+    def customer(self, title="Who will maintain it?"):
+        return self.lead(title, audience="customer", blocks=[],
+                         verifyWith={"stakeholderRole": "Operations lead", "targetMeeting": "TBD"})
+
+    def assert_replaced(self, old, new):
+        work = self.work
+        self.assertNotIn(old, [q["id"] for q in wb._open_information(work)])
+        self.assertNotIn(old, wb.render_backlog(work))
+        batch = wb.next_batch(work)
+        self.assertNotIn(old, [e["id"] for e in batch["ask"] + batch["forMeeting"]] + batch["blockers"])
+        self.assertEqual(wb.unresolved(work, work.item(self.dp)), [new])
+        self.assertIn(old, wb.prerequisites(work, work.item(self.dp), historical=True))
+        self.assertEqual(work.item(old)["supersededBy"], new)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.mark_asked(work, old)
+
+    def test_a_question_that_was_never_asked_is_replaced(self):
+        old, new = self.lead("How should it run?"), self.customer()
+        wb.link_follow_up(self.work, old, new)
+        self.assertEqual(self.work.item(old)["status"], "open")
+        self.assert_replaced(old, new)
+
+    def test_a_skipped_question_goes_to_the_customer_and_keeps_its_round(self):
+        work = self.work
+        old = self.lead()
+        wb.technical_round(work, "start", PERSON, None)
+        wb.mark_asked(work, old)
+        wb.apply_answer(work, old, None, None, PERSON)
+        before = {k: work.item(old).get(k) for k in ("status", "answer", "answerEvents", "technicalRound", "audience")}
+        asked = wb.question_budget(work)["asked"]
+        new = self.customer()
+        wb.link_follow_up(work, old, new)
+        self.assertEqual({k: work.item(old).get(k) for k in before}, before)
+        self.assertEqual(wb.question_budget(work)["asked"], asked)
+        self.assert_replaced(old, new)
+        self.assertIn(new, wb.render_backlog(work))
+        self.assertEqual([p for p in wb.lint_tree(work)["problems"] if old in p or "round" in p], [])
+        wb.apply_answer(work, new, 2, None, PERSON, from_request=True)
+        self.assertEqual(wb.unresolved(work, work.item(self.dp)), [])
+
+    def test_a_question_of_an_earlier_cycle_is_replaced_by_an_answered_fact(self):
+        old, new = self.lead("Where should the data live?"), self.customer("Who looks after the data?")
+        self.work.item(old)["createdCycle"] = "C000"
+        wb.apply_answer(self.work, new, 2, None, PERSON, from_request=True)
+        wb.link_follow_up(self.work, old, new)
+        self.assertEqual(wb.unresolved(self.work, self.work.item(self.dp)), [])
+        self.assertTrue(any("replaced by" in h["change"] for h in self.work.item(old)["history"]))
+
+    def test_answers_approvals_and_circles_are_refused(self):
+        work = self.work
+        old, new = self.lead("How should it run?"), self.customer()
+        wb.apply_answer(work, new, 2, None, PERSON, from_request=True)
+        gate = wb.add_item_with_rules(work, "Q", {"variant": "source-inclusion", "title": "Include it?",
+                                                  "whyItMatters": "Test.", "ref": work.items("SRC")[0]["id"]})["id"]
+        for parent, child in ((new, old), (gate, old), (old, gate), (old, old), (old, "Q-999")):
+            with self.subTest(parent=parent, child=child), self.assertRaises(wb.WorkbenchError):
+                wb.link_follow_up(work, parent, child)
+            self.assertNotIn("supersededBy", work.item(parent))
+        third = self.customer("Who else could maintain it?")
+        wb.link_follow_up(work, old, third)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.link_follow_up(work, third, old)
+        self.assertNotIn("supersededBy", work.item(third))
 
 
 if __name__ == "__main__":

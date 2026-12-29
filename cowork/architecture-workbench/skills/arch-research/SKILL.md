@@ -20,9 +20,10 @@ requirements and prior evidence privately. Separate three questions:
 | Is it enabled, licensed and reachable in this deployment? | Authorized environment evidence; never inferred from documentation |
 | What is required or prohibited? | Customer requirements and constraints; never inferred from a search |
 
-The technical user is the lead. Return a recommendation to that person,
-not an instruction to find another lead. Do not change a decision, run a
-spike, execute a sample, inspect a tenant, grant access or approve anything.
+The Workbench decides the technology (`technology-decisions.md`). Return what
+the documentation confirms or rules out, not a choice for the person. Do not
+change a decision, run a spike, execute a sample, inspect a tenant, grant
+access or approve anything.
 
 ## Procedure
 
@@ -124,7 +125,7 @@ when public search is unavailable and no source can be consulted:
 ```json
 {
   "skill": "arch-research", "version": "2.0.0", "cycle": "C001",
-  "status": "ok", "summary": "Unresolved: the technical lead should check the current product limits before selection.",
+  "status": "ok", "summary": "Unresolved: the current product limits are unconfirmed, so the decision stays provisional.",
   "writes": [], "stateChanges": [], "routes": [], "userPrompts": [],
   "errors": [], "warnings": ["Public search unavailable; no capability verified."]
 }

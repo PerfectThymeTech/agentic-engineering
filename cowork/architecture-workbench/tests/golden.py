@@ -215,7 +215,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     if kind == "unknowns-in-backlog":
         text = project.path(wb.BACKLOG).read_text(encoding="utf-8") if project.exists(wb.BACKLOG) else ""
         missing = [q["id"] for q in project.items("Q") if q.get("status") in ("open", "unknown-verify", "deferred")
-                   and not wb.checkpoint_card(q) and q["id"] not in text]
+                   and not wb.checkpoint_card(q) and not q.get("supersededBy") and q["id"] not in text]
         return not missing, f"not in backlog: {missing}"
     if kind == "live-questions-justified":
         unjustified = [q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle

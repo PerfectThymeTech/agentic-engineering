@@ -103,9 +103,9 @@ Refresh `render handoff` after review and before the separate commit summary.
    actions and owners.
 3. **Question sheet** (`templates/question-sheet.template.md`). The customer
    owns requirements, quality targets and technical limitations. Do not put
-   `audience: technical-lead` questions or Microsoft product selection on
-   their sheet. Keep those with the current technical user in the private
-   brief and backlog. Include every open
+   `audience: technical-lead` questions on their sheet; those stay in the
+   private brief and backlog. No question on any page asks to choose, confirm
+   or rank a technology: put the missing fact there instead. Include every open
    customer question (not asked yet, asked, to verify, or deferred), grouped
    by `verifyWith.stakeholderRole`, highest priority first (the
    `forMeeting` order from `workbench.py question next --include-non-blocking --limit 3`
