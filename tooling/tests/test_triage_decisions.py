@@ -306,7 +306,7 @@ class DecisionTest(unittest.TestCase):
             for why, target, changes, again in (
                     ("the branch moved", self.live["head"], {"sha": "b" * 40}, True),
                     ("the branch was renamed", self.live["head"], {"ref": "other"}, True),
-                    ("merged", self.live, {"state": "closed"}, False),
+                    ("merged and unlocked", self.live, {"state": "closed", "labels": []}, False),
                     ("back to draft", self.live, {"draft": True}, False),
                     ("resolved, but the change is still open", self.threads[0], {"isResolved": True}, True),
                     ("the finding was edited, so its decision is stale", root, {"lastEditedAt": at(5)}, False),
@@ -329,6 +329,18 @@ class DecisionTest(unittest.TestCase):
             with patch.object(sweep, "fetch_threads", side_effect=sweep.HistoryIncomplete("partial page")), \
                     redirect_stdout(StringIO()):
                 self.assertEqual(sweep.main(), 1)
+
+    def test_a_draft_still_requires_the_original_locked_round(self):
+        guard = {"head": HEAD, "branch": "feature"}
+        with self.publication([guard], []):
+            self.live["draft"] = True
+            for why, target, changes in (
+                    ("fork", self.live["head"], {"repo": {"full_name": "other/repo"}}),
+                    ("missing lock", self.live, {"labels": []}),
+                    ("missing guards", os.environ, {"INLINE_GUARDS": ""})):
+                with self.subTest(why), patch.dict(target, changes), \
+                        self.assertRaisesRegex(ValueError, "original locked round"):
+                    sweep.validate_live_decisions(REPO, 14, self.writer)
 
     def test_a_changed_thread_is_left_out_and_its_fix_keeps_every_fix_back(self):
         """#341: E11 changes during the round. E22 is another fix, E33 is a rejection."""
