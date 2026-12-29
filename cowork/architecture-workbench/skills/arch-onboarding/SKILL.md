@@ -92,6 +92,11 @@ Only proceed below for a verified empty, writable new destination.
    mapping and access checks in `readiness-checklist.md` before reopening.
 4. **Create the tree.** First post the full target path and the names of
    the files. Cowork's own prompt for a folder or an upload shows neither.
+   If the helper can write the verified, empty folder directly, run `init`
+   there. Otherwise run it in a new folder under `/tmp`, with the final
+   folder's address in `--sharepoint-url` and the real `--backend`, and use
+   that copy for steps 5 to 8. Never upload or create the files one by one:
+   the project leaves Cowork as one zip after step 8.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
@@ -101,6 +106,7 @@ Only proceed below for a verified empty, writable new destination.
 5. **Workspace (R8).** A name is intended only. After actual verification
    record `readiness --attest "R8=pass:<evidence>" --by "<verifier>" --write`
    against the matching record. Never infer linkage from an example name.
+   For a copy under `/tmp` this command waits for the PC (step 9).
    Offer: use an existing Workspace, create one, or
    later. Name it `{Customer} – {Initiative} – Architecture`. Pin
    `START-HERE.md`, the manifest, `context-summary.md`, `questions.json`, and
@@ -121,6 +127,9 @@ Only proceed below for a verified empty, writable new destination.
    there's no material yet, record that explicitly
    (`readiness --no-material-yet --write`): the first cycle then runs in
    discovery mode with empty evidence.
+   For a copy under `/tmp`, still copy the files, but write the entries as a
+   JSON list to `sources.json` next to `Architecture`: the helper can't
+   register them there for a shared project. Both commands wait for step 9.
 7. **Governance (R10).** Record whether customer data is allowed in spikes
    and demos (default no), excluded sources, the retention and sensitivity
    labels, and the allowed source types.
@@ -128,10 +137,37 @@ Only proceed below for a verified empty, writable new destination.
    SharePoint, GitHub, Azure DevOps), spikes, and demos. Each stays disabled
    unless the person enables it; the orchestrator still asks for approval
    each cycle.
+
+   **One zip for a copy under `/tmp`.** Zip `Architecture`, with its empty
+   folders, and `sources.json`. Copy the zip into the workspace right away:
+   uploads read only the workspace, and `/tmp` may not outlast the session.
+   Then post the message of *Save with one zip* (`commit-modes.md` in
+   `arch-orchestrator`) and upload the zip once, into the project folder. It is
+   a transfer. The project is saved only after the named person's step 9 on
+   the PC.
 9. **Readiness (R1–R12).**
    `workbench.py readiness --root <record> [--attest R5=pass --attest R6=pass --attest R7=exception:"<who is missing>" --by "<name>"] --write`.
    It writes `state.readiness`, records the checks, adds a single-owner risk
    for R4, and regenerates `START-HERE.md`. See `readiness-checklist.md`.
+
+   **After one zip**, the named person does this on the PC. Give the commands
+   with full paths; ask for a path that you don't know. For a shared project,
+   add `--mapping-evidence <private-file>` to each command. R6 stays failed
+   until this step is done.
+   1. In the project folder, stop if `Architecture` is already there. Otherwise
+      unpack the zip and check that `Architecture\00-Start-Here` is directly
+      below the project folder. If there is one more folder level, move
+      `Architecture` up first. After sync, verify C000 online.
+   2. Shared project with sources: run `readiness --attest R5=pass
+      --attest R6=pass --by "<name>" --write`. Say in advance that it
+      ends with exit code 1, because R9 is still open. That is expected: any
+      other failed check isn't.
+   3. With sources: `add --prefix SRC --file "<...>\sources.json"`, then
+      the final `readiness --write`. Without material, one `readiness` with
+      `--no-material-yet --write` and the attestations is enough. Add a verified
+      R8 attestation here too.
+   4. When the result is ready, name the zip and say that the person
+      can delete the zip and `sources.json`.
 10. **Report.** Summarize the readiness result, every exception, and the next
     step: the first cycle ("Run architecture design for {slug}").
 
@@ -152,7 +188,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A4 SharePoint writes | Create the tree locally (or as a download), post the full target path and the file names, and ask the person to upload it to the library; readiness R6 stays failed until they confirm |
+| A4 SharePoint writes | Create the tree under `/tmp`, post the full target path and the file names, and send one zip after step 8 (as a download if the upload isn't possible); readiness R6 stays failed until the named person's step 9 on the PC |
 | A6 Workspaces | Record an R8 exception; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
 | A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
