@@ -13,8 +13,12 @@ and how to upgrade a repository created from the template.
 - Review findings about a gap between a check and the next step now say how long
   it usually lasts, based on the code. A momentary gap is not a finding unless
   one event in it usually causes the next. The exception for security or privacy
-  holes and lost data still applies. If you adapted `REVIEW.md`, take over both
-  new sentences under *Normal use* and keep that exception (#463).
+  holes and lost data still applies (#463).
+- If a `triage: fixed` reply leaves something as it is on purpose and says why,
+  later reviews don't report it again, whatever causes it. The same exception
+  applies (#465).
+- If you adapted `REVIEW.md`, take over *Normal use* and *Later reviews* as a whole
+  (#463, #465).
 
 ### Fixed
 
