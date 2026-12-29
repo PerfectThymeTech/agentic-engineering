@@ -7049,15 +7049,16 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                 entry.pop(key, None)
             entry["handoffDigest"] = _handoff_digest(entry, files)
             output.save_cycle_record(entry)
+            files = _write_transfer_list(output.root)
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
-    return {**checked, "draft": str(destination), "cloudVerified": False,
+    return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "status": "reviewed private handoff, pending: not committed",
-            "next": "Transfer this folder once. Match preflight and import digests, then show the summary before CP8."}
+            "next": "Upload this folder once. Match preflight and import digests, then show the summary before CP8."}
 
 
 def _listed_names(names: list[str]) -> str:
@@ -7102,6 +7103,17 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
             "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))}
 
 
+def _require_upload(folder: Path) -> None:
+    found = _compare_upload(folder)
+    if found["missing"]:
+        raise WorkbenchError(f"{len(found['missing'])} files of the upload aren't here yet "
+                             f"({_listed_names(found['missing'])}): {SYNC_HINT}", details=found)
+    different = found["changed"] + found["unexpected"]
+    if different:
+        raise WorkbenchError(f"the folder differs from the uploaded files ({_listed_names(different)}); "
+                             "delete it and upload the complete folder again", details=found)
+
+
 def _upload_content(folder: Path) -> tuple[str, dict]:
     """The cycle ID and record of a private cycle folder, or C000 and the manifest of a private new project."""
     project = Project(folder / "Architecture")
@@ -7137,8 +7149,17 @@ def resolve_draft(record: Project, path: Path) -> Path:
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(manifest["state"]["currentCycle"])]
     expected = cycle_id(max(numbers) + 1)
     slug = manifest["project"]["id"].removeprefix("PRJ-")
-    if (path / "11-Cycle-History").is_dir():
-        if path.parent.name == DRAFTS_DIR and path.parent.parent.name != slug:
+
+    def belongs(cycle_folder: Path) -> bool:
+        """A person's PC may give the project folder another name; then it must hold this record."""
+        project = cycle_folder.parent.parent
+        return project.name == slug or project.resolve() == record.root.resolve().parent
+
+    def uploaded(folder: Path) -> bool:
+        return (folder / "11-Cycle-History").is_dir() or (folder / TRANSFER_LIST).is_file()
+
+    if uploaded(path):
+        if path.parent.name == DRAFTS_DIR and not belongs(path):
             raise WorkbenchError(f"draft folder doesn't match project {slug}", EXIT_USAGE)
         return path
     roots = [path] if path.name == DRAFTS_DIR else []
@@ -7153,8 +7174,8 @@ def resolve_draft(record: Project, path: Path) -> Path:
                 dirs[:] = []
             else:
                 dirs[:] = [d for d in dirs if not d.startswith(".")]
-    candidates = [r / expected for r in roots if (r / expected / "11-Cycle-History").is_dir()]
-    candidates = [c for c in candidates if c.parent.parent.name == slug]
+    candidates = [r / expected for r in roots if uploaded(r / expected)]
+    candidates = [c for c in candidates if belongs(c)]
     if len(candidates) == 1:
         return candidates[0]
     found = sorted(str(p) for r in roots for p in r.iterdir() if p.is_dir()) if roots else []
@@ -7176,6 +7197,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
+    if (draft / TRANSFER_LIST).is_file():
+        _require_upload(draft)
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
     if rec == drf or rec in drf.parents or drf in rec.parents:
@@ -7270,6 +7293,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if not path.is_file():
             continue
         rel = path.relative_to(draft).as_posix()
+        if rel == TRANSFER_LIST:
+            continue
         parts = rel.split("/")
         history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
         if history and (not record.path(rel).is_file() or _digest(path) != _digest(record.path(rel))):
@@ -7287,7 +7312,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
     if "handoffDigest" in entry:
         if skipped or entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
-            raise WorkbenchError("the reviewed handoff changed; request the original complete folder")
+            raise WorkbenchError("the reviewed handoff changed or isn't complete yet; wait until OneDrive has "
+                                 "finished, then run it again, or request the original complete folder")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
     entry.setdefault("baseFilesDigest", read_json(work.root / WORK_MARKER)["baseFilesDigest"])
     if isolated:
