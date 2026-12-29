@@ -2,6 +2,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -43,7 +44,16 @@ class GitHub:
             drafts = [self.draft] if self.draft else []
             return {"viewer": {"login": "owner"},
                     "repository": {"pullRequest": {"id": "PR", "reviews": {"nodes": copy.deepcopy(drafts)}}}}
-        name = next(name for name in ("START", "REPLY", "RESOLVE", "SUBMIT", "DISCARD") if getattr(tool, name) == query)
+        for name in ("START", "REPLY", "DISCARD"):
+            if query == getattr(tool, name):
+                return self.change(name, **given)
+        # GitHub runs the parts in the order of the request.
+        for key in re.findall(r"resolveReviewThread\(input: {threadId: \$(\w+)}", query):
+            self.change("RESOLVE", thread=given[key])
+        assert "review" not in given or query.rfind("resolveReviewThread") < query.find("submitPullRequestReview")
+        return {"submitted": self.change("SUBMIT", review=given["review"])} if "review" in given else {}
+
+    def change(self, name, **given):
         fails = self.fail_at == len(self.log)
         if fails and not self.done:
             raise subprocess.CalledProcessError(1, "gh", stderr="connection lost")
@@ -74,7 +84,7 @@ class GitHub:
         assert all(t["isResolved"] for t in self.threads if t["comments"][-1]["author"]["login"] == "owner")
         self.submitted.append([c["body"] for c in self.draft["comments"]["nodes"]])
         self.draft = None
-        return {"submitPullRequestReview": {"pullRequestReview": {"url": "https://review"}}}
+        return {"pullRequestReview": {"url": "https://review"}}
 
     def discard(self, review):
         gone = {int(c["id"]) for c in self.draft["comments"]["nodes"]}
@@ -123,6 +133,12 @@ class AnswerTest(unittest.TestCase):
                     self.assertEqual(self.answer(github)[0], 0)
                     self.assertEqual(github.submitted, [[FIXED, REJECT]])
                     self.assertTrue(all(t["isResolved"] and len(t["comments"]) == 2 for t in github.threads))
+
+    def test_a_reply_that_was_posted_first_is_not_repeated(self):
+        github = GitHub(thread(11, comment(12, FIXED, "owner", "User")))
+        code, output = self.answer(github, {"11": FIXED})
+        self.assertEqual((code, github.log), (0, ["RESOLVE"]))
+        self.assertIn("Rerun `SDD gates`", output)
 
     def test_stops_without_changing_anything(self):
         def own_draft(github):
@@ -184,11 +200,11 @@ class StatusTest(unittest.TestCase):
         other_red = run(4, "FAILURE", 42)
         legacy = {"name": "SDD gates", "conclusion": "SUCCESS", "url": "https://status"}
         for providers, checks, state, expected in (
-            ([7], [other_green], "CLEAN", "(GitHub App 7) has no verified result"),
-            ([7], [legacy], "CLEAN", "(GitHub App 7) has no verified result"),
+            ([7], [other_green], "CLEAN", "(GitHub App 7) hasn't started"),
+            ([7], [legacy], "CLEAN", "(GitHub App 7) hasn't started"),
             ([7], [red, other_green], "CLEAN", "(GitHub App 7) failed: https://run1"),
             ([7], [green, other_red], "CLEAN", "READY TO MERGE"),
-            ([7, 42], [green], "CLEAN", "(GitHub App 42) has no verified result"),
+            ([7, 42], [green], "CLEAN", "(GitHub App 42) hasn't started"),
             ([7, 42], [green, other_green], "CLEAN", "READY TO MERGE"),
             ([], [legacy], "CLEAN", "READY TO MERGE"),
             ([7], [green, other_red], "BLOCKED", "GitHub blocks the merge for a reason"),
@@ -224,7 +240,7 @@ class StatusTest(unittest.TestCase):
             ("needs an approving review", {"reviewDecision": "REVIEW_REQUIRED"}),
             ("merge queue, place 3 (awaiting checks)",
              {"mergeQueueEntry": {"position": 3, "state": "AWAITING_CHECKS"}, "mergeStateStatus": "UNSTABLE"}),
-            ("READY TO MERGE into `next`", {"baseRefName": "next"}),
+            ("READY TO MERGE (into `next`)", {"baseRefName": "next"}),
             # GitHub lists a dispatched round under the default branch.
             ("a triage round is running",
              {"runs": [{**run, "display_title": "SDD review triage: PR #7", "head_branch": "main"}]}),

@@ -55,9 +55,6 @@ START = """mutation($pr: ID!, $oid: GitObjectID!) {
   addPullRequestReview(input: {pullRequestId: $pr, commitOID: $oid}) { pullRequestReview { id } } }"""
 REPLY = """mutation($review: ID!, $thread: ID!, $body: String!) { addPullRequestReviewThreadReply(
   input: {pullRequestReviewId: $review, pullRequestReviewThreadId: $thread, body: $body}) { comment { id } } }"""
-RESOLVE = "mutation($thread: ID!) { resolveReviewThread(input: {threadId: $thread}) { thread { id } } }"
-SUBMIT = """mutation($review: ID!) {
-  submitPullRequestReview(input: {pullRequestReviewId: $review, event: COMMENT}) { pullRequestReview { url } } }"""
 DISCARD = """mutation($review: ID!) {
   deletePullRequestReview(input: {pullRequestReviewId: $review}) { pullRequestReview { id } } }"""
 
@@ -139,12 +136,12 @@ def check_problems(required: dict[str, set[int]], checks: list[dict]) -> list[st
     for name, providers in sorted(required.items()):
         contexts = sorted((c for c in checks if c.get("name") == name), key=lambda c: c.get("databaseId") or 0)
         for provider in sorted(providers) if providers else [None]:
-            label = f"`{name}`" if provider is None else f"`{name}` (GitHub App {provider})"
+            label = f"`{name}`" + (f" (GitHub App {provider})" if provider else "")
             runs = [c for c in contexts if provider is None or check_provider(c) == provider]
             # Two events can start the same check. One run then cancels the other, which says nothing about the check.
             newest = ([c for c in runs if c["conclusion"] != "CANCELLED"] or runs or [None])[-1]
             if not newest:
-                problems.append(f"{label} hasn't started" if provider is None else f"{label} has no verified result")
+                problems.append(f"{label} hasn't started")
             elif newest["conclusion"] in UNFINISHED:
                 problems.append(f"{label} is running")
             elif newest["conclusion"] not in PASSED:
@@ -201,7 +198,7 @@ def describe(pr: dict, required: dict[str, set[int]], checks: list[dict], findin
     state = (f"merge queue, place {queue['position']} ({queue['state'].lower().replace('_', ' ')})" if queue
              else "READY TO MERGE" if not problems else "draft" if pr["isDraft"] else "not ready")
     auto = ", merges by itself once ready" if pr["autoMergeRequest"] and not queue else ""
-    target = "" if pr["baseRefName"] == default else f" into `{pr['baseRefName']}`"
+    target = "" if pr["baseRefName"] == default else f" (into `{pr['baseRefName']}`)"
     lines = [f"#{pr['number']} {pr['headRefOid'][:8]} {state}{target}{auto}: {pr['title']}"]
     if problems and not queue:
         lines.append("    missing: " + "; ".join(problems))
@@ -272,6 +269,19 @@ def blocker(repo: str, number: int, head: str) -> str:
     return ""
 
 
+def publish(threads: list[str], review: str) -> str:
+    """Resolves the threads, then submits the review, and returns its link. GitHub runs the parts of one request in
+    their order. So no push or triage round gets between the last check and the review, except during this request."""
+    given = {f"t{i}": thread for i, thread in enumerate(threads)}
+    parts = [f"{key}: resolveReviewThread(input: {{threadId: ${key}}}) {{ thread {{ id }} }}" for key in given]
+    if review:
+        given["review"] = review
+        parts.append("submitted: submitPullRequestReview(input: {pullRequestReviewId: $review, event: COMMENT}) "
+                     "{ pullRequestReview { url } }")
+    data = graphql(f"mutation({', '.join(f'${key}: ID!' for key in given)}) {{ {' '.join(parts)} }}", **given)
+    return data["submitted"]["pullRequestReview"]["url"] if review else ""
+
+
 def same(one: str, other: str) -> bool:
     return one.split() == other.split()
 
@@ -322,10 +332,8 @@ def answer(repo: str, number: int, head: str, replies: dict[int, str]) -> int:
         if why := blocker(repo, number, head):
             graphql(DISCARD, review=review)
             raise Stop(why)
-    for root in unresolved:
-        graphql(RESOLVE, thread=threads[root]["id"])
+    url = publish([threads[root]["id"] for root in unresolved], review)
     if new:
-        url = graphql(SUBMIT, review=review)["submitPullRequestReview"]["pullRequestReview"]["url"]
         print(f"Answered {len(new)} finding(s) on #{number}: {url}")
     if late := [root for root in unresolved if root in posted]:
         print(f"Resolved {len(late)} thread(s) that already had the reply."
