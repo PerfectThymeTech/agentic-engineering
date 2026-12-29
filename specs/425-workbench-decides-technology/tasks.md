@@ -24,7 +24,7 @@ then changes the code or text. "Focused tests" means
 
 ## Phase 3: Finish
 
-- [ ] T007 Update `docs/implementation-design.md`, `docs/operating-guide.md`, `README.md`, `tests/README.md` and `CHANGELOG.md` for the new questions, the decision, objections and the example projects (FR-001 to FR-014). Verify: a search finds no text there that says a person selects a technology, except in history sections.
+- [X] T007 Update `docs/implementation-design.md`, `docs/operating-guide.md`, `README.md`, `tests/README.md` and `CHANGELOG.md` for the new questions, the decision, objections and the example projects (FR-001 to FR-014). Verify: a search finds no text there that says a person selects a technology, except in history sections.
 - [ ] T008 Take in the current base including #418, then run the complete local checks once on the final code: every `tests/test_*.py` file as its own process, at most four at once with low priority, and `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only` (FR-001 to FR-014). Verify: every command exits with 0; record the counts in the ledger and the steps for the live test in the pull request.
 
 ## Dependencies

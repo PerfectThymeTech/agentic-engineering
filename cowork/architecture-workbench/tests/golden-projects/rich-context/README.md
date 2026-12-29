@@ -54,7 +54,7 @@ To test only the design half, prepare the default `seeded` stage instead:
 - The sequence and security views show the same ordered flow and approval
   handoff. Run `diagrams check --root <work>` before the final review.
   Record image availability separately from source correctness.
-- ADRs only after a person selects an option; every ADR is `proposed` until
-  a named decider accepts it.
+- The Workbench decides each technology and says why; a person selects only
+  rules and risks. Every ADR is `proposed` until a named decider accepts it.
 - A meeting pack for the design review with the decision points on the
   agenda.
