@@ -2,7 +2,7 @@
 feature: 472-single-prompt-test-agent
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
 # Questions: approval

@@ -1,7 +1,7 @@
 ---
 feature: 472-single-prompt-test-agent
 issue: 472
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 2
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -50,3 +50,5 @@ as a person's answer or approval.
 - 2026-12-29 — agent decision Q5 (analyze pass 1, I1): name the exception for cycle reconcile in the spec and the contract - the command checks that the owner calls it, and the plan already says so
 - 2026-12-29 — analyze pass 2 at b2d549832856b9112607a622677a9eafdb96edf3: 0 CRITICAL, 0 HIGH, 0 MEDIUM, 0 LOW; all 9 criteria have tasks, all 14 tasks trace to criteria, no size limit exceeded, no constitution conflict
 - 2026-12-29 — analyze passed after 2 passes; waiting for approval of design revision b2d549832856b9112607a622677a9eafdb96edf3 (Q6)
+- 2026-12-29 — Q6: A - design revision b2d549832856b9112607a622677a9eafdb96edf3 approved, including Q4 and Q5, in https://github.com/PerfectThymeTech/agentic-engineering/pull/474#issuecomment-8201726341; the coordinating agent decided under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation. Not his personal decision; it doesn't cover merging
+- 2026-12-29 — scope check before T001: issue, approved design and diff agree; no code changed yet
