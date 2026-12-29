@@ -866,7 +866,7 @@ erDiagram
     "backend": "sharepoint | onedrive-sync | local",
     "workspace": "<Workspace reference, or null>",
     "sharepointRoot": "https://<tenant>.sharepoint.com/sites/<site>/Shared Documents/{project}/Architecture",
-    "localPath": "<OneDrive-synced or local folder of the record, or null>",
+    "localPath": "<Architecture folder on the PC, with %USERPROFILE% for the person's profile, or null>",
     "teamChannel": "<link>",
     "codeRepository": "<optional link for spikes>"
   },

@@ -156,9 +156,9 @@ Actual grouping, identity, write access, synchronization and current cloud
 revision require separate tenant checks. No cloud save is inferred from a
 successful local command.
 
-### Observed in one pilot (reported 2026-12-22) and one live run (2026-12-29)
+### Observed in one pilot (reported 2026-12-22) and live runs (2026-12-29)
 
-The pilot and the live run used synthetic files outside any real record.
+The pilot and the live runs used synthetic files outside any real record.
 These are observations of one tenant, not documented behavior. Check them
 again in each session.
 
@@ -166,7 +166,12 @@ again in each session.
 | --- | --- |
 | The task had no mounted folder, yet the connector created a new Markdown file in the confirmed destination. | An empty task folder doesn't mean the connector can't transfer files, and a picked reference isn't a mounted folder. |
 | In the pilot, every create needed its own native approval. The card identified the destination without its name. | One confirmation of a summary doesn't replace the platform's approvals. |
-| In the live run, a request to save three small files gave one prompt: "Approve 3 actions: Upload file content", "3 of 3 items selected" and "Select all", with the buttons "Cancel", "Upload" and "More options". Under "More options": "Allow in this session / Covers: new uploads / Cowork will still ask before anything high-risk." | Only three files were tried. They are three uploads behind one prompt, not an all-or-nothing save. One zip stays the standard. |
+| In the live run, a request to save three small files gave one prompt: "Approve 3 actions: Upload file content", "3 of 3 items selected" and "Select all", with the buttons "Cancel", "Upload" and "More options". Under "More options": "Allow in this session / Covers: new uploads / Cowork will still ask before anything high-risk." | They are three uploads behind one prompt, not an all-or-nothing save. |
+| Direct, parallel calls of the upload tool, one per file, gave one prompt for 32 files in 14 folders (after 69 s) and one for 56 files in 17 folders (after 108 s). Writing took about 2 s, and every file matched by hash. The upload created the missing folders without asking. | Two runs of one tenant. Not tested: binary files, more than 56 files or 700 KB, replacing existing files, and importing an uploaded folder on the PC. |
+| The same upload from a script asked once per target folder: 7 prompts for 12 files. | The skill's wording rules the script out; it can't enforce that. |
+| Empty folders weren't created. Creating them needed a second prompt, "Approve 4 actions: Create folder". | The record doesn't need empty folders, so none are created. |
+| The prompt can be answered in part: with 3 of 56 files unchecked, 53 were written and the prompt stayed open as "Approve 3 actions". After "Cancel", Cowork couldn't tell a decline from an error. | Only a comparison of the target folder with the list of files shows what is missing, not why. |
+| The prompt shows file names, not the folder. The text of a question card directly before it stays visible; text written right before a tool call is folded away. | Cowork miscounted its own prompts and files, so its numbers aren't evidence. |
 | Two content files and then a manifest were created separately. Each matched on its first download and in the synced PC copy. A fresh task read all three again. | Matching files are uploads, not one save of several files or a committed cycle. |
 | A create that must not replace was refused when the name existed (HTTP 409). The original was unchanged. | An uncertain upload still needs a check at the destination, never another name. |
 | A second download in the same conversation could return the old copy. The item's details offered a version tag and a different hash, not SHA-256. | A repeated download isn't fresh proof, and metadata isn't bound to downloaded bytes. |
@@ -174,8 +179,8 @@ again in each session.
 | On the PC, the helper committed a disposable scripted record locally, manifest last. Later, all its files matched the cloud copy by size and hash. | The helper itself verified only the local save; the comparison was separate. |
 
 **Still unverified:** exclusive ownership through the connector, recovery of
-an interrupted connector save, independent confirmation of one, one prompt
-for more than three files, and an all-or-nothing save of several files. Only Yes and No on a two-option card also needs a live
+an interrupted connector save, independent confirmation of one, and an
+all-or-nothing save of several files. Only Yes and No on a two-option card also needs a live
 check. `mediated check` therefore stays `unsupported`, and the synced
 desktop handoff stays the recommended route.
 

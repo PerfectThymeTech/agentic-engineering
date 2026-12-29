@@ -472,6 +472,7 @@ class ReviewedHandoff(ProjectCase):
         self.assertEqual(self.export()[0], 0)
         moved = self.tmp / "received"
         shutil.copytree(self.output, moved)
+        (moved / wb.TRANSFER_LIST).unlink()
         wb.write_text(next(moved.rglob("meeting-outcome.md")), "Not the reviewed draft")
         with self.assertRaisesRegex(wb.WorkbenchError, "handoff"):
             wb.import_draft(self.project, moved, self.pc, self.operator)
@@ -491,6 +492,7 @@ class ReviewedHandoff(ProjectCase):
             wb.import_draft(self.project, self.output, self.pc, self.operator)
         del entry["baseFilesDigest"]
         wb.write_json(cycle, entry)
+        (self.output / wb.TRANSFER_LIST).unlink()
         with self.assertRaisesRegex(wb.WorkbenchError, "baseFilesDigest"):
             wb.import_draft(self.project, self.output, self.pc, self.operator)
         self.assertFalse(self.pc.root.exists())
@@ -712,6 +714,18 @@ class TechnicalRounds(ProjectCase):
 
     def answer(self, qid, pos="2", *args):
         return self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human", *args)
+
+    def test_a_list_keeps_questions_added_before_an_invalid_item(self):
+        listed = self.tmp / "questions.json"
+        question = {"topic": "TOP-business", "depthLevel": "L0", "title": "Who owns this?", "whyItMatters": "Test.",
+                    "forward": forward("A", "B", "C"),
+                    "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}}
+        wb.write_json(listed, [question, {**question, "title": "Who pays?", "depthLevel": "L9"}])
+        self.command("add", "--file", str(listed), ok=False)
+        saved = wb.Project(self.root)
+        self.assertEqual([item["title"] for item in saved.items("Q")], ["Who owns this?"])
+        entry = saved.cycle_record("C001")
+        self.assertEqual(entry["questions"], wb._question_counts(saved, "C001", entry=entry))
 
     def test_two_rounds_with_pending_card_and_decision_restored(self):
         ids = self.questions(11)

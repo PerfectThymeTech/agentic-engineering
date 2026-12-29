@@ -1286,8 +1286,7 @@ class SkillTexts(unittest.TestCase):
         for name, text in self.texts.items():
             for sentence in re.split(r"(?<=[.:;])\s", text):
                 with self.subTest(name, sentence=sentence[:80]):
-                    if name != "arch-orchestrator/commit-modes.md":  # changed together with the save without a zip
-                        self.assertFalse(re.search(r"\bscripted\b", sentence) and re.search(r"\bproposal", sentence))
+                    self.assertFalse(re.search(r"\bscripted\b", sentence) and re.search(r"\bproposal", sentence))
                     self.assertNotRegex(sentence, r"(?i)summari[sz]e (the|a|your) decision")
                     self.assertNotRegex(sentence, r"--reason \"<the text>\"|next-id --root <work> OPT")
 
