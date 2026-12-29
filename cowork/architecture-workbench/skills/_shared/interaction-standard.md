@@ -24,7 +24,7 @@ and budget, or who does. They don't have to know technology: **you decide it.**
 - Name a product in a question only to ask for a fact: licences that people
   have, tools they use today, technologies that are prescribed.
 - `technology-decisions.md` lists the facts and the candidates. `arch-options`
-  decides and shows the reason. Check documentation before claiming support.
+  decides. Show its decision text unchanged, never a summary of your own.
 - If the person names a technology on their own, record it as their
   requirement. They can object to a decision at any time.
 
@@ -33,7 +33,7 @@ with the session's `destination` result, or omit access if unverified.
 Present **Destination and access · cycle and round** first. Summarize
 findings with sources, open lead gaps and customer follow-ups separately.
 Name who gave each finding, when, the response type and whether it is
-partial. List `proposals` apart from findings: a delegated or scripted
+partial. List `proposals` apart from findings: a delegated
 response stays an open gap until a person confirms it.
 
 Only if `decision` is present, use one native process control with
@@ -123,8 +123,8 @@ Cowork skills request it with the `ask_user` tool.
   answer and no Skip. Keep the same card pending without consuming another
   slot, never invent a reply or actor, and never run a bare `question answer`
   or advance.
-- **Say who answered.** Record `human`, `delegated` or `scripted` with every
-  content answer. If the person says "you choose", that is `delegated`: a
+- **Say who answered.** Record the response type with every content answer
+  (`question-contract.md`). If the person says "you choose", that is `delegated`: a
   proposal under their name, not their answer. Say that it stays open until
   a person confirms it. Never relabel it to finish a round.
 - **Explain keeps the question.** After choice 5, record it with your

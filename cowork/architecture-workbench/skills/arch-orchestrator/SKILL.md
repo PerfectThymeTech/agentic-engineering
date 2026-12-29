@@ -117,7 +117,8 @@ Use the selected group-owned `Architecture/` folder as the record.
 Sub-skills work in a separate private working copy outside sync or the
 draft folder. Envelope paths are relative to the Architecture root.
 For `project.testRecord: true`, say "test record, not a system of record"
-in every summary. Personal OneDrive is for tests only.
+in every summary; a test agent counts there (`checkpoints.md`). Personal
+OneDrive is for tests only.
 
 ## Procedure
 
@@ -163,8 +164,9 @@ in every summary. Personal OneDrive is for tests only.
    card or `round-decision` first. Give the destination-first `question summary`
    and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
    record `question stop` before review. After the last answer, refresh the
-   handoff per `modes.md` unless this cycle added DPs.
-   Never design a target while sparse; name a provisional direction as text.
+   handoff per `modes.md` unless this cycle added DPs that aren't `early`.
+   Never design a target while sparse. Only a technology whose own facts are
+   there is decided (step 5).
    In discovery, draw only supported provisional context, use `cycle
    provisional` for a sparse brief (`modes.md`), then go to step 7.
    For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
@@ -174,8 +176,7 @@ in every summary. Personal OneDrive is for tests only.
    use `gate spike` to recheck the exact approved plan; run only if allowed,
    update affected proposals, then go to step 7.
 5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
-   undecided technologies and objections to **`arch-options`** (three options
-   each). Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
+   undecided technologies, `decideAgain` and objections to **`arch-options`**. Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
@@ -206,7 +207,7 @@ in every summary. Personal OneDrive is for tests only.
      hiding it, rewording the check, or accepting a risk on the person's
      behalf. For a **blocking** finding follow `routing-table.md`: bind
      `finding dispose` to the CP6 respondent, card and current review.
-     Never default to the owner. Scripted routes are not approvals.
+          Never default to the owner.
    - `action: carry-forward`: the cycle used its 3 review iterations. Carry
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.
@@ -268,7 +269,7 @@ pending under "Checkpoints waiting for a decision" in `current-status.md`.
 | Sparse, or under 50% of core topics at L1 or deeper | `discovery` |
 | Decision points with all blocking questions answered | `decision-review` |
 | An approved spike is pending | `validation` |
-| All core topics at L2 or deeper and no decision points yet | `candidate-design` |
+| All core topics at L2 or deeper and no full design yet | `candidate-design` |
 | Otherwise | `follow-up` (meeting prep and backlog) |
 
 ## Human checkpoints
@@ -278,7 +279,7 @@ each one.
 
 | # | Checkpoint | Skill |
 | --- | --- | --- |
-| CP1 | Confirm the sources to include (not again for sources the person named or attached in this request, or that an earlier cycle included) | arch-context |
+| CP1 | Confirm the sources to include that nobody authorized yet | arch-context |
 | CP2 | Answer or defer the questions that block | arch-clarify |
 | CP3 | Select an option for a rule or a risk | arch-options |
 | CP4 | Approve a spike plan and timebox | arch-spike |

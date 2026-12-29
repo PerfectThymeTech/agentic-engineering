@@ -87,17 +87,18 @@ answer starts at `medium` until a source confirms it (§11.2).
 Choices 2, 3, 4 and 6 always say who gave the answer. Skip and Explain don't
 need it.
 
-- `human`: the named person gave this answer. Only this answers a question.
+- `human`: the named person gave this answer.
+- `scripted`: a test agent answers, in a test project only. It counts like a
+  person there and is stored as "Test agent".
 - `delegated`: a named person asked you to choose for them. `--by` is that
-  person.
-- `scripted`: a rehearsal reply, on a test record only.
+  person. This is a **proposal**: the question stays `unknown-verify`, and
+  nothing is created, closed or unblocked. Show it under its own label. When a
+  person confirms it, record their answer with `--from-request
+  --response-source human`. It never approves or decides anything.
 
-Delegated and scripted responses are **proposals**. The question stays
-`unknown-verify`; nothing is created, closed or unblocked, whatever the
-free-text class. Show a proposal under its own label, never as an answer.
-When a person confirms it, record their answer with `--from-request
---response-source human`; the proposal stays in the history. Approvals and
-decisions accept only `human`; CP6 below is the one scripted exception.
+An answer from a file has no response type: `question answer --id Q --choice N
+--evidence EVD-###` takes author, date and words from the statement. It counts
+while the statement is current and nothing contradicts it.
 
 ## Free-text classification (§13.5)
 
@@ -146,13 +147,9 @@ labels.
 | `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
 
 For a finding disposition, give the card its actual `ref: F-###`. Record
-the response with explicit `--response-source human` and the respondent's
-name, never the default owner or `delegated`. Use `--response-source
-scripted` only for fictional tests; it grants no approval. It is a proposal on
-the same card: the card stays `unknown-verify` with no answer. `question ask`
-shows that card again, without a reopen, and the person answers it with
-`--response-source human`. Follow the orchestrator's routing
-table for confirmation of a correction after re-review.
+the response with its response type and the respondent's name, never the
+default owner or `delegated`. Follow the orchestrator's routing table for
+confirmation of a correction after re-review.
 
 ## Priority (§13.4)
 

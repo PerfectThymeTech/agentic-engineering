@@ -55,8 +55,7 @@ the three options: `question add` rejects anything else.
 - **Never ask for a technology.** No question asks to choose, confirm or rank
   a product or a technology, or whether to use AI. A source that lists a
   technology as undecided names a decision for the Workbench, not a question.
-  Name a product only to ask for a fact: licences people have, tools they use
-  or technologies that are prescribed. If `question add` warns, reword it.
+  If `question add` warns, reword it.
 - **Separate the audiences.** The user leads the project: ask them first for
   the deciding facts, also about users and rules. Questions in `forMeeting` go to the
   customer sheet and backlog. Don't use `--person-requested` to bypass
@@ -182,10 +181,10 @@ explicit continuation (cumulative count, name, actual zoned time).
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" --response-source <human|delegated|scripted> [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
-   - **Who answered:** `human` when the named person gave it, `delegated`
-     when they asked you to choose, `scripted` for a rehearsal reply in a
-     test record. The last two stay proposals: say so, keep the question
-     open and ask a person to confirm.
+      - **Who answered:** if they asked you to choose, that is `delegated` and
+     stays a proposal: say so and ask a person to confirm.
+   - **`decideAgain`** in the result: the last fact is there. Tell the
+     orchestrator.
    - **Skip:** a card that comes back from the person without a choice is
      Skip: use `--skip` instead of `--choice N` and don't ask again. The
      person sees the question again in the list of open questions. An error,

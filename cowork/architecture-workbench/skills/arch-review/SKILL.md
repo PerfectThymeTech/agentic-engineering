@@ -105,7 +105,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    `workbench.py review checks --root <work>`
    returns candidate findings for the checks a script can decide (EV-01,
    EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03,
-   DQ-04, QQ-01, QQ-03, MP-01, PR-01, PR-02). Review each candidate: keep it, or
+   DQ-04, DQ-08, QQ-01, QQ-03, MP-01, PR-01, PR-02). Review each candidate: keep it, or
    drop it with a reason in the report if it's a false positive. Then record
    them: `workbench.py review checks --root <work> --write`. That assigns
    stable IDs, refreshes `lastSeen`, and reopens resolved findings that came
@@ -119,7 +119,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    security view), CP-01 to CP-06 (completeness by topic and Well-Architected
    pillar), DQ-02 (negative consequences), DQ-05 (options materially
    different, not variants of one), DQ-06 (the recommendation follows the
-   weighted criteria), DQ-07 (technology decisions name their facts), QQ-02
+   weighted criteria), DQ-07 (technology decisions fit their facts), QQ-02
    (neutral, answerable questions), QQ-04 (no question asks for a technology), FE-01 (a
    design element depends on undocumented or unverified product behavior),
    and the AI checks

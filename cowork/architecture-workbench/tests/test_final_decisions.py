@@ -7,11 +7,13 @@ import re
 import shutil
 import unittest
 
+import golden
 from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
 from test_research_saves import FOLDER, mapping_evidence
 from test_technology_decisions import DecisionCase, PERSON, REASON, SUCCESSOR_REASON
 
 AUTHOR = "Kim Berg (coordinator)"
+SKILLS = golden.WORKBENCH_ROOT / "skills"
 
 
 class FactCase(DecisionCase):
@@ -1189,6 +1191,46 @@ class OfficialDocumentation(EarlyCase):
         self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP1",
                                      "--decision", "include", "--by", PERSON)[0], 0)
         self.assertEqual(json.dumps(self.fresh().cycle_record("C001"), sort_keys=True), before)
+
+
+class SkillTexts(unittest.TestCase):
+    """Each rule stands in one place, and no text contradicts the helper."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.texts = {path.relative_to(SKILLS).as_posix(): " ".join(path.read_text("utf-8").split())
+                     for path in SKILLS.rglob("*.md")}
+
+    def having(self, pattern):
+        return sorted(name for name, text in self.texts.items() if re.search(pattern, text, re.I))
+
+    def test_each_rule_has_one_place(self):
+        for rule, place in {
+                r"use \"Test agent\" wherever a name is needed": "arch-orchestrator/checkpoints.md",
+                r"\*\*What counts as a fact\.\*\*": "_shared/technology-decisions.md",
+                r"condition only if another option would win": "_shared/technology-decisions.md",
+                r"Deciding facts: \{": "_shared/technology-decisions.md",
+                r"approve --checkpoint CP1 --official-docs": "arch-context/SKILL.md",
+                r"decision text unchanged": "_shared/interaction-standard.md"}.items():
+            with self.subTest(rule):
+                self.assertEqual(self.having(rule), [place])
+
+    def test_no_text_keeps_an_old_rule(self):
+        for name, text in self.texts.items():
+            for sentence in re.split(r"(?<=[.:;])\s", text):
+                with self.subTest(name, sentence=sentence[:80]):
+                    if name != "arch-orchestrator/commit-modes.md":  # changed together with the save without a zip
+                        self.assertFalse(re.search(r"\bscripted\b", sentence) and re.search(r"\bproposal", sentence))
+                    self.assertNotRegex(sentence, r"(?i)summari[sz]e (the|a|your) decision")
+                    self.assertNotRegex(sentence, r"--reason \"<the text>\"|next-id --root <work> OPT")
+
+    def test_the_commands_in_the_texts_exist(self):
+        for name, command in (("arch-context/SKILL.md", "--evidence EVD-###"), ("arch-options/SKILL.md", "--fact ID"),
+                              ("_shared/technology-decisions.md", "`option text`"),
+                              ("arch-clarify/SKILL.md", "`decideAgain`"), ("arch-orchestrator/SKILL.md", "`decideAgain`"),
+                              ("arch-review/SKILL.md", "DQ-08")):
+            with self.subTest(name):
+                self.assertIn(command, self.texts[name])
 
 
 if __name__ == "__main__":
