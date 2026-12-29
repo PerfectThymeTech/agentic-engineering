@@ -75,7 +75,8 @@ In this section, `gates.py <subcommand>` means
    from evidence. Require `gates.py check --through "first task"` before
    ticking the reproducer. Keep both observations in the repair ledger,
    never in a supporting document. A planned red push waives no other check.
-7. **One pushed commit per task.** When a task is finished, tick it `[X]` in
+7. **One pushed commit per task.** Run the quick check and the tests that the
+   task names, not the full suite. When they give the expected result, tick it `[X]` in
    `tasks.md` and commit the task's changes together with that tick, using a
    Conventional Commit message that names the task and ends with
    `Refs #<issue>`, for example `feat(albums): add the upload form (T014)`.

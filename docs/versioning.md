@@ -85,7 +85,7 @@ changes in GitHub even if all workflow runs passed.
    In `.github/copilot-instructions.md`, replace the block from
    `<!-- sdd-agents:start -->` to `<!-- sdd-agents:end -->` (the agents'
    rules) with the template's as a unit, and keep your own instructions
-   outside it.
+   outside it, also your entries under *This project's working rules*.
 3. **Regenerate and check:** run `gh aw compile` if a workflow changed (its
    `GH_AW_VERSION` is in `.github/workflows/ci.yml`), then
    `python3 -m unittest discover -s tooling/tests`. If
