@@ -1,5 +1,6 @@
 """One block per save (issue #468): one command on the PC and one line back to Cowork."""
 import contextlib
+import datetime as dt
 import io
 import json
 import os
@@ -11,8 +12,9 @@ from unittest import mock
 
 import test_direct_upload as uploads  # The module only, so that its cases don't run twice.
 from support import tree, wb
-from test_direct_upload import LIST, NOTES, PERSON, files_of, upload
+from test_direct_upload import LIST, PERSON, files_of, upload
 
+REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
 LABEL = "Copy this line into Cowork:"
 SAVED = r"C001 saved, \d+ files, check [0-9a-f]{6}"
 
@@ -144,12 +146,12 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         draft = self.manual_draft()
         first = self.prepared(draft)
         self.assertEqual(self.run_save("no")[0], wb.EXIT_ONBOARDING)
-        (draft / NOTES).write_text("Corrected notes\n", encoding="utf-8")
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
         second = self.prepared(draft)
         self.assertNotEqual(first, second)
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, second), text)
-        self.assertEqual((self.project.root / NOTES).read_text(encoding="utf-8"), "Corrected notes\n")
+        self.assertEqual((self.project.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
 
     def test_a_closed_window_at_the_question_continues_with_the_same_block(self):
         for reply, code in (("yes", 0), ("no", wb.EXIT_ONBOARDING)):
@@ -168,10 +170,10 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
     def test_a_changed_working_copy_stays_after_no(self):
         self.uploaded()
         self.run_save()
-        (self.work / NOTES).write_text("The person's own note\n", encoding="utf-8")
+        (self.work / REMARKS).write_text("The person's own note\n", encoding="utf-8")
         code, text = self.run_save("no")
         self.assertEqual(code, wb.EXIT_ONBOARDING, text)
-        self.assertEqual((self.work / NOTES).read_text(encoding="utf-8"), "The person's own note\n")
+        self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "The person's own note\n")
         self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
         code, result = self.single(*self.printed_discard(text))
         self.assertEqual(code, 0, result)
@@ -182,7 +184,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         draft = self.manual_draft()
         self.prepared(draft)
         self.run_save()
-        (draft / NOTES).write_text("Corrected notes\n", encoding="utf-8")
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
         expected = self.prepared(draft)
         code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
@@ -228,22 +230,95 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertTrue(self.work.is_dir())
         self.assertEqual(tree(self.project.root), before)
 
+    def test_a_draft_that_changed_after_its_review_is_only_staged(self):
+        draft = self.manual_draft()
+        page = next(rel for rel in files_of(draft) if re.match("0[2-5]-.*[.]md$", rel))
+        report = "08-Reviews/C001/review-report.md"
+        before = tree(self.project.root)
+        for change in ("another review", "another report", "no receipt", "no review", "edited page", "new page"):
+            with self.subTest(change=change):
+                changed = self.tmp / change
+                shutil.copytree(draft, changed)
+                review = changed / "08-Reviews/C001/review.json"
+                if change == "another review":
+                    wb.write_json(review, {**wb.read_json(review), "outcome": "changes-required"})
+                elif change == "no receipt":
+                    shutil.rmtree(changed / "11-Cycle-History/C001/envelopes")
+                elif change == "no review":
+                    review.unlink()
+                else:
+                    added = {"another report": report, "edited page": page}.get(change, "03-Solution-Design/added.md")
+                    (changed / added).parent.mkdir(exist_ok=True)
+                    with open(changed / added, "a", encoding="utf-8") as text:
+                        text.write("Written after the review.")
+                self.prepared(changed)
+                code, text = self.run_save("yes")
+                self.assertNotEqual(code, 0)
+                self.assert_line(text, r"C001 not saved: .+[.] (Review the cycle first|Correct the cycle in Cowork)[.]")
+                self.assertEqual((self.prompts, tree(self.project.root)), ([], before))
+                shutil.rmtree(self.private)
+
+    def synced(self):
+        """The same upload in a folder that OneDrive syncs, where the person's access has to be confirmed."""
+        output, result = self.handoff()
+        record = self.tmp / "sync/Example/Architecture"
+        shutil.copytree(self.project.root, record)
+        upload(output, record.parent / wb.DRAFTS_DIR / "C001")
+        patcher = mock.patch.dict(os.environ, OneDriveCommercial=str(self.tmp / "sync"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return record, result["savedLine"]
+
+    def expire(self):
+        path = self.private / "access.json"
+        evidence, passed = wb.read_json(path), wb.now_utc() - dt.timedelta(hours=3)
+        wb.write_json(path, {**evidence, "observedAt": wb.iso(passed),
+                             "validUntil": wb.iso(passed + dt.timedelta(minutes=55))})
+
+    def test_an_interrupted_write_asks_for_access_again_when_it_expired(self):
+        record, expected = self.synced()
+        with self.failing_write():
+            code, text = self.save(record, "yes", "yes", cycle="C001")
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.expire()
+        code, text = self.save(record, "yes", cycle="C001")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertEqual(len(self.prompts), 1)
+        self.assertIn(wb.START_QUESTION, self.prompts[0])
+
+    def test_no_with_expired_access_keeps_the_copy_until_the_next_no(self):
+        record, _ = self.synced()
+        with mock.patch.object(wb, "short_summary", lambda work: self.expire() or "Summary"):
+            code, text = self.save(record, "yes", "no", cycle="C001")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertIn("Run the block again and answer No", text)
+        self.assertTrue(self.work.is_dir())
+        code, text = self.save(record, "yes", "no", cycle="C001")
+        self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+        self.assertFalse(self.work.exists())
+        self.assertIsNone(wb.Project(record).require_manifest()["state"]["lock"]["heldBy"])
+
+    def test_an_edited_design_file_in_the_working_copy_stops_with_the_discard_command(self):
+        self.uploaded()
+        self.run_save()
+        page = next(path for path in sorted((self.work / "02-Requirements").rglob("*.md")))
+        page.write_text("The person's own text\n", encoding="utf-8")
+        code, text = self.run_save("yes")
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.prompts, page.read_text(encoding="utf-8")), ([], "The person's own text\n"))
+        self.assertEqual(self.single(*self.printed_discard(text))[0], 0)
+        self.assertIsNone(self.state()["lock"]["heldBy"])
+
     def test_an_open_blocker_stops_before_the_question(self):
         self.uploaded()
-        with mock.patch.object(wb, "open_findings", side_effect=self.with_blocker(wb.open_findings)):
+        summarize = wb.summarize_cycle
+        with mock.patch.object(wb, "summarize_cycle", lambda *args: {
+                **summarize(*args), "openBlockingFindings": ["F-999"]}):
             code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
         self.assertEqual(self.prompts, [])
         self.assert_line(text, r"C001 not saved: .*F-999.*Cowork.*")
         self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C000", None))
-
-    @staticmethod
-    def with_blocker(original):
-        def findings(project, severities=None, *args, **kwargs):
-            found = original(project, *([severities] if severities else []), *args, **kwargs)
-            blocker = {"id": "F-999", "severity": "blocking", "description": "Unproven", "status": "open"}
-            return [*found, blocker] if severities == ("blocking",) else found
-        return findings
 
     def test_an_interrupted_import_is_finished_by_the_same_block(self):
         for name in ("_overlay", "_move_folder", "summarize_cycle"):
@@ -305,10 +380,15 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn(PERSON, text)
         self.assertEqual(tree(self.project.root), before)
 
-    def failing_write(self):
-        def fail(path, content):
+    def failing_write(self, arrives=True):
+        """The first file is written, but the run fails before it notes that. Or the write itself fails."""
+        write = wb._write_verified
+
+        def fail(*args):
+            if arrives:
+                write(*args)
             raise OSError("synthetic write error")
-        return mock.patch.object(wb, "_write_verified", side_effect=lambda *args: fail(None, None))
+        return mock.patch.object(wb, "_write_verified", side_effect=fail)
 
     def test_an_interrupted_write_is_finished_without_a_second_confirmation(self):
         expected = self.uploaded()
@@ -319,6 +399,15 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         code, text = self.run_save()
         self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
         self.assertEqual(self.state()["currentCycle"], "C001")
+
+    def test_a_failed_write_that_no_run_can_finish_says_so(self):
+        self.uploaded()
+        with self.failing_write(arrives=False):
+            first = self.run_save("yes")
+        for code, text in (first, self.run_save()):
+            self.assertEqual(code, wb.EXIT_PARTIAL, text)
+            self.assert_line(text, r"C001 not saved: .*can't finish it.*recovery.*")
+        self.assertEqual(self.prompts, [])
 
     def test_a_second_run_shows_the_line_again(self):
         expected = self.uploaded()
@@ -333,7 +422,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         draft = self.manual_draft()
         self.prepared(draft)
         self.assertEqual(self.run_save("yes")[0], 0)
-        (draft / NOTES).write_text("Too late\n", encoding="utf-8")
+        (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
         self.prepared(draft)
         code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)

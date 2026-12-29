@@ -54,3 +54,4 @@ as a person's answer or approval.
 - 2026-12-29 — scope check before implementation: issue #468 without new comments, the approved design b5c82f30 and the diff are unchanged; no escalation
 - 2026-12-29 — T001 red run: 29 tests, all fail because the save command does not exist or an own stopped run is refused
 - 2026-12-29 — T002 red run: 31 tests, 14 failures and 22 errors, because the one save block, the savedLine and the new texts do not exist yet
+- 2026-12-29 — T005 to T009 are one commit, because the check value, the save command, its cleanup and the printed block are one connected change in workbench.py. test_save_block passes (34 tests); test_direct_upload fails only in the text cases of T010 to T012. Scope compared with the issue and the approved design: unchanged. A write that was announced but never arrived can't be finished, as before (AC-009); the line says so instead of asking for another run.
