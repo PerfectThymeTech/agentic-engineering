@@ -1134,8 +1134,9 @@ def _linked_conditions(project: Project, dp: dict) -> list[str]:
 
 
 def missing_facts(project: Project, dp: dict) -> list[str]:
-    """What a technology decision or its proposed replacement still waits for, as IDs, or words without a page."""
-    missing = unresolved(project, dp)
+    """What can still change a technology decision or its proposed replacement, as IDs, or words without a page. A question
+    that is only linked is checked before the acceptance; earlier builds stored no facts and didn't tell the two apart."""
+    missing = [] if "facts" in dp else unresolved(project, dp)
     missing += [_leaf(project, ref) if prefix_of(ref) == "Q" else ref
                 for ref in dp.get("facts", []) if _fact_problem(project, ref)]
     for ref in _conditions(dp):
@@ -1168,6 +1169,36 @@ def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> boo
     return "facts" in selection and selection["facts"] != _fact_texts(project, dp)
 
 
+def _reason_parts(reason: str) -> dict[str, str]:
+    split = re.split(rf"(?:^|(?<=\s))({'|'.join((*DECISION_PARTS, *GENERATED_PARTS))}):\s*", reason.strip())
+    parts = {"Why": split[0].strip()} if split[0].strip() else {}
+    for name, text in zip(split[1::2], split[2::2]):
+        name = "Deciding facts" if name == "Deciding fact" else name
+        parts[name] = f"{parts[name]} {text.strip()}" if name in parts else text.strip()
+    # Earlier builds stored the whole block. Its last sentence comes at the end again.
+    return {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
+
+
+def _check_conditions(project: Project, dp: dict, missing: list[str], reason: str) -> None:
+    """What is open is a condition that leads to another option, or a check before the acceptance. Only the skill can tell
+    which, so the helper asks for it instead of guessing."""
+    advice, parts = dp.get("recommendation") or {}, _reason_parts(reason)
+    named = {ref: {ref, _leaf(project, ref)} & set(missing) for ref in _conditions(dp) if FULL_ID_RE.match(ref)}
+    elsewhere = " ".join(r["when"] for r in advice.get("routes", []) if r["option"] != advice.get("option"))
+    for ref in (ref for ref, still_open in named.items() if still_open):
+        names = {ref, _leaf(project, ref)}
+        if not names & set(re.findall(ITEM_ID, elsewhere)):
+            raise WorkbenchError(f"{ref} leads to no other option: name in the route to another option which answer leads "
+                                 "there. If none does, take it out of the conditions and name it after "
+                                 "`Check before acceptance:`")
+        if names & set(re.findall(ITEM_ID, reason)):
+            raise WorkbenchError(f"the helper writes what is missing: leave {ref} out of the reason")
+    checks = re.findall(ITEM_ID, parts.get("Check before acceptance", ""))
+    if linked := [ref for ref in unresolved(project, dp) if ref not in missing and ref not in checks]:
+        raise WorkbenchError(f"{', '.join(linked)} is open: make it a condition if an answer leads to another option, "
+                             "otherwise name it after `Check before acceptance:`")
+
+
 def _missing_text(project: Project, ref: str) -> str:
     item = project.item(ref) if FULL_ID_RE.match(ref) else None
     if not item:
@@ -1186,13 +1217,7 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     selection = dp["pendingSelection" if pending else "selection"]
     waiting = dp.get("status") != "decided" or pending
     missing = missing_facts(project, dp) if waiting else []
-    split = re.split(rf"(?:^|(?<=\s))({'|'.join((*DECISION_PARTS, *GENERATED_PARTS))}):\s*", selection["reason"].strip())
-    parts = {"Why": split[0].strip()} if split[0].strip() else {}
-    for name, text in zip(split[1::2], split[2::2]):
-        name = "Deciding facts" if name == "Deciding fact" else name
-        parts[name] = f"{parts[name]} {text.strip()}" if name in parts else text.strip()
-    # Earlier builds stored the whole block. Its last sentence comes at the end again.
-    parts = {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
+    parts = _reason_parts(selection["reason"])
     if "facts" in selection:
         # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
         shown = _fact_texts(project, dp) if waiting else selection["facts"]
@@ -1200,10 +1225,12 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
                                             if fact["ref"] not in missing)
     parts["Missing"] = "; ".join(_missing_text(project, ref) for ref in missing)
     if waiting:
-        later = [ref for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-                 and adr.get("chosenOption") == selection["option"] for ref in unresolved(project, adr) if ref not in missing]
-        parts["Check before acceptance"] = "; ".join(filter(None, [
-            parts.get("Check before acceptance"), *(_missing_text(project, ref) for ref in dict.fromkeys(later))]))
+        words = parts.get("Check before acceptance", "")
+        records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
+                   and adr.get("chosenOption") == selection["option"]]
+        later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
+                              if ref not in missing and ref not in re.findall(ITEM_ID, words))
+        parts["Check before acceptance"] = "; ".join(filter(None, [words, *(_missing_text(project, r) for r in later)]))
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
     order = ("Why", "Deciding facts", "Missing", "This would change it", "Check before acceptance")
     return "\n\n".join([f"{first}: {project.item(selection['option'])['name']}",
@@ -1396,11 +1423,15 @@ def _ready_for_decision(project: Project, dp: dict) -> bool:
                    and unresolved(project, adr) for adr in project.items("ADR"))
 
 
-def _waits_for(project: Project, dp: dict) -> list[str]:
-    """A choice that a person made waits for its linked questions only, as when they made it."""
+def _own_decision(project: Project, dp: dict) -> bool:
     choice = dp.get("pendingSelection") or dp.get("selection") or {"by": WORKBENCH}
-    own = choice["by"] == WORKBENCH and is_technology_decision(project, dp)
-    return missing_facts(project, dp) if own else unresolved(project, dp)
+    return choice["by"] == WORKBENCH and is_technology_decision(project, dp)
+
+
+def _waits_for(project: Project, dp: dict) -> list[str]:
+    """What has to be settled before the acceptance. A choice that a person made waits for its linked questions only."""
+    linked = unresolved(project, dp)
+    return list(dict.fromkeys(linked + missing_facts(project, dp))) if _own_decision(project, dp) else linked
 
 
 def _matching_answer(card: dict) -> dict | None:
@@ -3575,6 +3606,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         if advice.get("conditional") and not missing and not kept:
             raise WorkbenchError("nothing is missing any more: make the recommendation unconditional and decide again")
         if not kept:
+            _check_conditions(project, proposed, missing, reason)
             if not proposed.get("facts"):
                 raise WorkbenchError("name the facts that decide this technology with --fact")
             dp.update(facts=proposed["facts"], blockedBy=proposed.get("blockedBy", []))
@@ -3882,7 +3914,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   f"{_named(dp)} doesn't have three options with criteria that were set first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
-        unanswered = _waits_for(project, dp)
+        unanswered = missing_facts(project, dp) if _own_decision(project, dp) else unresolved(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",

@@ -318,7 +318,7 @@ class DecisionCase(ProjectCase):
             return {"option": options[rec], "conditional": False, "conditions": []}
         order = [options[rec], *(o for o in options if o != options[rec])]
         return {"option": options[rec], "conditional": True, "conditions": list(conditions),
-                "routes": [{"when": f"case {i}", "option": o} for i, o in enumerate(order)]}
+                "routes": [{"when": f"case {i} of {', '.join(conditions)}", "option": o} for i, o in enumerate(order)]}
 
     def decide(self, dp, option=0, reason=REASON, *flags):
         result = self.cli("option", "select", "--root", str(self.work.root), "--dp", dp, "--option",
@@ -412,7 +412,7 @@ class WorkbenchDecides(DecisionCase):
         fact = self.fact(dp)
         self.refused(dp, fact)
         point = self.work.item(dp)
-        point["recommendation"] = self.advice(point["options"], conditional=True)
+        point["recommendation"] = self.advice(point["options"], conditional=True, conditions=[fact])
         self.work.save_register(wb.PREFIX_REGISTER["DP"])
         self.assertEqual(self.decide(dp)[0], 0)
         self.assertTrue(wb.is_provisional(self.fresh(), self.work.item(dp)))
@@ -607,7 +607,7 @@ class Objections(DecisionCase):
         self.assertNotIn("pendingSelection", self.work.item(dp))
         self.assertEqual(self.work.item(dp)["selection"], effective)
         fact = self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[fact])
         self.assertEqual(self.object(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
         point = self.work.item(dp)
         self.assertEqual((point["selection"], point["status"]), (effective, "decided"))
@@ -793,8 +793,7 @@ class ReviewFindings(DecisionCase):
         gate = self.earlier_choice(dp)
         self.save()
         wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[self.fact(dp)])
         code, result = self.decide(dp, 1, SUCCESSOR_REASON)
         self.assertNotEqual(code, 0)
         self.assertIn(PERSON, str(result))
@@ -878,8 +877,7 @@ class ReviewFindings(DecisionCase):
     def test_the_first_chooser_cannot_approve_the_later_decision_at_cp3(self):
         dp = self.point()
         self.earlier_choice(dp)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[self.fact(dp)])
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
                                      PERSON)[0], 0)
         option, before = self.work.item(dp)["options"][1], wb.approvals_for(self.work, "CP3", dp)
@@ -1002,8 +1000,8 @@ class PullRequestFindings(DecisionCase):
                 self.assertEqual(len(self.warnings(dp, "no part `This would change it`")), reported)
 
     def test_a_missing_fact_leads_to_a_provisional_decision_in_a_normal_cycle(self):
-        dp = self.point(conditional=True)
-        self.fact(dp)
+        dp = self.point()
+        self.advise(dp, conditional=True, conditions=[self.fact(dp)])
         self.assertEqual(wb.select_mode(self.work)["mode"], "follow-up")
         code, result = self.decide(dp)
         self.assertEqual((code, result.get("provisional")), (0, True), result)
