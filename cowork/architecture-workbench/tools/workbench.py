@@ -291,11 +291,11 @@ WORKBENCH = "workbench"
 NOT_A_DECIDER = re.compile(r"^((?:the )?workbench|ai|agent|copilot|cowork|assistant|model|arch-[a-z-]+(\s*\(.*\))?|system|bot|unknown|tbd|n/?a)$",
                            re.IGNORECASE)
 
-# The products of technology-decisions.md, and questions about whether to use AI.
+# The candidates of technology-decisions.md with their short names, and questions about whether to use AI.
 TECHNOLOGY_RE = re.compile(
-    r"\b(?:Microsoft 365 Copilot|Copilot Studio|(?:Microsoft|Azure AI) Foundry|Power Automate|(?:Azure )?Logic Apps?|"
-    r"Azure Functions?|(?:Azure )?Container Apps?|SharePoint lists?|(?:Microsoft )?Dataverse|Azure SQL|"
-    r"(?:Azure )?Service Bus|(?:Azure )?Event Grid|(?:Azure )?API Management|(?:own )?model hosting on Azure|"
+    r"\b(?:(?:Microsoft 365|M365) Copilot|declarative agents?|Copilot Studio|(?-i:Foundry)|(?:Microsoft|AI) Foundry|"
+    r"Power Automate|Logic Apps?|Azure Functions?|Function Apps?|Container Apps?|SharePoint lists?|Microsoft Lists|"
+    r"Dataverse|Azure SQL|SQL Database|Service Bus|Event Grid|API Management|APIM|model hosting on Azure|"
     r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
 
 # Other platform products that make a decision point a technology decision.

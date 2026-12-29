@@ -19,9 +19,12 @@ BANK = SKILLS / "arch-clarify" / "question-bank"
 FAMILIES = ("AI platform", "Runtime", "Data store", "Integration")
 # These questions ask for a fact, so an answer may name what people already have.
 FACT_QUESTIONS = {"QB-CST-03"}
-PRODUCTS = re.compile(r"Copilot Studio|Microsoft 365 Copilot|Foundry|Power Automate|Logic Apps|Azure Functions|"
-                      r"Container Apps|SharePoint list|Dataverse|Azure SQL|Service Bus|Event Grid|API Management|"
-                      r"\bno AI\b|\buse(?:s|d)? (?:generative )?AI\b", re.I)
+# Candidates without a product name. Every other candidate must be known to the helper.
+GENERIC = {"Existing system", "Ready-made connectors of the chosen runtime", "Own code for the connection"}
+SHORT_NAMES = ("M365 Copilot", "Copilot Studio", "AI Foundry", "Azure AI Foundry", "Microsoft Foundry", "Foundry",
+               "Foundry Agent Service", "a declarative agent", "a Logic App", "a Function App", "an Azure Function",
+               "a Container App", "Microsoft Lists", "a SharePoint list", "Dataverse", "SQL Database", "Service Bus",
+               "Event Grid", "APIM")
 
 
 def example(name: str) -> tuple[dict[str, str], dict[str, str | None]]:
@@ -109,7 +112,7 @@ class QuestionBank(unittest.TestCase):
                 self.assertEqual(sorted(question["answers"]), ["A", "B", "C"])
                 if identifier not in FACT_QUESTIONS:
                     for text in (question["title"], *question["answers"].values()):
-                        self.assertNotRegex(text, PRODUCTS)
+                        self.assertFalse(wb.names_technology(text), text)
 
     def test_questions_about_deciding_facts_explain_the_effect_without_a_product(self):
         questions = bank()
@@ -118,9 +121,9 @@ class QuestionBank(unittest.TestCase):
             with self.subTest(question=identifier):
                 self.assertTrue(questions[identifier]["Explain (choice 5)"].strip())
                 if identifier not in FACT_QUESTIONS:
-                    self.assertNotRegex(questions[identifier]["Explain (choice 5)"], PRODUCTS)
+                    self.assertFalse(wb.names_technology(questions[identifier]["Explain (choice 5)"]))
                     for effect in questions[identifier]["effects"].values():
-                        self.assertNotRegex(effect, PRODUCTS)
+                        self.assertFalse(wb.names_technology(effect), effect)
 
 
 class TechnologyQuestions(ProjectCase):
@@ -146,12 +149,19 @@ class TechnologyQuestions(ProjectCase):
         self.assertEqual(self.warnings("Where do people work when they need it?", "In Microsoft 365, such as Teams",
                                        "In a browser", "In a business application"), [])
 
-    def test_the_helper_knows_every_product_of_the_list(self):
-        for family in FAMILIES:
-            for name, _ in candidates(family):
-                if name not in ("Existing system", "Ready-made connectors of the chosen runtime",
-                                "Own code for the connection"):
-                    self.assertTrue(wb.names_technology(name), name)
+    def test_the_helper_knows_every_candidate_and_the_common_short_names(self):
+        listed = {name for family in FAMILIES for name, _ in candidates(family)}
+        self.assertEqual(GENERIC - listed, set(), "a generic name is no longer in the list")
+        for name in sorted(listed - GENERIC) + list(SHORT_NAMES):
+            with self.subTest(name=name):
+                self.assertTrue(wb.names_technology(f"Should it run on {name}?"))
+        for text in ("Our foundry casts brakes", "People maintain a list", "The function of the team", "An event"):
+            with self.subTest(text=text):
+                self.assertFalse(wb.names_technology(text))
+
+    def test_the_short_names_of_the_request_return_a_warning(self):
+        found = self.warnings("Which platform should be used?", "AI Foundry", "M365 Copilot", "Something else")
+        self.assertTrue(any("ask for the fact" in w for w in found), found)
 
     def test_the_skill_treats_an_undecided_technology_in_a_source_as_a_decision(self):
         text = (SKILLS / "arch-clarify" / "SKILL.md").read_text(encoding="utf-8")
