@@ -18,7 +18,7 @@ Observed results go to the ledger history, not here.
 - [X] T006 Return the upload rule from `cycle handoff` and `upload prepare` in `tools/workbench.py` as planned in design item 4 (AC-004). Verify: both texts are the same and name the number of listed files.
 - [X] T007 Compute the review limit in `tools/workbench.py` and remove the maximum in the four schemas as planned in design item 5 (AC-005). Verify: a new source allows three more reviews and keeps answers, approvals and counts; public documentation, a late answer and a source that was never approved don't; withdrawing an approved source doesn't lower the limit.
 - [X] T008 Say in `add SRC` what a new source repeats, in `tools/workbench.py` as planned in design item 6 (AC-006). Verify: the text appears only for a cycle with a review.
-- [ ] T009 Replace an unchanged older copy in `save` in `tools/workbench.py` as planned in design item 7 (AC-007). Verify: a changed copy and one of another cycle stay.
+- [X] T009 Replace an unchanged older copy in `save` in `tools/workbench.py` as planned in design item 7 (AC-007). Verify: a changed copy and one of another cycle stay.
 - [ ] T010 Report what `cycle discard` did in `tools/workbench.py` as planned in design item 8 (AC-008). Verify: every result in the plan has a case, and only the person's own lock is released.
 - [ ] T011 Add the test note to every page in `tools/workbench.py` as planned in design item 9 (AC-009). Verify: every page of a finished test cycle has it once, a real project has none, and the review reports no change.
 

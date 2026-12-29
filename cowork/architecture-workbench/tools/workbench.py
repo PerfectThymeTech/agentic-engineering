@@ -11461,7 +11461,11 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
     if _require_upload(draft)[1] != list_digest:
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
-    if not free and not _from_upload(work, draft, cycle):
+    older = not free and not _from_upload(work, draft, cycle)
+    if older and _drop_older_copy(record, work, by, cycle):
+        run.say("A new upload is here. The unchanged private copy of the earlier one was deleted.")
+        older, free = False, True
+    if older:
         run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
                 _discard_command(record, work, by))
         raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command if "
@@ -11617,18 +11621,34 @@ def _discard_command(record: Project, work: Project, by: str) -> str:
             + (f" --mapping-evidence {_ps(str(access))}" if access and Path(access).is_file() else ""))
 
 
+def _why_copy_stays(record: Project, work: Project, by: str, cycle: str) -> str | None:
+    """Only a copy that owns the lock and holds nothing but its upload may be deleted. Return what else applies."""
+    marker = read_json(work.root / WORK_MARKER)
+    lock = record.require_manifest()["state"]["lock"]
+    if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
+            or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+        return "lock"
+    _check_work_belongs(record, work)
+    return "changed" if marker.get("uploadSnapshot") != _snapshot(work, cycle) else None
+
+
+def _drop_older_copy(record: Project, work: Project, by: str, cycle: str) -> bool:
+    """Make room for a new upload of the same cycle. Whether the folder is free now."""
+    with suppress(WorkbenchError, OSError, ValueError, KeyError), _local_writer(record), _local_writer(work):
+        if _why_copy_stays(record, work, by, cycle) is None:
+            _discard_cycle(record, work, by)
+    return _work_is_free(work)
+
+
 def _drop_copy(run: _SaveRun, record: Project, work: Project, by: str, cycle: str) -> bool:
     """Remove a working copy that holds nothing but the upload. Any other one stays, and the result is False."""
     try:
         with _local_writer(record), _local_writer(work):
-            marker = read_json(work.root / WORK_MARKER)
-            lock = record.require_manifest()["state"]["lock"]
-            if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
-                    or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+            reason = _why_copy_stays(record, work, by, cycle)
+            if reason == "lock":
                 run.say(f"The working copy in {work.root} stays: it no longer owns this cycle's lock.")
                 return False
-            _check_work_belongs(record, work)
-            if marker.get("uploadSnapshot") != _snapshot(work, cycle):
+            if reason:
                 run.say(f"The working copy in {work.root} was changed after the upload, so it stays. To delete it, run:",
                         _discard_command(record, work, by))
                 return False
