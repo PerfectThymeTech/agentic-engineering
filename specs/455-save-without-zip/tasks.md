@@ -20,7 +20,7 @@ Observed results go to the ledger history, not here.
 ## Phase 3: Texts
 
 - [X] T007 Change `skills/arch-orchestrator/commit-modes.md` as planned in design items 9 and 10 (AC-001 to AC-004, AC-009). Verify: the text cases pass, and `skills/arch-orchestrator/SKILL.md` is unchanged.
-- [ ] T008 Change steps 4, 6, 8 and 9 and fallback A4 of `skills/arch-onboarding/SKILL.md` as planned in design items 9 and 10 (AC-001 to AC-004, AC-006, AC-009). Verify: the text cases pass, and no command for the person has a placeholder.
+- [X] T008 Change steps 4, 6, 8 and 9 and fallback A4 of `skills/arch-onboarding/SKILL.md` as planned in design items 9 and 10 (AC-001 to AC-004, AC-006, AC-009). Verify: the text cases pass, and no command for the person has a placeholder.
 - [ ] T009 Change `docs/operating-guide.md`, `docs/platform-verification.md`, `docs/implementation-design.md` and `CHANGELOG.md` as planned in design item 11 (AC-001, AC-009, AC-010). Verify: no text asks for a zip to save, all links work, and the limits of the live runs are named.
 
 ## Phase 4: Finish

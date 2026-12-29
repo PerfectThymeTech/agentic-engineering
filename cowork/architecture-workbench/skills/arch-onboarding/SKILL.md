@@ -95,8 +95,7 @@ Only proceed below for a verified empty, writable new destination.
    If the helper can write the verified, empty folder directly, run `init`
    there. Otherwise run it in a new folder under `/tmp`, with the final
    folder's address in `--sharepoint-url` and the real `--backend`, and use
-   that copy for steps 5 to 8. Never upload or create the files one by one:
-   the project leaves Cowork as one zip after step 8.
+   that copy for steps 5 to 8. Upload nothing before step 8 is done.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    It refuses to overwrite an existing manifest. The `templates/` files show
    what it writes. A `local` backend is always a test record.
@@ -130,8 +129,8 @@ Only proceed below for a verified empty, writable new destination.
    For a copy under `/tmp`, still copy the files, but write the entries as a
    JSON list to `sources.json` next to `Architecture`: the helper can't
    register them there for a shared project. If there's no material, write
-   `[]` to `sources.json` anyway. Run source registration or
-   `readiness --no-material-yet --write` on the PC in step 9.
+   `[]` to `sources.json`. The PC blocks of step 9 register the sources or
+   record that there is no material.
 7. **Governance (R10).** Record whether customer data is allowed in spikes
    and demos (default no), excluded sources, the retention and sensitivity
    labels, and the allowed source types.
@@ -140,71 +139,35 @@ Only proceed below for a verified empty, writable new destination.
    unless the person enables it; the orchestrator still asks for approval
    each cycle.
 
-   **One zip for a copy under `/tmp`.** Keep the expected file inventory
-   (relative file paths in the staging copy, including copied sources and
-   `sources.json`) for the PC instructions. Zip `Architecture`, with its empty
-   folders, and `sources.json`. Copy the zip into the workspace right away:
-   uploads read only the workspace, and `/tmp` may not outlast the session.
-   Directly before the upload call, post the message of *Save with one zip*
-   (`commit-modes.md` in `arch-orchestrator`) with the full path of the project
-   folder. Then upload the zip once, into that folder. It is a transfer. The
-   project is saved only after the named person's step 9 on the PC.
+   **Upload a copy under `/tmp`** as *Upload the files* says
+   (`commit-modes.md` in `arch-orchestrator`). `<folder>` is the folder that
+   holds `Architecture` and `sources.json`. Run `upload prepare` first. Then
+   ask on the last card for the full path of the project folder on the person's
+   PC. Above the question write: "Cowork now uploads <fileCount> files to
+   <full target folder>. The prompt shows only file names." Offer "I don't know
+   yet": go on without commands and ask again after the upload. With a path,
+   run `upload prepare` again with `--pc-path "<path>" --user "<name>"`, so that
+   the project keeps it. Then upload.
+   The project is saved only after the named person's step 9 on the PC.
 9. **Readiness (R1–R12).**
    `workbench.py readiness --root <record> [--attest R5=pass --attest R6=pass --attest R7=exception:"<who is missing>" --by "<name>"] --write`.
    It writes `state.readiness`, records the checks, adds a single-owner risk
    for R4, and regenerates `START-HERE.md`. See `readiness-checklist.md`.
 
-   **After one zip**, the named person does this on the PC. Give the commands
-   below with the full PC paths in place of `<project folder>` and
-   `<private evidence file>`; ask for a path that you don't know. The examples
-   are for a shared project. For a local test record, omit `--mapping-evidence`
-   and the R5/R6 attestations. Use mapping evidence for a synced test record
-   as for a shared project. R6 stays failed until this step is done.
-   1. Stop if the project folder holds anything besides the zip. Otherwise
-      unpack the zip there and check that `Architecture\00-Start-Here` is directly
-      below the project folder. If there is one more folder level, move
-      `Architecture` up first. Then compare the unpacked files with the expected
-      inventory and stop on any mismatch; empty folders are not required.
-      Report the missing or unexpected files. After sync, verify C000 online.
-   2. Shared project with sources: run the first readiness command.
-
-      ```text
-      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --attest R5=pass --attest R6=pass --by "<name>" --write
-      ```
-
-      Say in advance that it ends with exit code 1, because R9 is still open.
-      That is expected: any other failed check isn't.
-
-   3. With sources: register them.
-
-      ```text
-      workbench.py add --prefix SRC --file "<project folder>\sources.json" --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>"
-      ```
-
-      After registration succeeds, check the record. Readiness checks for
-      source entries, not the existence of their attachments.
-
-      ```text
-      workbench.py lint --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>"
-      ```
-
-      If lint fails, report the problems and do not run final readiness or
-      report the project as saved. Otherwise run final readiness:
-
-      ```text
-      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --write
-      ```
-
-      Without material, run one readiness command instead of steps 2 and 3:
-
-      ```text
-      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --no-material-yet --attest R5=pass --attest R6=pass --by "<name>" --write
-      ```
-
-      Include an R8 attestation in the final readiness command only when a
-      named verifier has the evidence from step 5.
-   4. Only after the unpacking checks and final readiness succeed, name the zip
-      and say that the person can delete the zip and `sources.json`.
+   **After the upload**, the named person runs the returned blocks in
+   PowerShell on the PC. R6 stays failed until this is done.
+   1. `first` compares the project folder with the uploaded list. If files are
+      missing, wait until OneDrive has finished and run it again. On any other
+      difference, stop. After sync, verify C000 online.
+   2. `second` asks the person with `confirm-access`, registers the sources,
+      runs `lint` and records the final readiness. For a shared project with
+      sources, say in advance: the first `readiness` ends with exit code 1,
+      because R9 is still open. That is expected: any other failed check isn't.
+      If the block stops, report the problems and don't report the project as
+      saved. R8 isn't part of it: a named verifier with the evidence records it
+      later with the command from step 5.
+   3. Only after the final readiness succeeds, say that the person can delete
+      `transfer-files.json` and, if it's still there, `sources.json`.
 10. **Report.** Summarize the readiness result, every exception, and the next
     step: the first cycle ("Run architecture design for {slug}").
 
@@ -225,7 +188,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A4 SharePoint writes | Create the tree under `/tmp`, post the full target path and the file names, and send one zip after step 8 (as a download if the upload isn't possible); readiness R6 stays failed until the named person's step 9 on the PC |
+| A4 SharePoint writes | Create the tree under `/tmp`, post the full target path and the file names, and follow *Upload the files* after step 8; readiness R6 stays failed until the named person's step 9 on the PC |
 | A6 Workspaces | Record an R8 exception; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
 | A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
