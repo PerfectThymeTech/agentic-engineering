@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Reviews no longer report a gap of a moment between a check and the next step,
+  unless one event in it usually causes the next. If you adapted `REVIEW.md`, take
+  over the sentence under *Normal use* (#463).
+
 ### Fixed
 
 - The setup guide says which jobs on `main` need a condition of their own (#460).
