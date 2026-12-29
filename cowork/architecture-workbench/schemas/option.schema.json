@@ -104,7 +104,15 @@
             "recommendationAtSelection": { "$ref": "#/$defs/decisionPoint/properties/recommendation" },
             "option": { "anyOf": [{ "$ref": "common.schema.json#/$defs/optionId" }, { "type": "null" }] },
             "by": { "type": "string", "minLength": 1 },
-            "reason": { "description": "Why, the deciding facts and what would change the decision.", "type": "string", "minLength": 1 },
+            "reason": { "description": "Why, what would change the decision and what to check before its acceptance. The helper adds the facts when it shows the text.", "type": "string", "minLength": 1 },
+            "facts": {
+              "description": "The deciding facts with their wording at the time of the decision.",
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["ref", "text"],
+                "properties": { "ref": { "$ref": "common.schema.json#/$defs/anyId" }, "text": { "type": "string", "minLength": 1 } }
+              }
+            },
             "at": { "type": "string", "format": "date-time" },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
           }

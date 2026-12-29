@@ -7,7 +7,7 @@ import unittest
 
 from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
 from test_research_saves import FOLDER, mapping_evidence
-from test_technology_decisions import DecisionCase, PERSON
+from test_technology_decisions import DecisionCase, PERSON, REASON, SUCCESSOR_REASON
 
 AUTHOR = "Kim Berg (coordinator)"
 
@@ -660,6 +660,223 @@ class OwnFactsOnly(EarlyCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "early"):
             self.assess()
             review_and_pack(self.work)
+
+
+class DecisionText(FactCase):
+    """The text, the conditions and the review come from one source."""
+
+    def research(self, conclusion="unresolved", statement="Whether 90 days of waiting are possible"):
+        source = wb._add_item(self.work, "SRC", {
+            "type": "web-public", "title": "Limits of the service", "location": "https://learn.microsoft.com/x/limits",
+            "status": "included", "includedBy": {"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})
+        return wb._add_item(self.work, "EVD", {
+            "sourceId": source, "sourceType": "web-public", "sourceTitle": "Limits of the service",
+            "sourceDate": "2026-01-15", "speakerOrAuthor": None, "statement": statement, "statementType": "fact",
+            "topics": ["TOP-integration"], "confidence": "medium", "freshness": "current", "supersededBy": None,
+            "conflictsWith": [], "research": {
+                "publisher": "Microsoft", "consulted": "2026-01-16", "scope": "maximum run time of one flow",
+                "conclusion": conclusion, "limitations": "The page names no limit."}})
+
+    def waiting(self, *conditions, dp=None, rec=0, reason=REASON):
+        dp = dp or self.point()
+        self.advise(dp, rec=rec, conditional=True, conditions=conditions)
+        code, result = self.decide(dp, rec, reason)
+        self.assertEqual((code, result["provisional"]), (0, True), result)
+        return dp
+
+    def unlinked(self, title="How many steps?"):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("Few", "Some", "Many")]})["id"]
+
+    def say(self, question, choice=2):
+        return wb.apply_answer(self.work, question, choice, None, PERSON, from_request=True, response_source="human")
+
+    def text(self, dp, **which):
+        return wb.decision_text(self.work, self.work.item(dp), **which)
+
+    def missing(self, dp):
+        return wb.missing_facts(self.work, self.work.item(dp))
+
+    def checks(self, code):
+        return [f for f in wb.deterministic_checks(self.work) if f["checkId"] == code]
+
+    def line(self, text, part):
+        return next(line for line in text.split("\n\n") if line.startswith(part + ":"))
+
+    def test_every_place_names_the_same_missing_facts(self):
+        question, product = self.unlinked(), self.research()
+        dp = self.waiting(question, product)
+        self.assertIn(question, self.work.item(dp)["blockedBy"], "a question in the conditions is linked")
+        self.assertEqual(self.missing(dp), [question, product])
+        text = self.text(dp)
+        self.assertTrue(text.startswith("Provisional: Power Automate\n\nWhy: few fixed steps"), text)
+        line = self.line(text, "Missing")
+        for part in ("How many steps?", f"({question}, Operations lead)", "Whether 90 days of waiting are possible",
+                     "maximum run time of one flow", "Limits of the service", product):
+            self.assertIn(part, line)
+        self.assertEqual([p.split(":")[0] for p in text.split("\n\n")], [
+            "Provisional", "Why", "Deciding facts", "Missing", "This would change it", "You can object at any time."])
+        page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
+        self.assertIn(wb._plain(line), page)
+        adr = self.adr(dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, f"(?s){question}.*{product}|{product}.*{question}"):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.assertEqual(self.checks("DQ-03") + self.checks("DQ-08"), [])
+
+    def test_a_product_fact_waits_for_newer_research(self):
+        product = self.research()
+        dp = self.waiting(product)
+        self.assertEqual(self.missing(dp), [product])
+        self.change(product, freshness="superseded", supersededBy=self.research("unresolved"))
+        self.assertEqual(len(self.missing(dp)), 1)
+        latest = self.work.item(product)["supersededBy"]
+        self.change(latest, freshness="superseded", supersededBy=self.research("supported"))
+        self.assertEqual(self.missing(dp), [])
+        found = self.checks("DQ-08")
+        self.assertEqual([(f["severity"], f["evidence"], f["type"]) for f in found],
+                         [("major", [dp], "UNSUPPORTED_RECOMMENDATION")])
+        self.assertIn("decide again", self.messages("warnings"))
+        self.assertNotEqual(self.decide(dp)[0], 0, "nothing is missing, so the advice can't be conditional")
+        self.advise(dp)
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertEqual((self.checks("DQ-08"), self.missing(dp)), ([], []))
+        self.assertTrue(self.text(dp).startswith("Decision: Power Automate\n\n"))
+        self.assertNotIn("Missing", self.text(dp))
+
+    def test_words_wait_as_long_as_they_are_a_condition(self):
+        dp = self.waiting("Whether the service can wait 90 days; no page could be read")
+        self.assertEqual(self.missing(dp), ["Whether the service can wait 90 days; no page could be read"])
+        self.assertIn("no page could be read", self.line(self.text(dp), "Missing"))
+
+    def test_only_an_open_fact_can_be_a_condition(self):
+        dp = self.point()
+        for wrong in ("Q-999", "EVD-999", self.research("supported"), self.statement()):
+            with self.subTest(wrong):
+                self.advise(dp, conditional=True, conditions=[wrong])
+                self.assertNotEqual(self.decide(dp)[0], 0)
+                self.assertIsNone(self.work.item(dp).get("selection"))
+
+    def test_what_only_the_acceptance_needs_keeps_nothing_provisional(self):
+        dp, question = self.point(), self.unlinked("Who approves the record?")
+        self.assertEqual(self.decide(dp, 0, REASON + "\n\nCheck before acceptance: the price of the service.")[0], 0)
+        adr = self.adr(dp)
+        self.change(adr, conditions=[question])
+        self.assertEqual(self.missing(dp), [])
+        text = self.text(dp)
+        self.assertTrue(text.startswith("Decision: "))
+        self.assertNotIn("Missing", text)
+        line = self.line(text, "Check before acceptance")
+        self.assertIn("the price of the service", line)
+        self.assertIn(f"Who approves the record? ({question}", line)
+        with self.assertRaisesRegex(wb.WorkbenchError, question):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.say(question)
+        wb.accept_adr(self.work, adr, PERSON)
+        self.assertNotIn(question, self.text(dp))
+
+    def test_generated_parts_and_facts_that_do_not_count_are_refused(self):
+        dp, unanswered = self.point(), self.unlinked()
+        before = self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes()
+        for part in ("Decision: Power Automate", "Provisional: Power Automate", "Deciding facts: steps",
+                     "Deciding fact: steps", "Missing: who maintains it"):
+            for text in (f"{part}\n\n{REASON}", f"{REASON}\n\n{part}"):
+                with self.subTest(text):
+                    self.assertNotEqual(self.decide(dp, 0, text)[0], 0)
+        for flags in (("--fact", unanswered), ("--fact", "Q-999"), ("--fact", self.statement(inferred=True))):
+            with self.subTest(flags):
+                self.assertNotEqual(self.decide(dp, 0, REASON, *flags)[0], 0)
+        self.assertEqual(self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes(), before)
+
+    def test_the_deciding_facts_are_the_recorded_ones(self):
+        dp, question = self.point(), self.unlinked()
+        self.say(question)
+        statement = self.statement("The office maintains it.")
+        code, result = self.decide(dp, 0, REASON, "--fact", question, "--fact", statement)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.work.item(dp)["facts"], [question, statement])
+        self.assertEqual(self.line(self.text(dp), "Deciding facts"),
+                         f"Deciding facts: How many steps? Few ({question}); The office maintains it. ({statement})")
+        self.assertEqual(result["text"], self.text(dp))
+
+    def test_a_contradiction_makes_it_provisional_until_it_is_accepted(self):
+        dp, statement = self.point(), self.statement("The office maintains it.")
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", statement)[0], 0)
+        conflict = self.conflict(statement, self.statement("Developers maintain it."))
+        self.assertEqual(self.missing(dp), [statement])
+        text = self.text(dp)
+        self.assertTrue(text.startswith("Provisional: "))
+        self.assertIn(conflict, self.line(text, "Missing"))
+        self.assertNotIn("Deciding facts", text)
+        self.assertEqual([f["evidence"] for f in self.checks("DQ-03")], [[dp, statement]])
+        adr = self.adr(dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, statement):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.change(conflict, status="obsolete")
+        wb.accept_adr(self.work, adr, PERSON)
+        accepted = self.text(dp)
+        self.change(conflict, status="open")
+        self.assertEqual(self.text(dp), accepted)
+        self.assertEqual(len(self.checks("DQ-03")), 1, "the review reports it")
+
+    def test_a_replacement_has_its_own_missing_facts(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        accepted, question = self.text(dp), self.unlinked()
+        self.waiting(question, dp=dp, rec=1, reason=SUCCESSOR_REASON)
+        self.assertEqual(self.text(dp), accepted)
+        pending = self.text(dp, pending=True)
+        self.assertTrue(pending.startswith("Provisional: Azure Logic Apps\n\nWhy: the team can run it."), pending)
+        self.assertIn(question, self.line(pending, "Missing"))
+
+    def test_a_changed_fact_asks_for_a_new_decision(self):
+        dp, statement = self.point(), self.statement("The office maintains it.")
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", statement)[0], 0)
+        self.assertEqual(self.messages(), "")
+        self.change(statement, statement="A partner maintains it.")
+        self.assertIn("decide again", self.messages())
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertEqual(self.messages(), "")
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        accepted = self.text(dp)
+        self.change(statement, statement="Nobody maintains it.")
+        self.assertEqual((self.messages(), self.text(dp)), ("", accepted))
+        self.work.item(dp)["selection"]["facts"][0]["text"] = "Something else"
+        self.assertNotEqual(self.messages(), "", "the wording belongs to the decision")
+
+    def test_the_last_answer_names_the_decision_to_repeat(self):
+        first, last = self.unlinked("How many steps?"), self.unlinked("Who maintains it?")
+        dp = self.waiting(first, last)
+        self.assertNotIn("decideAgain", self.say(first))
+        self.assertEqual(self.checks("DQ-08"), [])
+        self.assertEqual(self.say(last)["decideAgain"], [dp])
+        self.assertEqual(len(self.checks("DQ-08")), 1)
+
+    def test_a_decision_of_an_earlier_build_shows_todays_state(self):
+        dp = self.point()
+        question = self.fact(dp)
+        self.advise(dp, conditional=True)
+        point = self.work.item(dp)
+        del point["facts"]
+        old = ("Provisional: Power Automate\n\nWhy: few steps.\n\nMissing: who maintains it (Q-007).\n\n"
+               "Deciding facts: few steps (EVD-001)\n\nThis would change it: own logic.\n\nYou can object at any time.")
+        point["selection"] = {"option": point["options"][0], "by": "workbench", "at": wb.iso(wb.now_utc()),
+                              "cycle": "C001", "reason": old, "recommendationAtSelection": point["recommendation"],
+                              "decisionDigest": wb._decision_digest(self.work, point)}
+        self.work.item(point["options"][0])["status"] = "selected"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertEqual(self.messages(), "", "its digest stays valid")
+        text = self.text(dp)
+        self.assertEqual(text.count("Provisional: "), 1)
+        self.assertEqual(text.count("Missing: "), 1)
+        self.assertIn(question, self.line(text, "Missing"))
+        self.assertNotIn("Q-007", text)
+        self.assertEqual(self.line(text, "Deciding facts"), "Deciding facts: few steps (EVD-001)")
+        self.say(question)
+        self.assertEqual(self.missing(dp), [])
+        self.assertEqual(len(self.checks("DQ-08")), 1)
 
 
 if __name__ == "__main__":

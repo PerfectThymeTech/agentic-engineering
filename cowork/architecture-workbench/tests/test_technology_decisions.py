@@ -282,10 +282,8 @@ class HandOver(ProjectCase):
         self.assertNotIn("supersededBy", work.item(third))
 
 
-REASON = ("Power Automate: few fixed steps, and office staff can maintain it. Deciding facts: steps, upkeep. "
-          "Own calculations would change it.")
-SUCCESSOR_REASON = ("Azure Logic Apps: the team can run it. Deciding fact: who maintains it. "
-                    "Without that team, a simpler tool: that would change it.")
+REASON = "Why: few fixed steps, and office staff can maintain it.\n\nThis would change it: own calculations."
+SUCCESSOR_REASON = "Why: the team can run it.\n\nThis would change it: no such team, then a simpler tool."
 
 
 class DecisionCase(ProjectCase):
@@ -315,11 +313,11 @@ class DecisionCase(ProjectCase):
             "recommendation": self.advice(options, rec, conditional), **extra})["id"]
 
     @staticmethod
-    def advice(options, rec=0, conditional=False):
+    def advice(options, rec=0, conditional=False, conditions=("Who maintains it",)):
         if not conditional:
             return {"option": options[rec], "conditional": False, "conditions": []}
         order = [options[rec], *(o for o in options if o != options[rec])]
-        return {"option": options[rec], "conditional": True, "conditions": ["Who maintains it"],
+        return {"option": options[rec], "conditional": True, "conditions": list(conditions),
                 "routes": [{"when": f"case {i}", "option": o} for i, o in enumerate(order)]}
 
     def decide(self, dp, option=0, reason=REASON, *flags):
@@ -478,8 +476,9 @@ class WorkbenchDecides(DecisionCase):
 
 class FromProvisionalToAccepted(DecisionCase):
     def test_one_decision_from_the_missing_fact_to_the_named_acceptance(self):
-        dp = self.point(conditional=True)
+        dp = self.point()
         fact = self.fact(dp)
+        self.advise(dp, conditional=True, conditions=[fact])
         code, result = self.decide(dp)
         self.assertEqual((code, result["provisional"], result["openFacts"]), (0, True, [fact]), result)
         adr = self.adr(dp)
@@ -632,7 +631,7 @@ class Objections(DecisionCase):
         wb.accept_adr(self.work, first, PERSON)
         effective = dict(self.work.item(dp)["selection"])
         fact = self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[fact])
         self.assertEqual(self.object(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
         supply_views(self.work)
         self.work.items("DIA")[0]["adrs"] = [first]
@@ -728,14 +727,17 @@ class Objections(DecisionCase):
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
 
     def test_the_pages_show_who_decided_why_and_what_is_missing(self):
-        dp = self.point(conditional=True)
+        dp = self.point()
         fact = self.fact(dp)
+        self.advise(dp, conditional=True, conditions=[fact])
+        missing = f"Missing: Who maintains it? ({fact}, Operations lead)"
         self.assertIn("Not decided yet", self.page())
+        self.assertEqual(self.page().count(missing), 1)
         self.assertEqual(self.decide(dp)[0], 0)
         page = self.page()
         self.assertIn("Provisional: OPT-001 – Power Automate, decided by the Workbench", page)
-        self.assertIn(f"Missing: {fact}", page)
-        self.assertIn("Reason: Power Automate: few fixed steps", page)
+        self.assertEqual(page.count(missing), 1)
+        self.assertIn("  - Why: few fixed steps", page)
         self.assertNotIn("CP3", page)
 
 
@@ -992,15 +994,12 @@ class PullRequestFindings(DecisionCase):
         wb.link_follow_up(self.work, technology, question("How much happens?", "TOP-integration"))
         self.assertEqual(self.warnings(technology, "same fact"), [])
 
-    def test_a_decision_without_the_parts_of_its_block_is_reported(self):
-        for reason, absent in ((REASON, None), ("Power Automate: easy.", "`Deciding facts` and no part `This would"),
-                               ("Power Automate. Deciding facts: steps.", "no part `This would change it`;")):
+    def test_a_decision_that_does_not_say_what_would_change_it_is_reported(self):
+        for reason, reported in ((REASON, 0), ("Power Automate: easy.", 1)):
             with self.subTest(reason=reason):
                 dp = self.point()
                 self.assertEqual(self.decide(dp, 0, reason)[0], 0)
-                self.assertEqual(len(self.warnings(dp, "decision text")), 1 if absent else 0)
-                if absent:
-                    self.assertEqual(len(self.warnings(dp, absent)), 1)
+                self.assertEqual(len(self.warnings(dp, "no part `This would change it`")), reported)
 
     def test_a_missing_fact_leads_to_a_provisional_decision_in_a_normal_cycle(self):
         dp = self.point(conditional=True)
@@ -1017,12 +1016,11 @@ class PullRequestFindings(DecisionCase):
 
     def test_the_page_keeps_the_parts_of_the_decision_text(self):
         dp = self.point()
-        self.assertEqual(self.decide(dp, 0, "Decision: Power Automate\n\nWhy: few steps\n\nDeciding facts: *steps*\n\n"
-                                            "This would change it: own calculations")[0], 0)
+        self.assertEqual(self.decide(dp, 0, "Why: few *steps*\n\nThis would change it: own calculations")[0], 0)
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
-        for line in ("Decision: Power Automate", "Why: few steps", "Deciding facts: &#42;steps&#42;",
-                     "This would change it: own calculations"):
-            self.assertIn(f"\n    - {line}", page)
+        for line in ("Why: few &#42;steps&#42;", "Deciding facts: ", "This would change it: own calculations",
+                     "You can object at any time."):
+            self.assertIn(f"\n  - {line}", page)
 
     def test_a_shown_technology_question_counts_also_after_its_replacement(self):
         def question(title, *labels):
@@ -1132,7 +1130,8 @@ class ExampleProjects(DecisionCase):
             names, reasons = zip(*found[:3])
             points[family] = dp = self.point(names, ((3, 2), (2, 2), (1, 2)), ruled_out=reasons, title=family)
             self.assertIn(technology, names[0])
-            code, result = self.decide(dp, 0, f"{names[0]}: the notes fit. Deciding facts: see the notes. More steps would change it.")
+            code, result = self.decide(dp, 0, "Why: the notes fit.\n\nThis would change it: more steps.",
+                                       *(part for ref in answered.values() for part in ("--fact", ref)))
             self.assertEqual((code, result.get("provisional")), (0, False), result)
         return points
 
