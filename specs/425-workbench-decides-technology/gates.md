@@ -1,13 +1,13 @@
 ---
 feature: 425-workbench-decides-technology
 issue: 425
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: pending
-analyze: pending
-analyze_passes: 3
+tasks: done
+analyze: passed
+analyze_passes: 5
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -79,3 +79,5 @@ as a person's answer or approval.
 - 2026-12-29 — paused after T007 and the review fixes: T008 waits for the merge of #418. A trial merge with its head ec41055a has one conflict, in CHANGELOG.md; the code merges cleanly
 - 2026-12-29 — short product names, asked for by the coordinating session: 9 of 19 short names weren't recognized before. One table-driven test now covers every candidate of technology-decisions.md and the short names, so a new candidate can't be forgotten; the question bank test uses the same pattern instead of its own copy. test_technology_decisions (53), test_golden_projects (9) and test_workbench (56) pass
 - 2026-12-29 — design change, asked for by the coordinating session: kind: rule is part of the contract, so it belongs in plan.md, data-model.md and contracts/cli.md and not only in this ledger. Reason: a rule that mentions a product must stay with a person (FR-011). The plan changed after implementation started, so tasks, analyze, approval, implement and converge are pending again; the code is unchanged
+- 2026-12-29 — analyze pass 4 on the change: two LOW findings about wording (kind can be missing on new decision points, too; the rejected alternative now also names rules that mention a product), both fixed by their recommendation; pass 5: no finding. T003 already covers the change, so tasks.md stays unchanged
+- 2026-12-29 — analyze passed after 5 pass(es); waiting for approval of the design at d4bb4629 (Q16). T008 also waits for the merge of #418

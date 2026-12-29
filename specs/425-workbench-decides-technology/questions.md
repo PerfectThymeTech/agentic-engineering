@@ -1,30 +1,30 @@
 ---
 feature: 425-workbench-decides-technology
 gate: analyze
-round: 4
-status: answered
+round: 5
+status: open
 ---
 
-# Question: approval
+# Open question: approval
 
-Answered: Q15: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8168211475)). The
-[ledger](gates.md) records who decided.
+Design revision: `d4bb46299d05637db6423f2eead1fe0f5923f910`.
 
-Design revision: `44bebd44ea58de362340edd54c85478da0f8435f`.
+## Q16: Implementation approval
 
-## Q15: Implementation approval
+**Question:** Do you approve the spec, plan, and tasks for implementation, with this one change since the last approval: a decision point can state `kind: rule`, and a stated kind wins over the names of its options? A rule that mentions a product ("Data stays in SharePoint") then stays with a person (FR-011).
 
-**Question:** Do you approve the spec, plan, and tasks for implementation? Approving also confirms these decisions from analyze: Q6: the shared list is part of the question bank file in the single-skill package (file limit); Q7: a replaced question keeps its status and points to the new one (backlog and rounds stay correct); Q8: an accepted comparison stays frozen, only the recommendation changes (keeps accepted records valid); Q9: the Workbench decides only technology decisions (no way around CP3); Q10: facts rule out first, then the weighted total decides, on a tie the simpler one (no contradiction); Q11: an objection in a first conversation is stored as the person's statement (no decision point yet); Q12: own task for the way from provisional to accepted; Q13: two existing hosting tests are converted; Q14: two test files learn the new example names.
+Why it matters: the change is part of the contract. The code already works this way, and only T008 is open. It starts after approval and after the merge of #418.
 
-Why it matters: implementation starts automatically once you approve.
+Changed: `plan.md` (design item 3 and one rejected alternative), `data-model.md` (`kind`) and `contracts/cli.md` (`add DP`, `question add`). See the [comparison](https://github.com/PerfectThymeTech/agentic-engineering/compare/fd67c883758dd1deb3dd8086a3039eb81ee00e8b...d4bb46299d05637db6423f2eead1fe0f5923f910).
 
 | Option | Description |
 | --- | --- |
-| A | Approve: start implementation |
-| B | Request changes (describe them, or name a decision to overturn) |
+| A | Approve: continue the implementation |
+| B | Request changes (describe them) |
 
-# Earlier round
+# Earlier rounds
 
-Clarify round 1 (P425a) is answered: Q1: A, Q2: A, Q3: B, Q4: A, Q5: B. The
-[ledger](gates.md) records who decided. The presented options are in the
-[published list](https://github.com/PerfectThymeTech/agentic-engineering/blob/07860fa6af8cf5518ea63b8da271cab763d40dec/specs/425-workbench-decides-technology/questions.md).
+- Approval of the first design, Q15: A for `44bebd44` ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8168211475), [question](https://github.com/PerfectThymeTech/agentic-engineering/blob/fd67c883758dd1deb3dd8086a3039eb81ee00e8b/specs/425-workbench-decides-technology/questions.md)). It also confirmed Q6 to Q14.
+- Clarify round 1 (P425a): Q1: A, Q2: A, Q3: B, Q4: A, Q5: B ([published list](https://github.com/PerfectThymeTech/agentic-engineering/blob/07860fa6af8cf5518ea63b8da271cab763d40dec/specs/425-workbench-decides-technology/questions.md)).
+
+The [ledger](gates.md) records who decided.
