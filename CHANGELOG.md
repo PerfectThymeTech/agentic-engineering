@@ -8,41 +8,50 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-29
+
+This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
+a finding is, reviewers name every place of the same mistake at once, and you
+write your project's own working rules down once instead of repeating them in every
+approval.
+
+You need no new setting, secret, label or permission. If you adapted `REVIEW.md`
+or `.github/copilot-instructions.md`, take over the new sections. After the
+upgrade, merge the default branch into open pull requests. See the
+[upgrade notes from 2.4.0](docs/versioning.md#240-to-250).
+
 ### Added
 
-- `REVIEW.md` says what BLOCKING, MAJOR and MINOR mean. A missing test for
-  behavior that is right is MAJOR, no longer BLOCKING. In the new section
-  *How this project reads its rules*, you record which reading of an unclear rule
-  applies, so that reviews don't raise it again. If you adapted `REVIEW.md`, take
-  over both new sections and drop "Constitution violations are always blocking"
+- **Your project's own working rules.** `.github/copilot-instructions.md` has a
+  section for them, which upgrades keep. Also name your quick check and your full
+  test suite there. The agent follows this section, so `@copilot approve` is enough
+  to start the implementation (#423).
+- **How serious a finding is.** `REVIEW.md` says what BLOCKING, MAJOR and MINOR
+  mean. A missing test for behavior that is right is MAJOR, no longer BLOCKING
   (#421).
-
-- `.github/copilot-instructions.md` has a section for your project's own working
-  rules, which upgrades keep. Write there once what you repeat in approvals, so
-  that `@copilot approve` is enough. If you adapted the file, add the section
-  above the block of the agents' rules (#423).
+- **How your project reads a rule.** When reviewers read a rule in different ways,
+  record in `REVIEW.md` which reading applies. Reviews then don't raise it again.
+  Upgrades keep your entries (#421).
 
 ### Changed
 
-- After each task, the implementing agent runs the project's quick check and the
-  tests that the task names, and leaves the full suite to CI. It also merges the
-  default branch before the first task, and never a commit of the merge queue
-  (#423).
+- After each task, the implementing agent runs the quick check and the tests that
+  the task names, and leaves the full suite to CI. The converge pass still needs a
+  full result. The agent also merges the default branch before the first task, and
+  never a commit of the merge queue (#423).
 - Reviewers list every place of the same mistake in one finding, and whoever fixes
   it fixes all places together (#422).
-- Review triage reads the constitution and `REVIEW.md` from the base branch, as the
-  spec-conformance review does. A pull request can't change the rules for its own
-  findings (#421).
-- The converge pass and `REVIEW.md` also ask which test runs both real sides where
-  two parts of the project exchange data. If you adapted `REVIEW.md`, take over
-  *Parts that work together* (#424).
-- The converge pass and `REVIEW.md` now also ask what happens when something
-  changes while the code waits, and which test fails if an acceptance scenario
-  breaks. If you adapted `REVIEW.md`, take over the two questions (#402).
+- The converge pass and `REVIEW.md` ask three more questions: What happens when
+  something changes while the code waits? Which test fails if an acceptance
+  scenario breaks? Which test runs both real sides where two parts of the project
+  exchange data? (#402, #424)
 - New tests that depend on time, focus, a connection or load run at least 10
   times before the commit. The process guide says
   [what to do when a test fails at random](docs/process.md#when-ci-fails-after-convergence)
   (#403).
+- Review triage reads the constitution and `REVIEW.md` from the base branch, as the
+  spec-conformance review does. A pull request can't change the rules for its own
+  findings (#421).
 
 ### Fixed
 
@@ -1078,7 +1087,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.3...v2.4.0
 [2.3.3]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.2...v2.3.3
 [2.3.2]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.3.1...v2.3.2
