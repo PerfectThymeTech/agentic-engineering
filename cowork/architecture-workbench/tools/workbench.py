@@ -1226,7 +1226,7 @@ def _own_decision_valid(project: Project, dp: dict, selection: dict, *, accepted
     except WorkbenchError:
         return False
     return (is_technology_decision(project, dp) and bool(str(selection.get("reason") or "").strip())
-            and not selection.get("question") and selection.get("option") in dp.get("options", [])
+            and "question" not in selection and selection.get("option") in dp.get("options", [])
             and advice.get("option") == selection["option"] and selection.get("decisionDigest") == digest
             and (accepted or dp.get("recommendation") == advice))
 

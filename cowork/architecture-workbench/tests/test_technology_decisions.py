@@ -381,6 +381,18 @@ class WorkbenchDecides(DecisionCase):
         self.assertEqual(point["history"][-1]["by"], "workbench")
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m], [])
 
+    def test_selection_schema_distinguishes_workbench_from_legacy_choices(self):
+        point = self.work.item(self.point())
+        choice = {"option": point["options"][0], "by": "workbench", "at": "2026-01-01T00:00:00Z"}
+        for field in ("selection", "pendingSelection"):
+            for value, valid in ((None, True), (choice, False), ({**choice, "reason": " "}, False),
+                                 ({**choice, "reason": REASON}, True),
+                                 ({**choice, "reason": REASON, "question": "Q-001"}, False),
+                                 ({**choice, "by": PERSON, "question": "Q-001"}, True)):
+                with self.subTest(field=field, value=value):
+                    errors = wb.schemas().validate({**point, field: value}, "option", "decisionPoint")
+                    self.assertEqual(not errors, valid, errors)
+
     def test_the_name_workbench_is_never_a_person(self):
         for name in ("workbench", "Workbench", "the Workbench"):
             self.assertFalse(wb.is_named_person(name))

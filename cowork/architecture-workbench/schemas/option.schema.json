@@ -91,6 +91,11 @@
           "description": "The person's choice at checkpoint CP3, or the Workbench's own technology decision (by: workbench, with a reason and without a question or approval).",
           "type": ["object", "null"],
           "required": ["option", "by", "at"],
+          "if": { "type": "object", "required": ["by"], "properties": { "by": { "const": "workbench" } } },
+          "then": {
+            "required": ["reason"],
+            "properties": { "reason": { "pattern": "\\S" }, "question": false }
+          },
           "properties": {
             "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
             "decisionDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
