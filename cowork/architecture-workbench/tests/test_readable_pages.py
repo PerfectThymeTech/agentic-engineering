@@ -508,14 +508,29 @@ class CitedSources(SavedPages):
                 self.write_brief(sentence)
                 self.assertEqual(self.hits(), [])
 
+    def test_wrapped_citations_respect_markdown_boundaries(self):
+        citation = f"({self.automate})"
+        for statement, found in ((f"Dataverse needs a licence\n{citation}.", True),
+                                 (f"- Dataverse needs a licence.\n  {citation}", True),
+                                 (f"> Dataverse needs a licence\n> {citation}.", True),
+                                 (f"Dataverse needs a licence\n\n{citation}.", False),
+                                 (f"> Dataverse needs a licence\n>\n> {citation}.", False),
+                                 (f"- Dataverse needs a licence\n- {citation}.", False),
+                                 (f"1. Dataverse needs a licence\n2. {citation}.", False),
+                                 (f"### Dataverse notes\n{citation}.", False),
+                                 (f"| Dataverse | Licence |\n| Source | {citation} |", False)):
+            with self.subTest(statement=statement):
+                self.write_brief(statement)
+                self.assertEqual([hit["affectedArtifacts"] for hit in self.hits()], [[wb.BRIEF]] if found else [])
+
     def test_each_place_has_its_own_finding(self):
         dp = self.point()
         option = self.work.item(dp)["options"][1]
-        self.work.item(option)["disadvantages"] = [DATAVERSE.format(self.automate)]
+        self.work.item(option)["disadvantages"] = [f"Dataverse needs a licence\n({self.automate})."]
         self.work.save_register(wb.PREFIX_REGISTER["OPT"])
         wb.write_text(self.work.path(wb.BRIEF), self.work.path(wb.BRIEF).read_text("utf-8").replace(
             "## 1.", f"{DATAVERSE.format(self.automate)}\n\nDataverse is slow ({self.automate}).\n\n## 1.", 1))
-        code, result = self.decide(dp, 0, f"Why: Dataverse costs more ({self.automate}).\n\nThis would change it: nothing.")
+        code, result = self.decide(dp, 0, f"Why: Dataverse costs more\n({self.automate}).\n\nThis would change it: nothing.")
         self.assertEqual(code, 0, result)
         wb.render_handoff(self.work)
         places = {tuple(f["affectedArtifacts"]): f for f in self.hits()}
@@ -758,7 +773,7 @@ class IndependentReview(CitedSources):
     """Defects that the review of the implementation found."""
     test_the_sentence_of_the_live_test_is_reported = test_what_the_evidence_says_is_not_reported = None
     test_each_place_has_its_own_finding = test_generated_lines_and_earlier_text_are_not_read = None
-    test_a_corrected_sentence_settles_the_finding = None
+    test_a_corrected_sentence_settles_the_finding = test_wrapped_citations_respect_markdown_boundaries = None
 
     def rule(self, **extra):
         return self.point(names=("Keep 12 months", "Keep 24 months", "Keep for ever"), kind="rule", title="Retention", **extra)

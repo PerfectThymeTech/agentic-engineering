@@ -3993,7 +3993,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
 def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
     """Text that people or skills wrote, each at its source: the brief, the options and the reasons of decisions."""
     if project.exists(BRIEF):
-        text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"))
+        text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"), keep_lines=True)
         yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", "", text)]
     for option in project.items("OPT"):
         yield option["id"], [line for value in option.values() for line in (value if isinstance(value, list) else [value])
@@ -4002,11 +4002,35 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
         yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
 
 
+def _wrapped_blocks(text: str) -> Iterator[str]:
+    lines: list[str] = []
+    quote_depth = 0
+    for raw in text.splitlines():
+        line = raw.strip()
+        quote = re.match(r"(?:>\s*)+", line)
+        depth = quote[0].count(">") if quote else 0
+        if quote:
+            line = line[quote.end():]
+        standalone = re.match(r"(?:#{1,6}(?:\s|$)|\||<!--|`{3,}|~{3,}|[-=]+$|"
+                              r"(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)", line)
+        if not line or standalone or depth != quote_depth or re.match(r"(?:[-+*]|\d{1,9}[.)])\s+", line):
+            if lines:
+                yield " ".join(lines)
+                lines.clear()
+        quote_depth = depth
+        if standalone:
+            yield line
+        elif line:
+            lines.append(line)
+    if lines:
+        yield " ".join(lines)
+
+
 def _citing_sentences(texts: list[str]) -> Iterator[tuple[str, list[str]]]:
     for text in texts:
-        for line in text.splitlines():
+        for block in _wrapped_blocks(text):
             # A citation in brackets after the full stop belongs to the sentence before it.
-            for sentence in re.split(r"(?<=[.!?])\s+(?![(\[]EVD-)", line):
+            for sentence in re.split(r"(?<=[.!?])\s+(?![(\[]EVD-)", block):
                 refs = sorted(set(re.findall(r"\bEVD-\d{3,}\b", sentence)), key=id_number)
                 if refs:
                     yield sentence.strip(" -*|>"), refs
