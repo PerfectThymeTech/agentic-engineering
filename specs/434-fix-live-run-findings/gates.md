@@ -1,7 +1,7 @@
 ---
 feature: 434-fix-live-run-findings
 issue: 434
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 1
@@ -64,3 +64,4 @@ as a person's answer or approval.
 - 2026-12-29 — review round 1: seven findings, all valid. Two of them contradict the approved plan, so plan.md and contracts/cli.md are corrected and tasks, analyze and approval are open again. Item 1: a reviewed page must not get a new heading, because a late date would make the last review stale (AC-001); the templates name date and title only in the generated part. Setting the date creates no pack, keeps an existing title unchanged, and is refused once a save has begun. Item 6: a list that the card shows in full keeps its order (AC-006). spec.md and tasks.md stay unchanged
 - 2026-12-29 — tasks checked against the corrected plan: T001 to T008 cover it without a change of their wording; the fixes belong to T002, T003 and T005 and their tests to T001
 - 2026-12-29 — analyze pass 3: no findings. The corrected plan items 1 and 6 agree with AC-001, AC-002 and AC-006, their edge cases and contracts/cli.md; every criterion keeps its tasks. No impact was added and the track stays standard. Waiting for a new approval
+- 2026-12-29 — corrected design approved (Q2: A, plan and contract at 37794c72) by the coordinating agent under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/438#issuecomment-8182170848 . Not his personal decision; approved_by names the person who gave that approval. It doesn't cover merging
