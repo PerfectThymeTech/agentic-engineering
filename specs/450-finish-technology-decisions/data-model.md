@@ -10,8 +10,8 @@ All changes are optional additions. No new file or register, no conversion.
 | `answerEvents[].responseSource` | New value `file`. `scripted` now answers the question, but only in a test project |
 | `scope` on a CP1 approval | New. `official-docs`: the approval covers the fixed list of sites instead of `refs` |
 | `responseSource` on a CP6 approval | New value `scripted`, only in a test project |
-| `recommendation.conditions[]` | Existing. A question ID or a product fact in words |
-| `selection.reason` | Existing. For new decisions only *Why* and *This would change it*; the helper writes the other parts when it's shown |
+| `recommendation.conditions[]` | Existing. A question ID, or a product fact without which another option would win, with what was looked for |
+| `selection.reason` | Existing. For new decisions only *Why*, *This would change it* and optionally *Check before acceptance*; the helper writes the other parts when it's shown |
 
 **States of a decision** (unchanged names)
 
@@ -24,7 +24,8 @@ All changes are optional additions. No new file or register, no conversion.
 Integrity: An answer from a file loses its effect when its evidence is replaced
 or in conflict; the entry itself stays. An accepted record keeps an answer that was
 there at its acceptance. `selection.facts` is part of the decision's digest. Answers, approvals and objections stay
-append-only. A name that begins with "Test agent" exists only in test projects.
+append-only. The record of a real project has no name that begins with "Test
+agent".
 
 Transition: Projects of earlier builds stay valid. Scripted suggestions keep
 their status `unknown-verify`, and decisions without `facts` keep their text. An

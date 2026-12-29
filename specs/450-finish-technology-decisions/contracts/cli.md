@@ -4,11 +4,11 @@
 | --- | --- |
 | `question answer --id Q --choice N --evidence EVD` | New. Records an answer from a file. Author, date and statement come from the evidence, so `--by`, `--text` and `--response-source` are refused. For choice 6 the answer is the statement. Refused for checkpoint cards, for a card that is pending, and for evidence that is public documentation, inferred, outdated or in an open conflict |
 | `question answer --response-source scripted` | In a test project the response now answers the question or card. It is stored as `Test agent` or `Test agent for <name>`. Refused in a real project, as today |
-| Every command that writes the record | Refuses a name that begins with "Test agent" outside a test project, also in JSON input, before anything is written |
+| `lint`, and so every save | Outside a test project, a name that begins with "Test agent" is a problem. `cycle commit --confirmed-by` refuses it, too |
 | `approve --checkpoint CP1 --official-docs --decision include\|exclude --by "<name>"` | New. Without `--ref`. Also with `--basis explicit-request --quote` |
 | `add --prefix SRC` | A `web-public` page on the list is included at once when the approval exists. Otherwise as today |
 | `add --prefix DP` | `options` also accepts the three options as objects and creates them with the decision point, all or nothing. A technology needs `facts` with at least one ID that counts; then a thin project is no obstacle when nothing is missing. The helper marks such a decision point as `early` |
-| `option select --reason "<why, and what would change it>" [--fact ID ...]` | Refuses a text with its own first line, *Deciding facts* or *Missing* part, and a fact that doesn't count. `--fact` replaces the list of deciding facts. Links question IDs in the conditions. Refreshes the brief. The result has `text`, the decision text to show |
+| `option select --reason "<why, what would change it, what to check before acceptance>" [--fact ID ...]` | Refuses a text with its own first line, *Deciding facts* or *Missing* part, and a fact that doesn't count. `--fact` replaces the list of deciding facts. Links question IDs in the conditions. Writes sections 4 and 9 of the brief. The result has `text`, the decision text to show |
 | `option text [--dp DP]` | New, read-only. Prints the text of one or all decisions |
 | `question answer` | The result lists under `decideAgain` the technology decisions that now miss nothing |
 | `review checks` | New finding `DQ-08` (major, `UNSUPPORTED_RECOMMENDATION`): nothing is missing, but the decision is still provisional |

@@ -2,14 +2,15 @@
 feature: 450-finish-technology-decisions
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P450a
 ---
 
-# Open questions: clarify round 1
+# Questions: clarify round 1
 
-Answer all of them in one reply, for example `P450a Q1: A, Q2: A, Q3: A`.
-The spec, plan and tasks are written on the recommended answers.
+Answered: P450a Q1: A, Q2: A, Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/461#issuecomment-8185460828)). The
+[ledger](gates.md) records who decided. The answer narrows Q2: a product fact
+keeps a decision provisional only if another option would win without it.
 
 ## Q1: A decision in a project that is still thin
 

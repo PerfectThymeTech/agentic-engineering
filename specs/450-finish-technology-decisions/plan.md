@@ -4,8 +4,7 @@
 
 **Input**: [Issue #450](https://github.com/PerfectThymeTech/agentic-engineering/issues/450)
 
-Q1 to Q3 point to [questions.md](questions.md). The plan follows the
-recommended answers. Paths below are relative to `cowork/architecture-workbench/`.
+Q1 to Q3 point to the answers in [questions.md](questions.md). Paths below are relative to `cowork/architecture-workbench/`.
 
 ## Summary
 
@@ -28,8 +27,9 @@ suggestions of test agents and the approval per documentation page.
 **Constraints**: `arch-orchestrator/SKILL.md` must not get longer (the
 single-skill entry has about 80 characters left). The save and import functions,
 `commit-modes.md` and the PC commands belong to #455 and stay untouched, apart
-from two conditions in the shared checks before a save (design item 3: the order
-of assessment and decision point, and a thin project) and one sentence in
+from three conditions (design item 3: the order of assessment and decision point,
+and a thin project; design item 2: the name that confirms a save) and one
+sentence in
 `commit-modes.md` that still calls a scripted answer a suggestion. That sentence
 changes only on a base that contains #455. If this pull request merges first,
 the one for #455 takes it over.
@@ -92,11 +92,12 @@ questions that a new file covers, in the step that records the evidence.
   `_cp6_binding`, `dispose_finding` and `_check_cp6`. In a test project they
   take the same way as for a person, with the same binding to card, review and
   finding.
-- **Real projects:** the helper refuses a name that begins with "Test agent"
-  before a command starts, in its arguments and in its JSON input, so a refusal
-  changes nothing. The same check runs again when a register, the cycle record or
-  the manifest is written, including the owners and deciders of the project, and
-  in the artifact check, which finds an edited file.
+- **Real projects:** one check. `lint_tree`, which already runs before every
+  save, reports a name that begins with "Test agent" in a register, the cycle
+  record or the manifest. The name that confirms the save is the only one that
+  is recorded afterwards, so the existing check of this name refuses it, too.
+  As today, a real project refuses `scripted` answers and drafts with another
+  test mark.
 - **Pages:** the test notice of the start page also goes into the generated part
   of the brief, decision pages, decision records, agenda, question sheet,
   slides and summary.
@@ -144,11 +145,18 @@ command instead of three.
 `missing_facts(project, dp)` returns the open questions that are linked to the
 decision or to its proposed record, the `facts` that no longer count, and the
 open conditions of the recommendation. A condition is a question ID or a product
-fact in words, such as "Licence coverage of the connectors isn't confirmed".
+fact in words that also says what was looked for, such as "Licence coverage of
+the connectors: looked for the plans of the volunteers, not confirmed".
+
+**Which product facts are conditions.** Only those without which another option
+would win. The conditional recommendation already demands an ordered route for
+each option, so the other option is named there. All other unconfirmed product
+facts go into an optional part of the text, *Check before acceptance*. They don't
+make a decision provisional.
 
 - The helper writes the first line, *Deciding facts* from `facts`, and *Missing*
-  from `missing_facts`. The skill provides only *Why* and *This would change it*
-  in `--reason`. A text with one of the generated parts is refused, with the
+  from `missing_facts`. The skill provides only *Why*, *This would change it* and,
+  if needed, *Check before acceptance* in `--reason`. A text with one of the generated parts is refused, with the
   advice where the fact belongs.
 - A question named as a condition is linked to the decision automatically.
 - A decision is provisional exactly while its recommendation is conditional or
@@ -168,14 +176,15 @@ fact in words, such as "Licence coverage of the connectors isn't confirmed".
 - `option select` returns the decision text, and `option text` prints the text
   of one or all decisions. The skills say only: show it unchanged. The rules for
   writing a summary of a decision go away.
-- `option select` also refreshes the generated part of the brief, which already
-  lists the decisions. This happens before the last review, like every change of
-  a decision.
-- With every refresh, sections 4 and 9 of the brief get a link to that part as
-  soon as there is a decision point, also in existing projects. The helper
-  removes only whole sentences that say that there are no decision points,
-  decisions or ADRs yet. All other text stays, below the line "Written earlier.
-  The current decisions are at the top."
+- As soon as there is a decision point, the helper writes sections 4 (the
+  decision texts) and 9 (the decision records) of the brief completely, and the
+  skills write nothing there. The part at the top links to section 4 instead of
+  repeating it. `option select`, `adr accept` and `render handoff` refresh both.
+  This happens before the last review, like every change of a decision.
+- Text that already stands in these sections stays below the line "Written
+  earlier". This is the direction of a first conversation (#425), which has no
+  decision point yet, or the text of an older version. Nothing is searched for
+  or removed.
 - The status page calls a major finding a finding. It names CP6 only for a
   blocking finding or an open CP6 card, and CP1 for sources that wait for an
   approval.
@@ -221,12 +230,12 @@ fact in words, such as "Licence coverage of the connectors isn't confirmed".
 | Store the documentation approval in the project settings | Settings can't change inside a cycle, and the approval would have no history |
 | Read the *Missing* part from the text | Free text can't be compared reliably; writing it is simpler than checking it |
 | Let the helper decide again on its own | The choice may change with the new fact and needs a reason |
-| Remove the text in sections 4 and 9 from the template only | Existing briefs keep their old sentences |
-| Replace sections 4 and 9 completely | Deletes reasons that people or skills wrote there |
+| Delete earlier text in sections 4 and 9 | It can contain reasons of people |
+| Treat every unconfirmed product fact as missing | Most of them change nothing; decisions would stay provisional again |
 | Count answered questions as facts per topic, so that small projects aren't thin | Helps only near the limit; `handbook-helper` with a note alone would stay at 2.8 |
 | Reopen a question when its statement becomes invalid | An accepted decision could no longer be saved, and the history would change |
-| Check names only at the start of a command | Names also arrive in drafts and edited files |
-| Check them only when a file is written | A command that writes several files could stop halfway |
+| Check names of test agents at the start of each command and at each write | An honest name in the private working copy is visible and does no harm. The check before the save keeps it out of the record |
+| Search old briefs for the sentence that there are no decisions and remove it | Repair code for a few test projects; a label is enough |
 | Tell from the current state whether a decision was early | The state changes in the same cycle, and a view that the maturity demands would be the sign for the maturity |
 
 ## Order and size

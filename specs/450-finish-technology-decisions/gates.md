@@ -1,11 +1,11 @@
 ---
 feature: 450-finish-technology-decisions
 issue: 450
-awaiting: human
-clarify: pending
+awaiting: agent
+clarify: passed
 clarify_rounds: 1
-plan: pending
-tasks: pending
+plan: done
+tasks: done
 analyze: pending
 analyze_passes: 0
 accepted_risks: 0
@@ -46,3 +46,6 @@ as a person's answer or approval.
 - 2026-12-29 — agent decision (visual, diagram): no new visual and no diagram - the decision text keeps the block and reading order approved in #425
 - 2026-12-29 — plan and tasks drafted on the recommended answers so that they can be read together with the questions, as the coordinating session asked; both gates stay pending until the answers are in
 - 2026-12-29 — two independent read-only checks of the draft against the helper code: 15 findings, then 8 on the revision, all worked in. The main changes: at least one recorded deciding fact, a stored mark for early decisions instead of a guess from the current state, accepted records keep an answer that was there at the acceptance, the deciding facts are part of the digest, names are checked before anything is written
+- 2026-12-29 — clarify round 1 answered: P450a Q1: A, Q2: A, Q3: A (https://github.com/PerfectThymeTech/agentic-engineering/pull/461#issuecomment-8185460828), decided by the coordinating agent under @marvinbuss's standing approval, not by him personally. Q2 is narrowed: a product fact keeps a decision provisional only if another option would win without it. Two simplifications from the same source: one check before the save for names of test agents in real projects, and the helper writes sections 4 and 9 of the brief completely while older text stays labelled
+- 2026-12-29 — both simplifications checked against the code. The artifact check runs before every save and sees every name except the one that confirms the save, which gets the same condition. The direction of a first conversation (#425) stays in section 4 until the first decision point, because there is nothing yet that the helper could write there
+- 2026-12-29 — clarify passed after 1 round(s); the fresh scan found no remaining question

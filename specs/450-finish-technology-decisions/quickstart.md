@@ -16,7 +16,7 @@ Live test with a test agent only:
 2. Approve the official documentation once, on the card or in your own words.
 3. Answer one deciding question on its card, and give the other fact as a note.
 4. The decision is final after the note. Ask for it: the text in the
-   conversation equals the output of `option text` and the brief.
+   conversation equals the output of `option text` and section 4 of the brief.
 5. Accept the decision record as "Test agent" and save. Every page says that it's
    a test, and no real name appears as the one who answered or approved.
 6. `run-golden.py evaluate service-desk --root <...\Architecture>` passes.

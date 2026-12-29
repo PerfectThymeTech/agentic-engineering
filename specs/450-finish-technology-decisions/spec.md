@@ -53,8 +53,21 @@ decision became final.
 
 ### Session 2026-12-29
 
-The open questions are in [questions.md](questions.md). This text is written on
-the recommended answers.
+The options are in [questions.md](questions.md). The [ledger](gates.md) records
+who decided.
+
+- Q: Does a decision become final in a project that is still thin? A: Yes. It
+  depends only on its own facts. While one is missing in a thin project, it
+  stays a direction in text (P450a Q1: A).
+- Q: Is a decision final while the documentation doesn't confirm a product fact?
+  A: No, but only if another option would win without this fact. The decision
+  names the fact and what was looked for. Everything else is listed as something
+  to check before the acceptance (P450a Q2: A, narrowed by the answer).
+- Q: Which sites does one approval cover? A: learn.microsoft.com without its
+  forum, support.microsoft.com and azure.microsoft.com (P450a Q3: A).
+- Added with the answers: one check before the save is enough for names of test
+  agents in real projects. The helper writes the brief's sections about
+  decisions; older text there is labelled as earlier and isn't repaired.
 
 Visual decision: no new visual; the decision text keeps the block and reading order approved in #425 (P425a Q4), and only who writes its first line, the deciding facts and the missing facts changes
 
@@ -137,9 +150,9 @@ A test agent runs a test project up to an accepted decision and a save.
    **then** it counts, and every place that names who did it says "Test agent".
 2. **Given** a test project, **when** somebody opens any of its pages, **then**
    the page says that it is a test.
-3. **Given** a real project, **when** a test agent's name or answer is
-   recorded, **then** it is refused, also when it comes from another chat or a
-   draft.
+3. **Given** a real project, **when** a cycle with a test agent's name or answer
+   is to be saved, **then** the save is refused, also when it came from another
+   chat, a draft or an edited file, or when the test agent confirms the save.
 
 ### Edge Cases
 
@@ -150,8 +163,10 @@ A test agent runs a test project up to an accepted decision and a save.
   conflict is settled.
 - **The file names no author**: the source stands in for the author.
 - **Several questions rest on one note**: each one names its own statement.
-- **Official documentation doesn't answer it or can't be read**: the decision
-  names this as missing and stays provisional.
+- **Official documentation doesn't answer it or can't be read**: if another
+  option would win without this fact, the decision names it as missing, says
+  what was looked for, and stays provisional. Otherwise it's final and lists the
+  fact as something to check before the acceptance.
 - **A page on an official site that users write**, such as a question and answer
   forum: it needs its own approval.
 - **A first conversation with few facts**: unchanged. The provisional direction
@@ -161,8 +176,11 @@ A test agent runs a test project up to an accepted decision and a save.
   later first design still gets its options and views.
 - **A decision without any recorded fact**: refused. "Nothing is missing" needs at
   least one fact that counts.
-- **The brief already has reasons in the sections about decisions**: they stay.
-  Only a sentence that says that there are no decisions goes away.
+- **The brief already has text in the sections about decisions**, from an older
+  version or as the direction of a first conversation: it stays, below a line
+  that says that it was written earlier.
+- **A test agent's name in a real project**: it can stand in the private working
+  copy, where it's visible. The save is refused, so it never reaches the record.
 - **A test project from an earlier version**: its suggestions stay suggestions
   until they are answered again.
 
@@ -186,20 +204,23 @@ A test agent runs a test project up to an accepted decision and a save.
 - **FR-005**: The deciding and the missing facts in the decision text are the
   recorded facts and conditions of the decision. They come from one source and
   are always the same.
-- **FR-006**: A product fact that could change the choice is a missing fact
-  until the documentation confirms it.
+- **FR-006**: A product fact is a missing fact only if another option would win
+  without it. The decision then says what was looked for. Every other unconfirmed
+  product fact is listed as something to check before the acceptance and doesn't
+  keep the decision provisional.
 - **FR-007**: In a test project, answers and approvals of a test agent count at
   every checkpoint.
 - **FR-008**: A test agent is always named as such, and every page of a test
   project says that it is a test.
-- **FR-009**: A real project accepts no answer, approval or name of a test
-  agent, whichever way it arrives.
+- **FR-009**: The record of a real project contains no answer, approval or name
+  of a test agent, whichever way it arrives. This is checked before each save.
 - **FR-010**: One approval per project covers public product documentation on a
   short fixed list of official sites. It can be given on a card or in the
   person's own words, and withdrawn.
 - **FR-011**: Every page that is used is listed with title, address and date.
 - **FR-012**: Every other source keeps its own approval.
-- **FR-013**: No page says that there are no decisions when there are some.
+- **FR-013**: No page says that there are no decisions when there are some. Text
+  that was written before the first decision is labelled as earlier.
 - **FR-014**: The conversation shows the stored decision text unchanged.
 - **FR-015**: An open decision has the same name on every page. A checkpoint is
   named only when that checkpoint is waiting.
