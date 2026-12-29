@@ -298,6 +298,9 @@ TECHNOLOGY_RE = re.compile(
     r"Dataverse|Azure SQL|SQL Database|Service Bus|Event Grid|API Management|APIM|model hosting on Azure|"
     r"(?:use|uses|using|no|without)\s+(?:generative\s+)?AI)\b", re.IGNORECASE)
 
+# The fixed parts of the decision block in technology-decisions.md. Their content is for people to judge.
+DECISION_PARTS = {"`Deciding facts`": r"\bdeciding facts?:", "`This would change it`": r"\bwould change it\b"}
+
 # Other platform products that make a decision point a technology decision.
 PLATFORM_RE = re.compile(r"\b(?:Azure|SharePoint|Copilot|Power (?:Apps|BI|Pages|Platform)|"
                          r"Microsoft (?:365|Entra|Fabric|Purview))\b", re.IGNORECASE)
@@ -959,6 +962,24 @@ def is_technology_decision(project: Project, dp: dict) -> bool:
     return any(names_technology(n) or PLATFORM_RE.search(n) for n in names)
 
 
+def _unused_prescriptions(project: Project, dp: dict) -> list[str]:
+    """Fixed requirements that name another option than the recommended one but rule nothing out."""
+    if dp.get("status") == "decided" or not is_technology_decision(project, dp):
+        return []
+    options = [project.item(ref) or {} for ref in dp.get("options", [])]
+    used = {ref for option in options for ref in option.get("ruledOutBy") or []}
+    found = []
+    for driver in project.items("DRV"):
+        if (driver["type"], driver["priority"]) != ("constraint", "must") or driver.get("status") == "obsolete":
+            continue
+        text = driver["statement"].casefold()
+        named = [o for o in options if any(m[0].casefold() in text for m in TECHNOLOGY_RE.finditer(o.get("name", "")))]
+        if named and driver["id"] not in used and (dp.get("recommendation") or {}).get("option") not in [o["id"] for o in named]:
+            found.append(f"{dp['id']}: {driver['id']} names {named[0]['name']}, but another option is recommended. If it's "
+                         f"prescribed, give the other options `ruledOutBy` {driver['id']}")
+    return found
+
+
 def is_provisional(project: Project, dp: dict, *, pending: bool = False) -> bool:
     """A decision of the Workbench while a fact or condition is open. Never stored, never true once accepted."""
     selection = dp.get("pendingSelection" if pending else "selection") or {}
@@ -1047,6 +1068,11 @@ def recommendation_text(project: Project, dp: dict) -> str:
             raise WorkbenchError(f"{dp['id']}: score tie; recommend none or specify distinct conditional routes")
         if rec["option"] not in leaders and open_choice:
             raise WorkbenchError(f"{dp['id']}: recommendation contradicts the weighted leader {leaders[0]}")
+        simple = next((c["name"] for c in dp["criteria"] if c["name"].casefold() == "simple to run"), None)
+        if open_choice and simple:
+            simplest = max(leaders, key=lambda ref: project.item(ref)["scores"][simple])
+            if project.item(rec["option"])["scores"][simple] < project.item(simplest)["scores"][simple]:
+                raise WorkbenchError(f"{dp['id']}: score tie; the simpler one wins: {simplest}")
     if not rec.get("conditional"):
         if ((rec.get("option") and rec["option"] not in dp["options"]) or rec.get("conditions")
                 or rec.get("routes") or rec.get("otherwise")):
@@ -5119,6 +5145,11 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                 _check_choices(project, question)
             except WorkbenchError as exc:
                 problems.append(str(exc))
+        successor = project.item(question.get("supersededBy") or "") or {}
+        if (successor and not checkpoint_card(question) and successor.get("topic") != question.get("topic")
+                and not names_technology(question.get("title"), *(o.get("label") for o in question.get("options", [])))):
+            warnings.append(f"{question['id']}: replaced by {successor['id']} about another topic; check that it asks "
+                            "for the same fact")
         if question.get("status") == "answered" and not (question.get("answer") or {}).get("pos"):
             problems.append(f"{question['id']}: answered without an answer")
         if kinds != ["unknown", "option", "option", "option", "explain", "freetext"]:
@@ -5157,6 +5188,13 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         if (is_provisional(project, dp, pending=bool(replacement)) and prerequisites(project, dp)
                 and not unresolved(project, dp)):
             warnings.append(f"{dp['id']}: the missing facts are there; update the recommendation and decide again")
+        warnings += _unused_prescriptions(project, dp)
+        own = next((s for s in (replacement, selection) if s.get("by") == WORKBENCH), None)
+        if own and (own is replacement or dp.get("status") != "decided"):
+            absent = [part for part, pattern in DECISION_PARTS.items() if not re.search(pattern, own.get("reason") or "", re.I)]
+            if absent:
+                warnings.append(f"{dp['id']}: the decision text has no part {' and no part '.join(absent)}; use the block "
+                                "of technology-decisions.md")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
         if dp.get("recommendation") or dp.get("file"):

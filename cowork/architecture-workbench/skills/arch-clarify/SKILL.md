@@ -143,6 +143,11 @@ explicit continuation (cumulative count, name, actual zoned time).
    write a candidate question at the allowed depth.
    For a technology decision take the missing facts from
    `technology-decisions.md`, the one that separates most candidates first.
+   Before you choose the next card or prepare a meeting page, replace every
+   open question that asks for a technology, also one of an earlier cycle: add
+   the question about the deciding fact and link it with
+   `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
+   The history stays, and the decision waits for the new question.
    Start from the question bank: pick the file for the topic
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
@@ -193,9 +198,7 @@ explicit continuation (cumulative count, name, actual zoned time).
      Deferring is a follow-up to choice 1, never a seventh choice.
      If somebody else can know a deciding fact, add the question for them
      (`audience: customer`, their role) and hand it over:
-     `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
-     In the same way replace an open question of an earlier cycle that asks
-     for a technology. Its history stays, and the decision waits for the new one.
+     `question follow-up` as in step 2, always for the same fact.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists
      decision points this unblocked. State the consequence briefly.
    - **5:** pass the explanation as `--text`, in plain language: what it

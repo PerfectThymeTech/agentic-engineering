@@ -170,15 +170,16 @@ in every summary. Personal OneDrive is for tests only.
    In discovery, draw only supported provisional context. For a sparse
    one-line brief without a design use `cycle provisional` in `modes.md`.
    Go to step 7. For
-   `follow-up`, update the backlog then go to step 7. For `validation`,
+   `follow-up`, update the backlog, do step 5 for an undecided
+   technology, then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
-5. **Decide.** If `assess` shows decision points whose blocking questions
-   are answered, or a first design is allowed (`modes.md`), run **`arch-options`**: exactly
-   three options per decision point. Check feasibility gaps with
+5. **Decide.** If a decision point's questions are answered, a first
+   design is allowed (`modes.md`), or a technology is undecided, run
+   **`arch-options`**: exactly three options each. Check feasibility gaps with
    **`arch-research`**. It decides technology; relay objections to it. Only a
    rule or a risk goes to CP3.
-   Only a material testable gap left after research warrants the **spike gate**:
+   A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.

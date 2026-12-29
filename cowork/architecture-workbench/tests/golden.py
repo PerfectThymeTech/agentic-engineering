@@ -30,7 +30,9 @@ SCENARIOS = ("sparse-first-call", "rich-context", "conflicting-sources", "review
 # The facts of each decide the technology (#425). Neutral names, so that a prepared project gives nothing away.
 TECHNOLOGY_EXAMPLES = ("handbook-helper", "service-desk", "claims-check", "bike-library")
 NAMES = SCENARIOS + TECHNOLOGY_EXAMPLES
-AI_PLATFORM = re.compile(r"Copilot|Foundry|model hosting", re.I)
+AI_PLATFORM = re.compile(r"\bAI\b|OpenAI|Copilot|Foundry|(?:language|own) model|model hosting", re.I)
+AI_DECISION = re.compile(r"\b(?:AI|agent|model) (?:platform|service|model)\b", re.I)
+NO_AI = re.compile(r"\b(?:no|without) AI\b|fixed rules", re.I)
 # A question may name a product to ask what people have or what is prescribed.
 FACT_QUESTION = re.compile(r"licen[cs]e|prescribed|approved list|already (?:have|use)|use today", re.I)
 
@@ -180,7 +182,9 @@ def _chosen_technologies(project, cycle: str) -> tuple[list[str], list[str]]:
     for dp in project.items("DP"):
         selection = dp.get("pendingSelection") or dp.get("selection")
         if selection and wb.is_technology_decision(project, dp):
-            (chosen if selection["by"] == wb.WORKBENCH else others).append(project.item(selection["option"])["name"])
+            name = project.item(selection["option"])["name"]
+            label = f"AI platform: {name}" if AI_DECISION.search(dp["title"]) else name
+            (chosen if selection["by"] == wb.WORKBENCH else others).append(label)
     if not project.items("DP") and (project.cycle_record(cycle) or {}).get("sparse"):
         # With few facts there is no decision point, only a provisional direction in the brief.
         brief = project.path(wb.BRIEF).read_text(encoding="utf-8") if project.exists(wb.BRIEF) else ""
@@ -192,8 +196,9 @@ def _technology_result(expected: dict, project, cycle: str) -> tuple[bool, str]:
     chosen, others = _chosen_technologies(project, cycle)
     missing = [f"{family}: {name}" for family, name in expected.items()
                if name and not any(name.casefold() in c.casefold() for c in chosen)]
-    wrong = [c for c in chosen if AI_PLATFORM.search(c)
-             and (expected["AI platform"] or "no AI platform").casefold() not in c.casefold()]
+    platform = expected["AI platform"]
+    wrong = [c for c in chosen if AI_PLATFORM.search(c) and not NO_AI.search(c)
+             and not (platform and platform.casefold() in c.casefold())]
     return not missing and not wrong and not others, (
         f"decided: {chosen}; missing: {missing}; other AI platform: {wrong}; not by the Workbench: {others}")
 

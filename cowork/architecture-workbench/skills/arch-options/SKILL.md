@@ -89,7 +89,9 @@ traceability links (`DRV → DP` as `depends-on`).
    ways with different consequences (hosting, identity model, integration
    style, data store, agent autonomy, region topology). Name it, list the
    drivers it serves and the questions that block it. Skip decisions that
-   are already fixed by a constraint: record the constraint instead.
+   are already fixed by a constraint: record the constraint instead. A
+   prescribed technology still gets its decision, so that people see what
+   follows from it.
 2. **Criteria first.** From the drivers and quality scenarios, write 3–6
    weighted criteria (weight 1–3), each with its source
    (`evaluation-criteria.md`).
@@ -97,7 +99,9 @@ traceability links (`DRV → DP` as `depends-on`).
    trade-offs. For a technology take the best candidates of
    `technology-decisions.md` that no fact rules out. If fewer than three
    remain, add ruled-out ones with `ruledOutBy` (the Q-###, EVD-### or
-   DRV-### that rules them out); their total doesn't count. For each: fits
+   DRV-### that rules them out); their total doesn't count. A prescribed
+   technology is one of the three, and its driver goes into `ruledOutBy` of
+   the other two, whatever their totals. For each: fits
    when, advantages, disadvantages, risks, evidence needed, reversibility
    (easy, moderate, expensive). Add them first:
    `workbench.py next-id --root <work> OPT` and

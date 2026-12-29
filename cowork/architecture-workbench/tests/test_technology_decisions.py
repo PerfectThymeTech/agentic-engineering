@@ -279,6 +279,8 @@ class HandOver(ProjectCase):
 
 REASON = ("Power Automate: few fixed steps, and office staff can maintain it. Deciding facts: steps, upkeep. "
           "Own calculations would change it.")
+SUCCESSOR_REASON = ("Azure Logic Apps: the team can run it. Deciding fact: who maintains it. "
+                    "Without that team, a simpler tool: that would change it.")
 
 
 class DecisionCase(ProjectCase):
@@ -600,7 +602,7 @@ class Objections(DecisionCase):
         self.assertIn("Provisional replacement: OPT-002 – Azure Logic Apps", page)
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.advise(dp, rec=1)
-        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps: the team can run it.")[0], 0)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
         wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
@@ -682,7 +684,7 @@ class ReviewFindings(DecisionCase):
         gate = self.earlier_choice(dp)
         wb.accept_adr(self.work, self.adr(dp), PERSON)
         self.advise(dp, rec=1)
-        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps: the team can run it.")[0], 0)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
         self.assertEqual(self.problems(dp, gate), [])
         self.assertTrue(wb._bound_selection(self.work, self.work.item(dp)))
         wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
@@ -748,6 +750,99 @@ class ReviewFindings(DecisionCase):
         self.save()
 
 
+class PullRequestFindings(DecisionCase):
+    """Defects that the reviews of the pull request found."""
+
+    def warnings(self, *parts):
+        return [m for m in wb.lint_tree(self.work)["warnings"] if all(p in m for p in parts)]
+
+    def test_on_a_tie_the_simpler_technology_wins(self):
+        criteria = [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 3}]
+        scores = ((3, 1), (2, 2), (1, 2))
+        later = self.point(scores=scores, rec=1, criteria=criteria)
+        code, result = self.decide(later, 1)
+        self.assertNotEqual(code, 0)
+        self.assertIn("simpler", str(result))
+        self.assertEqual(self.decide(self.point(scores=scores, criteria=criteria))[0], 0)
+
+    def test_without_any_remaining_candidate_nothing_is_recommended(self):
+        fact = self.fact("DP-001", "Which rules apply?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        none = {"option": None, "conditional": False, "conditions": []}
+        dp = self.point(ruled_out=((fact,),) * 3, recommendation=none)
+        self.assertEqual(wb.recommendation_text(self.work, self.work.item(dp)), "No recommendation.")
+        self.assertEqual(wb._comparison(self.work, self.work.item(dp)).count(f"ruled out by {fact}"), 3)
+        code, result = self.decide(self.point(ruled_out=((fact,),) * 3))
+        self.assertNotEqual(code, 0)
+        self.assertIn("ruled out", str(result))
+
+    def test_a_prescribed_technology_that_rules_nothing_out_is_reported(self):
+        rule = wb.add_item_with_rules(self.work, "DRV", {
+            "type": "constraint", "statement": "Azure Functions is prescribed.", "priority": "must",
+            "topics": ["TOP-delivery"], "sourceRefs": [self.work.items("EVD")[0]["id"]]})["id"]
+        self.point()
+        self.assertEqual(len(self.warnings(rule, "DP-001", "Azure Functions", "ruledOutBy")), 1)
+        self.point(ruled_out=((rule,), (rule,)), rec=2)
+        self.assertEqual(self.warnings(rule, "DP-002"), [])
+
+    def test_a_replacement_about_another_topic_is_reported(self):
+        def question(title, topic, *labels):
+            return wb.add_item_with_rules(self.work, "Q", {
+                "topic": topic, "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+                "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+                "forward": [{"label": x} for x in labels or ("One", "Two", "Three")]})["id"]
+
+        fact, other = question("Who maintains it?", "TOP-business"), question("Who may see it?", "TOP-identity")
+        wb.link_follow_up(self.work, fact, other)
+        self.assertEqual(len(self.warnings(fact, other, "same fact")), 1)
+        technology = question("How should it run?", "TOP-business", "Power Automate", "Azure Functions", "By hand")
+        wb.link_follow_up(self.work, technology, question("How much happens?", "TOP-integration"))
+        self.assertEqual(self.warnings(technology, "same fact"), [])
+
+    def test_a_decision_without_the_parts_of_its_block_is_reported(self):
+        for reason, absent in ((REASON, None), ("Power Automate: easy.", "`Deciding facts` and no part `This would"),
+                               ("Power Automate. Deciding facts: steps.", "no part `This would change it`;")):
+            with self.subTest(reason=reason):
+                dp = self.point()
+                self.assertEqual(self.decide(dp, 0, reason)[0], 0)
+                self.assertEqual(len(self.warnings(dp, "decision text")), 1 if absent else 0)
+                if absent:
+                    self.assertEqual(len(self.warnings(dp, absent)), 1)
+
+    def test_a_missing_fact_leads_to_a_provisional_decision_in_a_normal_cycle(self):
+        dp = self.point(conditional=True)
+        self.fact(dp)
+        self.assertEqual(wb.select_mode(self.work)["mode"], "follow-up")
+        code, result = self.decide(dp)
+        self.assertEqual((code, result.get("provisional")), (0, True), result)
+        orchestrator = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
+        follow_up = orchestrator.partition("For `follow-up`,")[2].partition("For `validation`")[0]
+        self.assertIn("step 5", follow_up)
+        modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
+        row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
+        self.assertIn("provisional", row)
+
+    def test_an_old_technology_question_is_replaced_before_the_next_card(self):
+        clarify = " ".join((SKILLS / "arch-clarify/SKILL.md").read_text("utf-8").split())
+        candidates = clarify.partition("**Candidates.**")[2].partition("**What to ask.**")[0]
+        self.assertIn("question follow-up", candidates)
+        self.assertIn("asks for a technology", candidates)
+
+    def test_the_examples_find_an_ai_platform_with_any_name(self):
+        check = {"check": "technology-decisions", "value": {"AI platform": None}}
+        self.assertEqual(self.decide(self.point(("No AI, fixed rules are enough", "Copilot Studio", "Microsoft Foundry"),
+                                                title="AI platform", kind="technology"))[0], 0)
+        self.assertTrue(golden._check(check, self.work, "C001")[0])
+        for title, name in (("AI platform", "Azure OpenAI"), ("AI platform", "Hosted language service"),
+                            ("Text understanding", "Azure OpenAI")):
+            with self.subTest(title=title, name=name):
+                dp = self.point((name, "Azure Logic Apps", "Azure Functions"), title=title, kind="technology")
+                self.assertEqual(self.decide(dp)[0], 0)
+                self.assertFalse(golden._check(check, self.work, "C001")[0])
+                self.work.item(dp)["selection"] = None
+                self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+
 class ExampleProjects(DecisionCase):
     """The facts of an example, recorded as answers, lead through the shared list to a recorded decision."""
 
@@ -800,7 +895,7 @@ class ExampleProjects(DecisionCase):
             names, reasons = zip(*found[:3])
             points[family] = dp = self.point(names, ((3, 2), (2, 2), (1, 2)), ruled_out=reasons, title=family)
             self.assertIn(technology, names[0])
-            code, result = self.decide(dp, 0, f"{names[0]}: the facts of the notes. More steps would change it.")
+            code, result = self.decide(dp, 0, f"{names[0]}: the notes fit. Deciding facts: see the notes. More steps would change it.")
             self.assertEqual((code, result.get("provisional")), (0, False), result)
         return points
 
