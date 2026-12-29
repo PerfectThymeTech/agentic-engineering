@@ -351,7 +351,7 @@ class ProjectUpload(NewProjectCase):
                 self.assertEqual(wb.read_json(manifest)["locations"]["localPath"], stored)
                 self.assertEqual(wb.read_json(folder / LIST)["files"][f"Architecture/{wb.MANIFEST}"],
                                  hashlib.sha256(manifest.read_bytes()).hexdigest())
-                self.assertEqual(set(result["pcCommands"]), {"first", "second"})
+                self.assertEqual(set(result["pcCommands"]), {"save"})
 
     def test_a_wrong_path_or_name_changes_nothing(self):
         folder = self.create(self.tmp)
@@ -525,117 +525,54 @@ class CommandsCase(UploadCase):
 
 
 class PrintedCommands(CommandsCase):
-    def assert_complete(self, commands):
-        for block in commands.values():
-            self.assertTrue(block.startswith("& {\n") and block.endswith("\n}"), block)
-            self.assertIsNone(re.search(r"<[^>]*>|\.\.\.|…", block), block)
+    def assert_complete(self, commands, *, cycle=None):
+        self.assertEqual(set(commands), {"save"})
+        block = commands["save"]
+        self.assertTrue(block.startswith("& {\n") and block.endswith("\n}"), block)
+        self.assertIsNone(re.search(r"<[^>]*>|\.\.\.|…", block), block)
+        self.assertEqual(re.findall(r"^  python (.*)$", block, re.M),
+                         ["$wb save --root $record --by $who" + (f" --cycle {cycle}" if cycle else "")])
+        return block
 
-    def assert_waits_for_transfer_list(self, first, action):
-        guard = f'Test-Path -LiteralPath "$draft\\{LIST}" -PathType Leaf'
-        self.assertIn("wait until OneDrive", first[first.index(guard):first.index(f"cycle {action}")])
-
-    # AC-007
-    def test_a_reviewed_cycle_gets_the_final_confirmation_in_its_own_block(self):
+    # AC-001
+    def test_a_reviewed_cycle_gets_one_block(self):
         self.known_path()
         _, result = self.handoff(QUOTED)
-        commands = result["pcCommands"]
-        self.assert_complete(commands)
-        self.assertEqual(set(commands), {"first", "second"})
-        steps = [re.findall(r"^  python \$wb ((?:cycle )?[a-z-]+)", block, re.M) for block in commands.values()]
-        self.assertEqual(steps, [["confirm-access", "cycle import", "cycle summary"], ["confirm-access", "cycle commit"]])
-        for block in commands.values():
-            self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
-            self.assertIn("'Ann O''Neil'", block)
-        self.assertIn("\\Contoso''s project\\Architecture-drafts\\C001'", commands["first"])
-        self.assert_waits_for_transfer_list(commands["first"], "import")
+        block = self.assert_complete(result["pcCommands"], cycle="C001")
+        self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
+        self.assertIn("'Ann O''Neil'", block)
 
-    def test_a_draft_without_helper_values_is_only_staged(self):
+    def test_a_draft_gets_the_same_block_with_and_without_a_verified_review(self):
         draft = self.manual_draft(baseFilesDigest=None)
-        prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", "D:\\Work\\Example", "--user", PERSON)
-        commands = self.command(*prepare)["pcCommands"]
-        self.assert_complete(commands)
-        self.assertEqual(set(commands), {"first"})
-        self.assertIn("cycle stage", commands["first"])
-        self.assertNotIn("cycle commit", commands["first"])
-        self.assert_waits_for_transfer_list(commands["first"], "stage")
-        commands = self.command("upload", "prepare", "--folder", str(self.redraft(draft)), *prepare[4:])["pcCommands"]
-        self.assertIn("cycle import", commands["first"])
-        self.assertIn("cycle commit", commands["second"])
-
-    def test_a_draft_without_a_verified_review_is_only_staged(self):
-        draft = self.manual_draft()
-        prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", "D:\\Work\\Example", "--user", PERSON)
-        self.assertEqual(set(self.command(*prepare)["pcCommands"]), {"first", "second"})
-        page = next(rel for rel in files_of(draft) if re.match("0[2-5]-.*[.]md$", rel))
-        for change in ("another review", "another report", "no receipt", "no review", "edited page", "new page"):
-            with self.subTest(change=change):
-                changed = self.tmp / change
-                shutil.copytree(draft, changed)
-                review = changed / "08-Reviews/C001/review.json"
-                if change == "another review":
-                    wb.write_json(review, {**wb.read_json(review), "outcome": "changes-required"})
-                elif change == "another report":
-                    with open(review.with_name("review-report.md"), "a", encoding="utf-8") as report:
-                        report.write("One more line.")
-                elif change == "no receipt":
-                    shutil.rmtree(changed / "11-Cycle-History/C001/envelopes")
-                elif change.endswith("page"):
-                    (changed / "03-Solution-Design").mkdir(exist_ok=True)
-                    with open(changed / (page if change == "edited page" else "03-Solution-Design/added.md"), "a", encoding="utf-8") as text:
-                        text.write("Written after the review.")
-                else:
-                    review.unlink()
-                commands = self.command(*prepare[:3], str(changed), *prepare[4:])["pcCommands"]
-                self.assertEqual(set(commands), {"first"})
-                self.assertIn("cycle stage", commands["first"])
-
-    def test_a_later_draft_can_prepare_commands_with_the_saved_pc_path(self):
         self.known_path()
-        draft = self.manual_draft(baseFilesDigest=None)
         saved = self.project.require_manifest()["locations"]["localPath"]
-        result = self.command("upload", "prepare", "--folder", str(draft), "--pc-path", saved, "--user", PERSON)
-        self.assertIn("$record = $env:USERPROFILE + '\\Contoso''s project\\Architecture'", result["pcCommands"]["first"])
-        self.assertIn("cycle stage", result["pcCommands"]["first"])
-
-    def redraft(self, draft):
-        path = draft / "11-Cycle-History/C001/cycle.json"
-        wb.write_json(path, {**wb.read_json(path), "baseFilesDigest": "0" * 64})
-        return draft
+        prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", saved, "--user", PERSON)
+        block = self.assert_complete(self.command(*prepare)["pcCommands"], cycle="C001")
+        self.assertIn("$record = $env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
+        (draft / "08-Reviews/C001/review.json").unlink()
+        self.assertEqual(self.command(*prepare)["pcCommands"], {"save": block})
 
     def test_the_helper_is_found_in_the_skill_folder_or_at_the_given_path(self):
         folder = self.create(self.tmp)
         prepare = ("upload", "prepare", "--folder", str(folder), "--pc-path", "D:\\Work\\Example", "--user", PERSON)
-        block = self.command(*prepare)["pcCommands"]["first"]
+        block = self.assert_complete(self.command(*prepare)["pcCommands"])
         self.assertIn('"$env:OneDriveCommercial\\Documents\\Cowork\\skills\\arch-orchestrator\\scripts\\workbench.py"', block)
-        block = self.command(*prepare, "--helper-path", "C:\\Users\\ann\\Tools\\workbench.py")["pcCommands"]["first"]
+        block = self.command(*prepare, "--helper-path", "C:\\Users\\ann\\Tools\\workbench.py")["pcCommands"]["save"]
         self.assertIn("$wb = $env:USERPROFILE + '\\Tools\\workbench.py'", block)
-
-    def test_a_new_project_registers_its_sources_only_if_it_has_some(self):
-        for sources in (True, False):
-            with self.subTest(sources=sources):
-                folder = self.create(self.tmp / str(sources), sources=sources)
-                commands = self.command("upload", "prepare", "--folder", str(folder), "--pc-path", "D:\\Work\\Example",
-                                        "--user", PERSON)["pcCommands"]
-                self.assert_complete(commands)
-                self.assertEqual("--prefix SRC" in commands["second"], sources)
-                self.assertEqual("--no-material-yet" in commands["second"], not sources)
-                if sources:
-                    block = commands["second"]
-                    self.assertLess(block.index("$readinessReport.blocking[0].id -ne 'R9'"), block.index("--prefix SRC"))
 
     def test_every_kind_of_apostrophe_stays_inside_the_quotes(self):
         folder = self.create(self.tmp)
         for mark in "'‘’‚‛":
             with self.subTest(mark=mark):
                 block = self.command("upload", "prepare", "--folder", str(folder), "--pc-path", f"D:\\Ann{mark}s",
-                                     "--user", f"Ann O{mark}Neil")["pcCommands"]["second"]
+                                     "--user", f"Ann O{mark}Neil")["pcCommands"]["save"]
                 self.assertIn(f"'Ann O{mark * 2}Neil'", block)
                 self.assertIn(f"'D:\\Ann{mark * 2}s\\Architecture'", block)
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "needs Windows PowerShell")
 class RunCommands(CommandsCase):
-    """AC-006 and AC-007: the printed blocks run unchanged. Only the terminal and the profile are replaced."""
+    """The printed block runs unchanged. Only the terminal and the profile are replaced."""
 
     def setUp(self):
         super().setUp()
@@ -665,10 +602,8 @@ class RunCommands(CommandsCase):
             f"{blocker}"
             "sys.exit(workbench.main())\n", "utf-8")
 
-    def run_block(self, block, *, fail_archive=False):
+    def run_block(self, block):
         script = self.tmp / "block.ps1"
-        if fail_archive:
-            block = "function Move-Item { throw 'Source archive unavailable' }\n" + block
         script.write_text(block + "\n", "utf-8-sig")
         env = {**os.environ, "USERPROFILE": str(self.profile), "LOCALAPPDATA": str(self.tmp / "local"),
                "OneDriveCommercial": str(self.tmp / "cloud"), "OneDrive": str(self.profile), "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -678,66 +613,56 @@ class RunCommands(CommandsCase):
                               stdin=subprocess.DEVNULL, timeout=300)
         return done.stdout + done.stderr
 
-    def test_the_blocks_of_a_cycle_import_and_commit(self):
+    def test_the_block_of_a_cycle_saves_it(self):
         self.known_path()
         self.folder.parent.mkdir(parents=True)
         output, result = self.handoff(QUOTED)
         self.root = self.root.parent.rename(self.folder) / "Architecture"
         upload(output, self.target())
-        commands = result["pcCommands"]
-        listing = self.target() / LIST
-        content = listing.read_bytes()
-        listing.unlink()
-        self.assertIn("wait until OneDrive", self.run_block(commands["first"]))
-        self.assertFalse(list((self.tmp / "local").rglob("work")))
-        self.assertFalse(wb.lock_status(wb.Project(self.root))["heldBy"])
-        listing.write_bytes(content)
+        block = result["pcCommands"]["save"]
         page = next(self.target().rglob("agenda.md"))
         content = page.read_bytes()
         page.unlink()
-        self.assertIn("wait until OneDrive", self.run_block(commands["first"]))
+        self.assertIn("wait until OneDrive", self.run_block(block))
         self.assertFalse(list((self.tmp / "local").rglob("work")))
         page.write_bytes(content)
         self.answer("No")
-        shutil.rmtree(self.tmp / "local")
-        self.assertIn("nothing was written", self.run_block(commands["first"]))
-        self.assertFalse((self.tmp / "local").exists())
-        self.answer("Yes")
-        shown = self.run_block(commands["first"])
+        shown = self.run_block(block)
         self.assertEqual(self.reload().require_manifest()["state"]["currentCycle"], "C000", shown)
-        shown = self.run_block(commands["second"])
-        self.assertIn('"localVerified": true', shown)
+        self.assertFalse(list((self.tmp / "local").rglob("work")))
+        self.answer("Yes")
+        shown = self.run_block(block)
+        self.assertEqual(shown.rstrip().splitlines()[-1], result["savedLine"], shown)
         manifest = self.reload().require_manifest()
         self.assertEqual(manifest["state"]["currentCycle"], "C001")
         self.assertEqual(manifest["locations"]["localPath"], "%USERPROFILE%\\Contoso's project\\Architecture")
 
-    def test_the_blocks_of_a_new_project_finish_it_once(self):
+    def new_project(self, copy):
+        result = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
+                              "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)
+        upload(copy, self.folder)
+        return result["pcCommands"]["save"], result["savedLine"]
+
+    def test_the_block_of_a_new_project_finishes_it_once(self):
         for shared, sources in ((True, True), (True, False), (False, True)):
             with self.subTest(shared=shared, sources=sources):
                 shutil.rmtree(self.profile, ignore_errors=True)
                 shutil.rmtree(self.tmp / "local", ignore_errors=True)
-                copy = self.create(self.tmp / f"{shared}-{sources}", shared, sources)
-                commands = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
-                                        "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]
-                upload(copy, self.folder)
-                self.assertIn('"complete": true', self.run_block(commands["first"]))
-                shown = self.run_block(commands["second"])
+                block, line = self.new_project(self.create(self.tmp / f"{shared}-{sources}", shared, sources))
                 for _ in range(2):
+                    shown = self.run_block(block)
                     project = wb.Project(self.folder / "Architecture")
-                    state = project.require_manifest()["state"]["readiness"]
-                    self.assertTrue(state.startswith("ready"), shown)
+                    self.assertEqual(shown.rstrip().splitlines()[-1], line, shown)
+                    self.assertTrue(project.require_manifest()["state"]["readiness"].startswith("ready"), shown)
                     self.assertEqual([item["title"] for item in project.items("SRC")], ["Notes"] if sources else [])
-                    shown = self.run_block(commands["second"])
-                self.assertEqual((self.folder / "sources.json").exists(), not sources)
+                self.assertTrue((self.folder / "sources.json").exists())
 
     def test_a_wrong_source_leaves_nothing_behind(self):
         copy = self.create(self.tmp)
         first = wb.read_json(copy / "sources.json")[0]
         mail = {"type": "outlook", "title": "Kickoff", "location": "Mail: Kickoff", "status": "proposed"}
         wb.write_json(copy / "sources.json", [first, {**mail, "type": "unknown"}])
-        block = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
-                             "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]["second"]
-        upload(copy, self.folder)
+        block, _ = self.new_project(copy)
         for sources, titles in (([first, {**mail, "type": "unknown"}], []),
                                 ([{**first, "title": "Notes of Monday"}, mail], ["Notes of Monday", "Kickoff"])):
             with self.subTest(sources=sources):
@@ -746,43 +671,20 @@ class RunCommands(CommandsCase):
                 saved = [item["title"] for item in wb.Project(self.folder / "Architecture").items("SRC")]
                 self.assertEqual(saved, titles, shown)
 
-    def test_a_failed_move_stops_with_the_next_step(self):
-        copy = self.create(self.tmp)
-        block = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
-                             "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]["second"]
-        upload(copy, self.folder)
-        shown = " ".join(self.run_block(block, fail_archive=True).split())
-        self.assertIn("Source archive unavailable", shown)
-        self.assertIn("before you run this block again", shown)
-        record, sources = self.folder / "Architecture", self.folder / "sources.json"
-        self.assertFalse(wb.Project(record).require_manifest()["state"]["readiness"].startswith("ready"), shown)
-        sources.rename(self.tmp / "sources.json")
-        shown = self.run_block(block)
-        project = wb.Project(record)
-        self.assertEqual([item["title"] for item in project.items("SRC")], ["Notes"], shown)
-        self.assertTrue(project.require_manifest()["state"]["readiness"].startswith("ready"), shown)
-
     def test_a_missing_helper_is_named_and_nothing_runs(self):
-        copy = self.create(self.tmp)
-        commands = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
-                                "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]
-        upload(copy, self.folder)
+        block, _ = self.new_project(self.create(self.tmp))
         self.helper.unlink()
         before = tree(self.folder)
-        self.assertIn("workbench.py", self.run_block(commands["second"]))
+        self.assertIn("workbench.py", self.run_block(block))
         self.assertEqual(tree(self.folder), before)
         self.assertFalse((self.tmp / "local").exists())
 
     def test_onboarding_does_not_register_sources_when_readiness_has_another_blocker(self):
-        copy = self.create(self.tmp)
-        commands = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
-                                "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]
-        upload(copy, self.folder)
+        block, _ = self.new_project(self.create(self.tmp))
         self.answer("Yes", block_readiness=True)
-        shown = self.run_block(commands["second"])
+        shown = self.run_block(block)
         self.assertIn("Missing project identity", shown)
         self.assertEqual(wb.Project(self.folder / "Architecture").items("SRC"), [])
-        self.assertTrue((self.folder / "sources.json").is_file())
 
 
 def plain(text):
@@ -849,7 +751,7 @@ class SaveTexts(unittest.TestCase):
     def test_the_helper_counts_and_missing_files_are_offered_again(self):
         for _, _, rules in self.each():
             self.assert_in_order(rules, "upload prepare", "`fileCount`", UPLOAD, "compare the names",
-                                 "only the missing files", "Don't guess why", "Never say how many prompts there were",
+                                 "only the missing files", "Don't guess why", "Never name a number of prompts",
                                  "Name the full target folder again")
 
     # AC-003
@@ -862,17 +764,31 @@ class SaveTexts(unittest.TestCase):
                                  "<full target folder>. The prompt shows only file names.", "I don't know yet",
                                  "9. **Readiness")
 
-    # AC-006, AC-007
-    def test_the_skills_give_the_returned_commands_unchanged(self):
+    # AC-001 of #468
+    def test_the_skills_give_the_returned_block_unchanged(self):
         for onboarding, modes, rules in self.each():
-            self.assert_in_order(rules, "Give the returned `pcCommands` unchanged", "`second`", "Never write a command "
-                                 "with a placeholder")
+            self.assert_in_order(rules, "Give the returned `pcCommands` unchanged", "one block", "in PowerShell",
+                                 "Never write a command with a placeholder")
+            for text in (onboarding, modes):
+                self.assertNotRegex(plain(text), "`(first|second)`|(first|second) block")
             after = plain(onboarding).split("**After the upload**", 1)[1].split("10. **Report", 1)[0]
-            self.assert_in_order(after, "ends with exit code 1", "R9 is still open. That is expected", "`transfer-files.json`")
+            self.assert_in_order(after, "one block", "`savedLine`", "`transfer-files.json`")
             self.assertNotIn("<private evidence file>", onboarding)
             self.assertIn("`confirm-access`", modes)
             source_step = plain(onboarding).split("6. **Initial sources", 1)[1].split("7. **Governance", 1)[0]
             self.assertIn("If there's no material, write `[]` to `sources.json`", source_step)
+
+    # AC-005 of #468
+    def test_the_line_from_the_pc_is_a_report_and_the_project_is_the_proof(self):
+        for _, _, rules in self.each():
+            self.assert_in_order(rules, "`savedLine`", "check value", "Only the project itself is proof")
+
+    # AC-011 of #468
+    def test_the_final_confirmation_of_an_uploaded_cycle_has_no_card(self):
+        checkpoints = (BASE / "skills/arch-orchestrator/checkpoints.md").read_text("utf-8")
+        self.assertIn("in the terminal", next(line for line in checkpoints.splitlines() if line.startswith("| CP8")))
+        for _, _, rules in self.each():
+            self.assertIn("Show no card for the final confirmation", rules)
 
     def test_the_draft_instructions_use_the_saved_path_before_asking(self):
         for _, _, rules in self.each():
@@ -884,7 +800,7 @@ class SaveTexts(unittest.TestCase):
     def test_an_upload_is_a_transfer_until_the_step_on_the_pc(self):
         for onboarding, _, rules in self.each():
             self.assertIn("An upload is a **transfer**, never a save", rules)
-            self.assertIn("a new project after the final readiness on the PC, a cycle after `cycle commit`", rules)
+            self.assertIn("only when the block on the PC says so", rules)
             self.assert_in_order(rules, "can delete", "everybody with access to the project can read")
             self.assertIn("The project is saved only after the named person's step 9 on the PC", plain(onboarding))
         self.assertIn("An upload is a transfer, never a save", self.save_section())
@@ -898,12 +814,13 @@ class SaveTexts(unittest.TestCase):
 
     def test_the_guide_explains_the_steps_on_the_pc(self):
         text = self.save_section()
-        for part in ("one prompt", "`confirm-access`", "wait until OneDrive", "exit code 1", "can delete"):
+        for part in ("one prompt", "`confirm-access`", "wait until OneDrive", "one block", "one line", "can delete"):
             self.assertIn(part, text)
-        self.assert_in_order(text.split("**Draft or finished cycle:**", 1)[1], "verified handoff", "`cycle import`",
+        self.assert_in_order(text.split("**Draft or finished cycle:**", 1)[1], "verified handoff",
                              "(#one-reviewed-transfer-one-local-commit)", "draft without a helper receipt",
-                             "`cycle stage`", "fresh independent review", "(#preparing-the-reviewed-work)",
-                             "`cycle commit`")
+                             "`cycle stage`", "fresh independent review", "(#preparing-the-reviewed-work)")
+        for text in (self.guide, (BASE / "docs/implementation-design.md").read_text("utf-8")):
+            self.assertNotRegex(plain(text), "(?i)(first|second) block")
 
     # AC-010
     def test_the_observed_prompts_and_their_limits_are_recorded(self):

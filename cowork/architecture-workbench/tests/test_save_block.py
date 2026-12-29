@@ -391,8 +391,8 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
                 self.assertLessEqual(len(self.prompts), 3)
                 self.assertFalse([prompt for prompt in self.prompts if prompt.startswith("Save ")])
                 self.assertEqual(self.registered(target), [row["title"] for row in rows])
-                readiness = wb.Project(target / "Architecture").require_manifest()["onboarding"]["readiness"]
-                self.assertNotEqual(readiness["status"] if isinstance(readiness, dict) else readiness, "not-ready")
+                state = wb.Project(target / "Architecture").require_manifest()["state"]
+                self.assertTrue(state["readiness"].startswith("ready"), text)
                 self.assertTrue((target / "sources.json").is_file())
                 before = tree(target)
                 code, text = self.save(target / "Architecture")
