@@ -441,6 +441,18 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
         self.assertEqual(self.state()["currentCycle"], "C001")
 
+    def test_finishing_an_earlier_write_never_calls_a_newer_upload_saved(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        with self.failing_write():
+            self.run_save("yes")
+        (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
+        self.prepared(draft)
+        code, text = self.run_save()
+        self.assertEqual((code, self.state()["currentCycle"]), (wb.EXIT_FAIL, "C001"), text)
+        self.assert_line(text, r"C001 not saved: C001 is already in the project, but this upload isn't.+")
+        self.assertNotIn(f"- {self.target()}", text)
+
     def test_an_unconfirmed_first_lock_write_is_finished_by_the_same_block(self):
         self.uploaded()
         real = wb._checkpoint_publication
@@ -481,7 +493,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         (self.project.root / wb.CURRENT_STATUS).write_text("Incomplete synced status\n", encoding="utf-8")
         code, text = self.run_save()
         self.assertEqual(code, wb.EXIT_PARTIAL, text)
-        self.assertIn("Terminal receipt or inventory is uncertain", text)
+        self.assertIn("files of the project are missing or were changed since", text)
         self.assert_line(text, r"C001 not saved: .+")
 
     def test_another_upload_of_a_saved_cycle_is_not_called_saved(self):

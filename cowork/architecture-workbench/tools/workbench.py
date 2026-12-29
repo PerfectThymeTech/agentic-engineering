@@ -11100,13 +11100,12 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
     if cycle_number(state["currentCycle"]) >= cycle_number(cycle):
         terminal = _terminal_publication_status(record, manifest)
         if terminal and terminal["state"] != "terminal-verified":
-            raise WorkbenchError(terminal["next"], EXIT_PARTIAL)
+            raise WorkbenchError(f"{cycle} was written, but files of the project are missing or were changed since. Wait "
+                                 "until OneDrive has finished and run the block again. If that doesn't help, follow the "
+                                 "recovery steps in the operating guide", EXIT_PARTIAL)
         if not (draft / TRANSFER_LIST).is_file():
             raise WorkbenchError(f"{cycle} is already in the project, and there is no upload here to compare it with")
-        entry = Project(draft).cycle_record(cycle) or {}
-        if ((record.cycle_record(cycle) or {}).get("drafted") or {}).get("from") != _upload_id(draft, entry):
-            raise WorkbenchError(f"{cycle} is already in the project, but this upload isn't. Read the project in Cowork "
-                                 "and start the next cycle there")
+        _require_saved_upload(record, draft, cycle)
         run.say(f"{cycle} is already saved. Nothing was changed.")
         return _saved_line(cycle, _listed_digests(draft))
     _require_upload(draft)
@@ -11119,7 +11118,7 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
     if _digest(draft / TRANSFER_LIST) != listed:
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
-    if not free and ((work.cycle_record(cycle) or {}).get("drafted") or {}).get("from") != _upload_id(draft, entry):
+    if not free and not _from_upload(work, draft, cycle):
         run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
                 _discard_command(record, work, by))
         raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command if "
@@ -11161,6 +11160,17 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
         _drop_copy(run, record, work, by, cycle)
         raise WorkbenchError("the answer was No. Correct the cycle in Cowork, or run the block again", EXIT_ONBOARDING)
     return _write_cycle(run, record, work, by, cycle, line, shown_snapshot=shown_snapshot)
+
+
+def _from_upload(project: Project, draft: Path, cycle: str) -> bool:
+    drafted = (project.cycle_record(cycle) or {}).get("drafted") or {}
+    return drafted.get("from") == _upload_id(draft, Project(draft).cycle_record(cycle) or {})
+
+
+def _require_saved_upload(record: Project, draft: Path, cycle: str) -> None:
+    if not _from_upload(record, draft, cycle):
+        raise WorkbenchError(f"{cycle} is already in the project, but this upload isn't. Read the project in Cowork "
+                             "and start the next cycle there")
 
 
 def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dict, str, str, str | None]:
@@ -11217,11 +11227,14 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
                              exc.details) from exc
     warnings = result.get("warnings") or []
     run.say(f"{cycle} is saved in {record.root}.", *(f"Warning: {warning}" for warning in warnings))
+    run.data["warnings"] = warnings
+    draft = record.root.parent / DRAFTS_DIR / cycle
+    if (draft / TRANSFER_LIST).is_file():  # A newer upload may have arrived since the person confirmed.
+        _require_saved_upload(record, draft, cycle)
     if not warnings and not result.get("alreadyCommitted"):
         kept = _delete_leftovers(record, work)
         run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
-            f"- {folder}" for folder in (work.root.parent, record.root.parent / DRAFTS_DIR / cycle, *kept)))
-    run.data["warnings"] = warnings
+            f"- {folder}" for folder in (work.root.parent, draft, *kept)))
     return line
 
 
