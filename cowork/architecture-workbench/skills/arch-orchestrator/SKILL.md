@@ -165,8 +165,10 @@ OneDrive is for tests only.
    and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
    record `question stop` before review. After the last answer, refresh the
    handoff per `modes.md` unless this cycle added DPs that aren't `early`.
-   In discovery, route `decideAgain` or a ready technology to step 5 per
-   `modes.md`. If final, use step 6, then step 7.
+   Never design a target while sparse.
+   In discovery, do steps 5–6 only for technologies whose own facts are there,
+   with only the provisional context view. If none is decided, use `cycle
+   provisional` for a sparse brief (`modes.md`). Then go to step 7.
    For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
    Otherwise update the backlog and do step 5 for undecided technologies or any
    explicit objection, even to an accepted decision. Do step 6 only if the
@@ -174,13 +176,15 @@ OneDrive is for tests only.
    use `gate spike` to recheck the exact approved plan; run only if allowed,
    update affected proposals, then go to step 7.
 5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
-   undecided technologies, `decideAgain` and objections to **`arch-options`**. Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
+   undecided technologies, `decideAgain` and objections to **`arch-options`**.
+   Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
    `workbench.py gate spike --root <work> --id SPK-###` allows it.
-6. **Show and record.** Run **`arch-visualize`** (views per `modes.md`), then
-   **`arch-adr`** (ADRs are `proposed`; a named decider accepts at CP5).
+6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
+   Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
+   `proposed`; a named decider accepts at CP5).
 7. **Review.** Only for a draft folder, first run `cycle preflight
    --before-review` (`commit-modes.md`). Run **`arch-review`** (read-only). It writes the iteration's
    `review.json`, including `noLongerDetected`: open findings the re-review

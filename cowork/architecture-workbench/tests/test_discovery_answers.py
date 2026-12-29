@@ -228,7 +228,7 @@ class BriefAnswers(DiscoveryCase):
         proposals = self.section(text, "Proposals awaiting a person's confirmation")
         self.assertEqual(re.findall(r"^- (Q-\d+):", proposals, re.M), [qids[2]])
         self.assertIn("delegated", proposals)
-        self.assertIn(f"Test agent for {self.lead}", answers.split(f"- {qids[5]}:")[1])
+        self.assertIn("Test agent", answers.split(f"- {qids[5]}:")[1])
         opened = self.section(text, "Open information")
         for index in (2, 3, 7):
             self.assertIn(qids[index], opened)
@@ -1154,7 +1154,7 @@ class TransferPack(TransferCase):
         items["answers"][1]["responseSource"] = "scripted"
         self.pack(items)
         shown = next(a for a in self.show()["answers"] if a["responseSource"] == "scripted")
-        self.assertEqual(shown["by"], f"Test agent for {items['answers'][1]['by']}")
+        self.assertEqual(shown["by"], "Test agent")
         manifest = self.record.require_manifest()
         manifest["project"]["testRecord"] = False
         wb.write_json(self.root / wb.MANIFEST, manifest)

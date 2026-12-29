@@ -87,20 +87,14 @@ review route. A skipped or deferred prerequisite in either `Q.blocks` or
 
 ## Sparse context (§12.3)
 
-Outside sparse discovery, step 6 uses the C4 context and container views,
-the Microsoft solution view and key flows.
-
 Context is **sparse** when the computed maturity is M0, or the applicable core
 topics have fewer than 3 current evidence items each on average. Then:
 
 1. Don't generate a target architecture. Decide a technology only when all its
    own facts are there; until then name a direction as text
    (`technology-decisions.md`).
-2. Route a ready technology or `decideAgain` to step 5. When final, take
-   step 6: `arch-visualize` draws only the supported **provisional context**
-   (marked assumed or unresolved), then `arch-adr` proposes the ADR for
-   named CP5. If there is no decision to record, use `cycle provisional`
-   only when the first brief qualifies below. Continue to step 7 either way.
+2. `arch-visualize` may draw a **preliminary context diagram**, marked
+   assumed or unresolved, also for the record of such a decision.
 3. `arch-clarify` uses L0 and L1 questions only. Questions to the lead can
    continue in rounds of five (maximum ten) on explicit request. Reassess
    allowed depth after each answer. The old eight-question limit applies

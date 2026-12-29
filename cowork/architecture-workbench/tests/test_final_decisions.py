@@ -236,7 +236,7 @@ class Facts(FactCase):
 class TestProjects(FactCase):
     """A test agent stands in for a person in a test project, and nowhere else."""
 
-    agent = "Test agent for Kim Berg"
+    agent = "Test agent"
 
     def ask(self, item, choice=2, by="Kim Berg"):
         question = wb.add_item_with_rules(self.work, "Q", item)["id"]
@@ -253,18 +253,19 @@ class TestProjects(FactCase):
 
     def test_an_answer_counts_and_names_the_test_agent(self):
         dp = self.point()
-        for given, stored in (("Kim Berg", self.agent), ("user", "Test agent"), ("Test agent", "Test agent"),
-                              ("test agent for Kim Berg", self.agent), ("Project owner", "Test agent")):
+        for number, given in enumerate(("Kim Berg", "user", "Test agent", "test agent for Kim Berg", "Project owner")):
             with self.subTest(given):
-                question = self.fact(dp, f"Who maintains it for {given}?")
+                question = self.fact(dp, f"Who maintains part {number}?")
                 result = wb.apply_answer(self.work, question, 2, None, given, from_request=True,
                                          response_source="scripted")
                 self.assertEqual((result["status"], result.get("proposal")), ("answered", None))
-                self.assertEqual(self.work.item(question)["answer"]["by"], stored)
+                self.assertEqual(self.work.item(question)["answer"]["by"], self.agent)
                 self.assertTrue(wb.answered(self.work, question))
         self.assertEqual(wb.unresolved(self.work, self.work.item(dp)), [])
         self.assertEqual(wb.current_proposals(self.work), [])
-        self.assertIn(self.agent, self.pages())
+        pages = self.pages()
+        self.assertIn(self.agent, pages)
+        self.assertNotIn("Kim Berg", pages)
 
     def test_an_open_or_assumed_answer_is_not_a_suggestion(self):
         dp = self.point()
@@ -902,6 +903,7 @@ class DecisionText(TextCase):
         self.assertEqual(result.get("decideAgain"), [dp])
         self.assertEqual(len(self.checks("DQ-08")), 1)
         self.assertTrue(self.text(dp).startswith("Provisional: "))
+        self.assertIn("Some", self.line(self.text(dp), "Deciding facts"))
         self.assertEqual(self.missing(dp), [])
         adr = self.adr(dp)
         with self.assertRaisesRegex(wb.WorkbenchError, "decide again"):
@@ -1297,13 +1299,6 @@ class SkillTexts(unittest.TestCase):
             with self.subTest(name):
                 self.assertIn(command, self.texts[name])
 
-    def test_discovery_routes_a_ready_decision_through_options_and_provisional_context(self):
-        text = self.texts["arch-orchestrator/SKILL.md"]
-        discovery = text.split("In discovery,", 1)[1].split("For `follow-up`", 1)[0]
-        self.assertRegex(discovery, r"`decideAgain`.*step 5.*`modes.md`.*step 6.*step 7")
-        sparse = self.texts["arch-orchestrator/modes.md"].split("## Sparse context", 1)[1].split("## Allowed depth", 1)[0]
-        self.assertRegex(sparse, r"step 6.*only.*provisional context.*`arch-adr`.*CP5.*no decision to record.*`cycle provisional`")
-
 
 class Examples(ExampleCase):
     """All four examples become final, whichever way their facts arrive."""
@@ -1538,6 +1533,74 @@ class IndependentReview(TextCase):
         found = [p for p in wb.lint_tree(self.work)["problems"] if "a real project" in p]
         self.assertTrue(any("scripted" in p and "questions.json" in p for p in found), found)
         self.assertTrue(any(wb.MANIFEST in p for p in found), found)
+
+
+class DiscoveryRoute(ExampleCase):
+    """Follow the route that the orchestrator's skill gives for discovery, with the commands of the helper only."""
+
+    def run_cli(self, *argv, item=None):
+        if item is not None:
+            path = self.tmp / "item.json"
+            wb.write_json(path, item)
+            argv = (*argv, "--file", str(path))
+        code, result = self.cli(argv[0], *argv[1:])
+        self.assertEqual(code, 0, (argv, result))
+        self.fresh()
+        return result
+
+    def on_work(self, *argv, item=None):
+        return self.run_cli(argv[0], *(("select",) if argv[0] == "option" else ("accept",) if argv[0] == "adr" else ()),
+                            "--root", str(self.work.root), *argv[1:], item=item)
+
+    def decide_step(self):
+        """Step 5: arch-options."""
+        facts = [q["id"] for q in self.work.items("Q") if wb.answered(self.work, q["id"])]
+        name = example(self.name)[1]["AI platform"]
+        found = [c for c, rules in candidates("AI platform") if not rules & set(example(self.name)[0].items())]
+        self.assertIn(name, found[0])
+        ruled_out = [c for c, _ in candidates("AI platform") if c not in found][:2]
+        options = [found[0], *ruled_out]
+        dp = self.on_work("add", "--prefix", "DP", item={
+            "title": "AI platform", "kind": "technology", "status": "proposed", "facts": facts,
+            "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}],
+            "recommendation": {"option": found[0], "conditional": False, "conditions": []},
+            "options": [{"name": c, "reversibility": "easy", "scores": {"Simple to run": 3 - i},
+                         **({"ruledOutBy": facts[:1]} if i else {})} for i, c in enumerate(options)]})
+        self.shown = self.on_work("option", "--dp", dp["id"], "--option", dp["options"][0], "--reason", REASON)["text"]
+
+    def record_step(self):
+        """Step 6: the context view, then the decision record that a named person accepts."""
+        dp = self.work.items("DP")[0]
+        supply_views(self.work)
+        path = "05-Decisions/ADR-001-ai-platform.md"
+        adr = self.on_work("add", "--prefix", "ADR", item={
+            "title": "AI platform", "file": path, "decisionPoint": dp["id"],
+            "chosenOption": dp["selection"]["option"]})["id"]
+        wb.write_text(self.work.path(path), "# AI platform\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        self.on_work("adr", "--id", adr, "--by", PERSON)
+
+    def review_step(self):
+        """Step 7, and the save that follows."""
+        review_and_pack(self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+
+    def test_a_thin_project_follows_the_skill_to_a_saved_decision(self):
+        text = " ".join((SKILLS / "arch-orchestrator/SKILL.md").read_text("utf-8").split())
+        discovery = text.partition("In discovery,")[2].partition("For `follow-up`")[0]
+        route = [n for a, b in re.findall(r"\bsteps? (\d)(?:–(\d))?", discovery) for n in range(int(a), int(b or a) + 1)]
+        for self.name in ("handbook-helper", "service-desk"):
+            with self.subTest(self.name):
+                self.shown = None
+                self.open(self.name, "onboarded")
+                self.answer(self.name)
+                self.assertEqual(self.work.cycle_record("C001")["mode"], "discovery")
+                for step in route:
+                    {5: self.decide_step, 6: self.record_step, 7: self.review_step}[step]()
+                saved = wb.Project(self.root)
+                self.assertEqual([(dp["status"], dp["early"]) for dp in saved.items("DP")], [("decided", True)])
+                self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [PERSON])
+                self.assertTrue(self.shown.startswith("Decision: "), self.shown)
+                self.assertIn(self.shown, saved.path(wb.BRIEF).read_text("utf-8"))
 
 
 if __name__ == "__main__":

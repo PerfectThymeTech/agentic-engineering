@@ -206,6 +206,7 @@ PROCESS_TOPIC = "TOP-process"
 TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
 PROPOSAL_SOURCES = ("delegated", "scripted")
 RESPONSE_SOURCES = ("human", *PROPOSAL_SOURCES)
+TEST_AGENT = "Test agent"
 PERSON_KEYS = ("by", "owner", "acceptedBy", "recordedBy", "requestedBy", "dispositionBy", "cleanupBy", "startedBy",
                "lockHolder", "heldBy", "primaryOwner", "secondaryOwner", "deciders", "reviewers", "speakerOrAuthor")
 CONTENT_CHOICES = (2, 3, 4, 6)
@@ -439,14 +440,6 @@ def is_named_person(name: str | None) -> bool:
 
 def _is_test_agent(name: str | None) -> bool:
     return isinstance(name, str) and bool(re.match(r"test agent\b", " ".join(name.split()), re.I))
-
-
-def _test_agent(name: str | None) -> str:
-    """How a test agent is stored, so that a real or invented name never stands alone."""
-    name = " ".join((name or "").split())
-    if _is_test_agent(name):
-        return "Test agent" + name[len("test agent"):]
-    return f"Test agent for {name}" if is_named_person(name) and name.casefold() != PROCESS_ROLE.casefold() else "Test agent"
 
 
 def _test_agents(value: object, key: str = "") -> list[str]:
@@ -1196,7 +1189,9 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     # Earlier builds stored the whole block. Its last sentence comes at the end again.
     parts = {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
     if "facts" in selection:
-        parts["Deciding facts"] = "; ".join(f"{fact['text']} ({fact['ref']})" for fact in selection["facts"]
+        # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
+        shown = _fact_texts(project, dp) if waiting else selection["facts"]
+        parts["Deciding facts"] = "; ".join(f"{fact['text']} ({fact['ref']})" for fact in shown
                                             if fact["ref"] not in missing)
     parts["Missing"] = "; ".join(_missing_text(project, ref) for ref in missing)
     if waiting:
@@ -2480,7 +2475,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if response_source == "scripted":
         if not _is_test_project(project):
             raise WorkbenchError("scripted responses are only for test records")
-        by = _test_agent(by)
+        by = TEST_AGENT
     if question.get("status") == "unknown-verify" and _cp6_proposal(question):
         raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
@@ -5582,7 +5577,7 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
     if rel == BRIEF:
         # The managed section now carries the notice that onboarding put under the title.
-        original = original.replace(f"\n{TEST_RECORD_BANNER}\n\n", "\n", 1)
+        original = original.replace("\r\n", "\n").replace(f"\n{TEST_RECORD_BANNER}\n\n", "\n", 1)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
 
@@ -10205,7 +10200,7 @@ def show_transfer(data: dict) -> dict:
     answers, proposals = [], []
     for a in data["answers"]:
         human = a["responseSource"] != "delegated"
-        by = _test_agent(a["by"]) if a["responseSource"] == "scripted" else a["by"]
+        by = TEST_AGENT if a["responseSource"] == "scripted" else a["by"]
         (answers if human else proposals).append({
             "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": by,
             "at": a["at"], "responseSource": a["responseSource"],

@@ -706,8 +706,8 @@ counts until the statement is outdated or contradicted, and then you can be
 asked.
 
 **Test projects.** In a test record a test agent can answer and approve
-everything with `--response-source scripted`. It is stored as "Test agent" or
-"Test agent for <name>", and every page says that it is a test. A real project
+everything with `--response-source scripted`. It is stored as "Test agent",
+and every page says that it is a test. A real project
 refuses such answers and, before each save, such a name. Answers from older versions have no type; they
 still count and show "response source unknown".
 
