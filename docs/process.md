@@ -414,10 +414,11 @@ their own pull requests, unless changing them is what the approved feature is
 about.
 
 A feature can build on another open pull request. Merge that one's branch into
-yours, don't edit its feature directory, and write `Builds on #123` in the
-description, so that reviewers leave its files alone. As long as yours is a
-draft, `SDD gates` only names the other pull request. A ready one stays blocked
-until the other has merged and you merge `main` into yours.
+yours and don't edit its feature directory. The status block then names it under
+**Builds on**, so that reviewers leave its files alone. If one of the two has no
+feature directory, write `Builds on #123` in the description yourself. As long
+as yours is a draft, `SDD gates` only names the other pull request. A ready one
+stays blocked until the other has merged and you merge `main` into yours.
 
 When two pull requests change the same code, merge one first. The other then
 conflicts, and GitHub runs no checks on it until that's resolved. A 🔔 tells

@@ -17,8 +17,8 @@ Copilot code review, and the spec-conformance reviewer agent.
   flag edits to other features' `specs/` directories or to shared assets
   (`.specify/`, `tooling/`, `.github/`, and the constitution) that a feature
   pull request makes as a side effect. Don't flag files that come unchanged
-  from an open pull request that the description names with `Builds on #N`:
-  `SDD gates` makes sure that one merges first.
+  from an open pull request that the description names, with `Builds on #N` or
+  in the status row **Builds on**: `SDD gates` makes sure that one merges first.
 - **Tests.** Each functional requirement touched by the pull request has a test
   that would fail without the change. Flag tests that only restate the
   implementation. Ask for every acceptance scenario and success criterion:

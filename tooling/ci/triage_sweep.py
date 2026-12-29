@@ -767,9 +767,12 @@ def validate_live_decisions(repo: str, number: int, decides: Callable[[str], boo
     if pr["state"] != "open":
         print(f"PR #{number} is {pr['state']}: nothing is published.")
         return publish([], False)
-    if (pr["draft"] or pr["head"]["repo"]["full_name"] != repo
+    if (pr["head"]["repo"]["full_name"] != repo
             or LOCK_LABEL not in {label["name"] for label in pr["labels"]} or not guards):
-        raise ValueError("Decisions require the original locked round on an open same-repository PR.")
+        raise ValueError("Decisions require the original locked round on a same-repository PR.")
+    if pr["draft"]:
+        print(f"PR #{number} is a draft: nothing is published.")
+        return publish([], False)
     if any((pr["head"]["sha"], quote(pr["head"]["ref"])) != (g["head"], g["branch"]) for g in guards):
         print(f"The branch moved from {guards[0]['head'][:7]} to {pr['head']['sha'][:7]}: nothing is published.")
         return publish([], True)

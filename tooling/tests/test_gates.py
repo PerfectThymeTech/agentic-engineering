@@ -841,6 +841,9 @@ class SddGatesTest(unittest.TestCase):
                     patch.object(sdd_gates.auto_continue, "gh_pages", return_value=[pulls],
                                  side_effect=None if listed else OSError("offline")):
                 self.assertEqual(sdd_gates.main(), int(not ok), out.getvalue())
+                paths = sdd_gates.changed_files(base or main, head)
+                shown = status_block.builds_on(paths, "7", "o/r", "14", base or main, head)
+            self.assertEqual(shown, [12] if "Merge #12 first" in out.getvalue() else [], "the status block says the same")
             for text in expected:
                 self.assertIn(text, out.getvalue())
             return out.getvalue()

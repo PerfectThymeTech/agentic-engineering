@@ -26,6 +26,15 @@ and how to upgrade a repository created from the template.
   `docs/diagrams/parallel-work.md`, you can now take over these lines unchanged, as
   long as your principles have the same names (#441).
 
+### Fixed
+
+- If a feature builds on another open pull request, the status block now names that
+  one under **Builds on**, and reviewers leave its unchanged files alone. You no
+  longer have to write `Builds on #123` yourself, unless one of the two has no
+  feature directory (#442).
+- If a pull request becomes a draft again during a review triage round, the round
+  publishes nothing and ends normally, without a failure comment (#443).
+
 ## [2.5.0] - 2026-12-29
 
 This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
