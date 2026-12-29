@@ -57,20 +57,23 @@ files*, the lines in `_commit_cycle` that write `cycle-summary.md`,
 3. **Steps for a cycle.** Each one ends the run at the first problem.
    1. If a commit was interrupted while writing (`RECOVERY_PHASES`), call
       `commit_cycle` with the same name. It checks as today that the snapshot
-      and the confirmer are the same, so no new question is needed.
+      and the confirmer are the same, so the final question isn't needed again.
+      The commit needs valid access evidence, so `confirm-access` runs before
+      it. It asks only if the last answer has expired.
    2. If the record already contains the cycle from this upload (item 4), show
       the line again. If it came from another upload, the message says that
       the cycle is already in the project and this upload isn't.
    3. Compare the upload with its list (`_require_upload`), before any question.
-   4. Ask about sync and access (`confirm-access`, unchanged questions).
+   4. Without a terminal, stop here, before anything is imported. Then ask about
+      sync and access (`confirm-access`, unchanged questions).
    5. Without a verified review or helper values, run `cycle stage` as today
       and stop with a line that says so. The review and the single commands
       follow as today.
    6. Import. A working copy from the same upload is resumed instead
-      (`start_cycle(..., resume=True)`). Any other working copy stops the run
-      with today's message.
-   7. Summarize (`_summarize_cycle`, which binds the snapshot as today), show
-      the text of item 6 and ask.
+      (`start_cycle(..., resume=True)`). Any other working copy stops the run,
+      and the message gives the `cycle discard` command of item 5.
+   7. Summarize (`_summarize_cycle`, which binds the snapshot as today), write
+      the full summary to `last-save.json`, show the text of item 6 and ask.
    8. After Yes, `commit_cycle`. It refuses as today if anything changed since
       the summary.
 4. **The same upload.** The import already writes `drafted.from` into
@@ -78,12 +81,17 @@ files*, the lines in `_commit_cycle` that write `cycle-summary.md`,
    Instead of the path it now writes the digest of the upload's list, if there
    is one. The value stays in the working copy and, after the commit, in the
    record. Steps 2 and 6 compare it with the upload.
-5. **After No.** If this run imported the working copy, `_discard_cycle` removes
-   it and releases the lock: it contains nothing that isn't in the upload, and
-   nobody is kept out while Cowork corrects the cycle. A working copy from an
-   earlier run may contain the person's own changes, so it stays, and the
-   message says so. If the window is closed instead, everything stays, and the
-   next run continues at step 6.
+5. **After No.** `import_draft` writes `_snapshot` of the finished import into
+   the private marker of the working copy, as `uploadSnapshot`. The later steps
+   only change that marker, which the snapshot leaves out. If the current
+   snapshot is still the same, the copy contains nothing that isn't in the
+   upload. Then `_discard_cycle` removes it and releases the lock, whether this
+   run or an earlier one imported it. If it differs or the value is missing, for
+   example after `cycle stage`, both stay, and the message gives the complete
+   `cycle discard` command with all paths. They also stay if the access evidence
+   has expired by then; the message then says to run the block again and answer
+   No. If the window is closed instead, everything stays, and the next run
+   continues at step 6.
 6. **What the person reads.** Plain text on standard output:
    - `short_summary(project)`: contradictions, decisions, open questions and the
      next meeting. #469 builds it and uses it before the upload, too. If #468 is
@@ -91,6 +99,7 @@ files*, the lines in `_commit_cycle` that write `cycle-summary.md`,
      #469 replaces.
    - Around it, from the result of `_summarize_cycle`: how many project files
      change, findings that the last review closed, and warnings, one line each.
+     Then the path of `last-save.json` with the details.
    - The question: `Save C001 in <project name> as <name>? [Yes/No]`. Only
      `yes` and `y` count, as in `confirm-access`; both use one function that
      refuses without a terminal.
@@ -129,7 +138,8 @@ files*, the lines in `_commit_cycle` that write `cycle-summary.md`,
 9. **The private result file.** `last-save.json` lies directly in
    `%LOCALAPPDATA%\ArchWorkbench\<slug>`, not in the cycle folder that can be
    deleted. Every run replaces it with its status, the line, the full summary,
-   warnings and error details. The output names its path once. Nothing else
+   warnings and error details. The output names its path once: before the final
+   question, or with the result if there is no question. Nothing else
    reads it except for the digest in item 7.
 10. **An interrupted import.** `_stage` writes a marker into its private
     temporary folder before it takes the lock: record, record ID, cycle, work
@@ -163,7 +173,7 @@ Flow: The person pastes one block; it checks the upload, asks about sync and acc
 
 Layout: Short paragraphs with an empty line between them; the question stands alone; the line for Cowork is the last line, under its label.
 
-Reading order: What is checked, the summary, warnings, the question, the result, what can be deleted, the line for Cowork.
+Reading order: What is checked, the summary, warnings, the file with the details, the question, the result, what can be deleted, the line for Cowork.
 
 Accessible use: Plain text and keyboard input; no meaning depends on color, an icon or the position on the screen.
 
@@ -180,6 +190,7 @@ Accessible use: Plain text and keyboard input; no meaning depends on color, an i
 | Let the helper delete the working copy after the save | It is the only complete local copy if OneDrive reports a problem later |
 | Move `sources.json` | A failed move needed its own message and a manual step; comparing the rows makes it unnecessary |
 | Ask for the final Yes before the import | The summary has to show the checked state that is saved |
+| Keep every working copy of an earlier run after No | A corrected upload would be refused although the copy holds nothing of its own |
 | `--draft` for another folder | Copying the folder to its target by hand is enough |
 
 ## Project Structure
@@ -202,7 +213,7 @@ Supporting design: [research.md](research.md), [data-model.md](data-model.md),
 
 Evidence: {"track":"high-risk","reason":"intentChanged, interaction, interface, data, access, security, privacy, destructive","required":["spec","ledger","scope","expected outcome","visual decision","acceptance scenarios","plan","rationale","checks","research","data model","quickstart","flow","layout","reading order","accessible use","contract","compatibility","integrity","transition","impact","rollout","success and failure checks","recovery","tasks","current scope"]}
 
-Impact: People who save from Cowork on a Windows PC. A mistake in the question could save without a clear Yes; a mistake in the takeover could release the lock of a run that still counts; a mistake in the cleanup could delete a folder that somebody needs.
+Impact: People who save from Cowork on a Windows PC. A mistake in the question could save without a clear Yes; a mistake in the takeover could release the lock of a run that still counts; a mistake in the cleanup or after No could delete a folder that somebody needs.
 
 Rollout: With the next build after the merge; nothing is installed or switched on by this change. The live test in [quickstart.md](quickstart.md) comes first, with synthetic data.
 
@@ -212,7 +223,7 @@ Recovery: Install the previous build. Its two blocks use the same private paths.
 
 Rationale: The person is an architect, and every extra block and every pasted result is a chance to stop. One command can check, ask and continue, and it can be tested without PowerShell. The rules that protect the project stay in the functions that enforce them today.
 
-Checks: The tests for AC-001 to AC-011 fail before the change and pass after it. They run `save` through the real command line with a simulated terminal and copy the prepared folder as an upload does. They answer Yes, No and nothing. They stop the run before the lock, after the lock, during the copy, at the question and while writing, and then run the same command again. They set up a lock of another person, one without a marker and a marker of another project. On Windows the printed block runs in PowerShell, with an apostrophe in path and name. Then every test file of the Workbench (at most four at once) and the three lint commands run locally.
+Checks: The tests for AC-001 to AC-011 fail before the change and pass after it. They run `save` through the real command line with a simulated terminal and copy the prepared folder as an upload does. They answer Yes, No and nothing. They stop the run before the lock, after the lock, during the copy, at the question and while writing, and then run the same command again. After a stop at the question they also answer No, once with an unchanged working copy and once with a changed one, and run the printed `cycle discard` command. They repeat an interrupted write and a No with expired access evidence. They set up a lock of another person, one without a marker and a marker of another project. On Windows the printed block runs in PowerShell, with an apostrophe in path and name. Then every test file of the Workbench (at most four at once) and the three lint commands run locally.
 
 ## Constitution Check (after design)
 

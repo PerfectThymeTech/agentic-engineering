@@ -1,12 +1,12 @@
 ---
 feature: 468-one-block-per-save
 issue: 468
-awaiting: human
-clarify: in-progress
-clarify_rounds: 1
-plan: pending
-tasks: pending
-analyze: pending
+awaiting: agent
+clarify: passed
+clarify_rounds: 2
+plan: done
+tasks: done
+analyze: in-progress
 analyze_passes: 0
 accepted_risks: 0
 approval: pending
@@ -43,3 +43,8 @@ as a person's answer or approval.
 ## History
 
 - 2026-12-29 — clarify round 1: 3 question(s) posted (P468a). plan.md and tasks.md are drafts until all are answered
+- 2026-12-29 — clarify round 1 answered (P468a Q1: A, Q2: A, Q3: A) in issuecomment-8195596453, with two additions; the coordinating agent decided under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation. Integrated: the private result file is named before the final question, and after No a working copy that still contains only the upload is removed, also when an earlier run imported it; otherwise the message gives the exact discard command
+- 2026-12-29 — agent decision Q4 (clarify round 2): ask only about sync and access again when that evidence has expired at an interrupted save or at No - the commit and the discard require valid evidence, which lasts 55 minutes
+- 2026-12-29 — agent decision Q5 (clarify round 2): a run without a terminal stops before the import - otherwise a test project would keep a lock and a working copy that nobody can confirm
+- 2026-12-29 — agent decision Q6 (clarify round 2): the message about a working copy of another upload gives the exact discard command - same help as after No
+- 2026-12-29 — fresh clarify scan after round 2: no remaining question; plan.md and tasks.md follow the answers

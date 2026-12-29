@@ -5,7 +5,7 @@
 | `save --root DIR --by NAME [--cycle C###]` | New. Checks, asks and saves a new project or an uploaded cycle | Yes: new |
 | `upload prepare`, `cycle handoff` | `pcCommands` has the key `save` instead of `first` and `second`; also return `savedLine` | Yes for people; only the skills read these keys, and they come with the same build |
 | `cycle start`, `cycle import` | Continue an own interrupted run on the same PC instead of refusing the lock | Yes: only a refusal goes away |
-| `add`, `readiness`, `lint`, `confirm-access`, `upload check`, `cycle summary`, `cycle commit`, `lock release` | None | Yes: same output and exit codes |
+| `add`, `readiness`, `lint`, `confirm-access`, `upload check`, `cycle summary`, `cycle commit`, `cycle discard`, `lock release` | None | Yes: same output and exit codes |
 
 `save` prints text on standard output. The last line is the line for Cowork:
 

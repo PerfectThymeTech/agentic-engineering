@@ -12,6 +12,7 @@ Read at commit `73c2a18a`, in `cowork/architecture-workbench/`. The live run of
 | Can two runs on one PC meet? | Import, start and commit hold a mutex on the PC for the record and the working copy | No further check |
 | Can a new run recognize its own earlier import? | The import writes `drafted.from` into `cycle.json`: the `handoffDigest` or, without one, the folder's path | Compare it; use the digest of the list instead of the path |
 | Can `save` tell that a cycle is already saved? | The commit keeps `drafted.from` in the record. The import refuses a cycle that is already there | Compare before the import |
+| Can `save` tell that a working copy contains only the upload? | `_snapshot` covers every file except the private marker and the `commit` entry. Resume by the same person and the summary change only the marker | Store the snapshot after the import and compare it after No |
 | Can the summary be shown again? | `_summarize_cycle` sets the snapshot each time, and the commit accepts only the last one shown | Yes, no change |
 | What happens if writing was interrupted? | `commit_cycle` finishes only the confirmed snapshot with the same confirmer | Call it again without a new question |
 | Why are there two readiness runs for a new project? | R5 and R6 have to be recorded before sources can be registered, and the first run ends with an error because R9 is still open | One run in Python that evaluates the result only at the end |

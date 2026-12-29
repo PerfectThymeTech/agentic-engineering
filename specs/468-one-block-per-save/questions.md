@@ -2,11 +2,13 @@
 feature: 468-one-block-per-save
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P468a
 ---
 
-# Open questions: clarify round 1
+# Questions: clarify round 1
+
+Answered: Q1: A, Q2: A, Q3: A.
 
 Presentation ID: **P468a**. Answer all in one pull request comment, for
 example: `P468a Q1: A, Q2: A, Q3: A`. `Q1: recommended` works too.
