@@ -1,13 +1,13 @@
 ---
 feature: 450-finish-technology-decisions
 issue: 450
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -50,3 +50,5 @@ as a person's answer or approval.
 - 2026-12-29 — both simplifications checked against the code. The artifact check runs before every save and sees every name except the one that confirms the save, which gets the same condition. The direction of a first conversation (#425) stays in section 4 until the first decision point, because there is nothing yet that the helper could write there
 - 2026-12-29 — clarify passed after 1 round(s); the fresh scan found no remaining question
 - 2026-12-29 — analyze pass 1 with an independent read-only check against the code: 4 findings (3 HIGH, 1 MEDIUM), each with one recommended fix, settled by it. F1: only an assessment after the first decision point starts the full design. F2: a product fact as a condition points to the research entry that couldn't confirm it. F3: the decision keeps the wording of its facts, not only their IDs. F4: open questions of the record concern only the acceptance and don't make the decision provisional. The formal evidence of the plan was added, too
+- 2026-12-29 — analyze pass 2 with a second independent check of the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
+- 2026-12-29 — analyze passed after 2 pass(es); waiting for approval of the design at 5fdcea0b (Q4)
