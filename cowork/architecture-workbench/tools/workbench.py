@@ -6929,12 +6929,13 @@ def render_backlog(project: Project) -> str:
             meeting = (question.get("verifyWith") or {}).get("targetMeeting")
             if meeting in (None, "", "TBD"):
                 meeting = following
-            if question.get("status") == "deferred" and question.get("deferral"):
-                meeting = f"deferred: {question['deferral']['owner']} by {question['deferral']['until']}"
+            status = labels[_shown_status(project, question)]
+            if status == "deferred" and (deferral := question.get("deferral")):
+                status = f"{status}: {deferral['owner']} by {deferral['until']}"
             blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
-                     labels[_shown_status(project, question)], ", ".join(blocks) or "–", meeting)
+                     status, ", ".join(blocks) or "–", meeting)
             lines.append("| " + " | ".join(map(_cell, cells)) + " |")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

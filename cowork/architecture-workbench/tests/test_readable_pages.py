@@ -380,15 +380,21 @@ class GeneratedPages(SavedPages):
                     self.assertIn("F-001, F-002", problem)
                 path.write_bytes(before)
 
-    def test_a_question_keeps_its_own_date(self):
-        own = self.question("Who may lend?", targetMeeting=None)
-        self.work.item(own)["verifyWith"]["targetMeeting"] = "2027-02-01"
-        other = self.question("Who may borrow?")
+    def test_backlog_keeps_the_target_meeting_separate_from_a_deferral(self):
         self.meet()
-        rows = {ref: next(l for l in wb.render_backlog(self.work).splitlines() if ref in l) for ref in (own, other)}
-        self.assertIn("2027-02-01", rows[own])
-        self.assertNotIn("2027-01-14", rows[own])
-        self.assertIn("2027-01-14", rows[other])
+        for title, date, until, target in (("Who may lend?", "2027-02-01", None, "2027-02-01"),
+                                           ("Who may borrow?", "TBD", None, "2027-01-14"),
+                                           ("Who may renew?", "2027-02-01", "2027-01-20", "2027-02-01"),
+                                           ("Who may collect?", "TBD", "C002", "2027-01-14")):
+            with self.subTest(date=date, until=until):
+                ref = self.question(title, verifyWith={"stakeholderRole": "Business owner", "targetMeeting": date})
+                if until:
+                    self.work.item(ref)["status"] = "unknown-verify"
+                    wb.defer_question(self.work, ref, "Tom Becker", until, PERSON)
+                row = next(line for line in wb.render_backlog(self.work).splitlines() if line.startswith(f"| {ref} |"))
+                cells = [cell.strip() for cell in row.split("|")[1:-1]]
+                self.assertEqual(cells[-1], target)
+                self.assertEqual(cells[3], f"deferred: Tom Becker by {until}" if until else "not asked yet")
 
 
 class ContextSummary(SavedPages):
