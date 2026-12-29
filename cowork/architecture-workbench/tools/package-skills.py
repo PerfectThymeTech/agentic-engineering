@@ -195,12 +195,28 @@ def schema_bundle(target: Path) -> str:
     return json.dumps(bundle, indent=1, ensure_ascii=False) + "\n"
 
 
+def _bank_files() -> list[Path]:
+    """The single-skill layout is at the file limit, so these shared files become part of the question bank."""
+    return [p for p in sorted(SHARED_DIR.glob("*.md")) if p.name not in SHARED_FILES]
+
+
+def _point_to_bank(folder: Path) -> None:
+    bank = "references/arch-clarify-question-bank.md"
+    for path in folder.rglob("*.md"):
+        text = path.read_text(encoding="utf-8")
+        for name in (p.name for p in _bank_files()):
+            text = re.sub(rf"(?<!<!-- ){re.escape(name)}", bank, text)
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
 def add_scripts(target: Path, shared_files: list[Path] | None = None) -> None:
     scripts = target / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "workbench.py", scripts / "workbench.py")
     for shared in sorted(SHARED_DIR.glob("*.md")) if shared_files is None else shared_files:
         (target / shared.name).write_text(shared.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    if shared_files is not None:
+        _point_to_bank(target)  # before the bundle, which holds a checksum of every file
     (scripts / "schemas.bundle.json").write_text(schema_bundle(target), encoding="utf-8", newline="\n")
 
 
@@ -250,20 +266,6 @@ def _fence(path: Path) -> str:
     return f"{fence}{language}\n{content}\n{fence}"
 
 
-def _bank_files() -> list[Path]:
-    """The single-skill layout is at the file limit, so these shared files become part of the question bank."""
-    return [p for p in sorted(SHARED_DIR.glob("*.md")) if p.name not in SHARED_FILES]
-
-
-def _point_to_bank(folder: Path) -> None:
-    bank = "references/arch-clarify-question-bank.md"
-    for path in folder.rglob("*.md"):
-        text = path.read_text(encoding="utf-8")
-        for name in (p.name for p in _bank_files()):
-            text = re.sub(rf"(?<!<!-- ){re.escape(name)}", bank, text)
-        path.write_text(text, encoding="utf-8", newline="\n")
-
-
 def build_single(out: Path) -> Path:
     """The A1/A2 fallback: one skill with the sub-skills as reference files."""
     target = out / "single" / "arch-workbench"
@@ -310,7 +312,6 @@ def build_single(out: Path) -> Path:
             (references / f"{folder.name}-question-bank.md").write_text(
                 "# arch-clarify question bank (all files)\n" + "".join(bank), encoding="utf-8", newline="\n")
     add_scripts(target, [SHARED_DIR / name for name in SHARED_FILES])
-    _point_to_bank(target)
     archive = out / f"arch-workbench-single-{version}.zip"
     zip_folder(target, archive)
     return archive
