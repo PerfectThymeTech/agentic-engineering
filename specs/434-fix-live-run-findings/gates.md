@@ -1,7 +1,7 @@
 ---
 feature: 434-fix-live-run-findings
 issue: 434
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 0
@@ -47,3 +47,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze pass 1: two findings, both fixed before any approval: arch-orchestrator/SKILL.md also asks for the check before the last draft review (MEDIUM), and implementation-design.md also states the old reschedule rule (LOW)
 - 2026-12-29 — analyze pass 2: no findings. AC-001: T001, T002, T008; AC-002: T001, T003, T008; AC-003: T001, T004, T008; AC-004: T001, T005, T006, T008; AC-005: T001, T006, T008; AC-006: T001, T005, T008; AC-007: T001, T006, T008; AC-008: T007, T008. No conflict with the constitution
 - 2026-12-29 — analyze passed after 2 passes; waiting for approval of the design at 35c96dc1
+- 2026-12-29 — design approved (spec, plan and tasks at 35c96dc1) by the coordinating session under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/438#issuecomment-8179317606 . Not his personal decision; approved_by names the person who gave that approval. It includes the update of an existing meeting pack in place and the changed Skip rule, and doesn't cover merging. The comment has one hint for the wording of T006: say that a skipped question stays in the list of open questions
+- 2026-12-29 — scope check before implementation: issue #434, the design approved at 35c96dc1 and the diff agree; only the design, questions and ledger changed so far, and no impact was added. Base dda84891 merged; its files equal c98a9416
