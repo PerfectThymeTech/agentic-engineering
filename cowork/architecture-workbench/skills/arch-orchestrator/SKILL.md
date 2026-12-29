@@ -165,20 +165,21 @@ in every summary. Personal OneDrive is for tests only.
    Continue when offered. No filler. Stop preserves gaps for follow-up;
    record `question stop` before review. Never design a target while sparse;
    name a provisional direction as text.
-   After the last answer, unless this cycle added DPs, refresh the handoff
-   and read its saved mode as described in `modes.md`.
+   After the last answer, refresh the handoff per `modes.md` unless this
+   cycle added DPs.
    In discovery, draw only supported provisional context. For a sparse
    one-line brief without a design use `cycle provisional` in `modes.md`.
-   Go to step 7. For
-   `follow-up`, update the backlog, do step 5 for an undecided
-   technology, then go to step 7. For `validation`,
+   Go to step 7. For `follow-up`, if `assess` now says `decision-review`,
+   do steps 5–6. Otherwise update the backlog, do step 5 for undecided
+   technologies, then go to step 7. For `validation`,
    recheck the exact approved spike plan with `gate spike`, run only if
    allowed, update affected proposals, then go to step 7.
 5. **Decide.** If a decision point's questions are answered, a first
    design is allowed (`modes.md`), or a technology is undecided, run
    **`arch-options`**: exactly three options each. Check feasibility gaps with
    **`arch-research`**. It decides technology; relay objections to it. Only a
-   rule or a risk goes to CP3.
+   rule or a risk goes to CP3. Revisit pending technology successors after
+   their facts arrive.
    A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when

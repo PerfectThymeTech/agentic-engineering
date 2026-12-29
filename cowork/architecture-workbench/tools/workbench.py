@@ -1159,10 +1159,18 @@ def unresolved(project: Project, subject: dict) -> list[str]:
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
-    if dp.get("status") not in ("open", "proposed") or unresolved(project, dp):
+    status = dp.get("status")
+    selection = dp.get("selection") or {}
+    if status == "decided":
+        selection = dp.get("pendingSelection") or {}
+        if selection.get("by") != WORKBENCH:
+            return False
+    elif status not in ("open", "proposed"):
+        return False
+    if unresolved(project, dp):
         return False
     return not any(adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-                   and adr.get("chosenOption") == (dp.get("selection") or {}).get("option")
+                   and adr.get("chosenOption") == selection.get("option")
                    and unresolved(project, adr) for adr in project.items("ADR"))
 
 
