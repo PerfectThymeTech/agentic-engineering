@@ -5576,6 +5576,9 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 
 
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
+    if rel == BRIEF:
+        # The managed section now carries the notice that onboarding put under the title.
+        original = original.replace(f"\n{TEST_RECORD_BANNER}\n\n", "\n", 1)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
 
@@ -6467,7 +6470,7 @@ def icon_version_text(version: str | None) -> str:
 
 
 def render_brief(manifest: dict) -> str:
-    lines = [f"# Architecture brief – {manifest['project']['name']}", "",
+    lines = [f"# Architecture brief – {manifest['project']['name']}", "", *_banner(manifest),
              "**Status:** not started · reduced arc42 outline (design §12.4). `arch-discovery` and later skills "
              "fill the sections; every statement cites its evidence (EVD-###), assumption (ASM-###), or decision "
              "(ADR-###).", ""]
@@ -6481,7 +6484,7 @@ def render_raci(manifest: dict) -> str:
     rows = [("Primary owner", people.get("primaryOwner")), ("Secondary owner", people.get("secondaryOwner") or "–"),
             ("Deciders", ", ".join(people.get("deciders", [])) or "–"),
             ("Reviewers", ", ".join(people.get("reviewers", [])) or "–")]
-    lines = [f"# RACI – {manifest['project']['name']}", "", "| Role | People |", "| --- | --- |"]
+    lines = [f"# RACI – {manifest['project']['name']}", "", *_banner(manifest), "| Role | People |", "| --- | --- |"]
     lines += [f"| {role} | {who} |" for role, who in rows]
     lines += ["", "## Activities", "", "| Activity | Responsible | Accountable | Consulted | Informed |",
               "| --- | --- | --- | --- | --- |",

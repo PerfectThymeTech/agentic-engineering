@@ -1346,6 +1346,9 @@ class Examples(ExampleCase):
     def test_a_test_agent_alone_reaches_an_accepted_and_saved_record(self):
         self.way = "test agent"
         self.open("service-desk", "onboarded", "Test agent")
+        for page in (wb.BRIEF, wb.RACI):
+            self.assertEqual(self.project.path(page).read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
+        self.assertEqual(wb.select_mode(self.work)["mode"], "discovery")
         dp = self.decided("service-desk", self.answer("service-desk"))["AI platform"]
         adr = self.adr(dp)
         wb.accept_adr(self.work, adr, "Test agent")
@@ -1355,6 +1358,9 @@ class Examples(ExampleCase):
         wb.commit_cycle(self.project, self.work, "Test agent")
         saved = wb.Project(self.root)
         self.assertEqual(saved.item(adr)["status"], "accepted")
+        self.assertEqual({d["type"] for d in saved.items("DIA")}, {"c4-context"})
+        for page in (wb.BRIEF, wb.RACI):
+            self.assertEqual(saved.path(page).read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
         result = golden.evaluate("service-desk", self.root)
         self.assertTrue(result["ok"], [r for r in result["results"] if not r["ok"]])
         for question in saved.items("Q"):
