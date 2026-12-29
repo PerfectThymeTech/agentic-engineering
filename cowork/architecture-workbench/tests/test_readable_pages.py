@@ -516,6 +516,8 @@ class CitedSources(SavedPages):
 
     def test_wrapped_citations_respect_markdown_boundaries(self):
         citation = f"({self.automate})"
+        rows = f"Dataverse | Assumption\nPower Automate | Included {citation}"
+        quoted_rows = "\n".join(f"> {row}" for row in rows.splitlines())
         for statement, found in ((f"Dataverse needs a licence\n{citation}.", True),
                                  (f"- Dataverse needs a licence.\n  {citation}", True),
                                  (f"> Dataverse needs a licence\n> {citation}.", True),
@@ -524,7 +526,12 @@ class CitedSources(SavedPages):
                                  (f"- Dataverse needs a licence\n- {citation}.", False),
                                  (f"1. Dataverse needs a licence\n2. {citation}.", False),
                                  (f"### Dataverse notes\n{citation}.", False),
-                                 (f"| Dataverse | Licence |\n| Source | {citation} |", False)):
+                                 (f"| Dataverse | Licence |\n| Source | {citation} |", False),
+                                 (f"Option | Basis\n--- | ---\n{rows}", False),
+                                 (f"> | Option | Basis |\n> | :--- | ---: |\n{quoted_rows}", False),
+                                 (f"Option \\| Tool | Basis\n--- | ---\n{rows}", False),
+                                 (f"Option | Basis\n--- | ---\nDataverse | Extra licence {citation}", True),
+                                 (f"Dataverse needs a licence | still to confirm\n{citation}.", True)):
             with self.subTest(statement=statement):
                 self.write_brief(statement)
                 self.assertEqual([hit["affectedArtifacts"] for hit in self.hits()], [[wb.BRIEF]] if found else [])

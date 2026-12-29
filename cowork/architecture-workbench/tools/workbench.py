@@ -4002,18 +4002,38 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
         yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
 
 
+def _table_cells(line: str) -> list[str]:
+    pipes = [m.start() for m in re.finditer(r"\\.|\|", line) if m[0] == "|"]
+    return [line[start:end].strip() for start, end in zip([0, *(p + 1 for p in pipes)], [*pipes, len(line)])
+            if start != len(line) and end != 0]
+
+
 def _wrapped_blocks(text: str) -> Iterator[str]:
-    lines: list[str] = []
-    quote_depth = 0
+    rows = []
     for raw in text.splitlines():
         line = raw.strip()
         quote = re.match(r"(?:>\s*)+", line)
-        depth = quote[0].count(">") if quote else 0
-        if quote:
-            line = line[quote.end():]
-        standalone = re.match(r"(?:#{1,6}(?:\s|$)|\||<!--|`{3,}|~{3,}|[-=]+$|"
-                              r"(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)", line)
-        if not line or standalone or depth != quote_depth or re.match(r"(?:[-+*]|\d{1,9}[.)])\s+", line):
+        rows.append((line[quote.end():], quote[0].count(">")) if quote else (line, 0))
+
+    lines: list[str] = []
+    quote_depth = 0
+    in_table = False
+    for index, (line, depth) in enumerate(rows):
+        block_boundary = re.match(r"(?:#{1,6}(?:\s|$)|<!--|`{3,}|~{3,}|[-=]+$|"
+                                  r"(?:-\s*){3,}$|(?:\*\s*){3,}$|(?:_\s*){3,}$)", line)
+        list_item = re.match(r"(?:[-+*]|\d{1,9}[.)])\s+", line)
+        if not line or block_boundary or list_item:
+            in_table = False
+        else:
+            in_table = in_table and depth == quote_depth
+            if not in_table and index + 1 < len(rows):
+                separator, separator_depth = rows[index + 1]
+                if depth == separator_depth and "|" in separator:
+                    cells = _table_cells(separator)
+                    in_table = (bool(cells) and all(re.fullmatch(r":?-+:?", cell) for cell in cells)
+                                and len(cells) == len(_table_cells(line)))
+        standalone = block_boundary or line.startswith("|") or in_table
+        if not line or standalone or depth != quote_depth or list_item:
             if lines:
                 yield " ".join(lines)
                 lines.clear()
