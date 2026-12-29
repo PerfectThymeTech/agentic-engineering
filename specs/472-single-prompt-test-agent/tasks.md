@@ -15,7 +15,7 @@ Observed results go to the ledger history, not here.
 
 - [X] T004 Write "Test agent" in `tools/workbench.py` as planned in design items 1 and 2 (AC-001, AC-002). Verify: the new cases pass; existing cases change only where they expect another name or response type in a test project.
 - [X] T005 Replace the real person in `tests/golden-projects/` and in the tests as planned in design item 3 (AC-003). Verify: a search for the name finds only the author line of the two design documents, and the affected tests pass.
-- [ ] T006 Return the upload rule from `cycle handoff` and `upload prepare` in `tools/workbench.py` as planned in design item 4 (AC-004). Verify: both texts are the same and name the number of listed files.
+- [X] T006 Return the upload rule from `cycle handoff` and `upload prepare` in `tools/workbench.py` as planned in design item 4 (AC-004). Verify: both texts are the same and name the number of listed files.
 - [ ] T007 Compute the review limit in `tools/workbench.py` and remove the maximum in the four schemas as planned in design item 5 (AC-005). Verify: a new source allows three more reviews and keeps answers, approvals and counts; public documentation, a late answer and a source that was never approved don't; withdrawing an approved source doesn't lower the limit.
 - [ ] T008 Say in `add SRC` what a new source repeats, in `tools/workbench.py` as planned in design item 6 (AC-006). Verify: the text appears only for a cycle with a review.
 - [ ] T009 Replace an unchanged older copy in `save` in `tools/workbench.py` as planned in design item 7 (AC-007). Verify: a changed copy and one of another cycle stay.

@@ -7869,8 +7869,21 @@ TRANSFER_LIST = "transfer-files.json"
 UNPRINTABLE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder is there, then run upload prepare on this "
                "folder with --pc-path and --user.")
+UPLOAD_RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
+               "Don't call it from a script: a script needs one prompt per file. Don't create folders first: the upload "
+               "creates them.")
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
+
+
+def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
+    """What Cowork reads right before the upload; a rule read earlier gets lost in a long conversation."""
+    rule = UPLOAD_RULE.format(count)
+    if commands:
+        return f"{rule} Then compare the names and give pcCommands unchanged."
+    # The manifest of a new project stores the path, so it has to be known before the upload.
+    return f"{ASK_PC_PATH} {rule} Then compare the names." if new_project else \
+        f"{rule} Then compare the names. {ASK_PC_PATH}"
 
 
 def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
@@ -7934,8 +7947,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
             "status": "reviewed private handoff, pending: not committed",
-            "next": "Upload this folder once, compare the names, then give pcCommands unchanged."
-                    + ("" if commands else f" {ASK_PC_PATH}")}
+            "next": _next_upload(len(files), commands)}
 
 
 def _pc_path(value: str) -> str:
@@ -11292,8 +11304,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
-                  if commands else ASK_PC_PATH})
+          "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
 
