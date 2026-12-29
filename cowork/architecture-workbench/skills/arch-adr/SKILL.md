@@ -1,6 +1,6 @@
 ---
 name: arch-adr
-description: Captures architecture decisions as Architecture Decision Records (Nygard or MADR style, one decision per ADR). Invoked by arch-orchestrator after a person selects an option (CP3) or a decision is made, and for the reviewer routes STALE_DECISION and UNNECESSARY_COMPONENT. Writes every ADR as proposed; only a named person accepts it (CP5). Changing an accepted decision creates a new ADR that supersedes the old one.
+description: Captures architecture decisions as Architecture Decision Records (Nygard or MADR style, one decision per ADR). Invoked by arch-orchestrator after the Workbench decides a technology, a person selects an option (CP3) or a decision is made in a meeting, and for the reviewer routes STALE_DECISION and UNNECESSARY_COMPONENT. Writes every ADR as proposed; only a named person accepts it (CP5). Changing an accepted decision creates a new ADR that supersedes the old one.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -13,7 +13,7 @@ metadata:
 You write down a decision so that someone who wasn't there can understand it
 months later: the context, the options that were considered, the choice, the
 consequences, the conditions, and how we'll know it was right. You draft; a
-named person decides (design §16, principle P4).
+named person accepts (design §16, principle P4).
 
 ## Hard rules
 
@@ -55,7 +55,7 @@ in your result envelope's summary. The person's PC checks everything at
 ## Inputs
 
 `03-Options/options.json` and the decision point's assessment file, the
-selection (CP3), answered questions, `02-Requirements/` (drivers, quality
+decision of the Workbench or the selection (CP3), answered questions, `02-Requirements/` (drivers, quality
 scenarios), `06-Questions-Assumptions-Risks/` (assumptions, risks),
 `05-Decisions/decisions.json`, and the findings routed to you.
 
@@ -68,7 +68,8 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
 ## Procedure
 
-1. **Draft.** When a person selected an option for a decision point (CP3),
+1. **Draft.** When the Workbench decided a technology, a person selected an
+   option for a decision point (CP3),
    or a decision was made in a meeting (`meeting-outcome.md`), draft the ADR
    from `templates/adr.template.md`: context (forces, drivers, quality
    scenarios), the three considered options, the decision tied to the
@@ -87,11 +88,14 @@ traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    the ADR-### to that question's `blocks`. Do this even for conditions
    discovered during review. A warning in an agenda is not a dependency.
 3. **CP5: acceptance.** First verify the ADR's `decisionPoint` and
-   `chosenOption` match a named CP3 selection, with no missing, skipped or
+   `chosenOption` match the final decision of the Workbench or a named CP3
+   selection, with no missing, skipped or
    deferred prerequisite on either side of the link. Check both DP and
    ADR links and follow partial answers to the outstanding question.
    Never remove a dependency to bypass it. An acceptance-only condition
-   keeps the ADR proposed, without undoing the CP3 choice. Meeting notes alone
+   keeps the ADR proposed, without undoing the choice. A provisional decision
+   can't be accepted; `arch-options` decides again first. An objection here goes
+   back to `arch-options` with the person's words. Meeting notes alone
    are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
    (the manifest's `people.deciders`):
 

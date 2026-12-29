@@ -100,7 +100,7 @@ Cowork skills request it with the `ask_user` tool.
   do not reinterpret the returned position. If the UI lacks a free-text
   field, use the explicit fallback below. Mark at most one recommendation
   "(suggested)". Nothing is preselected.
-- **Gates use the same UI.** A checkpoint (include sources, select an option,
+- **Gates use the same UI.** A checkpoint (include sources, select a rule,
   approve a spike, accept an ADR, dispose of a finding, approve demo media,
   confirm the commit) is a single-select question in the same six-choice
   order. Cowork's own action approvals ("Approve All", "don't ask again")

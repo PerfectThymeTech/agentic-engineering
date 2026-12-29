@@ -28,9 +28,9 @@ There is no separate audit or checklist mode. Work through the cycle:
   the Workspace or project files the person attached, answered questions,
   and accepted decisions first. Never ask the person to restate something
   the record or their request already says.
-- **One technical lead.** The technical user gives Microsoft guidance.
-  Ask them directly about design trade-offs. Customer requirements and
-  constraints go to the customer sheet, not to a second lead.
+- **Ask for needs, decide technology.** Ask the person for facts, never for
+  a technology (`technology-decisions.md`). Facts that only others know go
+  to the customer sheet.
 - **Gates aren't questions.** Checkpoints (CP1–CP8) are decisions and
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
@@ -61,7 +61,7 @@ when an answer is required. No closing prompt or command narration.
   An unknown that blocks becomes a live question; one that doesn't goes to
   the backlog. "I don't know yet" is always choice 1 and the default, and it
   never creates an assumption.
-- **Humans decide.** Never answer a question, select an option, accept an
+- **Humans decide the rest.** Never answer a question, choose at CP3, accept an
   ADR, accept a risk, opt into a spike or demo, share anything, or confirm a
   commit on the person's behalf. Silence isn't consent, and an inferred fact
   is never an approval. Save explicit Skip; no signal leaves the card pending.
@@ -163,7 +163,8 @@ in every summary. Personal OneDrive is for tests only.
    `ask` card. Resume the pending card or `round-decision` before moving on.
    Give the destination-first `question summary`, then wait for Stop or
    Continue when offered. No filler. Stop preserves gaps for follow-up;
-   record `question stop` before review. Never design a target while sparse.
+   record `question stop` before review. Never design a target while sparse;
+   name a provisional direction as text.
    After the last answer, unless this cycle added DPs, refresh the handoff
    and read its saved mode as described in `modes.md`.
    In discovery, draw only supported provisional context. For a sparse
@@ -175,7 +176,8 @@ in every summary. Personal OneDrive is for tests only.
 5. **Decide.** If `assess` shows decision points whose blocking questions
    are answered, or a first design is allowed (`modes.md`), run **`arch-options`**: exactly
    three options per decision point. Check feasibility gaps with
-   **`arch-research`**, revise options, then the person selects or defers (CP3).
+   **`arch-research`**. It decides technology; relay objections to it. Only a
+   rule or a risk goes to CP3.
    Only a material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
@@ -280,7 +282,7 @@ each one.
 | --- | --- | --- |
 | CP1 | Confirm the sources to include (not again for sources the person named or attached in this request, or that an earlier cycle included) | arch-context |
 | CP2 | Answer or defer the questions that block | arch-clarify |
-| CP3 | Select an option or defer | arch-options |
+| CP3 | Select an option for a rule or a risk | arch-options |
 | CP4 | Approve a spike plan and timebox | arch-spike |
 | CP5 | Accept an ADR, with a named decider | arch-adr |
 | CP6 | Disposition of blocking findings | arch-review → you |

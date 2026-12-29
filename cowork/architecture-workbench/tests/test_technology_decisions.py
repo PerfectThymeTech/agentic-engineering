@@ -152,6 +152,34 @@ class TechnologyQuestions(ProjectCase):
             self.assertTrue(phrase in " ".join(text.split()), phrase)
 
 
+class SkillTexts(unittest.TestCase):
+    @staticmethod
+    def text(name):
+        return " ".join((SKILLS / name).read_text(encoding="utf-8").split())
+
+    def test_the_workbench_decides_and_people_keep_their_approvals(self):
+        options = self.text("arch-options/SKILL.md")
+        self.assertFalse("never decides" in options or "You never pick the answer" in options)
+        self.assertTrue("You decide every technology" in options)
+        self.assertTrue("--objection" in options and "--reason" in options)
+        checkpoints = self.text("arch-orchestrator/checkpoints.md")
+        for row in ("CP5 | Accept an ADR with a named decider", "CP8 | Confirm the commit summary"):
+            self.assertTrue(row in checkpoints, row)
+
+    def test_no_skill_asks_a_person_to_select_a_technology(self):
+        for path in sorted(SKILLS.glob("*/**/*.md")):
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            for phrase in ("ask for their judgment", "the person selects or defers", "design trade-offs",
+                           "which integration pattern", "Microsoft product selection", "gives Microsoft guidance"):
+                self.assertFalse(phrase in text, f"{path.relative_to(SKILLS)}: {phrase}")
+
+    def test_the_decision_text_has_every_part(self):
+        text = LIST.read_text(encoding="utf-8")
+        for part in ("Decision: ", "Why: ", "Deciding facts: ", "This would change it: ", "You can object at any time.",
+                     "Provisional: ", "Missing: "):
+            self.assertTrue(part in text, part)
+
+
 class HandOver(ProjectCase):
     golden_name = "rich-context"
 

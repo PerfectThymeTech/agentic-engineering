@@ -21,6 +21,7 @@
 
 ## Decision
 {Chosen option and short justification tied to the criteria of DP-###.}
+{Chosen by: the Workbench from the facts Q-###, EVD-### | <name> at CP3.}
 
 ## Consequences
 - Positive: {…}

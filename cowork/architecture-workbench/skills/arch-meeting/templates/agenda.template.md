@@ -21,7 +21,8 @@
 
 | Decision | Options | Recommendation | Refs |
 | --- | --- | --- | --- |
-| {DP-### title} | {OPT-### · OPT-### · OPT-###} | {OPT-### if …} | {DP-###} |
+| {Rule or risk: DP-### title} | {OPT-### · OPT-### · OPT-###} | {OPT-### if …} | {DP-###} |
+| {Accept ADR-### (technology), or object} | {the Workbench decided OPT-###} | {why, and what would change it} | {DP-###, ADR-###} |
 
 ## Open conflicts
 

@@ -60,6 +60,7 @@ satisfies the check.
 | DQ-04 | Accepted ADRs name a person who accepted them (workbench addition) | Helper | `STALE_DECISION` | blocking |
 | DQ-05 | Options are materially different (not variants of one) (workbench addition) | You | `WEAK_OPTIONS` | major |
 | DQ-06 | The recommendation is consistent with the weighted criteria (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
+| DQ-07 | Every technology decision names its deciding facts and what would change it, fits `technology-decisions.md`, is marked provisional while a fact is open, and isn't shown as a person's choice. Only technologies are decided this way, never a rule or a risk (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 
 ## Question quality
 
@@ -68,6 +69,7 @@ satisfies the check.
 | QQ-01 | Every open question has an owner role and a target meeting | Helper | `QUESTION_QUALITY` | major |
 | QQ-02 | Questions are neutral and answerable by the stakeholder | You | `QUESTION_QUALITY` | minor |
 | QQ-03 | No question deeper than the topic's allowed level | Helper | `QUESTION_QUALITY` | minor |
+| QQ-04 | No question, card or meeting page asks to choose, confirm or rank a technology or whether to use AI; a product name only asks for a fact (workbench addition) | You | `QUESTION_QUALITY` | major |
 
 ## Process and record
 

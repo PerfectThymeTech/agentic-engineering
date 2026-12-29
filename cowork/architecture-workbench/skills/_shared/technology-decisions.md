@@ -29,6 +29,41 @@ steps: name the facts and candidates yourself.
 The last column says what to look up through `arch-research` before you decide.
 This list states no limits, prices or licence terms, because they change.
 
+## Show a decision
+
+One short block, the decision first. Use the same text in the conversation, in
+`--reason` and on the decision page:
+
+```text
+Decision: {technology}
+
+Why: {one or two sentences about this project}
+
+Deciding facts: {fact (Q-### or EVD-###), fact (…)}
+
+This would change it: {the fact that would lead to another technology}
+
+You can object at any time.
+```
+
+While a deciding fact or a product capability is open, start with
+`Provisional: {technology}` and add after *Why*:
+`Missing: {fact} ({Q-###, who can know it}). {What depends on it.}`
+Decide again when it arrives. A provisional decision can't be accepted.
+
+**First conversation with few facts.** Without enough evidence for a design,
+write the same block as text into the conversation and into section 4 of the
+brief, always as provisional. No options, no decision point, no architecture.
+
+**Objections.** Weigh the person's reason. Change the decision, or keep it and
+say why; both are recorded with their words and name. Before there is a
+decision point, record the statement as evidence and say in the brief what
+follows from it. If the person insists on a technology, it's a requirement.
+
+**Prescribed technologies.** Record the person's words as evidence and as a
+`must` driver of type `constraint`. It rules out the other candidates. Say what
+follows from it, for example more upkeep.
+
 ## AI platform
 
 Show a decision without AI only if a person or a source brought up AI.
