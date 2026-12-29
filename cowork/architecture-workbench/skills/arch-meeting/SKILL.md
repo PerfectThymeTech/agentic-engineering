@@ -85,8 +85,9 @@ Refresh `render handoff` after review and before the separate commit summary.
    heading, too. A new cycle gets a new pack. For a manual draft set a fresh
    32-character lowercase hex `meetingInstance` and `nextMeetingPack` =
    `09-Meeting-Packs/<date>-<slug>-<cycle>-<first 12 hex>/` (no trailing
-   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`
-   matching the manifest. Never select a pack by filename order.
+   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`:
+   those of the manifest or the ones somebody named since; the import on the PC
+   takes them into the record. Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Prioritize (§20.2): blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and

@@ -3505,6 +3505,23 @@ def _check_meeting(meeting: dict) -> None:
         raise WorkbenchError("meeting title must be one line of text")
 
 
+def _take_over_meeting(work: Project, manifest: dict) -> None:
+    """The manifest isn't part of a draft, so a date set there arrives only in its `meeting.json`."""
+    folder = _bound_pack(work)
+    if not folder:
+        return
+    saved = read_json(folder / "meeting.json")
+    meeting = {key: saved.get(key) for key in ("date", "title")}
+    if meeting == _meeting(work):
+        return
+    try:
+        _check_meeting(meeting)
+    except WorkbenchError as exc:
+        raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
+    manifest["state"]["nextMeeting"] = meeting
+    work.save_manifest(manifest)
+
+
 def meeting_pack(project: Project) -> Path:
     cycle = project.open_cycle()
     if not cycle:
@@ -7160,6 +7177,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
+    _take_over_meeting(work, manifest)
     lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
     evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
                 "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
