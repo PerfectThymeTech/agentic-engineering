@@ -63,9 +63,9 @@ class GitHub:
             raise subprocess.CalledProcessError(1, "gh", stderr="connection lost")
         return result
 
-    def start(self, pr, oid, body):
+    def start(self, pr, oid):
         assert not self.draft, "GitHub allows one unsent review"
-        self.draft = {"id": "R", "body": body, "comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
+        self.draft = {"id": "R", "body": "", "comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}
         return {"addPullRequestReview": {"pullRequestReview": {"id": "R"}}}
 
     def reply(self, review, thread, body):
@@ -139,17 +139,6 @@ class AnswerTest(unittest.TestCase):
         code, output = self.answer(github, {"11": FIXED})
         self.assertEqual((code, github.log), (0, ["RESOLVE"]))
         self.assertIn("Rerun `SDD gates`", output)
-
-    def test_leaves_empty_and_matching_manual_drafts_untouched(self):
-        for comments in ([], [{"id": "99", "body": FIXED, "replyTo": {"id": "11"}}]):
-            with self.subTest(comments=comments):
-                first = thread(11, comment(99, FIXED, "owner", "User")) if comments else thread(11)
-                github = GitHub(first, thread(12))
-                draft = {"id": "R", "body": "", "comments": {"pageInfo": {"hasNextPage": False}, "nodes": comments}}
-                github.draft = copy.deepcopy(draft)
-                code, output = self.answer(github)
-                self.assertEqual((code, github.log, github.draft), (1, [], draft))
-                self.assertIn("you have an unsent review", output)
 
     def test_stops_without_changing_anything(self):
         def own_draft(github):

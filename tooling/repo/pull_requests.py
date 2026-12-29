@@ -51,9 +51,8 @@ DRAFT = """query($owner: String!, $name: String!, $pr: Int!) { viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) { id reviews(first: 5, states: PENDING) { nodes {
     id body comments(first: 100) { pageInfo { hasNextPage }
       nodes { id: fullDatabaseId body replyTo { id: fullDatabaseId } } } } } } } }"""
-ANSWER_DRAFT_MARKER = "<!-- agentic-engineering:pull_requests.py answer -->"
-START = """mutation($pr: ID!, $oid: GitObjectID!, $body: String!) {
-  addPullRequestReview(input: {pullRequestId: $pr, commitOID: $oid, body: $body}) { pullRequestReview { id } } }"""
+START = """mutation($pr: ID!, $oid: GitObjectID!) {
+  addPullRequestReview(input: {pullRequestId: $pr, commitOID: $oid}) { pullRequestReview { id } } }"""
 REPLY = """mutation($review: ID!, $thread: ID!, $body: String!) { addPullRequestReviewThreadReply(
   input: {pullRequestReviewId: $review, pullRequestReviewThreadId: $thread, body: $body}) { comment { id } } }"""
 DISCARD = """mutation($review: ID!) {
@@ -303,7 +302,7 @@ def answer(repo: str, number: int, head: str, replies: dict[int, str]) -> int:
     unsent = {int(comment["id"]): comment for draft in drafts for comment in draft["comments"]["nodes"]}
     roots = {comment["databaseId"]: root for root, thread in threads.items() for comment in thread["comments"]}
     for draft in drafts:
-        if draft["body"] != ANSWER_DRAFT_MARKER or draft["comments"]["pageInfo"]["hasNextPage"] or any(
+        if draft["body"] or draft["comments"]["pageInfo"]["hasNextPage"] or any(
                 not same(comment["body"], replies.get(roots.get(int((comment["replyTo"] or {}).get("id") or 0)), ""))
                 for comment in draft["comments"]["nodes"]):
             raise Stop(f"you have an unsent review on #{number}: submit or discard it on GitHub first")
@@ -322,12 +321,12 @@ def answer(repo: str, number: int, head: str, replies: dict[int, str]) -> int:
         raise Stop(f"@{viewer} has no write access to {repo}, so the answers wouldn't count")
     if why := blocker(repo, number, head):
         raise Stop(why)
-    for draft in drafts:  # Left over from a call that broke off.
+    # Left over from a call that broke off. Nothing gets lost: each comment in it is a reply that follows below.
+    for draft in drafts:
         graphql(DISCARD, review=draft["id"])
     review = ""
     if new:
-        started = graphql(START, pr=pr["id"], oid=live, body=ANSWER_DRAFT_MARKER)
-        review = started["addPullRequestReview"]["pullRequestReview"]["id"]
+        review = graphql(START, pr=pr["id"], oid=live)["addPullRequestReview"]["pullRequestReview"]["id"]
         for root in new:
             graphql(REPLY, review=review, thread=threads[root]["id"], body=replies[root])
         # Nobody has seen anything yet, so this is the last moment to stop without a trace.
