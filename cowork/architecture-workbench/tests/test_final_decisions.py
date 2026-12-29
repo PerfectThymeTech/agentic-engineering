@@ -1104,7 +1104,7 @@ class SameTextEverywhere(TextCase):
         title = self.work.item(question)["title"]
         self.assertIn(f"{question} | CP1: {title}", self.waiting_rows()[0])
         for page in pages:
-            self.assertIn(f"{question} (CP1): {title}", page.read_text("utf-8"))
+            self.assertIn(f"{title} ({question}, CP1)", page.read_text("utf-8"))
         wb.mark_asked(self.work, question)
         wb.apply_answer(self.work, question, 4, None, PERSON)
         wb.render_handoff(self.work)

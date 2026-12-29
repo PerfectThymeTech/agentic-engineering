@@ -1001,7 +1001,7 @@ class PublicResearch(ProjectCase):
                                                       [conflict]))
         wb.render_handoff(work)
         brief = work.path(wb.BRIEF).read_text("utf-8")
-        self.assertIn(f"{conflict} unresolved", brief)
+        self.assertRegex(brief, rf"Two sources disagree: .*{conflict}")
         for detail in ("20 requests", "10 requests", *(work.item(ref)["location"] for ref in refs)):
             self.assertIn(detail, brief)
         self.assertNotIn("supported)", brief)

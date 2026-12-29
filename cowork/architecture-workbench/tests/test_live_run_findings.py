@@ -57,7 +57,7 @@ class MeetingDate(LiveRunCase):
     def test_a_date_set_before_the_pack_is_on_every_committed_page(self):
         work = self.start_cycle(PERSON)
         saved = self.meeting(work, "--date", DATE, "--title", "  Design \n review ")
-        self.assertEqual(saved, {"pack": None, "meeting": {"date": DATE, "title": "Design review"}})
+        self.assertEqual((saved["pack"], saved["meeting"]), (None, {"date": DATE, "title": "Design review"}))
         pack = self.meeting(work)["pack"]
         self.assertTrue(pack.startswith(f"09-Meeting-Packs/{DATE}-design-review-C001-"), pack)
         work = wb.Project(work.root)
@@ -155,7 +155,8 @@ class MeetingDate(LiveRunCase):
         self.project.save_manifest(manifest)
         work = self.start_cycle(PERSON)
         pack = self.meeting(work)["pack"]
-        self.assertEqual(self.meeting(work, "--date", DATE), {"pack": pack, "meeting": {"date": DATE, "title": None}})
+        saved = self.meeting(work, "--date", DATE)
+        self.assertEqual((saved["pack"], saved["meeting"]), (pack, {"date": DATE, "title": None}))
         self.assertEqual(work.require_manifest()["state"]["nextMeeting"], {"date": DATE, "title": None})
         self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
         self.assertEqual(self.meeting(work)["pack"], pack)

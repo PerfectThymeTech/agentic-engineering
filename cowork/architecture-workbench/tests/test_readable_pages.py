@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from unittest import mock
 
+import golden
 from support import deliver_review, wb
 from test_direct_upload import UploadCase, upload
 from test_technology_decisions import DecisionCase, PERSON
@@ -198,6 +200,260 @@ class SameOnThePC(UploadCase):
             self.assertEqual(wb.short_summary(wb.Project(self.tmp / "pc")), self.shown)
         self.assertIn("Your sources disagree", self.shown)
         self.assertIn("2027-01-14", self.shown)
+
+
+OWN_AGENDA = "# Agenda\n\n| # | Item | Minutes |\n| --- | --- | --- |\n| 1 | Loan period | 15 |\n"
+
+
+class SavedPages(PageCase):
+    """A cycle with a meeting pack that can be reviewed and saved."""
+
+    def prepare(self):
+        self.pack = wb.meeting_pack(self.work)
+        self.fresh()
+        wb.write_text(self.pack / "agenda.md", OWN_AGENDA)
+        wb.write_text(self.pack / "slide-outline.md", "# Slides\n")
+
+    def review(self):
+        result = deliver_review(self.work)
+        self.fresh()
+        return result
+
+    def page(self, name):
+        path = self.work.path(name) if "/" in name else wb.latest_meeting_pack(self.work) / name
+        return path.read_text("utf-8")
+
+    def section(self, text, heading):
+        found = re.search(rf"(?ms)^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text)
+        return found[1] if found else None
+
+    @property
+    def summary_page(self):
+        return f"11-Cycle-History/{self.work.current_cycle()}/cycle-summary.md"
+
+    def commit(self):
+        cycle = self.work.current_cycle()
+        wb.summarize_cycle(self.project, self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+        self.project = self.work = wb.Project(self.root)
+        return self.page(f"11-Cycle-History/{cycle}/cycle-summary.md")
+
+
+class GeneratedPages(SavedPages):
+    """The summary and the question sheet come from the registers alone."""
+
+    def test_all_pages_of_a_saved_cycle_agree_after_late_changes(self):
+        self.decide(self.point())
+        conflict, _ = self.conflict()
+        late = self.question("Who empties the box?")
+        added = wb.add_item_with_rules(self.work, "SRC", {"type": "user", "title": "Lending rules",
+                                       "location": "Lending rules, paper", "status": "proposed"})["id"]
+        wb.record_approval(self.work, "CP1", PERSON, "exclude", [added])
+        self.work.item(added)["status"] = "excluded"
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        unowned = self.question("Who may lend?")
+        self.work.item(unowned)["verifyWith"] = {}
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.prepare()
+        self.review()
+        closed = next(f["id"] for f in self.work.items("F") if unowned in f["evidence"])
+        self.assertIn(closed, self.page("agenda.md"))
+        self.work.item(unowned)["verifyWith"] = {"stakeholderRole": "Library lead", "targetMeeting": "TBD"}
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.apply_answer(self.work, late, 2, None, PERSON, from_request=True, response_source="human")
+        self.assertIn(closed, self.review()["noLongerDetected"])
+        wb.settle_findings(self.work)
+        self.meet("2027-01-14", "Planning meeting")
+        wb.render_handoff(self.work)
+        summary = self.commit()
+        pages = {name: self.page(name) for name in ("agenda.md", "question-sheet.md", "slide-outline.md", wb.BRIEF,
+                                                    wb.CURRENT_STATUS, wb.START_HERE, wb.BACKLOG)}
+        pages["summary"] = summary
+        for name, text in pages.items():
+            with self.subTest(name):
+                for line in text.splitlines():
+                    if closed in line:
+                        self.assertIn("resolved", line)
+                if name not in (wb.BACKLOG, wb.BRIEF):
+                    self.assertIn("2027-01-14", text)
+                self.assertNotIn("TBD", text)
+        self.assertNotIn(late, pages["question-sheet.md"] + pages[wb.BACKLOG])
+        self.assertIn("2027-01-14", next(l for l in pages[wb.BACKLOG].splitlines() if unowned in l))
+        self.assertIn(conflict, self.section(summary, "Contradictions"))
+        self.assertIn("Lending rules", self.section(summary, "New sources"))
+        self.assertIn(f"CP1: exclude, by {PERSON}", self.section(summary, "Approvals"))
+        self.assertIn(f"CP8: commit summary confirmed by {PERSON}", summary)
+        self.assertEqual(self.section(summary, "Blocking findings").strip(), "None.")
+        entry = self.work.cycle_record("C001")
+        self.assertEqual(entry["inputs"]["newSources"], [added])
+        manifest = self.work.require_manifest()
+        checks = {c["id"]: c for c in manifest["onboarding"]["readinessChecks"]}
+        self.assertEqual(checks["R12"]["result"], "pass")
+        self.assertEqual(manifest["state"]["readiness"], wb.evaluate_readiness(self.work, manifest)["readiness"])
+
+    def test_the_summary_separates_what_blocks_from_the_rest(self):
+        self.prepare()
+        wb.add_item_with_rules(self.work, "F", {
+            "checkId": "CP-01", "type": "COVERAGE_GAP", "severity": "blocking", "dimension": "completeness",
+            "description": "Nobody can sign in.", "evidence": [], "affectedArtifacts": [wb.BRIEF],
+            "consequence": "The pilot can't start.", "suggestedRoute": "arch-options"})
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include the rules?",
+                                                       "whyItMatters": "Test.", "ref": self.work.items("SRC")[0]["id"]})["id"]
+        self.question("Who may lend?", None)
+        wb.record_checks(self.work, wb.deterministic_checks(self.work))
+        wb.render_handoff(self.work)
+        text = self.page(self.summary_page)
+        self.assertIn("Include the rules?", self.section(text, "Decisions needed"))
+        self.assertIn(gate, self.section(text, "Decisions needed"))
+        self.assertIn("The pilot can't start.", self.section(text, "Blocking findings"))
+        self.assertNotIn("The pilot can't start.", self.section(text, "Other findings"))
+        self.assertNotEqual(self.section(text, "Other findings").strip(), "")
+
+    def test_the_summary_is_complete_without_own_text(self):
+        self.decide(self.point())
+        self.prepare()
+        wb.render_handoff(self.work)
+        text = self.page(self.summary_page)
+        self.assertEqual(wb._authored_text(text).strip(), "")
+        self.review()
+        summary = self.commit()
+        for line in ("# C001 - committed", f"CP8: commit summary confirmed by {PERSON}"):
+            self.assertEqual(summary.count(line), 1, line)
+        self.assertNotIn("pending: not committed", summary)
+        self.assertNotIn("Unresolved findings, not acceptance", summary)
+
+    def test_the_question_sheet_is_for_the_people_who_are_asked(self):
+        lead = self.question("Who maintains it?", "Technical lead", "technical-lead")
+        mine = self.question("How do members find out?")
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include the rules?",
+                                                       "whyItMatters": "Test.", "ref": self.work.items("SRC")[0]["id"]})["id"]
+        self.prepare()
+        wb.render_handoff(self.work)
+        sheet = self.page("question-sheet.md")
+        self.assertTrue(wb._authored_text(sheet).strip() == "" and "# Question sheet" in sheet)
+        block = sheet.split("## For: End-user representative")[1].split("## For:")[0]
+        self.assertRegex(block, rf"- \*\*How do members find out\?\*\*\n  - Why it matters: .*\n  - Options: A / B / C\n"
+                                rf"  - Reference: {mine}")
+        for hidden in (lead, gate, "asked live", "for the meeting", "mandatory", "open question"):
+            self.assertNotIn(hidden, sheet)
+
+    def test_a_person_s_text_below_a_generated_part_stays(self):
+        self.prepare()
+        note = "Please bring the paper binder.\r\n"
+        (self.pack / "question-sheet.md").write_bytes(note.encode())
+        wb.render_handoff(self.work)
+        wb.render_handoff(self.work)
+        self.assertEqual((self.pack / "question-sheet.md").read_bytes().decode().count(note), 1)
+
+    def test_a_page_written_without_the_helper_is_replaced_and_not_kept_twice(self):
+        self.prepare()
+        written = f"{wb.HANDOFF_START}\n# Question sheet\n\n- Written by hand (Q-001)\n{wb.HANDOFF_END}\n"
+        wb.write_text(self.pack / "question-sheet.md", written)
+        wb.write_text(self.work.path(self.summary_page), written)
+        self.assertEqual([p for p in wb.lint_tree(self.work, before_review=True)["problems"] if "sheet" in p], [])
+        wb.render_handoff(self.work)
+        for name in ("question-sheet.md", self.summary_page):
+            self.assertNotIn("Written by hand", self.page(name))
+            self.assertEqual(self.page(name).count(wb.HANDOFF_START), 1)
+
+    def test_a_finding_in_own_text_is_reported_with_its_line(self):
+        self.prepare()
+        self.question("Who may lend?", None)
+        wb.record_checks(self.work, wb.deterministic_checks(self.work))
+        wb.render_handoff(self.work)
+        self.assertTrue(wb.check_handoff(self.work)["ok"], wb.check_handoff(self.work))
+        line = "Item 6 covers review findings F-001 to F-002."
+        for path in (self.pack / "agenda.md", self.pack / "slide-outline.md", self.work.path(wb.BRIEF)):
+            with self.subTest(path.name):
+                before = path.read_bytes()
+                path.write_bytes(before + f"\n{line}\n".encode())
+                problems = [p for p in wb.check_handoff(self.work)["problems"] if line in p]
+                self.assertEqual(len(problems), 1, wb.check_handoff(self.work))
+                self.assertIn(path.name, problems[0])
+                path.write_bytes(before)
+
+    def test_a_question_keeps_its_own_date(self):
+        own = self.question("Who may lend?", targetMeeting=None)
+        self.work.item(own)["verifyWith"]["targetMeeting"] = "2027-02-01"
+        other = self.question("Who may borrow?")
+        self.meet()
+        rows = {ref: next(l for l in wb.render_backlog(self.work).splitlines() if ref in l) for ref in (own, other)}
+        self.assertIn("2027-02-01", rows[own])
+        self.assertNotIn("2027-01-14", rows[own])
+        self.assertIn("2027-01-14", rows[other])
+
+
+class ContextSummary(SavedPages):
+    def test_it_shows_the_registers(self):
+        conflict, _ = self.conflict()
+        old = self.evidence("Tools are listed on paper.", "Library board", "2026-10-01")
+        self.work.item(old).update(freshness="superseded", supersededBy=self.work.items("EVD")[0]["id"])
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        code, result = self.cli("render", "context-summary", "--root", str(self.work.root))
+        self.assertEqual((code, result["written"]), (0, [wb.CONTEXT_SUMMARY]), result)
+        text = self.page(wb.CONTEXT_SUMMARY)
+        items = self.work.items("EVD")
+        self.assertIn(f"{len(self.work.items('SRC'))} sources, {len(items)} statements, 1 of them replaced", text)
+        self.assertIn("changes in this page are overwritten", text)
+        business = self.section(text, "What we know")
+        self.assertIn("### Business context", business)
+        self.assertRegex(business, r"- A loan lasts 7 days\. \(Library board, 2026-11-03; medium confidence; EVD-\d+\)")
+        self.assertNotIn("Tools are listed on paper.", business)
+        self.assertIn("Tools are listed on paper.", self.section(text, "Replaced statements"))
+        self.assertIn(conflict, self.section(text, "Contradictions"))
+        self.assertIsNotNone(self.section(text, "Topics with little evidence"))
+        for source in self.work.items("SRC"):
+            self.assertIn(source["id"], self.section(text, "Sources"))
+        self.assertNotIn(wb.today(), text)
+
+    def test_it_is_refreshed_after_the_last_review_and_replaces_an_earlier_one(self):
+        self.prepare()
+        self.work.path(wb.CONTEXT_SUMMARY).write_text("# Context summary\n\n3 sources, 17 items.\n", "utf-8")
+        for _ in range(3):
+            self.review()
+        path = self.work.path(wb.CONTEXT_SUMMARY)
+        self.assertNotIn("17 items", path.read_text("utf-8"))
+        current = path.read_bytes()
+        path.write_text("# Context summary\n\nOld.\n", "utf-8")
+        self.assertIn(wb.CONTEXT_SUMMARY, " ".join(wb.check_handoff(self.work)["problems"]))
+        self.assertEqual(wb.render_handoff(self.work)["written"], [wb.CONTEXT_SUMMARY])
+        self.assertEqual(path.read_bytes(), current)
+        self.assertEqual(wb.review_changes(self.work), [])
+
+    def test_a_new_project_says_that_there_is_nothing_yet(self):
+        new = golden.build("bike-library", self.tmp / "new", "onboarded")
+        self.assertIn("No evidence collected yet.", (new / wb.CONTEXT_SUMMARY).read_text("utf-8"))
+
+
+class SmallContradictions(PageCase):
+    def test_a_skipped_question_is_named(self):
+        root = str(self.work.root)
+        asked = [self.question(f"Who does part {n}?", "Technical lead", "technical-lead") for n in range(2)]
+        self.cli("question", "start", "--root", root)
+        for ref, reply in zip(asked, (("--choice", "2", "--response-source", "human"), ("--skip",))):
+            self.cli("question", "card", "--root", root, "--id", ref, "--mark-asked", "--format", "native")
+            code, result = self.cli("question", "answer", "--root", root, "--id", ref, "--by", PERSON, *reply)
+            self.assertEqual(code, 0, result)
+        code, budget = self.cli("question", "stop", "--root", root, "--reason", "no-blocking-questions")
+        self.assertEqual(code, 0, budget)
+        self.assertIn("no further question could be asked now", budget["statement"])
+        self.assertIn("1 skipped question stays open.", budget["statement"])
+
+    def test_no_page_asks_to_check_a_workspace_that_nobody_set_up(self):
+        manifest = self.work.require_manifest()
+        for name, expected in ((None, "not-applicable"), ("Tool library", "exception")):
+            with self.subTest(name):
+                manifest["locations"]["workspace"] = name
+                self.work.save_manifest(manifest)
+                checks = {c["id"]: c for c in wb.evaluate_readiness(self.work, manifest)["checks"]}
+                self.assertEqual(checks["R8"]["result"], expected)
+                for page in (wb.render_start_here(self.work), wb.render_current_status(self.work)):
+                    self.assertEqual("Workspace" in page, bool(name))
+
+    def test_the_meeting_result_says_that_nothing_is_saved_yet(self):
+        code, result = self.cli("meeting", "--root", str(self.work.root), "--date", "2027-01-14")
+        self.assertEqual(code, 0, result)
+        self.assertIn("not yet in the project record", result["saveStatus"])
 
 
 if __name__ == "__main__":

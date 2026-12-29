@@ -864,7 +864,7 @@ class ReviewDelivery(ProjectCase):
         disposition_card(work, fid, PERSON, 4)
         wb.dispose_finding(work, fid, "deferred", PERSON, "Next session", None, "Service owner", "C002")
         pack = wb.meeting_pack(work)
-        wb.write_text(pack / "agenda.md", fid)
+        wb.write_text(pack / "agenda.md", "The missing detail")
         wb.write_text(pack / "question-sheet.md", "No open questions")
         wb.write_text(pack / "slide-outline.md", "Scope")
         wb.render_handoff(work)

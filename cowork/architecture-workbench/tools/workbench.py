@@ -42,7 +42,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] [--helper-path PATH] | check --folder DIR
   workbench.py confirm-access --root ROOT --by NAME --out PRIVATE.json
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
-  workbench.py render      start-here|current-status|backlog --root ROOT
+  workbench.py render      start-here|current-status|backlog|context-summary --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
 refused the action; 2 usage or input error; 3 the lock is held by someone
@@ -1707,6 +1707,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
 
 
 NAMED_GAPS = 5
+PRIVATE_ONLY = "{} saved in the work folder, but not yet in the project record."
 
 
 def _listed(points: list[str]) -> str:
@@ -1832,7 +1833,7 @@ def round_summary(project: Project, access: str) -> dict:
         if len(gaps) > NAMED_GAPS:
             gaps.sort(key=lambda gap: gap["id"] in touched)
     decision = None
-    saved = "Your answers are saved in the work folder, but not yet in the project record."
+    saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
         conflicts = _open_conflicts(project)
@@ -1975,6 +1976,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         "stillOpen": sum(q.get("status") in ("asked", "explained") for q in asked),
         "explained": sum(n > 0 for n in repeats), "explainRepeats": sum(repeats),
         "answeredFromRequest": len(from_request), "checkpointPrompts": len(checkpoints),
+        "skipped": sum((q.get("answerEvents") or [{}])[-1].get("action") == "skip" for q in asked if q in outstanding),
         "notAskedForMeeting": len(not_asked), "stopReason": stop.get("stopReason"), "stoppedBy": stop.get("by")}
     budget["statement"] = budget_statement(budget)
     return budget
@@ -1992,9 +1994,11 @@ def budget_statement(budget: dict) -> str:
         "cap-reached": f"the first-call limit of {cap} live questions was reached",
         "person-stopped": f"{budget.get('stoppedBy') or 'the person'} chose to stop"
                           + (f" with {left} slot{'s' if left != 1 else ''} left" if left else ""),
-        "no-blocking-questions": ("no eligible technical questions remain" if "round" in budget
+        "no-blocking-questions": ("no further question could be asked now" if "round" in budget
                                   else "nothing else blocks the next step")}.get(budget.get("stopReason") or "")
     text = first + (f"; {reason}" if reason else "") + "."
+    if skipped := budget.get("skipped", 0):
+        text += f" {skipped} skipped question{'s stay' if skipped != 1 else ' stays'} open."
     repeats = budget.get("explainRepeats", 0)
     if repeats:
         text += f" {repeats} explanation repeat{'s' if repeats != 1 else ''}, not additional questions."
@@ -5503,6 +5507,20 @@ def _answer_lines(project: Project) -> list[str]:
     return lines
 
 
+def _decisions_due(project: Project) -> list[str]:
+    """Checkpoints that wait for a person, and sources that wait for an approval without a card."""
+    pending = _pending_gates(project)
+    due = [f"- {_plain(q['title'])} ({q['id']}, {_checkpoint_name(q)})" for q in pending]
+    if not any(q.get("variant") == "source-inclusion" for q in pending):
+        due += [f"- May the source {_plain(s['title'])} be used? ({s['id']}, CP1)" for s in project.items("SRC")
+                if s.get("status") == "proposed"]
+    return due
+
+
+def _new_sources(project: Project, cycle: str) -> list[dict]:
+    return [s for s in project.items("SRC") if s.get("createdCycle") == cycle]
+
+
 def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     entry = project.cycle_record(cycle)
     pack = latest_meeting_pack(project)
@@ -5510,8 +5528,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     legacy = entry.get("legacyRecommendations", {})
     points = project.items("DP")
     must, remaining = _must_count(project), budget["openInformation"]
-    facts = [f"{must} must driver{'s' if must != 1 else ''}; "
-             f"{remaining} open information question{'s' if remaining != 1 else ''}; "
+    facts = [f"{must} mandatory requirement{'s' if must != 1 else ''}; "
+             f"{remaining} open question{'s' if remaining != 1 else ''}; "
              f"{budget['meetingItems']} for the meeting.", budget["statement"]]
     brief_context = []
     if entry.get("provisionalEvidence"):
@@ -5624,13 +5642,19 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     agenda, sheet, slides = [f"{folder}/{name}" for name in HANDOFF_MEETING_PAGES]
     summary = f"11-Cycle-History/{cycle}/cycle-summary.md"
     reviewed = _review_for_preparation(project, cycle)
-    findings = [f"- {f['id']} ({f['severity']}; owner: {_plain(f.get('owner') or 'unassigned')}; "
-                f"route: {f['suggestedRoute']}): {_plain(f['consequence'])}"
-                for f in open_findings(project, ("blocking", "major"))]
-    deferred = [f"- {f['id']}: {f['disposition']} - {_plain(f.get('dispositionNote') or '')}"
+    owner = project.require_manifest()["people"].get("primaryOwner")
+
+    def named(severity):
+        return [f"- {_plain(f['description'])} {_plain(f['consequence'])} "
+                f"({_plain(f.get('owner') or owner or UNASSIGNED_ROLE)} can settle it; {f['id']}, {severity})"
+                for f in open_findings(project, (severity,))]
+
+    blocking, findings = named("blocking"), named("major")
+    deferred = [f"- {_plain(f['description'])} {_plain(f.get('dispositionNote') or '')} "
+                f"({_plain(f.get('dispositionBy') or '')}: {f['disposition']}; {f['id']})"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
-    decisions_due = [f"- {q['id']} ({_checkpoint_name(q)}): {_plain(q['title'])}" for q in _pending_gates(project)]
-    outstanding = findings + blockers + conflicts + deferred
+    decisions_due = _decisions_due(project)
+    outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
     scripts = _check_cp6(project, entry)
@@ -5638,27 +5662,41 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
     meeting = _meeting(project)
     when = f"{_plain(meeting['title'])} - {meeting['date']}"
-    docs[summary] = "\n".join([f"# {cycle} - pending: not committed", "## Blockers and owners",
-        *(outstanding + decisions_due or ["No recorded blockers."]), "## Choices and proposals",
-        *(decisions(summary) or ["No selection recorded."]), *caveats, "## Views", *views(summary), "## Next meeting", when,
-        " | ".join(_local_link(summary, ref, label) for ref, label in
-                   ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
-        *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
+    approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
+                 + (f" ({', '.join(a['refs'])})" if a.get("refs") else "") for a in entry.get("approvals", [])]
+    sources = [f"- {_plain(s['title'])} ({s['status']}; {s['id']})" for s in _new_sources(project, cycle)]
+    docs[summary] = "\n".join([f"# {cycle} - pending: not committed"] + [
+        line for heading, lines in (
+            ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
+            ("Contradictions", conflicts), ("Open questions that a decision waits for", blockers),
+            ("Other findings", findings), ("Findings with a decision", deferred),
+            ("Decisions", (decisions(summary) or ["None yet."]) + caveats), ("Approvals", approvals),
+            ("New sources", sources), ("Views", views(summary)),
+            ("Next meeting", [when, " | ".join(_local_link(summary, ref, label) for ref, label in (
+                (BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides")))]),
+            ("Questions and review", [*facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}"
+                                                               for s in auto_resolutions(project, cycle)]]))
+        if lines for line in (f"## {heading}", *lines)])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status,
                              *outstanding, *decisions_due, *decisions(agenda)])
-    rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
+    rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
+            "know yet\" is always a fine answer: we'll note who can find out."]
+    if conflicts:
+        rows += ["## What we heard differently", *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
-            rows.append("### Backlog appendix")
+            rows.append("## Further questions")
         previous = None
         for role, topic, q in sorted(group, key=lambda item: item[0].casefold()):
             if previous != role:
-                rows.append(f"#### For: {_plain(role)}")
+                rows.append(f"{'###' if index else '##'} For: {_plain(role)}")
                 previous = role
-            rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
-                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
+            blocks = topic.partition(" | Blocks: ")[2]
+            rows += [f"- **{_plain(q['title'])}**", f"  - Why it matters: {_plain(q['whyItMatters'])}",
+                     "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4]),
+                     f"  - Reference: {q['id']}" + (f" (needed for {blocks})" if blocks else "")]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
     return _with_notice(project, docs)
@@ -5719,7 +5757,7 @@ def _save_state_problems(rel: str, text: str, *, summary: bool) -> list[str]:
     return problems
 
 
-def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
+def _authored_problems(project: Project, rel: str, text: str, *, own_page: bool = False) -> list[str]:
     problems = []
     budget = question_budget(project)
     counts = {"must drivers": _must_count(project), "open questions": budget["openInformation"],
@@ -5738,6 +5776,9 @@ def _authored_problems(project: Project, rel: str, text: str) -> list[str]:
     for line in text.splitlines():
         plain = line.replace("*", "").replace("`", "")
         lower = plain.casefold()
+        if own_page and re.search(r"\bF-\d{3,}\b", plain):
+            problems.append(f"{rel}: own text names a finding, whose state can change; say it without the finding, "
+                            f"the generated part lists it: {plain.strip()[:160]}")
         uncertain = re.search(r"\b(?:unverified|uncertain|unknown|unconfirmed|not confirmed|to verify|hypothesis)\b", lower)
         if not uncertain and re.search(r"\bindependent (?:review|reviewer)\b", lower):
             problems.append(f"{rel}: cannot attest reviewer independence")
@@ -5793,9 +5834,11 @@ def check_handoff(project: Project) -> dict:
         except WorkbenchError as exc:
             problems.append(str(exc))
         authored = _authored_text(text)
-        if rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/") and Path(rel).name in HANDOFF_MEETING_PAGES):
+        own_page = rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/")
+                                               and Path(rel).name in HANDOFF_MEETING_PAGES)
+        if own_page:
             problems.extend(_save_state_problems(rel, authored, summary=rel == summary))
-        problems.extend(_authored_problems(project, rel, authored))
+        problems.extend(_authored_problems(project, rel, authored, own_page=own_page))
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
@@ -5803,6 +5846,9 @@ def check_handoff(project: Project) -> dict:
     if (not backlog.is_file() or backlog.read_text("utf-8").partition("\n")[2]
             != render_backlog(project).partition("\n")[2]):
         problems.append(f"{BACKLOG}: stale verification backlog; render handoff before transfer")
+    context = project.path(CONTEXT_SUMMARY)
+    if not context.is_file() or context.read_text("utf-8") != render_context_summary(project):
+        problems.append(f"{CONTEXT_SUMMARY}: stale context summary; render handoff before transfer")
     return {"ok": not problems, "problems": problems}
 
 
@@ -5839,9 +5885,9 @@ def render_handoff(project: Project) -> dict:
             updates[rel] = text
     if created:
         project.save_register(PREFIX_REGISTER["DP"])
-    backlog = render_backlog(project)
-    if not project.exists(BACKLOG) or project.path(BACKLOG).read_text("utf-8") != backlog:
-        updates[BACKLOG] = backlog
+    for rel, text in ((BACKLOG, render_backlog(project)), (CONTEXT_SUMMARY, render_context_summary(project))):
+        if not project.exists(rel) or project.path(rel).read_text("utf-8") != text:
+            updates[rel] = text
     for rel, text in updates.items():
         write_text(project.path(rel), text)
     return {"written": sorted(updates)}
@@ -6401,9 +6447,10 @@ def evaluate_readiness(project: Project, manifest: dict) -> dict:
         add("R7", attest["R7"]["result"], attest["R7"].get("note", ""))
     else:
         add("R7", "exception", "collaborator access not verified; list who is missing")
-    verified = _workspace_verified(manifest)
-    add("R8", "pass" if verified else "exception", "Workspace and project association confirmed" if verified else
-        "intended Workspace unverified; check the actual private Workspace and attached record")
+    verified, workspace = _workspace_verified(manifest), locations.get("workspace")
+    add("R8", "pass" if verified else "exception" if workspace else "not-applicable",
+        "Workspace and project association confirmed" if verified else
+        "intended Workspace unverified; check the actual private Workspace and attached record" if workspace else "")
     has_sources = bool(project.items("SRC")) or bool(onboarding.get("noMaterialYet"))
     add("R9", "pass" if has_sources else "fail", "" if has_sources else
         "register at least one source, or record 'no material yet'")
@@ -6556,8 +6603,6 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                "# Delta – C000\n\nFirst cycle: every register was created empty.\n")
     write_text(project.path(BRIEF), render_brief(manifest))
     write_text(project.path(RACI), render_raci(manifest))
-    write_text(project.path(CONTEXT_SUMMARY), f"# Context summary – {args.name}\n\nNo evidence collected yet. "
-               "`arch-context` regenerates this file every cycle.\n")
     write_text(project.path(QAS_MD), "# Quality scenarios\n\nNone yet. `arch-discovery` and `arch-clarify` "
                "add measurable scenarios here.\n")
     write_text(project.path(ICON_VERSION), icon_version_text(None))
@@ -6628,7 +6673,7 @@ def render_start_here(project: Project) -> str:
     when = " – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD"
     workspace = manifest["locations"].get("workspace")
     where = (f"Confirmed Workspace: {_cell(workspace)}. " if _workspace_verified(manifest) else
-             f"Intended Workspace: {_cell(workspace or 'not set')} (unverified). Verify the private project folder. ")
+             f"Intended Workspace: {_cell(workspace)} (unverified). Verify the private project folder. " if workspace else "")
     owners = ", ".join(x for x in (people.get("primaryOwner"), people.get("secondaryOwner")) if x)
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
@@ -6723,6 +6768,7 @@ def render_backlog(project: Project) -> str:
     customer question still open, whether it was marked for verification,
     deferred, or never asked live because it doesn't block the next step."""
     groups: dict[str, list[dict]] = {}
+    following = _meeting(project)["date"]
     for question in _open_information(project):
         role = (question.get("verifyWith") or {}).get("stakeholderRole") or UNASSIGNED_ROLE
         groups.setdefault(role, []).append(question)
@@ -6738,7 +6784,9 @@ def render_backlog(project: Project) -> str:
         lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
         for question in sorted(groups[role], key=lambda q: id_number(q["id"])):
-            meeting = (question.get("verifyWith") or {}).get("targetMeeting") or "TBD"
+            meeting = (question.get("verifyWith") or {}).get("targetMeeting")
+            if meeting in (None, "", "TBD"):
+                meeting = following
             if question.get("status") == "deferred" and question.get("deferral"):
                 meeting = f"deferred: {question['deferral']['owner']} by {question['deferral']['until']}"
             blocks = [subject["id"] for subject in project.items("DP") + project.items("ADR")
@@ -6750,10 +6798,49 @@ def render_backlog(project: Project) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_context_summary(project: Project) -> str:
+    """What the sources say, per topic, from the evidence register. Without a date of its own, so that it changes
+    only when the registers do."""
+    evidence, sources = project.items("EVD"), project.items("SRC")
+    replaced = [e for e in evidence if e["freshness"] == "superseded"]
+    lines = [f"# Context summary – {project.require_manifest()['project']['name']}", "",
+             "<!-- Generated by workbench.py from the evidence register: changes in this page are overwritten. -->", "",
+             *_banner(project.require_manifest())]
+    if not evidence:
+        lines += ["No evidence collected yet.", ""]
+    else:
+        lines += [f"{len(sources)} sources, {len(evidence)} statements, {len(replaced)} of them replaced by newer ones.",
+                  "", "## What we know"]
+    for topic, name in TOPIC_NAMES.items():
+        known = [e for e in evidence if e not in replaced and topic in e.get("topics", [])]
+        if known:
+            lines += ["", f"### {name}", ""]
+        for item in known:
+            who = [item.get("speakerOrAuthor") or item.get("sourceTitle") or item["sourceId"], item.get("sourceDate")]
+            notes = [", ".join(map(_plain, filter(None, who))), f"{item['confidence']} confidence"]
+            notes += ["inferred"] * bool(item.get("inferred")) + ["possibly outdated"] * (item["freshness"] != "current")
+            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})")
+    conflicts = [f"- {' / '.join(map(_plain, c['sides']))} ({_plain(c['owner'])} can settle it; "
+                 f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
+    thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"
+            for topic, count in evidence_per_core_topic(project).items() if count < SPARSE_EVIDENCE_PER_TOPIC]
+    old = [f"- {_plain(e['statement'])} ({e['id']}, replaced by {e.get('supersededBy') or 'a newer source'})" for e in replaced]
+    for heading, rows in (("Contradictions", conflicts), ("Topics with little evidence", thin if evidence else []),
+                          ("Replaced statements", old)):
+        if rows:
+            lines += ["", f"## {heading}", "", *rows]
+    if sources:
+        lines += ["", "## Sources", "", "| Source | Type | Date | State | Note | Reference |",
+                  "| --- | --- | --- | --- | --- | --- |"]
+        lines += ["| " + " | ".join(_cell(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
+                                                              s.get("lastError"), s["id"])) + " |" for s in sources]
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_all(project: Project) -> list[str]:
     written = []
     for rel, renderer in ((START_HERE, render_start_here), (CURRENT_STATUS, render_current_status),
-                          (BACKLOG, render_backlog)):
+                          (BACKLOG, render_backlog), (CONTEXT_SUMMARY, render_context_summary)):
         write_text(project.path(rel), render_current_status(project, live=False) if rel == CURRENT_STATUS else renderer(project))
         written.append(rel)
     return written
@@ -8161,7 +8248,7 @@ def _design_files(root: Path) -> dict[str, str]:
     for path in root.rglob("*"):
         rel = path.relative_to(root).as_posix()
         if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
-                and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, ICON_VERSION)):
+                and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CONTEXT_SUMMARY, ICON_VERSION)):
             files[rel] = _digest(path)
     return files
 
@@ -8979,20 +9066,17 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
         entry.update(review)
         entry.update({"committedAt": stamp, "maturityAfter": maturity, "questions": _question_counts(work, cycle),
                       "reviewIterations": review_iterations(work)})
+        entry.setdefault("inputs", {})["newSources"] = [s["id"] for s in _new_sources(work, cycle)]
         entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": attempts}
         work.save_cycle_record(entry)
         summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
-        text = summary.read_text(encoding="utf-8") if summary.exists() else _generated_summary(work, entry)
+        text = summary.read_text(encoding="utf-8")
         heading = f"# {cycle} - committed\n"
         text = text.replace(f"{HANDOFF_START}\n# {cycle} - pending: not committed\n",
                             f"{HANDOFF_START}\n{heading}", 1)
         state, marker_end, authored = text.partition(HANDOFF_END)
         if marker_end:
             text = state + marker_end + SUMMARY_PENDING_STATUS.sub(r"\g<1>committed\g<2>", authored, count=1)
-        if review["carriedConsequences"]:
-            details = "\n".join(f"- {f['id']} ({f['severity']}): {f['consequence']}"
-                                for f in review["carriedConsequences"])
-            text = f"**Unresolved findings, not acceptance**\n\n{details}\n\n{text}"
         if review["postReviewDispositions"]:
             text += "\n## Human decisions after review\n\n"
             for d in review["postReviewDispositions"]:
@@ -9001,9 +9085,6 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
             text += f"\n**Record status:** {cycle} committed.\n"
         confirmed = f"CP8: commit summary confirmed by {_plain(confirmed_by)} on {stamp[:10]}\n"
         text = text.replace(heading, heading + confirmed, 1) if heading in text else f"{text}\n{confirmed}"
-        for resolved in auto_resolutions(work, cycle):
-            if resolved["id"] not in text:
-                text += f"\n- {resolved['id']}: {resolved['note']}\n"
         write_text(summary, text)
         write_text(work.path(f"11-Cycle-History/{cycle}/delta.md"), render_delta(record, work, cycle))
         log = work.register(CYCLE_LOG)
@@ -9020,6 +9101,9 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
             "lock": {"heldBy": None, "since": None, "cycle": None, "flag": None}})
         build = build_info()
         manifest.update(skillVersions=build["skillVersions"], buildId=build["buildId"])
+        readiness = evaluate_readiness(work, manifest)
+        manifest["state"]["readiness"] = readiness["readiness"]
+        manifest["onboarding"]["readinessChecks"] = readiness["checks"]
         canonical = copy.deepcopy(manifest)
         canonical.pop("lastPublication", None)
         manifest["lastPublication"] = {
@@ -9218,19 +9302,6 @@ def _write_commit(record: Project, work: Project, cycle: str, entry: dict, write
             "localVerified": True, "cloudVerified": False, "verifiedFiles": len(verified),
             "maturity": entry["maturityAfter"], "links": [record.path(rel).as_posix() for rel in links],
             "message": f"Cycle {cycle} committed and verified locally, manifest last. Cloud sync is unverified."}
-
-
-def _generated_summary(work: Project, entry: dict) -> str:
-    return "\n".join([
-        f"# Cycle {entry['id']} summary – {today()}",
-        f"**Mode:** {entry.get('mode')} · **Maturity:** {entry.get('maturityBefore')} → {entry.get('maturityAfter')}",
-        "", "<!-- Generated by workbench.py because the orchestrator didn't write a summary. -->", "",
-        "## What changed",
-        f"- Questions: {question_budget(work, entry['id'])['statement']}",
-        f"- Artifacts: {', '.join(entry.get('artifactsChanged', [])) or 'see delta.md'}", "",
-        "## Review outcome", str(entry.get("reviewOutcome") or "No review recorded."), "",
-        "## Open for next meeting", "See ../../06-Questions-Assumptions-Risks/verification-backlog.md.", "",
-        "## Skill versions"] + [f"- {s['skill']} {s['version']}" for s in entry.get("skillsRun", [])] + [""])
 
 
 def write_review(project: Project, scope: str, trigger: str | None, version: str,
@@ -10950,7 +11021,8 @@ def cmd_render(args: argparse.Namespace) -> int:
         emit({**result, **checked})
         return EXIT_OK if checked["ok"] else EXIT_FAIL
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
-               render_current_status), "backlog": (BACKLOG, render_backlog)}
+               render_current_status), "backlog": (BACKLOG, render_backlog),
+               "context-summary": (CONTEXT_SUMMARY, render_context_summary)}
     names = list(targets) if args.what == "all" else [args.what]
     for name in names:
         rel, renderer = targets[name]
@@ -10964,7 +11036,8 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     if args.date is not None or args.title is not None:
         meeting = set_meeting(project, args.date, args.title)
         pack = _bound_pack(project)
-        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting})
+        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting,
+              "saveStatus": f"pending: {PRIVATE_ONLY.format('The meeting is')}"})
         return EXIT_OK
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
@@ -11315,8 +11388,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--outputs", nargs="+")
     p.add_argument("--cycle")
 
-    p = command("render", cmd_render, help="regenerate START-HERE, current status, or the verification backlog")
-    p.add_argument("what", choices=["start-here", "current-status", "backlog", "handoff", "all"])
+    p = command("render", cmd_render, help="regenerate START-HERE, current status, the backlog, or the context summary")
+    p.add_argument("what", choices=["start-here", "current-status", "backlog", "context-summary", "handoff", "all"])
     return parser
 
 
