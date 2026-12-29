@@ -4000,7 +4000,8 @@ def _meeting_pack(project: Project) -> Path:
     folder = project.path(rel)
     folder.mkdir(parents=True, exist_ok=False)
     write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
-    write_text(folder / "meeting-outcome.md", "# Answers\n\n# Decisions\n\n# Actions\n")
+    outcome = ["# Answers", "", *_banner(project.require_manifest()), "# Decisions", "", "# Actions", ""]
+    write_text(folder / "meeting-outcome.md", "\n".join(outcome))
     entry = project.cycle_record(cycle)
     entry.update(nextMeetingPack=rel, meetingInstance=instance, phase="meeting")
     project.save_cycle_record(entry)

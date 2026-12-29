@@ -1053,6 +1053,7 @@ class SameTextEverywhere(TextCase):
         wb.render_handoff(self.work)
         wb.render_all(self.work)
         docs = {*wb._handoff_documents(self.work, "C001"), wb.START_HERE, wb.CURRENT_STATUS, wb.BACKLOG}
+        docs.update(page.relative_to(self.work.root).as_posix() for page in pack.glob("*.md"))
         self.assertGreater(len(docs), 8)
         return {rel: self.work.path(rel).read_text("utf-8") for rel in docs}
 
@@ -1376,6 +1377,11 @@ class Examples(ExampleCase):
         self.assertEqual({d["type"] for d in saved.items("DIA")}, {"c4-context"})
         for page in (wb.BRIEF, wb.RACI):
             self.assertEqual(saved.path(page).read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
+        pages = list(saved.path("09-Meeting-Packs").glob("*/*.md"))
+        self.assertIn("meeting-outcome.md", {page.name for page in pages})
+        for page in pages:
+            with self.subTest(page=page.name):
+                self.assertEqual(page.read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
         result = golden.evaluate("service-desk", self.root)
         self.assertTrue(result["ok"], [r for r in result["results"] if not r["ok"]])
         for question in saved.items("Q"):
