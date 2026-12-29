@@ -2,7 +2,7 @@
 feature: 430-save-with-one-zip
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P430a
 ---
 

@@ -31,7 +31,7 @@ The live Cowork tests of 2026-12-27 and 2026-12-28 used synthetic data.
     "intentChanged": {"value": "yes", "fact": "Issue 430 makes one zip the standard way to save more than one file, also for a new project; so far the zip was only recommended for a finished cycle."},
     "interaction": {"value": "yes", "fact": "The person reads one message before the save, confirms one upload and does one step on the PC."},
     "interface": {"value": "no", "fact": "No command, option, exit code, schema or file format changes; the texts use existing commands."},
-    "data": {"value": "no", "fact": "The zip contains the files that init and cycle handoff already create; their content and the record stay the same."},
+    "data": {"value": "no", "fact": "The zip contains the files that onboarding and cycle handoff already create, plus the list of sources that add already reads; the record stays the same."},
     "access": {"value": "no", "fact": "Folder checks, mapping evidence, locks and the checks of R5 and R6 stay as they are."},
     "security": {"value": "no", "fact": "No credential, trust boundary or external call changes; the person uploads to the folder that was already selected."},
     "privacy": {"value": "no", "fact": "The zip holds the same private files that the person already saves to the same folder; tests use synthetic data."},
@@ -46,7 +46,18 @@ The live Cowork tests of 2026-12-27 and 2026-12-28 used synthetic data.
 
 ### Session 2026-12-29
 
-Open: [questions.md](questions.md) (P430a).
+Answered in [this comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/433#issuecomment-8173608351).
+
+- Q: How does the person learn what happens before a save with one zip? A: One
+  short text message in the chat, as in the plan, without a mockup (P430a Q1: A).
+- Q: Does the plan need a diagram? A: No (P430a Q2: A).
+
+The same comment corrects three points: when the zip of a new project is made,
+where each zip is unpacked, and that the person can delete it afterwards.
+
+Visual decision: one short text message in the chat, P430a Q1
+Diagram decision: not required
+Acceptance scenarios: AC-001 to AC-005 with the edge cases below
 
 ## Acceptance criteria
 
@@ -61,10 +72,17 @@ Open: [questions.md](questions.md) (P430a).
 - **AC-003**: Given a new project as a zip, when it is unpacked in the target
   folder on the PC, then the readiness check passes as in a folder that `init`
   created there, and a cycle can start. This holds with and without the empty
-  standard folders.
+  standard folders. Everything collected in Cowork arrives: the copied source
+  files are in the zip, and every named source is registered before the first
+  cycle.
 - **AC-004**: An uploaded zip is called a transfer, never a save. A new project
   is saved after the named person's readiness step on the PC, a cycle after
   the commit on the PC.
+- **AC-006**: Given an uploaded zip, when Cowork gives the commands for the PC,
+  then it names the full path of the folder to unpack in: the project folder
+  for a new project, a private folder outside OneDrive and outside the record
+  for a cycle. After the final confirmation, one sentence names the zip and
+  says that the person can delete it.
 - **AC-005**: Given that Cowork shows one confirmation for several files, then
   the existing rule for **Approve All** applies, and its exact wording is
   recorded.
@@ -75,6 +93,7 @@ Open: [questions.md](questions.md) (P430a).
   there: stop, as today.
 - Unpacking creates one more folder level: the person moves `Architecture` to
   the right place before the check.
+- The PC path of the folder isn't known: Cowork asks for it and doesn't guess.
 - The upload isn't possible: the person gets the same zip as a download.
 - The unpacked files differ from the transfer: a cycle import refuses changed
   files as today; for a new project the readiness check reports missing files.
