@@ -463,9 +463,11 @@ Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template).
 Take `.github/`, `tooling/`, `docs/` and `.specify/` in one pull request,
 because the workflows and scripts depend on each other. Then:
 
-1. **Match the principles by title.** `REVIEW.md` and
-   `.github/agents/spec-reviewer.agent.md` name some of them by number. If
-   yours have other numbers, correct them there. Leave the constitution itself
+1. **Match the principles by title.** Up to 2.5.0, `REVIEW.md`,
+   `.github/agents/spec-reviewer.agent.md` and `docs/diagrams/parallel-work.md`
+   name some of them by number. If yours have other numbers, correct them there.
+   Later versions use the names, so you can take all three files without changes.
+   Leave the constitution itself
    for its own pull request, after the merge.
 2. **Keep your own settings in `sdd-review-triage.md`:** project commands,
    allowed hosts and setup steps. Add the new `mktemp:*` and `node:*`.

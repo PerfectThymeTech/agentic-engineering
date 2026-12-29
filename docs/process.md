@@ -202,8 +202,9 @@ When every finding is closed, `SDD gates` removes
 | The pull request became ready during a conflict | Its first review, once the conflict is resolved |
 
 **The follow-up review is smaller than the first one.** It checks whether the
-earlier findings are fixed, what the pull request changed since the last
-spec-conformance review, and what those changes break. Merging the default branch
+[reported cases still happen](../REVIEW.md#how-serious-a-finding-is), what the
+pull request changed since the last spec-conformance review, and what those
+changes break. Merging the default branch
 doesn't count as a change. Anything else it notices is a note in the review's
 text: read the notes before you merge, because they block nothing. For a complete
 review, add `sdd:re-review`.

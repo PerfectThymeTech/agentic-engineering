@@ -8,6 +8,18 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Reviews report fewer cases that never happen. A BLOCKING or MAJOR finding about
+  behavior says how it happens in normal use, and code that can't be reached is no
+  finding. A follow-up review settles a finding when the reported case no longer
+  happens. If you adapted `REVIEW.md`, take over the whole section *How serious a
+  finding is*, because the reviewers' instructions refer to it (#439).
+- Shared files name the constitution's principles instead of numbering them. If
+  you changed the numbers in `REVIEW.md`, `spec-reviewer.agent.md` or
+  `docs/diagrams/parallel-work.md`, you can now take over these lines unchanged, as
+  long as your principles have the same names (#441).
+
 ## [2.5.0] - 2026-12-29
 
 This minor release makes reviews and sessions shorter. `REVIEW.md` says how serious
