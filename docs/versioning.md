@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.5.0
+   to=refs/template/tags/v2.6.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -109,21 +109,76 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 2.5.0 to the next release
+### 2.5.0 to 2.6.0
 
-1. **`.gitignore`.** The upgrade commands leave this file alone. See what's new with
+> [!IMPORTANT]
+> **Look at your `Project checks` job before you merge the upgrade.** If it only
+> collects the results of other jobs, change its condition in the upgrade pull request
+> (step 1). With the old one, it turns red on `main` after every merge from the merge
+> queue, starting with the upgrade itself.
+
+A minor release. Follow the
+[upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new repository setting, secret, label or permission,
+and `setup-repo.sh` is optional. The constitution didn't change.
+
+**In the upgrade pull request:**
+
+1. **`.github/workflows/ci.yml`.** *Changed files* now also runs after a push to
+   `main`. If the merge queue has just tested the same commit, the jobs that use it are
+   skipped there.
+   - **Your `Project checks` runs the build and tests itself,** as in the template:
+     change nothing.
+   - **It only collects other jobs,** usually with `always()` and a list in `needs`:
+     it must accept a skipped job whenever *Changed files* says `false`, not only in
+     pull requests. In the template's example, one line changes:
+
+     ```diff
+     -. == "success" or (. == "skipped" and $event == "pull_request" and $code == "false")))
+     +. == "success" or (. == "skipped" and $code == "false")))
+     ```
+
+     If you wrote your own condition, also check what it expects from *Changed files*
+     itself: after a push, its result is now `success`, no longer `skipped`.
+   - **Another job in this file has to run on `main` after every merge,** for example a
+     deployment, or a job that saves the cache for pull requests: don't give it the two
+     lines that skip it. If `Project checks` or another skipped job is in its `needs`,
+     GitHub skips it too, unless it has a condition of its own:
+
+     ```yaml
+     if: ${{ !cancelled() && github.event_name == 'push' && (needs.project.result == 'success' || needs.project.result == 'skipped') }}
+     ```
+2. **`REVIEW.md`, if you adapted it.** Take over the whole section *How serious a
+   finding is*, the sentence on the status row **Builds on**, and the principles' names
+   instead of their numbers. If you renamed a principle, use your name.
+3. **`.github/copilot-instructions.md`, if you adapted it.** Under *Human gates*, take
+   over the sentences on posting a person's decisions. They now point to
+   `tooling/repo/pull_requests.py`.
+4. **`.gitignore`.** The upgrade commands leave this file alone. See what's new with
    `git diff "$from" "$to" -- .gitignore`, and take over the lines by hand. Then
    run `git ls-files -ci --exclude-standard`. It lists files that you track although
    they are now ignored. If one holds a secret, remove it and replace the secret. If
    you keep source code in a folder such as `build/`, add an exception like
    `!path/to/build/`, or Git skips new files there.
-2. **Merge queue, optional.** The checks of a group now get 60 minutes. Your
-   repository keeps its 30 minutes until you run
-   `tooling/repo/setup-repo.sh owner/repo` or change the value under Settings →
-   Rules → Rulesets. Both work, and the preflight doesn't compare this value.
-3. **`.github/copilot-instructions.md`, if you adapted it.** Under *Human gates*,
-   take over the sentences on posting a person's decisions. They now point to
-   `tooling/repo/pull_requests.py`.
+5. **Spec Kit files.** The commands for implement and converge changed. They need the
+   same care as in [step 3 of 2.4.0 to 2.5.0](#240-to-250).
+
+**After the upgrade is merged:** merge the upgraded default branch into open pull
+requests. No gate reopens. Until then, reviews can use the old rules there.
+
+**Only if you customized `review-triager.agent.md`, `spec-reviewer.agent.md`,
+`sdd-review-triage.md` or `sdd-spec-review.md`:** take their changes together with
+`REVIEW.md`, because they refer to its new parts. In `sdd-review-triage.md`, keep the
+new `watchdog-timeout` under `engine`.
+
+**Optional:**
+
+- **Merge queue.** The checks of a group now get 60 minutes. Your repository keeps its
+  30 minutes until you run `tooling/repo/setup-repo.sh owner/repo` or change the value
+  under Settings → Rules → Rulesets. Both work, and the preflight doesn't compare this
+  value.
+- **Two more principles** for your constitution, for
+  [web pages and AI behavior](setup.md#optional-principles).
 
 ### 2.4.0 to 2.5.0
 
