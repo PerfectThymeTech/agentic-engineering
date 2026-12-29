@@ -40,6 +40,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
   workbench.py upload      prepare --folder DIR [--pc-path PATH --user NAME] | check --folder DIR
+  workbench.py confirm-access --root ROOT --by NAME --out PRIVATE.json
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
@@ -5663,6 +5664,35 @@ def _check_mapping_path(root: Path) -> bool:
 START_QUESTION = "Is OneDrive up to date, and is nobody else editing this project right now?"
 
 
+def _session_evidence(project: Project, manifest: dict, user: str | None, write: bool, folder: str | None,
+                      error: str) -> dict:
+    """The person's current confirmation for exactly this folder and cycle; a test record has no `folder`."""
+    proof = project.mapping_evidence
+    if (project.exists(WORK_MARKER) or not proof or proof.is_symlink()
+            or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
+            or _in_sync_folder(proof.resolve())
+            or not proof.is_file() or proof.stat().st_nlink != 1):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    evidence = read_json(proof)
+    if not isinstance(evidence, dict):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
+                         for k in ("observedAt", "validUntil"))
+    operator = evidence["operator"]
+    if (not is_named_person(operator) or (user is not None and user != operator)
+            or not observed <= now_utc() < expires <= observed + _dt.timedelta(hours=1)
+            or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
+            or evidence["localRoot"] != str(project.root.resolve())
+            or evidence["recordId"] != _identity(manifest)["recordId"]
+            or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    if folder is not None and (evidence["method"] not in ("open-online", "host-resolution")
+                               or evidence["access"] not in ("read", "write")
+                               or _group_folder(evidence["sharepointRoot"]) != folder):
+        raise WorkbenchError(error, EXIT_ONBOARDING)
+    return evidence
+
+
 def _mapping_access(project: Project, manifest: dict, *, user: str | None = None, write: bool = False,
                     onboarding: bool = False, inspect_tree: bool = False) -> str:
     """Check independently supplied session evidence, never infer tenant rights from local bytes."""
@@ -5681,34 +5711,13 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if write:
             unconfirmed = {"question": START_QUESTION, "choices": ["Yes", "No"],
                            "next": "check the OneDrive sync status and ask the other participants, then answer again"}
-        proof = project.mapping_evidence
-        if ((not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"))
-                or project.exists(WORK_MARKER) or not proof or proof.is_symlink()
-                or _short_form(proof.resolve()).is_relative_to(_short_form(project.root.resolve()))
-                or _in_sync_folder(proof.resolve())
-                or not proof.is_file() or proof.stat().st_nlink != 1):
+        if not test and manifest["locations"].get("backend") not in ("sharepoint", "onedrive-sync"):
             raise WorkbenchError(error, EXIT_ONBOARDING)
-        evidence = read_json(proof)
-        if not isinstance(evidence, dict):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
-        now = now_utc()
-        observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
-                             for k in ("observedAt", "validUntil"))
-        operator = evidence["operator"]
-        identity = _identity(manifest)["recordId"]
-        if (not is_named_person(operator) or (user is not None and user != operator)
-                or not observed <= now < expires <= observed + _dt.timedelta(hours=1)
-                or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
-                or evidence["localRoot"] != str(project.root.resolve()) or evidence["recordId"] != identity
-                or evidence["currentCycle"] != manifest["state"]["currentCycle"]):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
+        evidence = _session_evidence(project, manifest, user, write, folder, error)
         if test:
             return "test"
-        if (evidence["method"] not in ("open-online", "host-resolution")
-                or evidence["access"] not in ("read", "write")
-                or _group_folder(evidence["sharepointRoot"]) != folder):
-            raise WorkbenchError(error, EXIT_ONBOARDING)
         unconfirmed = None
+        now, identity = now_utc(), _identity(manifest)["recordId"]
         if shortcut or not onboarding:
             for key in ("R5", "R6"):
                 att = manifest["onboarding"]["attestations"][key]
@@ -10205,6 +10214,53 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_confirm_access(args: argparse.Namespace) -> int:
+    project, out = Project(args.root, args.out), args.out
+    manifest = project.require_manifest()
+    if not is_named_person(args.by) or project.exists(WORK_MARKER):
+        raise WorkbenchError("confirm-access needs the project's Architecture folder and the person's name", EXIT_USAGE)
+    location, shared = manifest["locations"], not manifest["project"].get("testRecord")
+    if not shared and not _in_sync_folder(project.root.resolve()) and location.get("backend") not in (
+            "sharepoint", "onedrive-sync"):
+        emit({"written": None, "next": "This local test project needs no confirmation. Go on."})
+        return EXIT_OK
+    if (out.is_symlink() or _in_sync_folder(out.resolve())
+            or _short_form(out.resolve()).is_relative_to(_short_form(project.root.resolve()))):
+        raise WorkbenchError("--out must be a private file outside the project and outside sync", EXIT_USAGE)
+    folder = None
+    if shared:
+        _check_mapping_path(project.root)
+        folder = _group_folder(location.get("sharepointRoot") or "")
+    with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
+        saved = _session_evidence(project, manifest, args.by, True, folder, "")
+        if not shared or saved["access"] == "write":
+            emit({"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."})
+            return EXIT_OK
+    alone = "a person has to run this command in PowerShell and answer there; nothing was written"
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError(alone, EXIT_ONBOARDING)
+    questions = [START_QUESTION]
+    if shared:
+        questions.append(f"Did you open {location['sharepointRoot']} in the browser, do you see this project there, "
+                         "and may you change its files?")
+    observed = now_utc()
+    try:
+        for question in questions:
+            if input(f"{question} [Yes/No] ").strip().casefold() not in ("yes", "y"):
+                raise WorkbenchError("not confirmed, so nothing was written. Clarify it, then run the command again",
+                                     EXIT_ONBOARDING)
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
+    evidence = {"operator": args.by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
+                "validUntil": iso(observed + _dt.timedelta(minutes=55)), "localRoot": str(project.root.resolve()),
+                "recordId": _identity(manifest)["recordId"], "currentCycle": manifest["state"]["currentCycle"]}
+    if shared:
+        evidence.update(method="open-online", access="write", sharepointRoot=location["sharepointRoot"])
+    write_json(out, evidence)
+    emit({"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."})
+    return EXIT_OK
+
+
 def cmd_upload(args: argparse.Namespace) -> int:
     folder = args.folder
     if args.action == "check":
@@ -10284,6 +10340,11 @@ def build_parser() -> argparse.ArgumentParser:
     prepare.add_argument("--user", default="", help="the person who finishes the save on the PC")
     check = actions.add_parser("check", help="compare an uploaded new project with its list; it only reads")
     check.add_argument("--folder", type=Path, required=True)
+    p = command("confirm-access", cmd_confirm_access, root=False,
+                help="ask the person in the terminal and write the private file for --mapping-evidence")
+    p.add_argument("--root", type=Path, required=True, help="the project's Architecture folder on the PC")
+    p.add_argument("--by", required=True, help="the person who answers")
+    p.add_argument("--out", type=Path, required=True, help="a private file outside the project and outside sync")
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
@@ -10496,7 +10557,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
-        if getattr(args, "root", None) and not read_only_render and args.command not in ("destination", "diagnose", "init", "readiness"):
+        if getattr(args, "root", None) and not read_only_render and args.command not in (
+                "confirm-access", "destination", "diagnose", "init", "readiness"):
             project = _project(args)
             _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
         return args.func(args)

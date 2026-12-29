@@ -472,6 +472,7 @@ class ReviewedHandoff(ProjectCase):
         self.assertEqual(self.export()[0], 0)
         moved = self.tmp / "received"
         shutil.copytree(self.output, moved)
+        (moved / wb.TRANSFER_LIST).unlink()
         wb.write_text(next(moved.rglob("meeting-outcome.md")), "Not the reviewed draft")
         with self.assertRaisesRegex(wb.WorkbenchError, "handoff"):
             wb.import_draft(self.project, moved, self.pc, self.operator)
@@ -491,6 +492,7 @@ class ReviewedHandoff(ProjectCase):
             wb.import_draft(self.project, self.output, self.pc, self.operator)
         del entry["baseFilesDigest"]
         wb.write_json(cycle, entry)
+        (self.output / wb.TRANSFER_LIST).unlink()
         with self.assertRaisesRegex(wb.WorkbenchError, "baseFilesDigest"):
             wb.import_draft(self.project, self.output, self.pc, self.operator)
         self.assertFalse(self.pc.root.exists())
