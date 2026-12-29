@@ -547,8 +547,11 @@ This protects operators viewing the same current record, not offline replicas.
 
 **Refresh the working draft, not the base.** Use `render handoff --root WORK`
 before review and after any answer, route, settlement or meeting change.
-The helper updates delimited sections of the brief, option pages, proposed
-decisions, pending summary and current agenda, question sheet and slides.
+The helper writes the cycle summary, the question sheet, the context summary
+and the backlog completely, and delimited sections of the brief, option pages,
+proposed decisions, agenda and slides. States, counts and dates appear only
+there. If your own text in the brief, the agenda or the slides names a finding
+(`F-###`), the check reports the line, because a later review can close it.
 The brief lists every current technical answer under **Answers from this
 project**, by topic: the question, the answer, who gave it and when,
 whether it was asked, volunteered, transferred or taken from a file, and whether a person
@@ -586,9 +589,10 @@ affected --root WORK --rechecked F-001 F-002` with the actual IDs. A changed
 meeting date need not undo a wording fix. Restoring the faulty wording is
 not a fix. For a glossary correction, cite the brief's exact relative path
 in the finding and as the resolving reference. For a correction only to
-the current meeting's question sheet, do the same with its full relative
-`09-Meeting-Packs/<instance>/question-sheet.md` path. Generated count
-changes alone are not a correction. No extra review slot is
+the current agenda, do the same with its full relative
+`09-Meeting-Packs/<instance>/agenda.md` path. A wrong question on the sheet
+is corrected in the question itself. Generated changes alone are not a
+correction. No extra review slot is
 granted by changing the input or staging the draft.
 
 **Check views before review.** `diagrams check --root WORK` reads the
@@ -700,6 +704,7 @@ that card without spending another slot or starting a new round.
 | Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; confirm a blocking one is resolved |
 | Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, then the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
+| Upload | Contradictions between your sources first, open questions with who can answer them, decisions, the next meeting and the target folder | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or run `cycle import`, `cycle summary`, and `cycle commit` on your PC (draft mode) |
 
 "I don't know yet" never becomes an assumption. The verification backlog
@@ -723,7 +728,10 @@ still count and show "response source unknown".
 
 Checkpoint questions (which sources to include, a blocking finding's
 disposition, a demo) are for you, not the customer: they never appear on the
-question sheet, and an unanswered one waits in `current-status.md`.
+question sheet, and an unanswered one waits in `current-status.md`. There, one
+table lists what is open, who can settle it and what it means. If a decision
+exists but no part of the solution is designed, one line says how many
+mandatory requirements wait for that.
 
 Use `question card --mark-asked --format native` for every registered
 variant. Only the five `options` are named; free text is the built-in sixth
@@ -754,7 +762,7 @@ a follow-up. `meeting --root <work>` creates a fresh instance for each
 cycle. Set a new date or title in the open cycle with
 `meeting --root <work> --date 2027-02-10 --title "Design review"`, until
 its save begins: the pack keeps its folder and pages, so the date in the folder name can be older.
-Then run `render handoff` and `cycle summary` again. Check the date and
+The date is in the project record only after the save. Then run `render handoff` and `cycle summary` again. Check the date and
 title, not directory order.
 
 ## Upgrading and resuming

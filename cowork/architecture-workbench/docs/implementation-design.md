@@ -470,7 +470,7 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 | `arch-spike` | Feasibility uncertainty + user approval | question, constraints | `07-Technical-Spikes/SPK-###-{slug}/*`, `07-Technical-Spikes/spikes.json` | Spike approval (six-choice), results review | Spike closed with outcome |
 | `arch-review` | End of cycle; material change; before customer review | all registers + artifacts | `08-Reviews/findings.json`, `08-Reviews/{cycle}/review.json`, `review-report.md` | Findings presentation | Outcome + routes |
 | `arch-demo` | Explicit user request | design, diagrams, storyboard | `10-Demonstrations/DEM-###-{slug}/*`, `10-Demonstrations/demos.json` | Demo type, storyboard approval, final approval | Demo with disclosures |
-| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`; draft `11-Cycle-History/{cycle}/cycle-summary.md` | Optional prioritization | Pack generated |
+| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`; `11-Cycle-History/{cycle}/cycle-summary.md` (the helper writes the summary and the question sheet) | Optional prioritization | Pack generated |
 
 ### 4.3 Skill composition rules
 
@@ -520,8 +520,7 @@ cowork/architecture-workbench/
 │   ├── arch-context/
 │   │   ├── SKILL.md
 │   │   ├── source-types.md
-│   │   ├── confidence-rubric.md
-│   │   └── templates/context-summary.template.md
+│   │   └── confidence-rubric.md
 │   ├── arch-discovery/
 │   │   ├── SKILL.md
 │   │   ├── topic-taxonomy.md          # Topics and depth levels (section 12)
@@ -584,9 +583,7 @@ cowork/architecture-workbench/
 │       ├── SKILL.md
 │       └── templates/
 │           ├── agenda.template.md
-│           ├── question-sheet.template.md
-│           ├── slide-outline.template.md
-│           └── cycle-summary.template.md
+│           └── slide-outline.template.md
 ├── schemas/                           # 14 entity schemas + transfer and common schemas; registers without their own file use $defs
 │   ├── common.schema.json             # Shared definitions: IDs, approvals, history, register wrapper
 │   ├── project-manifest.schema.json
@@ -1357,7 +1354,7 @@ Rules added in v3:
 
 - Every checkpoint decision is recorded in `cycle.json` `approvals` with the named person and a timestamp (§8.9, §22).
 - CP2 deferral isn't a seventh choice: after choice 1, `question defer --owner --until` moves the question `unknown-verify → deferred` (§8.11).
-- Checkpoint questions (CP1 `source-inclusion`, CP6 `finding-disposition`, the `demo` question, and CP5 acceptance prompts if registered as questions) use the reserved topic `TOP-process` (§12.1): always L0, for the project owner, never on the customer question sheet or in the verification backlog. An unanswered one stays under "Checkpoints waiting for a decision" in `current-status.md`.
+- Checkpoint questions (CP1 `source-inclusion`, CP6 `finding-disposition`, the `demo` question, and CP5 acceptance prompts if registered as questions) use the reserved topic `TOP-process` (§12.1): always L0, for the project owner, never on the customer question sheet or in the verification backlog. An unanswered one stays under "What is open" in `current-status.md`.
 
 Rules added in v3.1:
 
@@ -1423,7 +1420,7 @@ sequenceDiagram
 | R5 | Group-owned SharePoint location | Yes | Block for a real project; personal OneDrive not allowed. The helper detects personal OneDrive URLs (`-my.sharepoint.com`, `/personal/`) and synced local paths (an `OneDrive` or `OneDrive - <org>` path segment). Exception (v3): a test record (`project.testRecord: true`; always for a `local` backend) in a local folder or personal OneDrive; START-HERE and current-status then show a "Test record: not a system of record" banner |
 | R6 | Write permission for user | Yes | Block. Attested by the person, or checked as a writable folder for a `local` backend or a test record. In draft mode (§21.3) the person who commits on the PC needs it, not Cowork |
 | R7 | Collaborators have access | Should | List missing; exception |
-| R8 | Workspace (or Cowork Project) created/linked | Should | Exception; START-HERE.md is the entry point and is always sufficient (§7) |
+| R8 | Workspace (or Cowork Project) created/linked | Should | Not applicable without a name; START-HERE.md is the entry point and is always sufficient (§7). With a name, an exception until it's verified |
 | R9 | At least one source OR explicit "no material yet" | Yes | Discovery mode with empty evidence |
 | R10 | Governance rules recorded (customer data in spikes/demos) | Yes | Default = false |
 | R11 | Optional capabilities assessed | Should | Default disabled |
@@ -1511,7 +1508,7 @@ Rules added in v3.1 (source fidelity and portable sources):
 
 - **Keep the source's meaning and attribution.** Each evidence item carries a verbatim `quote` of the words it rests on (§8.4), and the `statement` uses the source's terms. A pronoun or a role is never resolved to a party the source doesn't name: in C001, "what you need from us" became "what Microsoft needs". Names aren't expanded, and a hedge ("not sure yet") isn't strengthened.
 - **A resolved referent is a separate item.** When the skill is confident who "you" or "the team" is, it records that as a separate item with `inferred: true`, an opinion at `low` confidence, and writes a verification question for the meeting.
-- **EV-06 checks it.** `workbench.py add --prefix EVD` warns at intake, and the deterministic review check EV-06 (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its `quote`, `snapshot`, or stored source document doesn't contain (§18.3). Inferred items are exempt.
+- **EV-06 checks it.** `workbench.py add --prefix EVD` warns at intake, and the deterministic review check EV-06 (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its `quote`, `snapshot`, or stored source document doesn't contain (§18.3). Inferred items are exempt. The same check reads sentences in the brief, the options and the reasons of decisions that cite evidence: a product that none of the cited evidence mentions is a major finding. The reviewer compares the rest of the statement (EV-07).
 - **Use what the record holds before asking.** Sources registered with a project path are read from `01-Evidence/sources/` in the record (§6.1). A document the person attaches without a SharePoint URL is copied there and registered with that path. The skill never asks the person to paste a source the record already holds, and asks for an attachment only when a source can't be read and it matters for the next step.
 - **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
 
@@ -1539,7 +1536,7 @@ Rules added in v3.1 (source fidelity and portable sources):
 | TOP-platform | Platform & landing zone | Is there an existing Azure landing zone? | Subscriptions, networking, policies |
 | TOP-process | Process checkpoint (reserved, v3) | – | – |
 
-`TOP-process` holds checkpoint questions only: the `source-inclusion` (CP1), `finding-disposition` (CP6), and `demo` variants, and CP5 acceptance prompts if they're registered as questions. Its questions are always L0, `customerAnswerable: false`, for the role "Project owner". It isn't a core topic and has no depth level. It never counts in the mode, maturity, the sparse-mode question cap, the verification backlog, or the customer question sheet. An unanswered one stays under "Checkpoints waiting for a decision" in `current-status.md`.
+`TOP-process` holds checkpoint questions only: the `source-inclusion` (CP1), `finding-disposition` (CP6), and `demo` variants, and CP5 acceptance prompts if they're registered as questions. Its questions are always L0, `customerAnswerable: false`, for the role "Project owner". It isn't a core topic and has no depth level. It never counts in the mode, maturity, the sparse-mode question cap, the verification backlog, or the customer question sheet. An unanswered one stays under "What is open" in `current-status.md`.
 
 ### 12.2 Depth model
 
@@ -1782,7 +1779,7 @@ Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
 | **Finding disposition** | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner |
 | **Source inclusion** | Include all proposed · Include selected only · Exclude all and continue with what I provide |
 
-The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "Checkpoints waiting for a decision" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1).
+The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "What is open" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1).
 
 ### 13.7 Presentation standard
 
@@ -2157,8 +2154,9 @@ flowchart TD
 | Evidence | EV-03 | Superseded evidence not used in current artifacts |
 | Evidence | EV-04 | Open conflicts (CFL) are listed in meeting pack |
 | Evidence | EV-05 | Every open conflict has a resolution question → `CONFLICT` (added in v3) |
-| Evidence | EV-06 | An evidence statement names no party or term its `quote`, `snapshot`, or stored source document doesn't contain → `MISSING_EVIDENCE`, minor, routed to `arch-context` (added in v3.1) |
-| Coverage | CV-01 | Every `must` driver traces to ≥1 component or ADR |
+| Evidence | EV-06 | An evidence statement names no party or term its `quote`, `snapshot`, or stored source document doesn't contain → `MISSING_EVIDENCE`, minor, routed to `arch-context` (added in v3.1). A sentence in the brief, an option or the reason of a decision names no product that its cited evidence doesn't mention → major |
+| Evidence | EV-07 | Each cited statement about the solution strategy, the decisions and the options says what its evidence says (reviewer) → `MISSING_EVIDENCE`, major |
+| Coverage | CV-01 | As soon as a part of the solution is designed, every `must` driver traces to ≥1 component or ADR. Before that, `current-status.md` says in one line how many requirements wait for the design |
 | Coverage | CV-02 | Every component in container view traces to a driver, QAS or ADR |
 | Coverage | CV-03 | Every QAS has a validation approach by M4 |
 | Consistency | CS-01 | Diagram components match brief building blocks (names + count) |
@@ -2193,6 +2191,8 @@ Notes (v3):
 - With the added checks, every §18.4 finding type has at least one check that raises it (P6).
 - **Deterministic checks** (`workbench.py review checks`): EV-01, EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03, DQ-04, DQ-08, QQ-01, QQ-03, MP-01, PR-01, PR-02 (v3.1 adds EV-06 and makes PR-02 deterministic). All other checks, including DQ-05, DQ-06, and FE-01, are the reviewer's judgement.
 - **EV-06 (v3.1, source fidelity, §11.4).** It flags names and terms (capitalized words and acronyms) that a statement uses and its quote, snapshot, or stored source document doesn't contain. It skips inferred items and stays silent when no source text is available.
+- **Wording.** Every finding names the requirement, question, component or decision in its own words, with the ID behind them. A finding is recognized by its check, evidence and affected items, not by its text. `review checks --write` refreshes the text until a person decides about the finding.
+- **Findings of earlier cycles.** A finding that a changed check no longer reports is settled by the re-review of the next cycle.
 - **PR-02 (v3.1).** A source-only diagram is a warning in the envelope and the summary, not a finding (§15.6). PR-02 flags only a diagram that has no rendered file and isn't marked `source-only`.
 
 ### 18.4 Finding types and routing
@@ -2314,14 +2314,15 @@ flowchart LR
 | File | Content |
 |---|---|
 | `agenda.md` | Objective, timed agenda, decisions needed, owners |
-| `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording). v3.1: every open customer question (not asked yet, asked, to verify, or deferred); in a first call, the 5–8 that matter most (§12.3), the rest in the backlog |
+| `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording). v3.1: every open customer question (not asked yet, asked, to verify, or deferred); in a first call, the 5–8 that matter most (§12.3), the rest in the backlog. The helper writes the whole page from the register; correct a question there |
 | `slide-outline.md` | Slide-by-slide outline with source artifact links |
 | `diagrams/` | Rendered PNGs for slides |
 | `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → registered as a source of type `meeting` for the next cycle (§11.1) |
 
 Rules added in v3.1:
 
-- **The budget statement, word for word.** When the agenda, the question sheet, or the cycle summary says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
+- **States come only from the registers.** The cycle summary, the question sheet and `context-summary.md` are generated completely, and the first part of every other page is. Own text in the agenda, the slide outline and the brief names no finding; the check before the last review reports the line.
+- **The budget statement, word for word.** When a page or a message says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
 - **Never claim a limit.** No artifact says a question limit was reached unless the statement says so. Lint flags any sentence in the cycle summary, the envelopes, or the latest meeting pack that claims a limit was reached while live slots remain (C001 said "8-question limit reached" with 6 of 8 asked).
 - **Source-only diagrams** are linked in `diagrams/` with the note "source only, rendered later": a note, not an error (§15.6).
 
@@ -2803,33 +2804,22 @@ This re-review no longer raises these. The orchestrator marks the major, minor, 
 …
 ```
 
-### 28.6 Cycle summary template
+### 28.6 Cycle summary
 
-```markdown
-# Cycle {C###} summary – {date}
-**Status:** {committed | drafted, pending: not committed} · **Mode:** {mode} · **Maturity:** {before} → {after}
-## Known
-- {Three to five facts that matter for the next step, each with its source in plain words} (v3.1)
-## What changed
-- New evidence: …
-- Questions: {the `question budget` statement, word for word (v3.1)}
-- Decisions: …
-- Diagrams updated: … {rendered | source only}
-## Review outcome
-…
-## Findings resolved by re-review
-{F-### (severity): note, resolved by Q-### …} – listed for CP8
-## Open for next meeting
-…
-## Decision needed
-{The one decision still open after this cycle is saved, or "none"; never CP8, because the commit adds who confirmed it} (v3.1)
-## Approvals (CP1–CP7)
-| Checkpoint | By | Basis | Decision |
-|---|---|---|---|
-| {CP1} | {name} | {asked · explicit request ("<their words>") · earlier decision} | … |
-## Skill versions
-…
-```
+`render handoff` writes the whole page, and the commit adds its status and who confirmed it. The sections appear in this order; those without content are left out, except the first two.
+
+| Section | Content |
+|---|---|
+| Decisions needed | Checkpoints that wait for a person, and sources that wait for an approval |
+| Blocking findings | What stops the design, who can settle it |
+| Contradictions | Both statements with their sources, who can settle them |
+| Open questions that a decision waits for | Question, role, the decision |
+| Other findings, findings with a decision | Major findings; what a person deferred or accepted |
+| Decisions | Each decision with its reasons |
+| Approvals, new sources, views, next meeting | From the cycle record and the registers |
+| Questions and review | The `question budget` statement, the review outcome, findings resolved by re-review |
+
+`short_summary` in the helper gives the same state in a few lines: contradictions, open questions, decisions, requirements and the next meeting. It uses neither the date of today nor a path, so Cowork and the PC show the same words.
 
 ### 28.7 Verification backlog template
 
