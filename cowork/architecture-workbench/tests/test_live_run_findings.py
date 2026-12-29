@@ -1,6 +1,7 @@
 """The meeting date, closed findings, open questions, risks and Skip, as seen in a live run."""
 
 import shutil
+from unittest import mock
 
 import golden
 from support import ProjectCase, deliver_review, tree, wb
@@ -150,6 +151,34 @@ class MeetingDate(LiveRunCase):
         self.assertEqual(work.require_manifest()["state"]["nextMeeting"], {"date": DATE, "title": None})
         self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
         self.assertEqual(self.meeting(work)["pack"], pack)
+
+    def test_a_failed_pack_write_preserves_the_bound_pack_on_retry(self):
+        work = self.start_cycle(PERSON)
+        pack = self.meeting(work)["pack"]
+        before, replace = tree(work.root), wb.os.replace
+
+        def fail_pack_update(source, target):
+            if target == work.path(pack) / "meeting.json":
+                raise PermissionError("meeting metadata is in use")
+            return replace(source, target)
+
+        with mock.patch.object(wb.os, "replace", fail_pack_update):
+            failed = self.meeting(work, "--date", DATE, ok=False)
+        self.assertIn("manifest was restored", failed["error"])
+        self.assertEqual(tree(work.root), before)
+        self.assertEqual(self.meeting(work)["pack"], pack)
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack)
+
+    def test_a_mismatched_pack_is_not_replaced_by_a_new_pack(self):
+        work = self.start_cycle(PERSON)
+        pack = self.meeting(work)["pack"]
+        manifest = work.require_manifest()
+        manifest["state"]["nextMeeting"]["date"] = DATE
+        work.save_manifest(manifest)
+        before = tree(work.root)
+        self.assertIn("bound meeting pack", self.meeting(work, ok=False)["error"])
+        self.assertEqual(tree(work.root), before)
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack)
 
     def test_wrong_values_change_nothing(self):
         work = self.start_cycle(PERSON)

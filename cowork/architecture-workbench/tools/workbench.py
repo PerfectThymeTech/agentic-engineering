@@ -3511,9 +3511,26 @@ def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     folder = _bound_pack(project)
     meeting = {**stored, **changes}
     manifest["state"]["nextMeeting"] = meeting
-    project.save_manifest(manifest)
-    if folder:
-        write_json(folder / "meeting.json", {**read_json(folder / "meeting.json"), **pack_meeting})
+    if not folder:
+        project.save_manifest(manifest)
+        return meeting
+
+    metadata = folder / "meeting.json"
+    previous_manifest = project.path(MANIFEST).read_bytes()
+    with tempfile.TemporaryDirectory(dir=folder, suffix=".tmp-workbench") as staging:
+        staged = Path(staging) / metadata.name
+        write_json(staged, {**read_json(metadata), **pack_meeting})
+        project.save_manifest(manifest)
+        try:
+            os.replace(staged, metadata)
+        except OSError as exc:
+            try:
+                _write_bytes(project.path(MANIFEST), previous_manifest)
+            except OSError as restore_error:
+                raise WorkbenchError("could not restore the manifest after a meeting pack write failed; "
+                                     "retry setting the meeting before continuing", EXIT_PARTIAL) from restore_error
+            raise WorkbenchError("could not update the meeting pack; the manifest was restored. "
+                                 "Retry the meeting update") from exc
     return meeting
 
 
@@ -3551,6 +3568,9 @@ def meeting_pack(project: Project) -> Path:
     current = latest_meeting_pack(project)
     if current:
         return current
+    if _bound_pack(project):
+        raise WorkbenchError("the bound meeting pack does not match the manifest; retry setting the meeting "
+                             "before continuing")
     meeting = _meeting(project)
     if meeting["date"] != "TBD" and not _format_ok(meeting["date"], "date"):
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
