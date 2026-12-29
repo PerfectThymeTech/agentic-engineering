@@ -12,5 +12,8 @@ and `pack` is `null` as long as the cycle has none. A wrong date, an empty
 title, no open cycle or a save that has already begun exits with an existing
 error code and changes no file.
 
-Compatibility: Calls without the new arguments behave as before. Records,
-drafts and handoffs of earlier builds stay valid.
+Compatibility: Calls without the new arguments behave as before, and existing
+record, draft and handoff formats are unchanged. Pending build-stamped drafts
+and reviewed handoffs still require the matching build that created them.
+Finish pending work with that build before upgrading, or recover the complete
+idle base as described in the [operating guide](../../../cowork/architecture-workbench/docs/operating-guide.md#upgrading-and-resuming).
