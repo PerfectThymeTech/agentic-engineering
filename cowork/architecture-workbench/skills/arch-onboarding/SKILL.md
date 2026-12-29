@@ -154,8 +154,8 @@ Only proceed below for a verified empty, writable new destination.
    with full paths; ask for a path that you don't know. For a shared project,
    add `--mapping-evidence <private-file>` to each command. R6 stays failed
    until this step is done.
-   1. In the project folder, stop if `Architecture` is already there. Otherwise
-      unpack the zip and check that `Architecture\00-Start-Here` is directly
+   1. Stop if the project folder holds anything besides the zip. Otherwise
+      unpack the zip there and check that `Architecture\00-Start-Here` is directly
       below the project folder. If there is one more folder level, move
       `Architecture` up first. After sync, verify C000 online.
    2. Shared project with sources: run `readiness --attest R5=pass

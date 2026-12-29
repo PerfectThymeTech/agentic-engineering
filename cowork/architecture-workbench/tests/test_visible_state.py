@@ -382,7 +382,8 @@ class SaveWithOneZip(unittest.TestCase):
                 steps = plain(section(onboarding, "## Procedure"))
                 self.assert_in_order(steps, "new folder under `/tmp`", "5. **Workspace", "`sources.json`", "8. **Optional",
                                      "Zip `Architecture`, with its empty folders, and `sources.json`", "9. **Readiness",
-                                     "unpack the zip", "run `readiness --attest R5=pass --attest R6=pass", "ends with exit code 1",
+                                     "Stop if the project folder holds anything besides the zip",
+                                     "one more folder level", "run `readiness --attest R5=pass --attest R6=pass", "ends with exit code 1",
                                      "--prefix SRC --file", "the final `readiness --write`", "10. **Report")
                 self.assertIn("R9 is still open. That is expected", steps)
 
@@ -420,8 +421,8 @@ class SaveWithOneZip(unittest.TestCase):
     # AC-001 to AC-006
     def test_the_guide_has_one_section_and_links_to_it(self):
         text = plain(self.guide_section())
-        for part in ("one confirmation", "On your PC", "full path", "project folder",
-                     "a private folder outside OneDrive and outside the record", "exit code 1", "can delete"):
+        for part in ("one confirmation", "On your PC", "full path", "holds nothing but the zip",
+                     "one more folder level", "a private folder outside OneDrive and outside the record", "exit code 1", "can delete"):
             self.assertIn(part, text)
         for heading in ("## Start a project", "### One reviewed transfer, one local commit"):
             self.assertIn("(#save-with-one-zip)", section(self.guide, heading))

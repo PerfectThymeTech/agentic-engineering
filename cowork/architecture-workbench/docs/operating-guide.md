@@ -249,12 +249,13 @@ Until step 2 is done, this is only a transfer. Nothing is saved in the project r
 An uploaded zip is a transfer, never a save. On your PC, Cowork's commands name
 the full path of the folder to unpack in:
 
-- **New project:** unpack in the project folder, only if it has no
-  `Architecture` folder yet. `Architecture\00-Start-Here` must be directly below
-  the project folder. After sync, check C000 online and run the readiness
-  commands. For a shared project with sources, the first one ends with
-  exit code 1, because the sources (R9) are registered after it. That is
-  expected. The project is saved when the final readiness check passes.
+- **New project:** unpack in the project folder, only if it holds nothing but
+  the zip. `Architecture\00-Start-Here` must be directly below the project
+  folder; if there is one more folder level, move `Architecture` up first. After
+  sync, check C000 online and run the readiness commands. For a shared project
+  with sources, the first one ends with exit code 1, because the sources (R9)
+  are registered after it. That is expected. The project is saved when the final
+  readiness check passes.
 - **Draft or finished cycle:** unpack in a private folder outside OneDrive and
   outside the record, then import it from there
   ([One reviewed transfer](#one-reviewed-transfer-one-local-commit)). A finished
