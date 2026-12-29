@@ -616,7 +616,7 @@ class Objections(DecisionCase):
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m or first in m], [])
         page = self.page()
         self.assertIn("Effective: OPT-001 – Power Automate, decided by the Workbench", page)
-        self.assertIn("Provisional replacement: OPT-002 – Azure Logic Apps", page)
+        self.assertIn("Proposed replacement, not effective yet:\n\nProvisional: Azure Logic Apps", page)
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.advise(dp, rec=1)
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
@@ -737,7 +737,7 @@ class Objections(DecisionCase):
         page = self.page()
         self.assertIn("Provisional: OPT-001 – Power Automate, decided by the Workbench", page)
         self.assertEqual(page.count(missing), 1)
-        self.assertIn("  - Why: few fixed steps", page)
+        self.assertIn("\nWhy: few fixed steps", page)
         self.assertNotIn("CP3", page)
 
 

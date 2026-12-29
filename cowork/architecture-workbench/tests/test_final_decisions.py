@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import unittest
 
@@ -662,9 +663,7 @@ class OwnFactsOnly(EarlyCase):
             review_and_pack(self.work)
 
 
-class DecisionText(FactCase):
-    """The text, the conditions and the review come from one source."""
-
+class TextCase(FactCase):
     def research(self, conclusion="unresolved", statement="Whether 90 days of waiting are possible"):
         source = wb._add_item(self.work, "SRC", {
             "type": "web-public", "title": "Limits of the service", "location": "https://learn.microsoft.com/x/limits",
@@ -704,6 +703,10 @@ class DecisionText(FactCase):
 
     def line(self, text, part):
         return next(line for line in text.split("\n\n") if line.startswith(part + ":"))
+
+
+class DecisionText(TextCase):
+    """The text, the conditions and the review come from one source."""
 
     def test_every_place_names_the_same_missing_facts(self):
         question, product = self.unlinked(), self.research()
@@ -877,6 +880,165 @@ class DecisionText(FactCase):
         self.say(question)
         self.assertEqual(self.missing(dp), [])
         self.assertEqual(len(self.checks("DQ-08")), 1)
+
+
+class SameTextEverywhere(TextCase):
+    """The brief, the status page and the conversation never differ from the stored decision."""
+
+    def brief(self):
+        return self.work.path(wb.BRIEF).read_text("utf-8")
+
+    def section(self, number):
+        found = re.search(rf"(?ms)^## {number}\. .*?(?=^## \d|\Z)", self.brief())
+        return found[0] if found else ""
+
+    def printed(self, *flags):
+        code, text = self.cli("option", "text", "--root", str(self.work.root), *flags)
+        self.assertEqual(code, 0, text)
+        return text.strip()
+
+    def test_the_brief_follows_each_decision_and_acceptance(self):
+        wb.render_handoff(self.work)
+        self.assertIn("_Not yet known._", self.section(4), "nothing decided yet")
+        dp = self.point()
+        code, result = self.decide(dp)
+        self.assertEqual(code, 0, result)
+        self.assertIn(result["text"], self.section(4))
+        self.assertNotIn("Not yet known", self.section(4) + self.section(9))
+        self.assertIn("No decision record yet", self.section(9))
+        adr = self.adr(dp)
+        wb.render_handoff(self.work)
+        self.assertIn(f"{adr}", self.section(9))
+        self.assertIn("proposed", self.section(9))
+        wb.accept_adr(self.work, adr, PERSON)
+        self.assertIn("accepted", self.section(9))
+        wb.render_handoff(self.work)
+        self.assertEqual(self.brief().count("Why: few fixed steps"), 1, "the part at the top only links")
+        self.assertIn("#4-solution-strategy", self.brief().split("<!-- /workbench:state -->")[0])
+        self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
+        wb.render_all(self.work)
+        self.assertNotIn("No ADRs yet", self.work.path(wb.CURRENT_STATUS).read_text("utf-8"))
+
+    def test_a_decision_without_a_record_is_named_on_the_status_page(self):
+        self.assertEqual(self.decide(self.point())[0], 0)
+        wb.render_all(self.work)
+        self.assertNotIn("No ADRs yet", self.work.path(wb.CURRENT_STATUS).read_text("utf-8"))
+
+    def test_the_same_text_in_the_result_the_command_and_the_brief(self):
+        question, product = self.unlinked(), self.research()
+        dp = self.waiting(question, product)
+        text = self.text(dp)
+        self.assertEqual(self.printed("--dp", dp), text)
+        self.assertIn(text, self.printed())
+        self.assertIn(text, self.section(4))
+        self.say(question)
+        wb.render_handoff(self.work)
+        self.assertNotEqual(self.text(dp), text)
+        self.assertIn(self.text(dp), self.section(4))
+        self.assertNotEqual(self.cli("option", "text", "--root", str(self.work.root), "--dp", "DP-999")[0], 0)
+
+    def test_every_state_of_a_decision_is_printed(self):
+        dp, rule = self.point(), self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
+        self.assertIn("Not decided yet", self.printed("--dp", dp))
+        self.assertIn("CP3", self.printed("--dp", rule))
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        accepted, question = self.text(dp), self.unlinked()
+        self.waiting(question, dp=dp, rec=1, reason=SUCCESSOR_REASON)
+        both = self.printed("--dp", dp)
+        self.assertTrue(both.startswith(accepted), both)
+        self.assertIn("not effective yet", both)
+        self.assertTrue(both.endswith(self.text(dp, pending=True)), both)
+        self.assertIn(both, self.section(4))
+
+    def test_earlier_text_stays_once_below_its_label(self):
+        direction = "Provisional: Copilot Studio\n\nMissing: who maintains it."
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8").replace(
+            "## 4. Solution strategy\n\n_Not yet known._", f"## 4. Solution strategy\n\n{direction}").replace(
+            "## 9. Decisions\n\n_Not yet known._", "## 9. Decisions\n\nNone so far."))
+        others = [self.section(n) for n in (3, 5, 10)]
+        wb.render_handoff(self.work)
+        self.assertNotIn("Written earlier", self.brief(), "without a decision point it's the current text")
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        for _ in range(3):
+            wb.render_handoff(self.work)
+        self.assertEqual(self.decide(dp)[0], 0)
+        for number, earlier in ((4, direction), (9, "None so far.")):
+            section = self.section(number)
+            self.assertEqual((section.count("Written earlier"), section.count(earlier)), (1, 1), section)
+            self.assertLess(section.index("Written earlier"), section.index(earlier))
+        self.assertLess(self.section(4).index(self.text(dp)), self.section(4).index("Written earlier"))
+        self.assertEqual([self.section(n) for n in (3, 5, 10)], others)
+
+    def test_an_objection_stands_below_its_decision(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        code, result = self.decide(dp, 0, REASON, "--objection", "We have another tool", "--objection-by", PERSON)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(self.section(4).count(f"Objection by {PERSON}"), 1)
+        self.assertIn("We have another tool", self.section(4))
+
+    def test_a_brief_without_the_section_gets_one(self):
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, "# Architecture brief\n\n## Goals\n\nOne place for bookings.\n")
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertIn(self.text(dp), self.section(4))
+        self.assertIn("One place for bookings.", self.brief())
+
+    def generated(self):
+        self.assertEqual(self.decide(self.point())[0], 0)
+        self.adr("DP-001")
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        wb.render_all(self.work)
+        docs = {*wb._handoff_documents(self.work, "C001"), wb.START_HERE, wb.CURRENT_STATUS, wb.BACKLOG}
+        self.assertGreater(len(docs), 8)
+        return {rel: self.work.path(rel).read_text("utf-8") for rel in docs}
+
+    def test_every_generated_page_of_a_test_project_says_so(self):
+        for rel, text in self.generated().items():
+            with self.subTest(rel):
+                self.assertIn("**Test record:**", text)
+
+    def test_no_page_of_a_real_project_does(self):
+        manifest = self.work.require_manifest()
+        manifest["project"]["testRecord"] = False
+        self.work.save_manifest(manifest)
+        for rel, text in self.generated().items():
+            with self.subTest(rel):
+                self.assertNotIn("Test record", text)
+
+    def waiting_rows(self):
+        wb.render_all(self.work)
+        text = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
+        return text.split("## Checkpoints waiting for a decision")[1].split("\n## ")[0], text
+
+    def test_a_checkpoint_is_named_only_while_it_waits(self):
+        def finding(severity):
+            return wb.add_item_with_rules(self.work, "F", {
+                "type": "MISSING_EVIDENCE", "severity": severity, "dimension": "evidence",
+                "description": f"{severity} gap", "evidence": ["EVD-001"], "affectedArtifacts": ["EVD-001"],
+                "consequence": "Delay"})["id"]
+
+        for source in self.work.items("SRC"):
+            self.assertNotEqual(source["status"], "proposed")
+        major = finding("major")
+        rows, text = self.waiting_rows()
+        self.assertNotIn("CP", rows)
+        self.assertNotIn("CP6", text)
+        self.assertIn(f"{major} | major gap", text)
+        blocking = finding("blocking")
+        self.assertRegex(self.waiting_rows()[0], rf"{blocking} \| CP6: blocking gap")
+        source = wb.add_item_with_rules(self.work, "SRC", {"type": "sharepoint", "title": "Notes", "location": "https://a.b/c",
+                                                           "status": "proposed"})["id"]
+        rows = self.waiting_rows()[0]
+        self.assertRegex(rows, rf"{source} \| CP1: Notes")
+        self.assertNotIn(major, rows)
 
 
 if __name__ == "__main__":

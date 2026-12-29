@@ -144,8 +144,9 @@ class VisibleState(ProjectCase):
         self.finding("minor")
         self.assertEqual(self.waiting().strip(), "None.")
         fid = self.finding("major")
-        row, = [line for line in self.waiting().splitlines() if fid in line]
-        self.assertIn("CP6", row)
+        self.assertEqual(self.waiting().strip(), "None.", "nobody has to decide it at a checkpoint")
+        row, = [line for line in wb.render_current_status(self.project).splitlines() if fid in line]
+        self.assertNotIn("CP6", row)
         self.assertIn("Scope is unclear", row)
         title = "How should we resolve the scope gap?"
         qid = wb.add_item_with_rules(self.project, "Q", {

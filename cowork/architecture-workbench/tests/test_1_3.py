@@ -797,7 +797,8 @@ class ReviewDelivery(ProjectCase):
         wb._recommendation_section(work, point, True)
         wb.touch(point, work.open_cycle())
         work.save_register(wb.PREFIX_REGISTER["DP"])
-        wb.decide_technology(work, "DP-001", "OPT-001", "Azure App Service: the team can run it without containers.")
+        wb.decide_technology(work, "DP-001", "OPT-001", "Azure App Service: the team can run it without containers.",
+                             facts=["EVD-001"])
         path = "05-Decisions/ADR-002-replacement.md"
         new = wb.add_item_with_rules(work, "ADR", {"title": "Replacement", "file": path,
             "decisionPoint": "DP-001", "chosenOption": "OPT-001", "supersedes": "ADR-001"})["id"]
