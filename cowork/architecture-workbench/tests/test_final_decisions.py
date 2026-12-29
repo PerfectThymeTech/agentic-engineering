@@ -1494,6 +1494,28 @@ class IndependentReview(TextCase):
         self.assertTrue(brief.read_bytes().endswith(authored), "text of a person stays byte for byte")
         self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
 
+    def test_authored_bodies_in_both_decision_sections_stay_byte_for_byte(self):
+        brief = self.work.path(wb.BRIEF)
+        original = brief.read_text("utf-8").replace("\n", "\r\n")
+        bodies = {
+            4: "\r\n    first line of code\r\n    second line\r\n\r\nKeep **Written earlier** here.  \r\n\r\n",
+            9: "    keep the indentation\r\n\r\n**Written earlier**\r\n\r\nKeep this too.  \r\n\r\n",
+        }
+        for number, body in bodies.items():
+            heading = f"## {number}. {wb.BRIEF_SECTIONS[number - 1]}\r\n"
+            original = original.replace(f"{heading}\r\n_Not yet known._\r\n\r\n", heading + body)
+        brief.write_bytes(original.encode("utf-8"))
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        for _ in range(3):
+            text = brief.read_bytes().decode("utf-8")
+            for number, body in bodies.items():
+                with self.subTest(section=number):
+                    section = re.search(rf"(?ms)^## {number}\. .*?(?=^## |\Z)", text)[0]
+                    self.assertTrue(section.endswith(f"{wb.DECISIONS_END}\n\n{wb.EARLIER}\n\n{body}"), section)
+            wb.render_handoff(self.work)
+        self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
+
     def test_a_contradicted_fact_can_be_the_condition(self):
         dp, statement = self.point(), self.statement("The office maintains it.")
         self.assertEqual(self.decide(dp, 0, REASON, "--fact", statement)[0], 0)

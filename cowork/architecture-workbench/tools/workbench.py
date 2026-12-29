@@ -5200,6 +5200,10 @@ OPTION_PAGE = "<!-- workbench:generated-option -->"
 DECISIONS_START = "<!-- workbench:decisions -->"
 DECISIONS_END = "<!-- /workbench:decisions -->"
 EARLIER = "**Written earlier**"
+DECISIONS_BLOCK = re.compile(
+    rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
+    rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
+)
 
 
 def _authored_text(text: str) -> str:
@@ -5247,13 +5251,15 @@ def _with_decisions(project: Project, text: str) -> str:
     for number, content in ((4, "\n\n".join(strategy)),
                             (9, table if records else "No decision record yet. Section 4 has the decisions.")):
         heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
-        found = re.search(rf"(?ms)^{re.escape(heading)}[ \t]*\r?\n(.*?)(?=^## |\Z)", text)
-        body = found[1].strip() if found else ""
-        written = _authored_text(body).replace(EARLIER, "").strip()
-        earlier = f"{EARLIER}\n\n{written}" if written not in ("", "_Not yet known._") else ""
-        section = "\n\n".join(filter(None, [heading, DECISIONS_START, content, DECISIONS_END, earlier]))
+        found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
+        written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
         rest = text[found.end():] if found else ""
-        text = (text[:found.start()] if found else f"{text.rstrip()}\n\n") + section + ("\n\n" if rest else "\n") + rest
+        section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
+        if written.strip() not in ("", "_Not yet known._"):
+            section += f"\n\n{EARLIER}\n\n{written}"
+        else:
+            section += "\n\n" if rest else "\n"
+        text = (text[:found.start()] if found else f"{text}\n\n") + section + rest
     return text
 
 
