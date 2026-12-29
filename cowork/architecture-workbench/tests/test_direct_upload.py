@@ -314,24 +314,28 @@ class ProjectUpload(NewProjectCase):
         result = self.command("lint", *root, code=1)
         self.assertTrue(any(f"location {NOTES} doesn't exist" in problem for problem in result["problems"]), result)
 
-    def test_onboarding_sources_retry_with_the_input_still_in_place(self):
+    def test_a_list_with_a_wrong_source_adds_nothing(self):
         target = upload(self.create(self.tmp, shared=False), self.tmp / "pc" / "Example")
         record, sources = target / "Architecture", target / "sources.json"
-        args = ("add", "--root", str(record), "--prefix", "SRC", "--file", str(sources), "--onboarding-sources")
+        args = ("add", "--root", str(record), "--prefix", "SRC", "--file", str(sources))
         first = wb.read_json(sources)[0]
         second = {"type": "outlook", "title": "Kickoff", "location": "Mail: Kickoff", "status": "proposed"}
         before = tree(record)
         wb.write_json(sources, [first, {**second, "type": "unknown"}])
         self.command(*args, code=wb.EXIT_USAGE)
         self.assertEqual(tree(record), before)
-
         wb.write_json(sources, [first, second])
         added = self.command(*args)
-        # A failed archive leaves the original batch in place for the next run.
-        after = tree(record)
-        self.assertEqual(self.command(*args), added)
-        self.assertEqual(tree(record), after)
-        self.assertEqual([item["title"] for item in wb.Project(record).items("SRC")], ["Notes", "Kickoff"])
+        saved = wb.Project(record)
+        self.assertEqual([saved.item(item["id"])["title"] for item in added], ["Notes", "Kickoff"])
+
+    def test_the_pc_path_can_be_added_after_the_upload(self):
+        copy = self.create(self.tmp)
+        prepare = ("upload", "prepare", "--folder", str(copy))
+        self.command(*prepare)
+        target = upload(copy, self.tmp / "pc" / "Example")
+        self.command(*prepare, "--pc-path", "D:\\Work\\Example", "--user", PERSON)
+        self.assertTrue(self.command("upload", "check", "--folder", str(target))["complete"])
 
     # AC-008
     def test_the_pc_path_is_stored_without_the_profile(self):
@@ -562,7 +566,8 @@ class PrintedCommands(CommandsCase):
         draft = self.manual_draft()
         prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", "D:\\Work\\Example", "--user", PERSON)
         self.assertEqual(set(self.command(*prepare)["pcCommands"]), {"first", "second"})
-        for change in ("another review", "another report", "no receipt", "no review"):
+        page = next(rel for rel in files_of(draft) if re.match("0[2-5]-.*[.]md$", rel))
+        for change in ("another review", "another report", "no receipt", "no review", "edited page", "new page"):
             with self.subTest(change=change):
                 changed = self.tmp / change
                 shutil.copytree(draft, changed)
@@ -574,6 +579,10 @@ class PrintedCommands(CommandsCase):
                         report.write("One more line.")
                 elif change == "no receipt":
                     shutil.rmtree(changed / "11-Cycle-History/C001/envelopes")
+                elif change.endswith("page"):
+                    (changed / "03-Solution-Design").mkdir(exist_ok=True)
+                    with open(changed / (page if change == "edited page" else "03-Solution-Design/added.md"), "a", encoding="utf-8") as text:
+                        text.write("Written after the review.")
                 else:
                     review.unlink()
                 commands = self.command(*prepare[:3], str(changed), *prepare[4:])["pcCommands"]
@@ -609,7 +618,6 @@ class PrintedCommands(CommandsCase):
                                         "--user", PERSON)["pcCommands"]
                 self.assert_complete(commands)
                 self.assertEqual("--prefix SRC" in commands["second"], sources)
-                self.assertEqual("--onboarding-sources" in commands["second"], sources)
                 self.assertEqual("--no-material-yet" in commands["second"], not sources)
                 if sources:
                     block = commands["second"]
@@ -738,21 +746,21 @@ class RunCommands(CommandsCase):
                 saved = [item["title"] for item in wb.Project(self.folder / "Architecture").items("SRC")]
                 self.assertEqual(saved, titles, shown)
 
-    def test_an_archive_failure_does_not_duplicate_sources_on_retry(self):
+    def test_a_failed_move_stops_with_the_next_step(self):
         copy = self.create(self.tmp)
         block = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
                              "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]["second"]
         upload(copy, self.folder)
-        self.assertIn("Source archive unavailable", self.run_block(block, fail_archive=True))
-        project = wb.Project(self.folder / "Architecture")
-        registered = project.items("SRC")
-        self.assertEqual([item["title"] for item in registered], ["Notes"])
-        self.assertTrue((self.folder / "sources.json").exists())
+        shown = " ".join(self.run_block(block, fail_archive=True).split())
+        self.assertIn("Source archive unavailable", shown)
+        self.assertIn("before you run this block again", shown)
+        record, sources = self.folder / "Architecture", self.folder / "sources.json"
+        self.assertFalse(wb.Project(record).require_manifest()["state"]["readiness"].startswith("ready"), shown)
+        sources.rename(self.tmp / "sources.json")
         shown = self.run_block(block)
-        project = wb.Project(project.root)
-        self.assertEqual(project.items("SRC"), registered, shown)
+        project = wb.Project(record)
+        self.assertEqual([item["title"] for item in project.items("SRC")], ["Notes"], shown)
         self.assertTrue(project.require_manifest()["state"]["readiness"].startswith("ready"), shown)
-        self.assertFalse((self.folder / "sources.json").exists())
 
     def test_a_missing_helper_is_named_and_nothing_runs(self):
         copy = self.create(self.tmp)

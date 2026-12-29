@@ -2553,7 +2553,7 @@ def next_id(project: Project, prefix: str) -> str:
     return f"{prefix}-{highest + 1:03d}"
 
 
-def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = None, *, save: bool = True) -> str:
+def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = None) -> str:
     """Append a validated item to its register and return its ID."""
     cycle = cycle or project.current_cycle()
     item = dict(item)
@@ -2571,8 +2571,7 @@ def _add_item(project: Project, prefix: str, item: dict, cycle: str | None = Non
     if errors:
         raise WorkbenchError(f"{item['id']} doesn't match its schema", EXIT_USAGE, errors)
     project.register(rel)["items"].append(item)
-    if save:
-        project.save_register(rel)
+    project.save_register(rel)
     return item["id"]
 
 
@@ -2607,18 +2606,12 @@ def _check_research(item: dict, source: dict) -> None:
         raise WorkbenchError("conflicting public references keep the claim unresolved until a person decides")
 
 
-def _add_source(project: Project, item: dict, cycle: str, *, save: bool = True) -> str:
-    if item.get("type") == "web-public":
-        _public_reference(item)
-    return _add_item(project, "SRC", item, cycle, save=save)
-
-
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
-    if prefix == "SRC":
-        return {"id": _add_source(project, item, cycle), "register": PREFIX_REGISTER[prefix], "warnings": warnings}
+    if prefix == "SRC" and item.get("type") == "web-public":
+        _public_reference(item)
     if prefix == "Q":
         if "technicalRound" in item or (checkpoint_card(item) and item.get("audience")):
             raise WorkbenchError("only the helper assigns round membership; gates have no information audience")
@@ -7121,9 +7114,16 @@ def _ps_path(path: str) -> str:
 
 
 def _review_verified(draft: Path, cycle: str) -> bool:
-    """The import's check of the review rounds. Only the import can compare the reviewed files with the record."""
+    """The import's check of the review rounds, and the draft's own files as they were reviewed.
+
+    Questions, risks and files that aren't in the draft need the record, so only the import can check them.
+    """
     with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError):
-        return bool(_verify_rounds(Project(draft), read_json(draft / REVIEWS_DIR / cycle / "review.json")))
+        review = read_json(draft / REVIEWS_DIR / cycle / "review.json")
+        reviewed = review["reviewedInputs"]
+        return bool(_verify_rounds(Project(draft), review)) and all(
+            reviewed.get(rel) == digest for rel, digest in _design_files(draft).items()
+            if rel not in (PREFIX_REGISTER["Q"], PREFIX_REGISTER["RSK"]))
     return False
 
 
@@ -7187,11 +7187,17 @@ def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str |
                  "        $readinessReport.blocking[0].id -ne 'R9') { return }",
                  "  } elseif ($readinessExit) { return }"] if shared else []
         steps = ['$sources = "$project\\sources.json"', "if (Test-Path -LiteralPath $sources) {", *first,
-                 "  python $wb add --root $record --prefix SRC --file $sources --onboarding-sources "
-                 "--mapping-evidence $access",
+                 "  python $wb add --root $record --prefix SRC --file $sources --mapping-evidence $access",
                  f"  {stop}",
-                 "  New-Item -ItemType Directory -Force -Path $private | Out-Null",
-                 '  Move-Item -LiteralPath $sources -Destination "$private\\sources.json" -Force -ErrorAction Stop',
+                 "  try {",
+                 "    New-Item -ItemType Directory -Force -Path $private -ErrorAction Stop | Out-Null",
+                 '    Move-Item -LiteralPath $sources -Destination "$private\\sources.json" -Force -ErrorAction Stop',
+                 "  } catch {",
+                 '    Write-Host "$_"',
+                 '    Write-Host ("The sources are registered, but $sources could not be moved. Move it to $private " +',
+                 '                "before you run this block again. Otherwise they are registered twice.")',
+                 "    return",
+                 "  }",
                  "}",
                  "python $wb lint --root $record --mapping-evidence $access", stop, f"{readiness} --write"]
     return {"first": block([project], "python $wb upload check --folder $project"),
@@ -7546,14 +7552,19 @@ def _question_counts(project: Project, cycle: str, *, entry: dict | None = None)
                                    "liveBlockers", "pendingGates")}
 
 
-def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
-    """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
+def _design_files(root: Path) -> dict[str, str]:
     files = {}
-    for path in work.root.rglob("*"):
-        rel = path.relative_to(work.root).as_posix()
+    for path in root.rglob("*"):
+        rel = path.relative_to(root).as_posix()
         if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
                 and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, ICON_VERSION)):
             files[rel] = _digest(path)
+    return files
+
+
+def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = frozenset()) -> dict[str, str]:
+    """Design inputs only. Settlement, generated status and meeting bookkeeping follow review."""
+    files = _design_files(work.root)
     manifest = work.require_manifest()
     files[MANIFEST] = _fingerprint({k: manifest[k] for k in ("project", "governance", "capabilities")})
     # CP6 questions and the exact new risk accepted after review are decision bookkeeping, not design edits.
@@ -8975,50 +8986,17 @@ def cmd_next_id(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _add_onboarding_sources(project: Project, prefix: str, data: object) -> list[dict]:
-    if prefix != "SRC" or not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
-        raise WorkbenchError("onboarding registration needs --prefix SRC and a JSON list of sources", EXIT_USAGE)
-    generated = {"id", "createdAt", "createdCycle", "updatedAt", "updatedCycle"}
-
-    def payload(item: dict) -> dict:
-        return {key: value for key, value in item.items() if key not in generated}
-
-    with _local_writer(project):
-        manifest = project.require_manifest()
-        if manifest["state"]["currentCycle"] != "C000" or project.open_cycle() or project.exists(WORK_MARKER):
-            raise WorkbenchError("onboarding registration needs a new project with no active cycle", EXIT_USAGE)
-        _guard_record(project, manifest, writing=True)
-        existing = [item for item in project.items("SRC") if item.get("createdCycle") == "C000"]
-        explicit = {item["id"] for item in data if isinstance(item.get("id"), str) and item["id"]}
-        rel = PREFIX_REGISTER["SRC"]
-        added, results = False, []
-        for item in data:
-            identifier = item.get("id")
-            fields = payload(item)
-            # Match each saved row at most once if archiving the input failed.
-            match = next((old for old in existing if payload(old) == fields and
-                          (old["id"] == identifier if identifier else old["id"] not in explicit)), None)
-            if match is None:
-                identifier = _add_source(project, item, "C000", save=False)
-                added = True
-            else:
-                existing.remove(match)
-                identifier = match["id"]
-            results.append({"id": identifier, "register": rel, "warnings": []})
-        if added:
-            project.save_register(rel)
-    return results
-
-
 def cmd_add(args: argparse.Namespace) -> int:
     data = _load_input(args.file)
     project = _project(args)
-    if getattr(args, "onboarding_sources", False):
-        emit(_add_onboarding_sources(project, args.prefix, data))
-        return EXIT_OK
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
+    if args.prefix == "SRC":
+        # Sources are saved together, so a wrong one leaves nothing behind.
+        project.save_register = lambda rel: None
     results = [add_item_with_rules(project, args.prefix, item) for item in items]
+    if args.prefix == "SRC" and items:
+        Project.save_register(project, PREFIX_REGISTER["SRC"])
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10561,7 +10539,6 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("add", cmd_add, help="add a validated item (or a list) to its register")
     p.add_argument("--prefix", required=True, choices=sorted(PREFIX_REGISTER))
     p.add_argument("--file", required=True, help="JSON file, or - for stdin")
-    p.add_argument("--onboarding-sources", action="store_true", help=argparse.SUPPRESS)
     p = command("assess", cmd_assess, help="mode (§9.3), sparse context, maturity, allowed depth")
     p.add_argument("--handoff", action="store_true", help="persist mode after discovery, before design")
     p = command("depth", cmd_depth, help="set a topic's depth level or applicability")
