@@ -11251,7 +11251,14 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
     run.data["warnings"] = warnings
     draft = record.root.parent / DRAFTS_DIR / cycle
     cleanup = not warnings and not result.get("alreadyCommitted")
-    kept = _delete_leftovers(record, work) if cleanup else []
+    folders = []
+    if cleanup:
+        try:
+            folders = [work.root.parent, *_delete_leftovers(record, work)]
+        except (WorkbenchError, OSError) as exc:
+            warning = f"could not check for leftover folders in {work.root.parent}: {exc}"
+            warnings.append(warning)
+            run.say(f"Warning: {warning}")
     try:
         line = _saved_cycle_line(record, draft, cycle)
     except (WorkbenchError, OSError, ValueError) as exc:
@@ -11261,8 +11268,9 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
         run.data["uploadError"] = str(exc)
         run.say(f"Warning: {warning}.")
         line = None
-    if cleanup:
-        folders = [work.root.parent, *([draft] if line else []), *kept]
+    if cleanup and line:
+        folders.insert(1, draft)
+    if folders:
         run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
             f"- {folder}" for folder in folders))
     return line

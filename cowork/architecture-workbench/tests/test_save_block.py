@@ -600,6 +600,23 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn(str(parent), text)
         self.assertIn("Architecture-drafts", text)
 
+    def test_unavailable_leftover_directory_does_not_fail_a_saved_cycle(self):
+        expected = self.uploaded()
+        parent = self.work.parent
+        real_iterdir = type(parent).iterdir
+
+        def iterdir(path):
+            if path == parent and self.state()["currentCycle"] == "C001":
+                raise PermissionError("synthetic sharing violation")
+            return real_iterdir(path)
+
+        with mock.patch.object(type(parent), "iterdir", iterdir):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (wb.EXIT_OK, expected), text)
+        self.assertIn(f"Warning: could not check for leftover folders in {parent}", text)
+        self.assertNotIn(f"- {parent}", text)
+        self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
+
     def test_a_refresh_warning_only_tells_the_operator_to_keep_the_copies(self):
         expected = self.uploaded()
         write = wb._write_bytes
