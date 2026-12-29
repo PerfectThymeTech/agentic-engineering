@@ -331,6 +331,32 @@ class TransferredMeeting(LiveRunCase):
         self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
         self.assertEqual(wb._meeting(wb.Project(self.tmp / "pc")), wb._meeting(self.project))
 
+    def test_abandoned_meeting_stage_is_not_handed_off_after_retry(self):
+        work = self.cowork_cycle()
+        pack = self.write_pages(work)
+        original = tree(work.root)
+        staged = {}
+
+        def interrupt_before_manifest(*args, **kwargs):
+            staged.update({rel: data for rel, data in tree(work.root).items() if rel not in original})
+            raise wb.WorkbenchError("interrupted before updating the manifest")
+
+        with mock.patch.object(wb.Project, "save_manifest", interrupt_before_manifest):
+            self.meeting(work, "--date", DATE, ok=False)
+        self.assertTrue(any(data is not None for data in staged.values()))
+        # Restore the files visible at interruption, as if cleanup had not run.
+        for rel, data in staged.items():
+            if data is not None:
+                path = work.path(rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+        self.assertEqual(self.meeting(work)["pack"], pack.relative_to(work.root).as_posix())
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack.relative_to(work.root).as_posix())
+        deliver_review(work)
+        output = self.tmp / "out" / "handoff"
+        self.transfer("handoff", output, "--work", str(work.root))
+        self.assertTrue(staged.keys().isdisjoint(tree(output)))
+
 
 class ClosedFindings(LiveRunCase):
     # AC-003

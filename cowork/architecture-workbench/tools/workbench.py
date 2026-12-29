@@ -3523,7 +3523,7 @@ def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     metadata = folder / "meeting.json"
     previous_manifest = project.path(MANIFEST).read_bytes()
     with tempfile.TemporaryDirectory(dir=folder, suffix=".tmp-workbench") as staging:
-        staged = Path(staging) / metadata.name
+        staged = Path(staging) / "meeting.json.tmp-workbench"
         write_json(staged, {**read_json(metadata), **pack_meeting})
         project.save_manifest(manifest)
         try:
