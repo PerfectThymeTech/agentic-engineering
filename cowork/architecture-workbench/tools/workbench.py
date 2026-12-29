@@ -7247,18 +7247,39 @@ def _delete_previous(previous: Path) -> None:
               f"({reason}): delete that folder.", file=sys.stderr)
 
 
+def _run_identity(record: Project, work: Project, cycle: str, work_id: str) -> dict:
+    return {"record": str(record.root.resolve()), "recordId": _identity(record.require_manifest())["recordId"],
+            "cycle": cycle, "work": str(work.root.resolve()), "workId": work_id}
+
+
+def _interrupted_run(record: Project, work: Project, user: str, cycle: str) -> str | None:
+    """The workId of the lock that this person's own stopped run on this PC left behind without a working copy."""
+    status, work_id = lock_status(record), (record.require_manifest()["state"].get("lock") or {}).get("workId")
+    if (not work_id or status["heldBy"] != user or status["cycle"] != cycle or status["flag"]
+            or not _work_is_free(work) or not work.root.parent.is_dir()):
+        return None
+    own = _run_identity(record, work, cycle, work_id)
+    for marker in work.root.parent.glob(f"tmp*/{WORK_MARKER}"):
+        with suppress(WorkbenchError, OSError, ValueError, AttributeError):
+            left = read_json(marker)
+            if all(left.get(key) == value for key, value in own.items()):
+                return work_id
+    return None
+
+
 @contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
            preview: bool = False, draft: Path | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
     manifest = record.require_manifest()
-    work_id = uuid.uuid4().hex
+    work_id = (None if isolated or preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
     with _staging_folder(parent if preview else work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
+            write_json(Path(temp) / WORK_MARKER, _run_identity(record, work, cycle, work_id))
             _acquire_lock(record, user, take_over, cycle, work_id)
         published = False
         try:

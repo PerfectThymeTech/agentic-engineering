@@ -12,7 +12,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 2: Helper
 
-- [ ] T003 Continue an own interrupted run in `_stage` in `tools/workbench.py` as planned in design item 10 (AC-007, AC-008). Verify: a run that was stopped after the lock continues with `cycle import` and `cycle start`; a lock of another person, without a marker, or with a marker of another record or path is refused as before.
+- [X] T003 Continue an own interrupted run in `_stage` in `tools/workbench.py` as planned in design item 10 (AC-007, AC-008). Verify: a run that was stopped after the lock continues with `cycle import` and `cycle start`; a lock of another person, without a marker, or with a marker of another record or path is refused as before.
 - [ ] T004 Split the output from the work in `confirm-access`, `readiness`, `add` and the commit checks in `tools/workbench.py` so that `save` can use them, as planned in design items 6 and 7 (AC-002 to AC-004). Verify: the existing tests of these commands pass unchanged.
 - [ ] T005 Add the check value and `savedLine` in `tools/workbench.py` as planned in design item 8 (AC-005). Verify: both sides build the same line, also after a PC path was added later, and another upload gives another one.
 - [ ] T006 Add `save` for a cycle in `tools/workbench.py` as planned in design items 1, 3, 4, 5, 6 and 9 (AC-002, AC-003, AC-006, AC-007, AC-009). Verify: Yes, No, No after an interrupted question with an unchanged and a changed working copy, no terminal, expired access evidence, a changed state, an open blocker and every interruption behave as specified, and no output contains JSON.

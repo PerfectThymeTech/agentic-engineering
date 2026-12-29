@@ -52,3 +52,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze passed after 1 pass; waiting for approval of design revision b5c82f30e80d2d51ba71b44a3c1a1134e364999f (Q7)
 - 2026-12-29 — design approved (Q7: A, with agent decisions Q4, Q5 and Q6; spec, plan and tasks at b5c82f30e80d2d51ba71b44a3c1a1134e364999f) by the coordinating agent under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, posted from his account: https://github.com/PerfectThymeTech/agentic-engineering/pull/470#issuecomment-8195847492. Not his personal decision; approved_by names the person who gave that approval. It doesn't cover merging
 - 2026-12-29 — scope check before implementation: issue #468 without new comments, the approved design b5c82f30 and the diff are unchanged; no escalation
+- 2026-12-29 — T001 red run: 29 tests, all fail because the save command does not exist or an own stopped run is refused
+- 2026-12-29 — T002 red run: 31 tests, 14 failures and 22 errors, because the one save block, the savedLine and the new texts do not exist yet
