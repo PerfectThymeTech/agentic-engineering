@@ -10,9 +10,11 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
-- Reviews no longer report a gap of a moment between a check and the next step,
-  unless one event in it usually causes the next. If you adapted `REVIEW.md`, take
-  over the sentence under *Normal use* (#463).
+- Review findings about a gap between a check and the next step now say how long
+  it usually lasts, based on the code. A momentary gap is not a finding unless
+  one event in it usually causes the next. The exception for security or privacy
+  holes and lost data still applies. If you adapted `REVIEW.md`, take over both
+  new sentences under *Normal use* and keep that exception (#463).
 
 ### Fixed
 
