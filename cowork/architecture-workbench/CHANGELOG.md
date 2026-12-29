@@ -147,9 +147,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Report a product in the brief, an option or the reason of a decision that the
   cited evidence doesn't mention (EV-06). The reviewer compares the rest of each
   cited statement (EV-07).
-- Settle a finding of an earlier cycle that the checks no longer report. Run
-  `render handoff` and a review once more for a cycle that was open during the
-  update.
+- Settle a finding of an earlier cycle that the checks no longer report. As
+  before, finish a cycle with the package it was started with.
 - Keep the check of a long source location fast.
 
 ### Workbench 1.3.1 candidate

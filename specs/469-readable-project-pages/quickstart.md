@@ -18,6 +18,11 @@ Live test:
 3. Choose *Not now*, name the date of the next meeting, and ask for the upload
    again. The card shows the date.
 4. Upload and save. The summary on the PC has the same words (#468).
-5. Read the status page, the agenda, the question sheet, the cycle summary, the
+5. Before a review, put two sentences into the brief that cite the same evidence,
+   for example "Dataverse stores equipment records": "Equipment records can be
+   kept in Dataverse" and "Dataverse needs a licence of its own". The review
+   accepts the first one and reports only the second one (EV-07). It then becomes
+   an assumption or something to check.
+6. Read the status page, the agenda, the question sheet, the cycle summary, the
    context summary and the backlog. All show the same date, findings and
    questions, and the status page can be read without knowing the Workbench.
