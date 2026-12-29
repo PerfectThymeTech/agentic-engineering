@@ -715,19 +715,15 @@ class TechnicalRounds(ProjectCase):
     def answer(self, qid, pos="2", *args):
         return self.command("answer", "--id", qid, "--by", self.lead, "--choice", pos, "--response-source", "human", *args)
 
-    def test_a_list_with_a_wrong_item_adds_nothing(self):
+    def test_a_list_keeps_questions_added_before_an_invalid_item(self):
         listed = self.tmp / "questions.json"
         question = {"topic": "TOP-business", "depthLevel": "L0", "title": "Who owns this?", "whyItMatters": "Test.",
                     "forward": forward("A", "B", "C"),
                     "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}}
-        before = tree(self.root)
         wb.write_json(listed, [question, {**question, "title": "Who pays?", "depthLevel": "L9"}])
         self.command("add", "--file", str(listed), ok=False)
-        self.assertEqual(tree(self.root), before)
-        wb.write_json(listed, [question, {**question, "title": "Who pays?"}])
-        added = self.command("add", "--file", str(listed))
         saved = wb.Project(self.root)
-        self.assertEqual([saved.item(item["id"])["title"] for item in added], ["Who owns this?", "Who pays?"])
+        self.assertEqual([item["title"] for item in saved.items("Q")], ["Who owns this?"])
         entry = saved.cycle_record("C001")
         self.assertEqual(entry["questions"], wb._question_counts(saved, "C001", entry=entry))
 

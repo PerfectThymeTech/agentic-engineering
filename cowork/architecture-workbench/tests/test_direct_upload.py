@@ -314,6 +314,25 @@ class ProjectUpload(NewProjectCase):
         result = self.command("lint", *root, code=1)
         self.assertTrue(any(f"location {NOTES} doesn't exist" in problem for problem in result["problems"]), result)
 
+    def test_onboarding_sources_retry_with_the_input_still_in_place(self):
+        target = upload(self.create(self.tmp, shared=False), self.tmp / "pc" / "Example")
+        record, sources = target / "Architecture", target / "sources.json"
+        args = ("add", "--root", str(record), "--prefix", "SRC", "--file", str(sources), "--onboarding-sources")
+        first = wb.read_json(sources)[0]
+        second = {"type": "outlook", "title": "Kickoff", "location": "Mail: Kickoff", "status": "proposed"}
+        before = tree(record)
+        wb.write_json(sources, [first, {**second, "type": "unknown"}])
+        self.command(*args, code=wb.EXIT_USAGE)
+        self.assertEqual(tree(record), before)
+
+        wb.write_json(sources, [first, second])
+        added = self.command(*args)
+        # A failed archive leaves the original batch in place for the next run.
+        after = tree(record)
+        self.assertEqual(self.command(*args), added)
+        self.assertEqual(tree(record), after)
+        self.assertEqual([item["title"] for item in wb.Project(record).items("SRC")], ["Notes", "Kickoff"])
+
     # AC-008
     def test_the_pc_path_is_stored_without_the_profile(self):
         folder = self.create(self.tmp)
@@ -590,6 +609,7 @@ class PrintedCommands(CommandsCase):
                                         "--user", PERSON)["pcCommands"]
                 self.assert_complete(commands)
                 self.assertEqual("--prefix SRC" in commands["second"], sources)
+                self.assertEqual("--onboarding-sources" in commands["second"], sources)
                 self.assertEqual("--no-material-yet" in commands["second"], not sources)
                 if sources:
                     block = commands["second"]
@@ -637,8 +657,10 @@ class RunCommands(CommandsCase):
             f"{blocker}"
             "sys.exit(workbench.main())\n", "utf-8")
 
-    def run_block(self, block):
+    def run_block(self, block, *, fail_archive=False):
         script = self.tmp / "block.ps1"
+        if fail_archive:
+            block = "function Move-Item { throw 'Source archive unavailable' }\n" + block
         script.write_text(block + "\n", "utf-8-sig")
         env = {**os.environ, "USERPROFILE": str(self.profile), "LOCALAPPDATA": str(self.tmp / "local"),
                "OneDriveCommercial": str(self.tmp / "cloud"), "OneDrive": str(self.profile), "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1",
@@ -715,6 +737,22 @@ class RunCommands(CommandsCase):
                 shown = self.run_block(block)
                 saved = [item["title"] for item in wb.Project(self.folder / "Architecture").items("SRC")]
                 self.assertEqual(saved, titles, shown)
+
+    def test_an_archive_failure_does_not_duplicate_sources_on_retry(self):
+        copy = self.create(self.tmp)
+        block = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
+                             "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]["second"]
+        upload(copy, self.folder)
+        self.assertIn("Source archive unavailable", self.run_block(block, fail_archive=True))
+        project = wb.Project(self.folder / "Architecture")
+        registered = project.items("SRC")
+        self.assertEqual([item["title"] for item in registered], ["Notes"])
+        self.assertTrue((self.folder / "sources.json").exists())
+        shown = self.run_block(block)
+        project = wb.Project(project.root)
+        self.assertEqual(project.items("SRC"), registered, shown)
+        self.assertTrue(project.require_manifest()["state"]["readiness"].startswith("ready"), shown)
+        self.assertFalse((self.folder / "sources.json").exists())
 
     def test_a_missing_helper_is_named_and_nothing_runs(self):
         copy = self.create(self.tmp)
