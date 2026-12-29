@@ -8,7 +8,7 @@ All fields are optional. All but the last one belong to
 | `selection.by` | Existing. A person's name, or `workbench` for a decision of the Workbench |
 | `selection.reason` | New. The text that people see: why, the deciding facts, what would change it. Required when `by` is `workbench` |
 | `objections[]` | New. One entry per objection: `by`, `text` (the person's words), `at`, `cycle`, `option` (the technology that applies afterwards) and `reason` (why it changed or stayed) |
-| `kind` on a decision point | New. `technology` when the Workbench decides. Missing on older ones; the option names then show it |
+| `kind` on a decision point | New. `technology` when the Workbench decides, `rule` when a person decides about a rule or a risk, also if an option mentions a product. A stated value wins. Can be missing; the option names then show whether it is technology |
 | `ruledOutBy` on an option | New. The questions, evidence or requirements that rule it out |
 | `supersededBy` on a question | Existing for approval cards. Now also set on an unanswered question that was handed over; its status stays |
 

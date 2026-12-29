@@ -5,13 +5,13 @@ awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -78,3 +78,4 @@ as a person's answer or approval.
 - 2026-12-29 — independent read-only review of the finished code before T008: 2 HIGH and 5 MEDIUM findings, all reproduced by failing tests and fixed. (1) An answered CP3 card of an earlier build blocked the save after a new decision; (2) a rule that mentions a product was taken for a technology decision; (3) a CP3 approval could be added to a decision of the Workbench; (4) pages called a ruled-out option the leader; (5) a provisional decision needed a route to ruled-out options; (6) a closed card was still checked before the save; (7) two tables used a fact that they didn't ask for. Scope compared: no new requirement. One addition to contracts/cli.md: a decision point can state kind: rule, which wins over the option names, because FR-011 can't be met without it; the approved documents stay unchanged
 - 2026-12-29 — paused after T007 and the review fixes: T008 waits for the merge of #418. A trial merge with its head ec41055a has one conflict, in CHANGELOG.md; the code merges cleanly
 - 2026-12-29 — short product names, asked for by the coordinating session: 9 of 19 short names weren't recognized before. One table-driven test now covers every candidate of technology-decisions.md and the short names, so a new candidate can't be forgotten; the question bank test uses the same pattern instead of its own copy. test_technology_decisions (53), test_golden_projects (9) and test_workbench (56) pass
+- 2026-12-29 — design change, asked for by the coordinating session: kind: rule is part of the contract, so it belongs in plan.md, data-model.md and contracts/cli.md and not only in this ledger. Reason: a rule that mentions a product must stay with a person (FR-011). The plan changed after implementation started, so tasks, analyze, approval, implement and converge are pending again; the code is unchanged

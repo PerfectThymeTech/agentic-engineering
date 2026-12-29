@@ -133,10 +133,14 @@ Unchanged although they name products, because they ask for facts:
   if fewer than three remain, ruled-out ones fill up and name the facts that
   rule them out (`ruledOutBy`). The helper compares totals only among the
   others.
-- A decision point says that it is about technology (`kind: technology`). The
-  helper sets this itself when an option names a technology of the list or an
-  Azure, Microsoft 365 or Power Platform product. The Workbench can decide only
-  these; every other decision point needs a person at CP3.
+- A decision point says what it is about: `kind: technology`, or `kind: rule`
+  for a rule or a risk. A stated `kind` wins. Without one, the helper sets
+  `technology` when an option names a technology of the list or an Azure,
+  Microsoft 365 or Power Platform product. The Workbench can decide only
+  technology; every other decision point needs a person at CP3.
+- `kind: rule` is needed because a rule can mention a product, too ("Data stays
+  in SharePoint"). By its option names alone it would count as technology, and
+  the Workbench could decide something that must stay with a person (FR-011).
 - The selection stores `by: workbench` and the reason, but no card and no CP3
   approval. All checks that need a person's card today accept this form only
   with a matching digest and reason. `workbench` is added to the names that
@@ -251,7 +255,7 @@ larger than about 1,500 lines, I'll propose the split after T002.
 | Record the decision under the person's name, or as a delegated answer | Not honest: nobody chose it |
 | Use the recommendation as the decision, without a selection | Decision records, diagrams and checks need a selection, so each of them would need its own exception |
 | A register or command for decisions and objections | The decision point already holds the selection and its history |
-| Recognize a technology decision only by product names | Misses technologies that aren't in the list. The names only set the mark |
+| Recognize a technology decision only by product names | Misses technologies that aren't in the list and catches rules that mention a product. The names count only without a stated `kind` |
 | Let the helper choose the candidate | Facts come in free text and documentation changes; choosing needs judgment. The unit test uses the rule only for the examples |
 | Ask first whether AI is wanted | It's the same choice in other words; the need answers it |
 | Let the order of the list decide alone | Amount, cost and load differ by degree and need weights |
