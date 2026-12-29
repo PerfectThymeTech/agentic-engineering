@@ -251,11 +251,14 @@ the full path of the folder to unpack in:
 
 - **New project:** unpack in the project folder, only if it holds nothing but
   the zip. `Architecture\00-Start-Here` must be directly below the project
-  folder; if there is one more folder level, move `Architecture` up first. After
-  sync, check C000 online and run the readiness commands. For a shared project
-  with sources, the first one ends with exit code 1, because the sources (R9)
-  are registered after it. That is expected. The project is saved when the final
-  readiness check passes.
+  folder; if there is one more folder level, move `Architecture` up first.
+  Compare the unpacked files with the inventory Cowork gives you and stop if
+  any files are missing or unexpected. After sync, check C000 online and follow
+  Cowork's commands. For a shared project with sources, the first readiness
+  command ends with exit code 1 because the sources (R9) are registered after
+  it. That is expected. If you register sources, run `lint` afterwards and
+  stop if it fails. The project is saved only after these checks and final
+  readiness succeed.
 - **Draft or finished cycle:** unpack in a private folder outside OneDrive and
   outside the record, then import it from there
   ([One reviewed transfer](#one-reviewed-transfer-one-local-commit)). A finished

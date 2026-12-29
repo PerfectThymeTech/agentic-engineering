@@ -138,7 +138,9 @@ Only proceed below for a verified empty, writable new destination.
    unless the person enables it; the orchestrator still asks for approval
    each cycle.
 
-   **One zip for a copy under `/tmp`.** Zip `Architecture`, with its empty
+   **One zip for a copy under `/tmp`.** Keep the expected file inventory
+   (relative file paths in the staging copy, including copied sources and
+   `sources.json`) for the PC instructions. Zip `Architecture`, with its empty
    folders, and `sources.json`. Copy the zip into the workspace right away:
    uploads read only the workspace, and `/tmp` may not outlast the session.
    Then post the message of *Save with one zip* (`commit-modes.md` in
@@ -159,7 +161,9 @@ Only proceed below for a verified empty, writable new destination.
    1. Stop if the project folder holds anything besides the zip. Otherwise
       unpack the zip there and check that `Architecture\00-Start-Here` is directly
       below the project folder. If there is one more folder level, move
-      `Architecture` up first. After sync, verify C000 online.
+      `Architecture` up first. Then compare the unpacked files with the expected
+      inventory and stop on any mismatch; empty folders are not required.
+      Report the missing or unexpected files. After sync, verify C000 online.
    2. Shared project with sources: run the first readiness command.
 
       ```text
@@ -169,10 +173,23 @@ Only proceed below for a verified empty, writable new destination.
       Say in advance that it ends with exit code 1, because R9 is still open.
       That is expected: any other failed check isn't.
 
-   3. With sources: register them, then run final readiness.
+   3. With sources: register them.
 
       ```text
       workbench.py add --prefix SRC --file "<project folder>\sources.json" --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>"
+      ```
+
+      After registration succeeds, check the record. Readiness checks for
+      source entries, not the existence of their attachments.
+
+      ```text
+      workbench.py lint --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>"
+      ```
+
+      If lint fails, report the problems and do not run final readiness or
+      report the project as saved. Otherwise run final readiness:
+
+      ```text
       workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --write
       ```
 
@@ -184,8 +201,8 @@ Only proceed below for a verified empty, writable new destination.
 
       Include an R8 attestation in the final readiness command only when a
       named verifier has the evidence from step 5.
-   4. When the result is ready, name the zip and say that the person
-      can delete the zip and `sources.json`.
+   4. Only after the unpacking checks and final readiness succeed, name the zip
+      and say that the person can delete the zip and `sources.json`.
 10. **Report.** Summarize the readiness result, every exception, and the next
     step: the first cycle ("Run architecture design for {slug}").
 

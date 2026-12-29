@@ -402,6 +402,18 @@ class SaveWithOneZip(unittest.TestCase):
                 self.assert_in_order(commands[3], "readiness", "--no-material-yet", "--attest R5=pass", "--attest R6=pass",
                                      "--by", "--write")
 
+    def test_onboarding_checks_the_transfer_before_reporting_ready(self):
+        for name, (onboarding, _) in self.texts.items():
+            with self.subTest(text=name):
+                steps = plain(section(onboarding, "## Procedure")).split("**One zip for a copy under `/tmp`.**", 1)[1]
+                self.assert_in_order(steps, "expected file inventory", "upload the zip once",
+                                     "compare the unpacked files with the expected inventory", "stop on any mismatch")
+                with_sources = steps.split("3. With sources:", 1)[1]
+                self.assert_in_order(with_sources, "workbench.py add", "workbench.py lint --root",
+                                     "do not run final readiness", "workbench.py readiness", "can delete the zip")
+        self.assert_in_order(plain(self.guide_section()), "Compare the unpacked files with the inventory",
+                             "run `lint` afterwards and stop if it fails", "final readiness succeed", "you can delete it")
+
     # AC-004
     def test_an_uploaded_zip_is_a_transfer_until_the_step_on_the_pc(self):
         for name, (onboarding, modes) in self.texts.items():
@@ -502,12 +514,24 @@ class NewProjectAsZip(ProjectCase):
                         failed = [check["id"] for check in first["checks"] if check["result"] == "fail"]
                         self.assertEqual(failed, ["R9"])
                     self.command("add", *root, "--prefix", "SRC", "--file", str(folder / "sources.json"))
+                    self.command("lint", *root)
                     self.command("readiness", *root, "--write")
                     self.command("cycle", "start", "--record", str(record), "--work", str(work), "--user", PERSON,
                                  *root[2:])
                     for place in (record, work):
                         self.assertTrue((place / "01-Evidence/sources/notes.md").is_file())
                         self.assertEqual([item["title"] for item in wb.Project(place).items("SRC")], ["Notes"])
+
+    def test_lint_reports_a_missing_attachment_even_if_readiness_passes(self):
+        attachment = "01-Evidence/sources/notes.md"
+        folder = self.tmp / "pc" / "Example"
+        with zipfile.ZipFile(self.packed(self.tmp, shared=False, empty_folders=False)) as archive:
+            archive.extractall(folder, [name for name in archive.namelist() if name != f"Architecture/{attachment}"])
+        root = ("--root", str(folder / "Architecture"))
+        self.command("add", *root, "--prefix", "SRC", "--file", str(folder / "sources.json"))
+        self.command("readiness", *root)
+        result = self.command("lint", *root, code=1)
+        self.assertTrue(any(f"location {attachment} doesn't exist" in problem for problem in result["problems"]), result)
 
 
 if __name__ == "__main__":
