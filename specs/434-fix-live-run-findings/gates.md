@@ -46,3 +46,4 @@ as a person's answer or approval.
 - 2026-12-29 — clarify scan 1: no open question. Issue #434 states what is expected for each point, including Skip whichever button was used; the approval confirms the new arguments of meeting and the changed Skip rule
 - 2026-12-29 — analyze pass 1: two findings, both fixed before any approval: arch-orchestrator/SKILL.md also asks for the check before the last draft review (MEDIUM), and implementation-design.md also states the old reschedule rule (LOW)
 - 2026-12-29 — analyze pass 2: no findings. AC-001: T001, T002, T008; AC-002: T001, T003, T008; AC-003: T001, T004, T008; AC-004: T001, T005, T006, T008; AC-005: T001, T006, T008; AC-006: T001, T005, T008; AC-007: T001, T006, T008; AC-008: T007, T008. No conflict with the constitution
+- 2026-12-29 — analyze passed after 2 passes; waiting for approval of the design at 35c96dc1
