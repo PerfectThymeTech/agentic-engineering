@@ -11,7 +11,7 @@ analyze_passes: 5
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -83,3 +83,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze passed after 5 pass(es); waiting for approval of the design at d4bb4629 (Q16). T008 also waits for the merge of #418
 - 2026-12-29 — approved for implementation: Q16: A for the design at d4bb4629 (https://github.com/PerfectThymeTech/agentic-engineering/pull/428#issuecomment-8170400321), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26 for plans with a clear recommendation, not by him personally
 - 2026-12-29 — paused after the approval: T008 and converge wait for the merge of #418
+- 2026-12-29 — resumed: #418 is merged (f050887a); merge the new base, then T008 and converge. Issue #425, the design approved at d4bb4629 and the current artifacts agree
+- 2026-12-29 — T008: merged base f050887a (#418); only CHANGELOG.md conflicted, both entries kept. Complete suite once on f514ce4e, each file as its own process, at most four at low priority: 515 tests in 12 files pass (test_1_3 43, test_contracts 67, test_discovery_answers 80, test_golden_projects 9, test_mediated 44, test_research_saves 55, test_review_fixes 48, test_sparse_handoff 22, test_technology_decisions 53, test_temporary_folders 24, test_visible_state 14, test_workbench 56). lint-artifacts.py --skills, validate-schemas.py --self-check and package-skills.py --layout both --check-only exit with 0
