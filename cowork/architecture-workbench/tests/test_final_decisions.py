@@ -462,6 +462,14 @@ class RealProject(FactCase):
         self.work.save_manifest(manifest)
         self.assertTrue(any("a real project" in p for p in wb.lint_tree(self.fresh())["problems"]))
 
+    def test_a_historical_approval_is_refused_in_a_real_project(self):
+        history = self.work.cycle_record("C000")
+        history["approvals"].append({"checkpoint": "CP1", "by": "Test agent", "at": history["startedAt"],
+                                     "decision": "include", "refs": [self.work.items("SRC")[0]["id"]]})
+        self.work.save_cycle_record(history)
+        problems = wb.lint_tree(self.fresh())["problems"]
+        self.assertTrue(any("C000/cycle.json" in p and "a real project" in p for p in problems), problems)
+
 
 class EarlyCase(FactCase):
     """A project whose other topics are still thin, as after a first conversation."""

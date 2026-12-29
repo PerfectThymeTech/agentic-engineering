@@ -5752,7 +5752,9 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                 if ref not in known and prefix_of(ref) != "ACT":
                     problems.append(f"{owner}: references unknown {ref}")
     if not manifest.get("project", {}).get("testRecord"):
-        for name, data in ((MANIFEST, manifest), ("cycle.json", project.cycle_record(project.current_cycle())),
+        for name, data in ((MANIFEST, manifest),
+                           *((f"11-Cycle-History/{cycle}/cycle.json", project.cycle_record(cycle, strict=True))
+                             for cycle in project.cycle_dirs(strict=True)),
                            *((rel, project.register(rel)["items"]) for rel in REGISTERS)):
             problems += [f"{name}: \"{agent}\" doesn't come from a person; a real project can't use answers of a test agent"
                          for agent in sorted(set(_test_agents(data)))]
