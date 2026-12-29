@@ -148,6 +148,7 @@
           "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "scope": { "description": "CP1 only: covers the official documentation of the maker instead of refs.", "const": "official-docs" },
           "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
           "basis": {
             "description": "How the person decided: asked at the checkpoint (default), in their own explicit request (quote required; CP1 only), or a recorded earlier decision that still covers it (CP1, sources already included).",

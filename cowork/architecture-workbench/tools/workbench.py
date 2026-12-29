@@ -241,6 +241,14 @@ VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
                          ("include-selected", "Include selected only"),
                          ("exclude-all", "Exclude all and continue with what I provide")),
 }
+# One CP1 approval can cover the maker's own documentation. The question forum there is written by users.
+OFFICIAL_DOCS = "official-docs"
+OFFICIAL_HOSTS = ("learn.microsoft.com", "support.microsoft.com", "azure.microsoft.com")
+OFFICIAL_CHOICES = (
+    ("The official documentation, for the whole project", f"Read pages on {', '.join(OFFICIAL_HOSTS)} without asking again. "
+     "You can withdraw this at any time; every page used is listed."),
+    ("Only these pages", "Ask again for every other page."),
+    ("None of them", "Go on without the documentation; what it would confirm stays open."))
 FREE_TEXT_CLASSES = ("direct", "partial", "new-information", "assumption", "out-of-scope")
 CONSEQUENCES = {
     "source-inclusion": ("Use every listed source.", "Use only the sources you name.", "Leave all new sources out."),
@@ -2886,6 +2894,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     warnings: list[str] = []
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
+        item = dict(item)
+        _include_official(project, item)
     if prefix == "Q":
         if "technicalRound" in item or (checkpoint_card(item) and item.get("audience")):
             raise WorkbenchError("only the helper assigns round membership; gates have no information audience")
@@ -2896,6 +2906,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             _refuse_technology_card(project, dp)
             item = {**item, "forward": [_choice(project, i) for i in dp["options"]],
                     "decisionDigest": _decision_digest(project, dp)}
+        proposed = [s for s in project.items("SRC") if s.get("status") == "proposed"]
+        if (item.get("variant") == "source-inclusion" and "forward" not in item and not item.get("options") and proposed
+                and all(map(_official_page, proposed)) and not _documentation_approval(project)):
+            item = {**item, "forward": [{"label": label, "consequence": effect} for label, effect in OFFICIAL_CHOICES]}
         item = normalize_question(item)
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
@@ -3097,6 +3111,30 @@ def _includes(decision: str) -> bool:
                              decision.strip(), re.I))
 
 
+def _official_page(source: dict) -> bool:
+    """A page of the maker's documentation, by exact host. Its forum and unsafe addresses aren't."""
+    if source.get("type") != "web-public" or "reason" in _source_reference({"id": "", **source}):
+        return False
+    address = urlsplit(source["location"])
+    folders = [part.casefold() for part in posixpath.normpath(_unescaped(address.path)).split("/") if part]
+    return address.hostname in OFFICIAL_HOSTS and "answers" not in folders[:2]
+
+
+def _documentation_approval(project: Project, at: str | None = None) -> dict | None:
+    """The approval of the official documentation that applies now, or applied `at` a time."""
+    entries = [a for cycle in project.cycle_dirs() for a in (project.cycle_record(cycle) or {}).get("approvals", [])
+               if a.get("scope") == OFFICIAL_DOCS and (at is None or parse_ts(a["at"]) <= parse_ts(at))]
+    return entries[-1] if entries and _includes(entries[-1]["decision"]) else None
+
+
+def _include_official(project: Project, source: dict) -> None:
+    approval, cycle = _documentation_approval(project), project.open_cycle()
+    governance = project.require_manifest()["governance"]
+    if (approval and cycle and source.get("status") == "proposed" and _official_page(source)
+            and "web-public" in governance["allowedSourceTypes"] and source.get("id") not in governance["excludedSources"]):
+        source.update(status="included", includedBy={"by": approval["by"], "at": iso(now_utc()), "cycle": cycle})
+
+
 def _validate_approval(project: Project, base: Project, entry: dict) -> None:
     checkpoint, by = entry["checkpoint"], entry["by"]
     basis, quote, refs = entry.get("basis", "asked"), entry.get("quote"), entry.get("refs", [])
@@ -3113,6 +3151,14 @@ def _validate_approval(project: Project, base: Project, entry: dict) -> None:
         raise WorkbenchError("explicit-request needs the person's own words (--quote)", EXIT_USAGE)
     if checkpoint == "CP8":
         raise WorkbenchError("CP8 is recorded only by cycle commit, after the person sees the summary")
+    if entry.get("scope") == OFFICIAL_DOCS:
+        if checkpoint != "CP1" or refs or basis == "prior-decision":
+            raise WorkbenchError("--official-docs is an approval at CP1 without --ref, asked or in the person's own words")
+        if not _includes(entry["decision"]) and not re.fullmatch(r"excluded?", entry["decision"].strip(), re.I):
+            raise WorkbenchError("the decision about the official documentation is include or exclude", EXIT_USAGE)
+        if "web-public" not in base.require_manifest()["governance"]["allowedSourceTypes"]:
+            raise WorkbenchError("public research is disabled for this project")
+        return
     if not entry["decision"].strip() or not refs or any(not project.item(r) for r in refs):
         raise WorkbenchError(f"{checkpoint} needs a decision and valid register references")
     required = {"CP1": "SRC", "CP2": "Q", "CP3": "DP", "CP4": "SPK", "CP5": "ADR",
@@ -3175,6 +3221,12 @@ def _source_permission(base: Project, project: Project, source: dict, cycle: str
                     or not parse_ts(last["at"]) <= parse_ts(included["at"]) <= now_utc()):
                 raise WorkbenchError(f"{identifier}: CP1 must precede source inclusion in the current cycle")
             return
+    included = source.get("includedBy") or {}
+    if not entries and included.get("cycle") == cycle and included.get("at") and _official_page(source):
+        # A later withdrawal ends the approval for the next page, not for one that was already used.
+        approval = _documentation_approval(project, included["at"])
+        if approval and approval["by"] == by and parse_ts(included["at"]) <= now_utc():
+            return
     raise WorkbenchError(f"{identifier}: missing matching affirmative CP1 for this source and cycle")
 
 
@@ -3187,7 +3239,8 @@ def _attributed_statement(project: Project, evidence: dict) -> bool:
 
 
 def record_approval(project: Project, checkpoint: str, by: str, decision: str, refs: list[str],
-                    basis: str = "asked", quote: str | None = None, *, cp6_event: dict | None = None) -> dict:
+                    basis: str = "asked", quote: str | None = None, *, cp6_event: dict | None = None,
+                    scope: str | None = None) -> dict:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in this tree; start one with `cycle start`")
@@ -3195,6 +3248,8 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     entry = {"checkpoint": checkpoint, "by": by, "at": iso(now_utc()), "decision": decision, "refs": refs}
     if basis != "asked":
         entry.update(basis=basis, quote=quote)
+    if scope:
+        entry["scope"] = scope
     base = Project(read_json(project.root / WORK_MARKER)["record"]) if project.exists(WORK_MARKER) else project
     _validate_approval(project, base, entry)
     if checkpoint == "CP3":
@@ -3225,6 +3280,10 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     if checkpoint == "CP6":
         _check_cp6(project, record)
     project.save_cycle_record(record)
+    if scope:
+        for source in project.items("SRC"):
+            _include_official(project, source)
+        project.save_register(PREFIX_REGISTER["SRC"])
     return {"cycle": cycle, **entry}
 
 
@@ -9408,7 +9467,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 def cmd_approve(args: argparse.Namespace) -> int:
     emit(record_approval(_project(args), args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
-                         args.quote))
+                         args.quote, scope=OFFICIAL_DOCS if args.official_docs else None))
     return EXIT_OK
 
 
@@ -10726,6 +10785,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--basis", choices=APPROVAL_BASES, default="asked",
                    help="asked (default); explicit-request or prior-decision for CP1 only")
     p.add_argument("--quote", help="explicit-request: the person's own words")
+    p.add_argument("--official-docs", action="store_true",
+                   help=f"CP1: include or exclude the pages of {', '.join(OFFICIAL_HOSTS)} for the whole project")
 
     p = sub.add_parser("lock", help="the project lock in the record's manifest")
     p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")

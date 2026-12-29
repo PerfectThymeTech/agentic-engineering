@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import unittest
@@ -1039,6 +1040,155 @@ class SameTextEverywhere(TextCase):
         rows = self.waiting_rows()[0]
         self.assertRegex(rows, rf"{source} \| CP1: Notes")
         self.assertNotIn(major, rows)
+
+
+class OfficialDocumentation(EarlyCase):
+    """One approval per project for the maker's own documentation, and for nothing else."""
+
+    pages = ("https://learn.microsoft.com/en-us/power-automate/limits", "https://azure.microsoft.com/en-us/products/functions")
+
+    def approve(self, decision="include", *flags, by=PERSON):
+        result = self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP1", "--official-docs",
+                          "--decision", decision, "--by", by, *flags)
+        self.fresh()
+        return result
+
+    def page(self, location, title="Limits", kind="web-public"):
+        ref = wb.add_item_with_rules(self.work, "SRC", {
+            "type": kind, "title": title, "location": location, "status": "proposed"})["id"]
+        return self.work.item(ref)
+
+    def read(self, source, statement="One flow runs for 30 days."):
+        return wb.add_item_with_rules(self.work, "EVD", {
+            "sourceId": source["id"], "sourceType": "web-public", "sourceTitle": source["title"],
+            "sourceDate": "2026-01-15", "statement": statement, "statementType": "fact", "topics": ["TOP-integration"],
+            "confidence": "medium", "freshness": "current", "research": {
+                "publisher": "Microsoft", "consulted": wb.today(), "scope": "Run time", "conclusion": "supported",
+                "limitations": "Only the public limits."}})["id"]
+
+    def test_one_approval_covers_two_pages_in_two_cycles(self):
+        self.assertEqual(self.approve()[0], 0)
+        approvals = [a for a in self.work.cycle_record("C001")["approvals"] if a.get("scope") == "official-docs"]
+        self.assertEqual([(a["by"], a["refs"]) for a in approvals], [(PERSON, [])])
+        first = self.page(self.pages[0], "Limits of automated flows")
+        self.assertEqual((first["status"], first["includedBy"]["by"], first["includedBy"]["cycle"]),
+                         ("included", PERSON, "C001"))
+        self.read(first)
+        supply_views(self.work)
+        self.assess()
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        second = self.page(self.pages[1], "Azure Functions")
+        self.assertEqual((second["status"], second["includedBy"]["cycle"]), ("included", "C002"))
+        self.read(second, "There is a plan without a fixed cost.")
+        self.assess()
+        for view in self.work.items("DIA"):
+            source = self.work.path(view["source"])
+            wb.write_text(source, source.read_text("utf-8").replace("C001", "C002"))
+            view["cycle"] = "C002"
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        brief = self.project.path(wb.BRIEF).read_text("utf-8")
+        for title, page in (("Limits of automated flows", self.pages[0]), ("Azure Functions", self.pages[1])):
+            line = next(line for line in brief.splitlines() if page in line)
+            self.assertIn(title, line)
+            self.assertIn(f"consulted {wb.today()}", line)
+
+    def test_a_card_offers_the_whole_project_and_includes_what_waits(self):
+        waiting = [self.page(page) for page in self.pages]
+        self.assertEqual({s["status"] for s in waiting}, {"proposed"})
+        gate = wb.add_item_with_rules(self.work, "Q", {
+            "variant": "source-inclusion", "title": "Which sources may I read?", "whyItMatters": "Test."})["id"]
+        labels = [o["label"] for o in self.work.item(gate)["options"][1:4]]
+        self.assertIn("whole project", labels[0])
+        self.assertIn("Only these pages", labels[1])
+        self.assertIn("learn.microsoft.com", self.work.item(gate)["options"][1]["consequence"])
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON, response_source="human")
+        self.assertEqual(self.approve()[0], 0)
+        self.assertEqual({self.work.item(s["id"])["status"] for s in waiting}, {"included"})
+        self.read(self.work.item(waiting[0]["id"]))
+
+    def test_the_card_stays_as_it_is_for_other_sources(self):
+        for extra in (("https://example.com/limits", "web-public"), ("https://a.sharepoint.com/x", "sharepoint")):
+            with self.subTest(extra):
+                self.page(self.pages[0])
+                other = self.page(extra[0], kind=extra[1])
+                gate = wb.add_item_with_rules(self.work, "Q", {
+                    "variant": "source-inclusion", "title": "Which?", "whyItMatters": "Test."})["id"]
+                self.assertEqual(self.work.item(gate)["options"][1]["label"], "Include all proposed")
+                self.change(gate, status="obsolete")
+                self.change(other["id"], status="excluded")
+
+    def test_the_person_s_own_words_are_enough(self):
+        self.assertNotEqual(self.approve("include", "--basis", "explicit-request")[0], 0)
+        self.assertEqual(self.approve("include", "--basis", "explicit-request", "--quote",
+                                      "You may read the Microsoft documentation")[0], 0)
+        self.read(self.page(self.pages[0]))
+
+    def test_withdrawn_the_next_page_asks_again(self):
+        def at(seconds):
+            return wb.iso(wb.now_utc() - wb._dt.timedelta(seconds=seconds))
+
+        self.assertEqual(self.approve()[0], 0)
+        used = self.page(self.pages[0])
+        self.read(used)
+        self.change(used["id"], includedBy={**used["includedBy"], "at": at(8)})
+        self.assertEqual(self.approve("exclude")[0], 0)
+        entry = self.work.cycle_record("C001")
+        entry["approvals"][-2]["at"], entry["approvals"][-1]["at"] = at(9), at(5)
+        self.work.save_cycle_record(entry)
+        wb._source_permission(self.project, self.work, self.work.item(used["id"]), "C001")
+        later = self.page(self.pages[1])
+        self.assertEqual(later["status"], "proposed")
+        with self.assertRaises(wb.WorkbenchError):
+            self.read(later)
+        self.change(later["id"], status="included", includedBy={"by": PERSON, "at": at(1), "cycle": "C001"})
+        with self.assertRaises(wb.WorkbenchError):
+            wb._source_permission(self.project, self.work, self.work.item(later["id"]), "C001")
+
+    def test_other_pages_need_their_own_approval(self):
+        self.assertEqual(self.approve()[0], 0)
+        for page in ("https://learn.microsoft.com/en-us/answers/questions/1", "https://learn.microsoft.com/answers/",
+                     "https://learn.microsoft.com/en-us/%61nswers/questions/1",
+                     "https://learn.microsoft.com/en-us/x/../answers/questions/1",
+                     "https://learn.microsoft.com.example.com/x", "https://evil-learn.microsoft.com/x",
+                     "https://techcommunity.microsoft.com/x", "https://example.com/learn.microsoft.com"):
+            with self.subTest(page):
+                source = self.page(page)
+                self.assertEqual(source["status"], "proposed")
+                self.change(source["id"], status="included",
+                            includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+                with self.assertRaises(wb.WorkbenchError):
+                    self.read(source)
+        self.assertEqual(self.page(self.pages[0], kind="sharepoint")["status"], "proposed")
+
+    def test_an_exclusion_and_the_project_s_rules_keep_the_last_word(self):
+        self.assertEqual(self.approve()[0], 0)
+        excluded = wb.add_item_with_rules(self.work, "SRC", {
+            "type": "web-public", "title": "Limits", "location": self.pages[0], "status": "excluded"})["id"]
+        self.assertEqual(self.work.item(excluded)["status"], "excluded")
+        with self.assertRaises(wb.WorkbenchError):
+            self.read(self.work.item(excluded))
+        for project in (self.project, self.work):
+            manifest = project.require_manifest()
+            manifest["governance"]["allowedSourceTypes"].remove("web-public")
+            project.save_manifest(manifest)
+        self.assertEqual(self.page(self.pages[1])["status"], "proposed")
+        self.assertNotEqual(self.approve()[0], 0)
+
+    def test_a_wrong_approval_is_refused(self):
+        source = self.page(self.pages[0])["id"]
+        before = json.dumps(self.work.cycle_record("C001"), sort_keys=True)
+        for decision, flags in (("include", ("--ref", source)), ("maybe", ()), ("include", ("--basis", "prior-decision"))):
+            with self.subTest(decision=decision, flags=flags):
+                self.assertNotEqual(self.approve(decision, *flags)[0], 0)
+        self.assertNotEqual(self.approve(by="agent")[0], 0)
+        self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP2", "--official-docs",
+                                     "--decision", "include", "--by", PERSON)[0], 0)
+        self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP1",
+                                     "--decision", "include", "--by", PERSON)[0], 0)
+        self.assertEqual(json.dumps(self.fresh().cycle_record("C001"), sort_keys=True), before)
 
 
 if __name__ == "__main__":
