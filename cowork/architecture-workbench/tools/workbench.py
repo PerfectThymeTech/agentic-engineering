@@ -1219,12 +1219,36 @@ def _missing_text(project: Project, ref: str) -> str:
     if not item:
         return ref
     if prefix_of(ref) == "Q":
-        role = (item.get("verifyWith") or {}).get("stakeholderRole")
-        return f"{item['title']} ({ref}{', ' + role if role else ''})"
+        who = _knows(item)
+        return f"{item['title']} ({'' if who == UNASSIGNED_ROLE else f'{who} can know it; '}{ref})"
     if item.get("research"):
         return (f"{item['statement']} Looked for: {item['research']['scope']}, in {item.get('sourceTitle')}, "
                 f"{item['research']['consulted']} ({ref})")
     return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
+
+
+def _fact_line(project: Project, fact: dict) -> str:
+    """A stored fact without the question in front of its answer, if the answer says enough alone."""
+    text = fact["text"]
+    for ref in _question_chain(project, fact["ref"]) if prefix_of(fact["ref"]) == "Q" else ():
+        title = " ".join((project.item(ref) or {}).get("title", "").split())
+        if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
+            text = text[len(title):].strip()
+    return f"{text} ({fact['ref']})"
+
+
+def _otherwise(project: Project, advice: dict, ref: str) -> str:
+    """Which other option wins depending on a missing fact, in the words of the comparison."""
+    names = {ref, *(c for c in _conditions({"recommendation": advice}) if prefix_of(c) == "Q" and _leaf(project, c) == ref)}
+    return "".join(
+        f" {project.item(route['option'])['name']} wins if: "
+        + re.sub(rf"\s*\({ITEM_ID}(?:, {ITEM_ID})*\)", "", route["when"]).strip().rstrip(".") + "."
+        for route in advice.get("routes", [])
+        if route["option"] != advice.get("option") and names & set(re.findall(ITEM_ID, route["when"])))
+
+
+def _listed_part(name: str, entries: list[str]) -> str:
+    return "\n".join([f"{name}:", *(f"- {' '.join(entry.split())}" for entry in entries)])
 
 
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
@@ -1236,20 +1260,27 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     if "facts" in selection:
         # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
         shown = _fact_texts(project, dp) if waiting else selection["facts"]
-        parts["Deciding facts"] = "; ".join(f"{fact['text']} ({fact['ref']})" for fact in shown
-                                            if fact["ref"] not in missing)
-    parts["Missing"] = "; ".join(_missing_text(project, ref) for ref in missing)
+        facts = [_fact_line(project, fact) for fact in shown if fact["ref"] not in missing]
+    else:
+        facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
+    words = parts.get("Check before acceptance", "")
+    checks = [words] if words else []
     if waiting:
-        words = parts.get("Check before acceptance", "")
         records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
                    and adr.get("chosenOption") == selection["option"]]
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
                               if ref not in missing and ref not in re.findall(ITEM_ID, words))
-        parts["Check before acceptance"] = "; ".join(filter(None, [words, *(_missing_text(project, r) for r in later)]))
+        checks += [_missing_text(project, ref) for ref in later]
+    advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
-    order = ("Why", "Deciding facts", "Missing", "This would change it", "Check before acceptance")
-    return "\n\n".join([f"{first}: {project.item(selection['option'])['name']}",
-                         *(f"{name}: {parts[name]}" for name in order if parts.get(name)), OBJECTION_NOTE])
+    return "\n\n".join(filter(None, [
+        f"{first}: {project.item(selection['option'])['name']}",
+        parts.get("Why") and f"Why: {' '.join(parts['Why'].split())}",
+        facts and _listed_part("Deciding facts", facts),
+        missing and _listed_part("Missing", [_missing_text(project, ref) + _otherwise(project, advice, ref)
+                                             for ref in missing]),
+        parts.get("This would change it") and f"This would change it: {' '.join(parts['This would change it'].split())}",
+        checks and _listed_part("Check before acceptance", checks), OBJECTION_NOTE]))
 
 
 def _decision_digest(project: Project, dp: dict, facts: list | None = None) -> str:
@@ -1793,7 +1824,8 @@ def _open_conflicts(project: Project) -> list[dict]:
         sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
         if len(sides) < 2:
             raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-        questions = [q for q in _open_information(project) if q["id"] == conflict.get("question")
+        current = _leaf(project, conflict["question"]) if conflict.get("question") else None
+        questions = [q for q in _open_information(project) if q["id"] == current
                      or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
@@ -5471,6 +5503,7 @@ OPTION_PAGE = "<!-- workbench:generated-option -->"
 DECISIONS_START = "<!-- workbench:decisions -->"
 DECISIONS_END = "<!-- /workbench:decisions -->"
 EARLIER = "**Written earlier**"
+DIRECTION = "Provisional, no decision yet"
 DECISIONS_BLOCK = re.compile(
     rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
     rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
@@ -5497,12 +5530,26 @@ def shown_decision(project: Project, dp: dict) -> str:
     if choice:
         text = chosen(choice)
     else:
-        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp))
+        waits = [_missing_text(project, ref) for ref in _waits_for(project, dp)]
         text = ("Not decided yet." if technology else "Waits for a person's choice (CP3).") + (
-            f"\n\nMissing: {waits}" if waits else "")
+            f"\n\n{_listed_part('Missing', waits)}" if waits else "")
     if replacement:
         text += f"\n\nProposed replacement, not effective yet:\n\n{chosen(replacement, pending=True)}"
     return text
+
+
+def _without_direction(text: str) -> str:
+    """Earlier text without the direction of a first conversation. Everything else stays as it was written."""
+    if DIRECTION not in text:
+        return text
+    kept, inside = [], False
+    parts = "|".join((*DECISION_PARTS, "Deciding facts?", "Missing"))
+    for block in re.split(r"(?:\r?\n[ \t]*){2,}", text):
+        inside = bool(re.match(rf"\W*{DIRECTION}\b", block)) or inside and bool(
+            re.match(rf"\W*(?:{parts}):|[-*] |{re.escape(OBJECTION_NOTE)}", block))
+        if not inside:
+            kept.append(block)
+    return "\n\n".join(kept)
 
 
 def _with_decisions(project: Project, text: str) -> str:
@@ -5514,9 +5561,9 @@ def _with_decisions(project: Project, text: str) -> str:
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
-        strategy += [f"### {title}", *map(_plain, shown_decision(project, dp).split("\n\n"))]
+        strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
         if dp.get("objections"):
-            strategy.append(_objection_line(dp))
+            strategy.append(_objection_line(project, dp))
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
@@ -5526,6 +5573,8 @@ def _with_decisions(project: Project, text: str) -> str:
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
         rest = text[found.end():] if found else ""
+        if number == 4 and any(dp.get("selection") for dp in points):
+            written = _without_direction(written)
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
             section += f"\n\n{EARLIER}\n\n{written}"
@@ -5589,10 +5638,14 @@ def _comparison(project: Project, dp: dict) -> str:
     return "\n".join(rows)
 
 
-def _objection_line(dp: dict) -> str:
+def _objection_line(project: Project, dp: dict) -> str:
+    """The last objection and what applies. The reason stands above it, unless an accepted decision stayed as it was."""
     last = dp["objections"][-1]
-    return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
-            f"Outcome: {last['option']}. {_plain(last['reason'])}")
+    shown = [(dp.get(key) or {}).get("reason") for key in ("selection", "pendingSelection")]
+    words = last["text"].strip()
+    return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(words)}{'' if words[-1:] in '.!?' else '.'} "
+            f"Outcome: {_plain(project.item(last['option'])['name'])}."
+            + ("" if last["reason"] in shown else f" {_plain(last['reason'])}"))
 
 
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
@@ -5622,7 +5675,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         if replacement["by"] == WORKBENCH:
             lines += _decision_lines(decision_text(project, dp, pending=True))
     if dp.get("objections"):
-        lines.append(f"  - {_objection_line(dp)}")
+        lines.append(f"  - {_objection_line(project, dp)}")
     advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
         _, totals = _weighted_scores(project, dp)
@@ -5634,7 +5687,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     if waits and not technology:
         lines.append("  - CP3 waits for " + ", ".join(waits))
     elif waits and not choice:
-        lines.append("  - Missing: " + "; ".join(_plain(_missing_text(project, ref)) for ref in waits))
+        lines += _decision_lines(shown_decision(project, dp))
     for adr in project.items("ADR"):
         if adr.get("decisionPoint") == dp["id"]:
             link = _local_link(source, adr["file"], adr["id"])
@@ -5654,9 +5707,15 @@ def _plain(value: object) -> str:
     return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
 
 
+def _plain_block(text: str) -> str:
+    """A part of the decision text; its lists stay lists."""
+    return "\n".join(f"- {_plain(line[2:])}" if line.startswith("- ") else _plain(line) for line in text.splitlines())
+
+
 def _decision_lines(text: str) -> list[str]:
     """The decision text below the line that names the state and the technology."""
-    return [f"  - {_plain(line)}" for line in text.splitlines()[1:] if line.strip()]
+    return [f"    {line}" if line.startswith("- ") else f"  - {line}"
+            for line in _plain_block(text).splitlines()[1:] if line.strip()]
 
 
 def _answer_lines(project: Project) -> list[str]:
@@ -6884,7 +6943,7 @@ def render_start_here(project: Project) -> str:
         "what changed last",
         "4. [../06-Questions-Assumptions-Risks/verification-backlog.md]"
         "(../06-Questions-Assumptions-Risks/verification-backlog.md) – what we still need to know",
-        "5. [../05-Decisions/](../05-Decisions/) – accepted ADRs", "",
+        "5. [../05-Decisions/](../05-Decisions/) – decision records", "",
         "## How to continue",
         f"{where}In Cowork, run: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
@@ -6936,13 +6995,11 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     count = len(_open_information(project))
     lines += ["", f"{count or 'No'} question{'s are' if count != 1 else ' is'} open"
               + (": see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md)." if count else ".")]
-    adrs: dict[str, int] = {}
-    for adr in project.items("ADR"):
-        adrs[adr["status"]] = adrs.get(adr["status"], 0) + 1
-    lines += ["", "## Decisions", "",
-              ", ".join(f"{v} {k}" for k, v in sorted(adrs.items())) or (
-                  "No decision record yet. The [brief](architecture-brief.md) has the decisions."
-                  if project.items("DP") else "No ADRs yet."),
+    states = {"proposed": "not accepted yet", "accepted": "in force"}
+    decisions = [_decision_state(project, dp) for dp in project.items("DP")]
+    decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
+                  if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
+    lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
               "", "## Next meeting", ""]
     meeting = state.get("nextMeeting") or {}
     lines.append(" – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD")

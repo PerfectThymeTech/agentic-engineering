@@ -732,7 +732,7 @@ class Objections(DecisionCase):
         dp = self.point()
         fact = self.fact(dp)
         self.advise(dp, conditional=True, conditions=[fact])
-        missing = f"Missing: Who maintains it? ({fact}, Operations lead)"
+        missing = f"\nMissing:\n- Who maintains it? (Operations lead can know it; {fact})"
         self.assertIn("Not decided yet", self.page())
         self.assertEqual(self.page().count(missing), 1)
         self.assertEqual(self.decide(dp)[0], 0)
@@ -1018,8 +1018,8 @@ class PullRequestFindings(DecisionCase):
         dp = self.point()
         self.assertEqual(self.decide(dp, 0, "Why: few *steps*\n\nThis would change it: own calculations")[0], 0)
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
-        for line in ("Why: few &#42;steps&#42;", "Deciding facts: ", "This would change it: own calculations",
-                     "You can object at any time."):
+        for line in ("Why: few &#42;steps&#42;", "Deciding facts:\n    - ",
+                     "This would change it: own calculations", "You can object at any time."):
             self.assertIn(f"\n  - {line}", page)
 
     def test_a_shown_technology_question_counts_also_after_its_replacement(self):

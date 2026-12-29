@@ -741,13 +741,14 @@ class DecisionText(TextCase):
         text = self.text(dp)
         self.assertTrue(text.startswith("Provisional: Power Automate\n\nWhy: few fixed steps"), text)
         line = self.line(text, "Missing")
-        for part in ("How many steps?", f"({question}, Operations lead)", "Whether 90 days of waiting are possible",
+        for part in ("How many steps?", f"(Operations lead can know it; {question})", "Whether 90 days of waiting are possible",
                      "maximum run time of one flow", "Limits of the service", product):
             self.assertIn(part, line)
         self.assertEqual([p.split(":")[0] for p in text.split("\n\n")], [
             "Provisional", "Why", "Deciding facts", "Missing", "This would change it", "You can object at any time."])
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
-        self.assertIn(wb._plain(line), page)
+        for entry in line.split("\n")[1:]:
+            self.assertIn(wb._plain(entry), page)
         adr = self.adr(dp)
         rel = self.work.item(adr)["file"]
         acceptance = self.unlinked("Who signs the record?")
@@ -807,7 +808,7 @@ class DecisionText(TextCase):
         self.assertNotIn("Missing", text)
         line = self.line(text, "Check before acceptance")
         self.assertIn("the price of the service", line)
-        self.assertIn(f"Who approves the record? ({question}", line)
+        self.assertIn(f"- Who approves the record? (Operations lead can know it; {question})", line)
         with self.assertRaisesRegex(wb.WorkbenchError, question):
             wb.accept_adr(self.work, adr, PERSON)
         self.say(question)
@@ -835,7 +836,7 @@ class DecisionText(TextCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(self.work.item(dp)["facts"], [question, statement])
         self.assertEqual(self.line(self.text(dp), "Deciding facts"),
-                         f"Deciding facts: How many steps? Few ({question}); The office maintains it. ({statement})")
+                         f"Deciding facts:\n- How many steps? Few ({question})\n- The office maintains it. ({statement})")
         self.assertEqual(result["text"], self.text(dp))
 
     def test_a_contradiction_makes_it_provisional_until_it_is_accepted(self):
@@ -929,10 +930,10 @@ class DecisionText(TextCase):
         self.assertEqual(self.messages(), "", "its digest stays valid")
         text = self.text(dp)
         self.assertEqual(text.count("Provisional: "), 1)
-        self.assertEqual(text.count("Missing: "), 1)
+        self.assertEqual(text.count("Missing:"), 1)
         self.assertIn(question, self.line(text, "Missing"))
         self.assertNotIn("Q-007", text)
-        self.assertEqual(self.line(text, "Deciding facts"), "Deciding facts: few steps (EVD-001)")
+        self.assertEqual(self.line(text, "Deciding facts"), "Deciding facts:\n- few steps (EVD-001)")
         self.say(question)
         self.assertEqual(self.missing(dp), [])
         self.assertEqual(len(self.checks("DQ-08")), 1)
