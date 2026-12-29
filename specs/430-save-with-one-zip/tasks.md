@@ -13,7 +13,7 @@ Observed results go to the ledger history, not here.
 
 - [X] T002 Change `skills/arch-orchestrator/commit-modes.md` as planned in design items 1 to 4 and 6 (AC-001, AC-002, AC-004 to AC-006). Verify: the cases for this file pass, and `tests/test_mediated.py` still passes.
 - [X] T003 Change steps 4 to 9 and the A4 fallback of `skills/arch-onboarding/SKILL.md` as planned in design item 5 (AC-001 to AC-004, AC-006). Verify: the cases for this file pass, the zip is made after step 8 and before step 9, and no text asks for an upload of single project files.
-- [ ] T004 Add the section to `docs/operating-guide.md` with both links as planned in design item 7, and one entry to `CHANGELOG.md` (AC-001 to AC-006). Verify: all cases in `tests/test_visible_state.py` pass, and the new section doesn't touch the parts that #428 changes.
+- [X] T004 Add the section to `docs/operating-guide.md` with both links as planned in design item 7, and one entry to `CHANGELOG.md` (AC-001 to AC-006). Verify: all cases in `tests/test_visible_state.py` pass, and the new section doesn't touch the parts that #428 changes.
 
 ## Phase 3: Finish
 
