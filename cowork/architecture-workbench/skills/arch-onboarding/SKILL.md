@@ -143,10 +143,10 @@ Only proceed below for a verified empty, writable new destination.
    `sources.json`) for the PC instructions. Zip `Architecture`, with its empty
    folders, and `sources.json`. Copy the zip into the workspace right away:
    uploads read only the workspace, and `/tmp` may not outlast the session.
-   Then post the message of *Save with one zip* (`commit-modes.md` in
-   `arch-orchestrator`) and upload the zip once, into the project folder. It is
-   a transfer. The project is saved only after the named person's step 9 on
-   the PC.
+   Directly before the upload call, post the message of *Save with one zip*
+   (`commit-modes.md` in `arch-orchestrator`) with the full path of the project
+   folder. Then upload the zip once, into that folder. It is a transfer. The
+   project is saved only after the named person's step 9 on the PC.
 9. **Readiness (R1–R12).**
    `workbench.py readiness --root <record> [--attest R5=pass --attest R6=pass --attest R7=exception:"<who is missing>" --by "<name>"] --write`.
    It writes `state.readiness`, records the checks, adds a single-owner risk

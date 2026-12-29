@@ -151,7 +151,8 @@ verified folder directly, no upload is needed and this section doesn't apply.
 
 1. Zip the content of the folder, including empty folders. Name the zip after
    the project, the cycle and the time, so that it never meets an earlier one.
-2. Before the upload, post this message with the real file name and full path:
+2. Directly before the upload call, post this message with the real file name
+   and full path, even if you named them earlier. Put nothing in between:
 
    ```text
    Save as one zip
@@ -170,9 +171,10 @@ verified folder directly, no upload is needed and this section doesn't apply.
    unpack in: a new project in the project folder; a draft or a cycle in
    a private folder outside OneDrive and outside the record. If you don't know
    that path, ask for it and don't guess.
-5. After the final confirmation on the PC, name the zip and say that the person
-   can delete it. It holds a private copy of the design, and Cowork can't
-   delete it.
+5. Say with the commands that everybody with access to the project folder can
+   open the zip until it is deleted. After the final confirmation on the PC,
+   name the zip and say that the person can delete it. It holds a private copy
+   of the design, and Cowork can't delete it.
 
 An uploaded zip is a **transfer**, never a save. The work is saved only later:
 a new project after the named person's readiness step on the PC, a cycle after
@@ -238,8 +240,9 @@ write the record:
    plus one. Write the draft to `{project}/Architecture-drafts/<cycle>/` next
    to the record only if the helper can write that folder directly. Otherwise
    write it to your task's output folder as
-   `<project-slug>/Architecture-drafts/<cycle>/` and send it as one zip
-   (*Save with one zip*). In a Cowork task that synced folder is
+   `<project-slug>/Architecture-drafts/<cycle>/` and send it as one zip,
+   with the message of *Save with one zip* directly before the upload call.
+   In a Cowork task that synced folder is
    `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`
    (the C001 test run's layout). Before the first file, post the full target
    path and the file names: Cowork's own prompt shows neither. The draft
@@ -317,14 +320,15 @@ write the record:
 
    In Cowork, use a new folder under `/tmp` for `--draft`. Then zip it and
    copy the zip into the workspace right away: uploads read only the
-   workspace, and `/tmp` may not outlast the session. Continue with *Save with
-   one zip*. On the PC, the import reads the unpacked files:
+   workspace, and `/tmp` may not outlast the session. Directly before the
+   upload call, post the message of *Save with one zip* with the full path of
+   the project folder. On the PC, the import reads the unpacked files:
    `--draft "<folder where the zip was unpacked>"`.
 
    This checks the exact changed files with a temporary import. It excludes
    the private marker, locks and generated record pages. It transfers no CP8
    and does not release an existing lock. Review the inventory and transfer
-   the zip once, not into the live record.
+   the zip once, not into the live record (the `Architecture` folder).
    A checksum is not proof of origin: compare `draftDigest`, `baseDigest`,
    cycle and build with the sender's result on the receiving PC. If these
    differ, stop. No helper or missing receipt: use the unverified path above.

@@ -268,8 +268,9 @@ the full path of the folder to unpack in:
   [Normal manual fallback](#preparing-the-reviewed-work). A finished cycle is
   saved when `cycle commit` succeeds after your named confirmation.
 
-The zip holds a private copy of the design, and Cowork can't delete it. After
-the final confirmation you can delete it, together with `sources.json`.
+The zip holds a private copy of the design, and Cowork can't delete it.
+Everybody with access to the project folder can open it until it is deleted.
+After the final confirmation you can delete it, together with `sources.json`.
 
 ## Start a project
 

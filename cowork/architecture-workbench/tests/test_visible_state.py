@@ -372,8 +372,11 @@ class SaveWithOneZip(unittest.TestCase):
                 self.assert_in_order(message, "Save as one zip", "1. Here: Cowork asks for one confirmation", ".zip",
                                      "full path of the project folder", "2. On your PC", "final confirmation",
                                      "only a transfer. Nothing is saved in the project record yet")
-                self.assert_in_order(plain(rules), "Before the upload, post this message", "Upload the zip once")
-                self.assertIn("post the message of *Save with one zip*", plain(onboarding))
+                self.assert_in_order(plain(rules), "Directly before the upload call, post this message", "Upload the zip once")
+                step = "Directly before the upload call, post the message of *Save with one zip*"
+                for text in (onboarding, modes.split("**One reviewed handoff.**", 1)[1]):
+                    self.assertIn(step, plain(text))
+                self.assertIn("with the message of *Save with one zip* directly before the upload call", plain(modes))
 
     # AC-003
     def test_a_new_project_is_zipped_after_everything_is_collected(self):
@@ -441,6 +444,7 @@ class SaveWithOneZip(unittest.TestCase):
                 self.assert_in_order(rules, "Upload the zip once", "full path of the folder to unpack in",
                                      "a new project in the project folder",
                                      "a private folder outside OneDrive and outside the record", "ask for it and don't guess",
+                                     "everybody with access to the project folder can open the zip until it is deleted",
                                      "After the final confirmation on the PC", "can delete it")
                 self.assertIn("can delete the zip and `sources.json`", plain(onboarding))
                 self.assertIn("<folder where the zip was unpacked>", modes)
