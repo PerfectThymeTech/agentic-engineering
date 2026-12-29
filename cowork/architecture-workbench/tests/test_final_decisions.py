@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import json
+import shutil
 import unittest
 
-import golden
-from support import ProjectCase, review_and_pack, supply_views, wb
-from test_technology_decisions import DecisionCase, PERSON, REASON
+from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
+from test_research_saves import FOLDER, mapping_evidence
+from test_technology_decisions import DecisionCase, PERSON
 
 AUTHOR = "Kim Berg (coordinator)"
 
@@ -214,6 +214,247 @@ class Facts(FactCase):
         self.work.save_register(wb.PREFIX_REGISTER["DIA"])
         self.save()
         self.assertEqual(self.project.item(adr)["status"], "accepted")
+
+
+class TestProjects(FactCase):
+    """A test agent stands in for a person in a test project, and nowhere else."""
+
+    agent = "Test agent for Kim Berg"
+
+    def ask(self, item, choice=2, by="Kim Berg"):
+        question = wb.add_item_with_rules(self.work, "Q", item)["id"]
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, choice, None, by, response_source="scripted")
+        return self.work.item(question)
+
+    def finding(self):
+        finding = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence", "description": "Unproven",
+            "evidence": ["EVD-001"], "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        deliver_review(self.work)
+        return finding
+
+    def test_an_answer_counts_and_names_the_test_agent(self):
+        dp = self.point()
+        for given, stored in (("Kim Berg", self.agent), ("user", "Test agent"), ("Test agent", "Test agent"),
+                              ("test agent for Kim Berg", self.agent), ("Project owner", "Test agent")):
+            with self.subTest(given):
+                question = self.fact(dp, f"Who maintains it for {given}?")
+                result = wb.apply_answer(self.work, question, 2, None, given, from_request=True,
+                                         response_source="scripted")
+                self.assertEqual((result["status"], result.get("proposal")), ("answered", None))
+                self.assertEqual(self.work.item(question)["answer"]["by"], stored)
+                self.assertTrue(wb.answered(self.work, question))
+        self.assertEqual(wb.unresolved(self.work, self.work.item(dp)), [])
+        self.assertEqual(wb.current_proposals(self.work), [])
+        self.assertIn(self.agent, self.pages())
+
+    def test_an_open_or_assumed_answer_is_not_a_suggestion(self):
+        dp = self.point()
+        for kind, status in (("assumption", "unknown-verify"), ("new-information", "open"), ("partial", "answered")):
+            with self.subTest(kind):
+                question = self.fact(dp, f"Who maintains it ({kind})?")
+                wb.apply_answer(self.work, question, 6, "Perhaps the office.", "Kim Berg", kind, from_request=True,
+                                response_source="scripted")
+                self.assertEqual(self.work.item(question)["status"], status)
+                self.assertIsNone(wb.proposal(self.work.item(question)))
+                self.assertFalse(wb.answered(self.work, question))
+
+    def test_checkpoint_cards(self):
+        source = self.ask({"variant": "source-inclusion", "title": "Include it?", "whyItMatters": "Test.",
+                           "ref": self.work.items("SRC")[0]["id"]})
+        self.assertEqual((source["status"], source["answer"]["by"]), ("answered", self.agent))
+        demo = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3)
+        self.assertTrue(wb.answered(self.work, demo["id"]))
+        self.assertNotIn(demo["id"], wb.question_budget(self.work)["pendingGates"])
+        with self.assertRaises(wb.WorkbenchError):
+            question = wb.add_item_with_rules(self.work, "Q", {"variant": "demo", "title": "Again?",
+                                                               "whyItMatters": "Test."})["id"]
+            wb.mark_asked(self.work, question)
+            wb.apply_answer(self.work, question, 2, None, "Kim Berg", response_source="delegated")
+
+    def test_a_spike_and_a_demo_are_approved(self):
+        for work in (self.project, self.work):
+            manifest = work.require_manifest()
+            for name in ("spike", "demo"):
+                manifest["capabilities"][name]["enabled"] = True
+            work.save_manifest(manifest)
+        now = {"by": "Test agent", "at": wb.iso(wb.now_utc()), "cycle": "C001"}
+        asked = self.ask({"variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?",
+                          "whyItMatters": "Test."}, 3)["id"]
+        plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
+        wb.write_text(self.work.path(plan), "# plan\n")
+        spike = wb.add_item_with_rules(self.work, "SPK", {
+            "question": "Can X do Y?", "gateQuestion": asked, "timeboxHours": 4, "environment": "repo",
+            "dataPolicy": "synthetic-only", "plan": plan})["id"]
+        self.change(spike, status="approved", approval=now)
+        wb.record_approval(self.work, "CP4", "Test agent", "plan approved", [spike])
+        self.assertTrue(wb.spike_gate(self.fresh(), spike)["allowed"], wb.spike_gate(self.work, spike))
+        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3, "Test agent")["id"]
+        demo = wb.add_item_with_rules(self.work, "DEM", {
+            "type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only",
+            "requestedBy": {"question": asked, **now}})["id"]
+        wb.write_text(self.work.path(f"10-Demonstrations/{demo}-journey/storyboard.md"), "Scene 1")
+        self.change(demo, status="storyboard-approved", storyboardApproval=now)
+        wb.record_approval(self.work, "CP7a", "Test agent", "storyboard approved", [demo])
+        gate = wb.demo_gate(self.work, self.work.item(demo), "prototype")
+        self.assertTrue(gate["allowed"], gate)
+
+    def test_a_rule_is_selected_with_a_scripted_card(self):
+        dp = self.point(("Keep it", "Delete it", "Archive it"), kind="rule")
+        point = self.work.item(dp)
+        card = self.ask({"purpose": "CP3", "ref": dp, "topic": "TOP-business", "depthLevel": "L0",
+                         "title": "Which rule?", "whyItMatters": "Test.",
+                         "forward": [{"label": self.work.item(o)["name"], "optionId": o} for o in point["options"]]})
+        wb.select_option(self.work, dp, point["options"][0], card["answer"]["by"])
+        self.assertEqual(self.work.item(dp)["selection"]["by"], self.agent)
+        self.assertTrue(wb._bound_selection(self.work, self.work.item(dp)))
+
+    def test_a_blocking_finding_is_decided_with_a_recorded_approval(self):
+        finding = self.finding()
+        card = disposition_card(self.work, finding, "Kim Berg", 4, source="scripted")
+        self.assertEqual((card["status"], card["answer"]["by"]), ("answered", self.agent))
+        with self.assertRaisesRegex(wb.WorkbenchError, "named actor"):
+            wb.dispose_finding(self.work, finding, "deferred", "Kim Berg", "Later", None, "Service owner", "C002")
+        approval = wb.dispose_finding(self.work, finding, "deferred", self.agent, "Later", None, "Service owner",
+                                      "C002")["approval"]
+        self.assertEqual((approval["by"], approval["responseSource"], approval["question"]),
+                         (self.agent, "scripted", card["id"]))
+        self.assertEqual(self.work.item(finding)["disposition"], "deferred")
+        self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), [])
+        self.assertTrue(wb.validate_tree(self.work)["ok"], wb.validate_tree(self.work)["problems"])
+
+    def test_a_fix_is_ordered_with_an_approval_too(self):
+        finding = self.finding()
+        disposition_card(self.work, finding, "Test agent", 2, source="scripted")
+        approval = wb.dispose_finding(self.work, finding, "open", "Test agent", None, None, None, None)["approval"]
+        self.assertEqual((approval["decision"], approval["by"]), ("open", "Test agent"))
+        self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), [])
+
+    def test_a_test_agent_goes_all_the_way_to_a_save(self):
+        dp = self.point()
+        question = self.fact(dp)
+        wb.apply_answer(self.work, question, 2, None, "Kim Berg", from_request=True, response_source="scripted")
+        self.assertEqual(self.decide(dp)[0], 0)
+        adr = self.adr(dp)
+        wb.accept_adr(self.work, adr, "Test agent")
+        wb.stop_clarification(self.work, "person-stopped", "Test agent", None)
+        supply_views(self.work)
+        for view in self.work.items("DIA"):
+            if view["type"] == "c4-container":
+                view["adrs"] = [adr]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        review_and_pack(self.work)
+        wb.commit_cycle(self.project, self.work, "Test agent")
+        saved = wb.Project(self.root)
+        self.assertEqual((saved.item(adr)["status"], saved.item(adr)["acceptedBy"]["by"]), ("accepted", "Test agent"))
+        self.assertEqual(saved.cycle_record("C001")["approvals"][-1]["by"], "Test agent")
+
+    def test_a_suggestion_of_an_earlier_build_stays_one(self):
+        dp = self.point()
+        question = self.fact(dp)
+        wb.apply_answer(self.work, question, 2, None, "Kim Berg", from_request=True, response_source="delegated")
+        self.work.item(question)["answerEvents"][-1]["responseSource"] = "scripted"
+        self.assertIsNotNone(wb.proposal(self.work.item(question)))
+        self.assertEqual(wb.unresolved(self.work, self.work.item(dp)), [question])
+
+
+class RealProject(FactCase):
+    """Nothing in the record of a real project comes from a test agent."""
+
+    golden_name = "sparse-first-call"
+
+    def setUp(self):
+        super(DecisionCase, self).setUp()
+        manifest = self.project.require_manifest()
+        identity = manifest["project"]["recordId"]
+        manifest["project"]["testRecord"] = False
+        manifest["locations"].update(backend="onedrive-sync", sharepointRoot=FOLDER)
+        manifest["onboarding"]["attestations"].update(
+            {key: {"by": PERSON, "result": "pass", "at": wb.iso(wb.now_utc()), "recordId": identity,
+                   "sharepointRoot": FOLDER} for key in ("R5", "R6")})
+        self.project.save_manifest(manifest)
+        self.root = self.copy_tree("OneDrive - Example/Group Library/Architecture")
+        self.project = wb.Project(self.root, mapping_evidence(self.tmp / "mapping.json", self.root, identity, PERSON))
+        self.work = self.start_cycle(PERSON)
+
+    def register(self, prefix, change):
+        change(self.work.items(prefix)[0])
+        self.work.save_register(wb.PREFIX_REGISTER[prefix])
+
+    def attempt(self, by=PERSON):
+        self.fresh()
+        review_and_pack(self.work, self.project)
+        return wb.commit_cycle(self.project, self.work, by)
+
+    def test_the_save_works_without_such_a_name(self):
+        self.register("EVD", lambda e: e.update(speakerOrAuthor="Tess Agent", statement="Test agent results are private."))
+        self.attempt()
+        self.assertEqual(wb.Project(self.root).require_manifest()["state"]["currentCycle"], "C001")
+
+    def test_a_scripted_answer_is_refused(self):
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": "Who?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in "ABC"]})["id"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "test record"):
+            wb.apply_answer(self.work, question, 2, None, "Kim Berg", from_request=True, response_source="scripted")
+
+    def test_a_name_is_refused_before_anything_is_saved(self):
+        before = {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*")
+                  if p.is_file() and p.name != wb.MANIFEST}
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": "Who?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in "ABC"]})["id"]
+        cycle = lambda change: (lambda e: (change(e), self.work.save_cycle_record(e)))(self.work.cycle_record("C001"))
+        ways = {
+            "an approval": lambda: cycle(lambda e: e["approvals"].append({
+                "checkpoint": "CP2", "by": "Test agent", "at": wb.iso(wb.now_utc()), "decision": "noted",
+                "refs": [question]})),
+            "a set of answers": lambda: cycle(lambda e: e.update(transfers=[{
+                "id": "a" * 32, "digest": "b" * 64, "by": "Test agent for Kim Berg", "at": wb.iso(wb.now_utc()),
+                "created": []}])),
+            "a statement": lambda: self.register("EVD", lambda e: e.update(speakerOrAuthor="Test agent")),
+            "an edited file": lambda: self.register("Q", lambda q: q.update(
+                status="deferred", deferral={"owner": " test  AGENT for Kim", "until": "C002"})),
+            "an owner": lambda: wb.add_item_with_rules(self.work, "RSK", {
+                "description": "Late", "likelihood": "low", "impact": "low", "owner": "Test agent", "status": "open"}),
+        }
+        kept = self.copy_work()
+        for name, change in ways.items():
+            self.restore_work(kept)
+            with self.subTest(name):
+                change()
+                found = [p for p in wb.lint_tree(self.fresh())["problems"] if "a real project" in p]
+                self.assertEqual(len(found), 1, found)
+                self.assertRegex(found[0].casefold(), r"test +agent")
+                with self.assertRaises(wb.WorkbenchError) as refused:
+                    self.attempt()
+                self.assertIn(found[0], refused.exception.details or [str(refused.exception)])
+        self.restore_work(kept)
+        with self.assertRaisesRegex(wb.WorkbenchError, "Test agent"):
+            self.attempt("Test agent")
+        after = {p.relative_to(self.root): p.read_bytes() for p in self.root.rglob("*")
+                 if p.is_file() and p.name != wb.MANIFEST}
+        self.assertEqual(before, after)
+
+    def copy_work(self):
+        target = self.tmp / "kept"
+        shutil.rmtree(target, ignore_errors=True)
+        shutil.copytree(self.work.root, target)
+        return target
+
+    def restore_work(self, kept):
+        shutil.rmtree(self.work.root)
+        shutil.copytree(kept, self.work.root)
+        self.fresh()
+
+    def test_a_person_in_the_manifest_is_refused(self):
+        manifest = self.work.require_manifest()
+        manifest["people"]["deciders"] = ["Test agent"]
+        self.work.save_manifest(manifest)
+        self.assertTrue(any("a real project" in p for p in wb.lint_tree(self.fresh())["problems"]))
 
 
 if __name__ == "__main__":

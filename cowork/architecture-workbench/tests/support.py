@@ -171,15 +171,15 @@ def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare
     return result
 
 
-def review_and_pack(work):
-    """Supply the normal preconditions for the low-level commit tests."""
+def review_and_pack(work, record=None):
+    """Supply the normal preconditions for the low-level commit tests. `record` carries its mapping evidence."""
     pack = wb.meeting_pack(work)
     wb.write_text(pack / "agenda.md", "# Agenda\nReview scope\n")
     wb.write_text(pack / "question-sheet.md", "\n".join(q["id"] for q in work.items("Q")))
     wb.write_text(pack / "slide-outline.md", "# Design\n")
     deliver_review(work)
     if work.exists(wb.WORK_MARKER):
-        wb.summarize_cycle(wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
+        wb.summarize_cycle(record or wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
 
 
 def disposition_card(work, fid, by, choice, *, source="human", text=None):

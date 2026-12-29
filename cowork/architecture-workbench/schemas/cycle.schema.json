@@ -141,7 +141,7 @@
           "at": { "type": "string", "format": "date-time" },
           "decision": { "type": "string", "minLength": 1 },
           "subjectDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "responseSource": { "const": "human" },
+          "responseSource": { "enum": ["human", "scripted"] },
           "question": { "$ref": "common.schema.json#/$defs/questionId" },
           "answerEvent": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "reviewIteration": { "type": "integer", "minimum": 1, "maximum": 3 },

@@ -206,6 +206,8 @@ PROCESS_TOPIC = "TOP-process"
 TOPIC_NAMES[PROCESS_TOPIC] = "Process checkpoint"
 PROPOSAL_SOURCES = ("delegated", "scripted")
 RESPONSE_SOURCES = ("human", *PROPOSAL_SOURCES)
+PERSON_KEYS = ("by", "owner", "acceptedBy", "recordedBy", "requestedBy", "dispositionBy", "cleanupBy", "startedBy",
+               "lockHolder", "heldBy", "primaryOwner", "secondaryOwner", "deciders", "reviewers", "speakerOrAuthor")
 CONTENT_CHOICES = (2, 3, 4, 6)
 PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
 PROCESS_ROLE = "Project owner"
@@ -423,6 +425,27 @@ def is_named_person(name: str | None) -> bool:
     return bool(name and any(c.isalpha() for c in name) and not NOT_A_DECIDER.match(name)
                 and not re.fullmatch(r"<.*>|\[.*\]|(?:your|full|first last|user) name|name|first last|"
                                      r"placeholder|user|owner|reviewer|microsoft copilot|github copilot", name, re.I))
+
+
+def _is_test_agent(name: str | None) -> bool:
+    return isinstance(name, str) and bool(re.match(r"test agent\b", " ".join(name.split()), re.I))
+
+
+def _test_agent(name: str | None) -> str:
+    """How a test agent is stored, so that a real or invented name never stands alone."""
+    name = " ".join((name or "").split())
+    if _is_test_agent(name):
+        return "Test agent" + name[len("test agent"):]
+    return f"Test agent for {name}" if is_named_person(name) and name.casefold() != PROCESS_ROLE.casefold() else "Test agent"
+
+
+def _test_agents(value: object, key: str = "") -> list[str]:
+    """The test agents that a record names as a person. Other text may use the words."""
+    if isinstance(value, dict):
+        return [name for k, v in value.items() for name in _test_agents(v, k)]
+    if isinstance(value, list):
+        return [name for v in value for name in _test_agents(v, key)]
+    return [value] if key in PERSON_KEYS and _is_test_agent(value) else []
 
 
 def names_technology(*texts: str | None) -> bool:
@@ -894,9 +917,14 @@ def answered(project: Project, question_id: str, at: str | None = None) -> bool:
     if source == "file":
         given = not _statement_problem(project, event.get("evidence"))
     else:
-        given = is_named_person(answer.get("by")) and source not in PROPOSAL_SOURCES
+        given = is_named_person(answer.get("by")) and source != "delegated" and (
+            source != "scripted" or _is_test_project(project))
     return given and answer.get("pos") in CONTENT_CHOICES and (question.get("status") == "obsolete" or (
         question.get("status") == "answered" and answer.get("classification") not in ("partial", "assumption")))
+
+
+def _is_test_project(project: Project) -> bool:
+    return bool(project.require_manifest()["project"].get("testRecord"))
 
 
 def _statement_problem(project: Project, ref: str | None) -> str | None:
@@ -938,10 +966,12 @@ def checkpoint_card(q: dict) -> bool:
 
 
 def proposal(question: dict) -> dict | None:
-    """The delegated or scripted response an open question carries until a person confirms it."""
+    """The delegated response an open question carries until a person confirms it. Earlier builds also kept a
+    scripted response this way, without a confidence."""
     event = (question.get("answerEvents") or [{}])[-1]
     if (checkpoint_card(question) or question.get("status") in ("answered", "obsolete")
-            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES):
+            or event.get("responseSource") not in PROPOSAL_SOURCES or event.get("pos") not in CONTENT_CHOICES
+            or event.get("confidence")):
         return None
     return event
 
@@ -1234,7 +1264,7 @@ def _matching_answer(card: dict) -> dict | None:
 
 
 def _cp6_proposal(card: dict) -> dict | None:
-    """The scripted CP6 response a card holds until a person answers it; it never fills `answer`."""
+    """Earlier builds: a scripted CP6 response that the card only holds; it never fills `answer`."""
     events = card.get("answerEvents") or []
     if (card.get("variant") != "finding-disposition" or (card.get("answer") or {}).get("pos") or not events
             or events[-1].get("responseSource") != "scripted" or events[-1].get("pos") not in CONTENT_CHOICES):
@@ -2281,8 +2311,10 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         response_source, from_request = "file", True
     if question.get("status") in ("asked", "explained"):
         render_card(project, question, "native")
-    if _cp6_proposal(question) and response_source == "scripted":
-        raise WorkbenchError("this card already holds a scripted response; a person answers it")
+    if response_source == "scripted":
+        if not _is_test_project(project):
+            raise WorkbenchError("scripted responses are only for test records")
+        by = _test_agent(by)
     if question.get("status") == "unknown-verify" and _cp6_proposal(question):
         raise WorkbenchError("show the card again with `question ask` before a person answers it")
     if checkpoint_card(question) and question.get("status") in ("unknown-verify", "deferred"):
@@ -2297,8 +2329,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if question.get("variant") == "finding-disposition":
         if response_source not in ("human", "scripted"):
             raise WorkbenchError("CP6 requires explicit --response-source human or scripted")
-        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
-            raise WorkbenchError("scripted CP6 events are only for test records")
         if choice not in (None, 1, 5) and by.strip().casefold() == PROCESS_ROLE.casefold():
             raise WorkbenchError("CP6 requires the respondent's name, not a role")
         if (question["status"] != "asked" or not question.get("pendingCard")
@@ -2309,10 +2339,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             response_source = "human"
         if not evidence and response_source not in (None, *RESPONSE_SOURCES):
             raise WorkbenchError(f"unknown response source: use one of {', '.join(RESPONSE_SOURCES)}", EXIT_USAGE)
-        if checkpoint_card(question) and response_source not in (None, "human"):
+        if checkpoint_card(question) and response_source == "delegated":
             raise WorkbenchError("approvals and decisions need a human response")
-        if response_source == "scripted" and not project.require_manifest()["project"].get("testRecord"):
-            raise WorkbenchError("scripted responses are only for test records")
     if question.get("pendingCard") and question["pendingCard"] != _card_digest(question):
         raise WorkbenchError("the pending card changed before the answer")
     if not from_request and any(q["id"] != question_id and q.get("status") in ("asked", "explained")
@@ -2336,7 +2364,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     stamp = iso(now_utc())
     event_id = uuid.uuid4().hex
     option = question["options"][pos - 1]
-    proposed = None
     verify = question.get("verifyWith") or {}
     if role and _lead_question(question) and role != "Technical lead":
         raise WorkbenchError("keep technical guidance with the current lead; create a separate customer requirement")
@@ -2378,23 +2405,13 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         change = "unknown-verify" if not deferral else f"deferred to {deferral[1]} ({deferral[0]})"
         if choice is None:
             change = f"Skip: {change}"
-    elif pos in CONTENT_CHOICES and response_source == "scripted" and question.get("variant") == "finding-disposition":
-        # A scripted CP6 response is a proposal on this card: no answer, approval or route decision.
-        question["status"] = "unknown-verify"
-        proposed = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
-                    "confidence": None, "classification": classification}
-        result["proposal"] = True
-        result["message"] = ("Scripted test response only, kept as a proposal on this card. No CP6 approval; "
-                             "the finding stays open until a person answers the same card.")
-        change = f"scripted proposal with choice {pos}"
-    elif pos in CONTENT_CHOICES and response_source in PROPOSAL_SOURCES and not checkpoint_card(question):
+    elif pos in CONTENT_CHOICES and response_source == "delegated":
         question["status"] = "unknown-verify"
         question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
                               "confidence": None, "classification": classification}
         result["proposal"] = True
-        result["message"] = (f"Kept as a {response_source} proposal; the question stays open until a person "
-                             "confirms it.")
-        change = f"{response_source} proposal with choice {pos}"
+        result["message"] = "Kept as a delegated proposal; the question stays open until a person confirms it."
+        change = f"delegated proposal with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
         question["answer"] = {"pos": pos, "text": option["label"], "by": by, "at": stamp,
@@ -2472,7 +2489,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["answer"]["evidence"] = evidence
         change, by = f"answered from {evidence}", "workbench"
     if pos != 5:
-        event = {"id": event_id, "cycle": cycle, **(proposed or question["answer"]),
+        event = {"id": event_id, "cycle": cycle, **question["answer"],
                  "action": "skip" if choice is None else "freeform" if pos == 6 else "choice"}
         if question.get("pendingCard") and not from_request:
             event["cardDigest"] = question["pendingCard"]
@@ -2482,8 +2499,6 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         if question.get("variant") == "finding-disposition":
             event.update(cardDigest=question["pendingCard"], reviewDigest=question["reviewDigest"],
                          findingDigest=question["findingDigest"])
-            if response_source == "scripted" and not proposed:
-                result["message"] = "Scripted test response only. No CP6 approval; the finding stays open."
         question.setdefault("answerEvents", []).append(event)
     question.setdefault("history", []).append(history_entry(cycle, change, by if is_named_person(by) else "workbench"))
     touch(question, cycle)
@@ -4034,7 +4049,7 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or not isinstance(event.get("at"), str) or not _format_ok(event["at"], "date-time")
             or type(iteration) is not int or not 1 <= iteration <= MAX_REVIEW_ITERATIONS):
         raise WorkbenchError(f"CP6 {fid}: missing or mismatched prompted answer")
-    if event["responseSource"] == "scripted" and not project.require_manifest()["project"].get("testRecord"):
+    if event["responseSource"] == "scripted" and not _is_test_project(project):
         raise WorkbenchError(f"CP6 {fid}: scripted response outside a test record")
     path = _round_folder(project, cycle, iteration) / "review.json"
     if (not path.is_file() or event.get("reviewDigest") != card.get("reviewDigest")
@@ -4059,8 +4074,6 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
 
 def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str, ref: str | None) -> dict:
     event, revision = _cp6_response(project, card, fid, project.current_cycle())
-    if event["responseSource"] != "human":
-        raise WorkbenchError("scripted CP6 responses cannot authorize a disposition")
     if (card["status"] != "answered" or card.get("supersededBy") or event["by"] != by
             or not is_named_person(by) or by.strip().casefold() == PROCESS_ROLE.casefold()):
         raise WorkbenchError(f"CP6 {fid}: the named actor must match the answer")
@@ -4081,13 +4094,13 @@ def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str,
 
 def _check_cp6(project: Project, entry: dict) -> list[str]:
     scripted, used = set(), set()
-    cycle = entry["id"]
+    cycle, approved = entry["id"], {a.get("question") for a in entry["approvals"]}
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
                 and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
             event, _ = _cp6_response(project, card, card.get("ref"), cycle)
-            # A scripted fix route lasts until a person answers this card or a newer card replaces it.
-            if (event["responseSource"] == "scripted" and event["pos"] == 2
+            # A scripted fix route without an approval lasts until this card is answered or replaced.
+            if (event["responseSource"] == "scripted" and event["pos"] == 2 and card["id"] not in approved
                     and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
@@ -4147,7 +4160,7 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
         if any(card.get(k) != v for k, v in context.items()):
             raise WorkbenchError(f"CP6 {finding_id}: ask for this finding and current review first")
         event, _ = _cp6_response(project, card, finding_id, cycle)
-        if event["responseSource"] == "scripted" and disposition == "open" and event["pos"] == 2 and event["by"] == by:
+        if _cp6_proposal(card) and disposition == "open" and event["pos"] == 2 and event["by"] == by:
             return {"finding": finding_id, "disposition": "open", "scripted": True, "risk": None, "approval": None}
         binding = _cp6_binding(project, card, finding_id, by, disposition, ref)
         if any(a.get("answerEvent") == binding["answerEvent"] for a in approvals_for(project, "CP6", finding_id)):
@@ -5342,6 +5355,11 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             for ref in set(_refs(item)):
                 if ref not in known and prefix_of(ref) != "ACT":
                     problems.append(f"{owner}: references unknown {ref}")
+    if not manifest.get("project", {}).get("testRecord"):
+        for name, data in ((MANIFEST, manifest), ("cycle.json", project.cycle_record(project.current_cycle())),
+                           *((rel, project.register(rel)["items"]) for rel in REGISTERS)):
+            problems += [f"{name}: \"{agent}\" is not a person; a real project can't use answers of a test agent"
+                         for agent in sorted(set(_test_agents(data)))]
     unlisted = _incomplete_transfers(project)
     if unlisted:
         problems.append(f"transfer of {', '.join(unlisted)} is incomplete; discard this working copy and start again")
@@ -8116,8 +8134,8 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
     _check_work_belongs(record, work)
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
-    if not is_named_person(confirmed_by):
-        raise WorkbenchError("a named person confirms the commit summary (CP8)")
+    if not is_named_person(confirmed_by) or _is_test_agent(confirmed_by) and not _is_test_project(work):
+        raise WorkbenchError("a named person confirms the commit summary (CP8); \"Test agent\" only in a test project")
     entry = work.cycle_record(cycle) or {}
     _compatible_build(entry)
     lock = lock_status(record)
@@ -9748,9 +9766,10 @@ def show_transfer(data: dict) -> dict:
                  "limitations": e["research"]["limitations"]} for e in data["evidence"]]
     answers, proposals = [], []
     for a in data["answers"]:
-        human = a["responseSource"] == "human"
+        human = a["responseSource"] != "delegated"
+        by = _test_agent(a["by"]) if a["responseSource"] == "scripted" else a["by"]
         (answers if human else proposals).append({
-            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": a["by"],
+            "ref": a["question"], "question": titles.get(a["question"]) or a["title"], "answer": a["text"], "by": by,
             "at": a["at"], "responseSource": a["responseSource"],
             "status": TRANSFER_STATUS[a.get("classification")] if human else "open"})
     left = [{"ref": o["question"], "question": titles.get(o["question"]) or o["title"], "note": o.get("note")}
@@ -10288,8 +10307,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from-request", action="store_true",
                    help="answer: the person gave this answer in their own request, unprompted")
     p.add_argument("--response-source", choices=RESPONSE_SOURCES,
-                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated and "
-                        "scripted responses stay proposals; scripted only in test records")
+                   help="required for choices 2, 3, 4 and 6 and for CP6: who gave the answer; delegated stays a "
+                        "proposal; scripted is a test agent, only in test records")
     p.add_argument("--reason", choices=STOP_REASONS, help="stop: why clarification stopped this cycle")
     p.add_argument("--choice", type=int, help="explicit choice 1–6; use --skip for an explicit Skip")
     p.add_argument("--skip", action="store_true", help="answer: persist an explicit native Skip on the pending card")

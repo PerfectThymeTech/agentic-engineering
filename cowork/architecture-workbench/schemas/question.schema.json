@@ -28,7 +28,7 @@
           "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
           "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
           "responseSource": {
-            "description": "Who gave the response. Missing on older events. human and file answer a question; delegated and scripted responses are proposals.",
+            "description": "Who gave the response. Missing on older events. human and file answer a question, scripted only in a test project; delegated responses are proposals.",
             "type": "string", "enum": ["human", "file", "delegated", "scripted"]
           },
           "evidence": { "description": "The statement that answers it; only with file.", "$ref": "common.schema.json#/$defs/evidenceId" },

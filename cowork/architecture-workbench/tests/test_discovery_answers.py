@@ -85,8 +85,8 @@ class ResponseTypes(DiscoveryCase):
         cases = [("delegated", "2", ())] + [
             (source, "6", ("--text", "Use queues.", "--classification", kind, *extra))
             for source, kind, extra in (
-                ("delegated", "direct", ()), ("scripted", "partial", ()), ("delegated", "new-information", ()),
-                ("scripted", "assumption", ("--record-assumption",)), ("delegated", "out-of-scope", ()))]
+                ("delegated", "direct", ()), ("delegated", "partial", ()), ("delegated", "new-information", ()),
+                ("delegated", "assumption", ("--record-assumption",)), ("delegated", "out-of-scope", ()))]
         qids = self.technical(len(cases))
         levels = [t["level"] for t in self.project.items("TOP")]
         counts = {k: len(self.project.items(k)) for k in ("EVD", "ASM", "SRC")}
@@ -136,16 +136,15 @@ class ResponseTypes(DiscoveryCase):
         self.answer(qid, "2", "delegated", "--from-request", by="user", ok=False)
         self.assertEqual(self.project.item(qid)["status"], "open")
 
-    def test_gates_accept_only_human_responses(self):
+    def test_gates_never_accept_a_delegated_response(self):
         for variant in ("source-inclusion", "demo"):
             qid = wb.add_item_with_rules(self.project, "Q", {
                 "variant": variant, "title": f"Approve {variant}?", "whyItMatters": "Scope."})["id"]
             wb.mark_asked(self.project, qid)
-            for source in ("delegated", "scripted"):
-                with self.subTest(variant=variant, source=source):
-                    before = self.snapshot()
-                    self.assertIn("human", str(self.answer(qid, "2", source, ok=False)))
-                    self.assertEqual(self.snapshot(), before)
+            with self.subTest(variant=variant):
+                before = self.snapshot()
+                self.assertIn("human", str(self.answer(qid, "2", "delegated", ok=False)))
+                self.assertEqual(self.snapshot(), before)
             self.answer(qid)
             self.assertEqual(self.project.item(qid)["status"], "answered")
 
@@ -217,7 +216,7 @@ class BriefAnswers(DiscoveryCase):
         self.assertLess(text.index("must driver"), text.index("### Answers from this project"))
         self.assertLess(text.index("### Answers from this project"), text.index("### Open information"))
         answers = self.section(text, "Answers from this project")
-        self.assertEqual(re.findall(r"^- (Q-\d+):", answers, re.M), [qids[i] for i in (0, 1, 4, 7)])
+        self.assertEqual(re.findall(r"^- (Q-\d+):", answers, re.M), [qids[i] for i in (0, 1, 4, 5, 7)])
         names = [wb.TOPIC_NAMES[k] for k in ("TOP-business", "TOP-identity")]
         self.assertEqual(re.findall(r"^#### (.+)$", answers, re.M), names)
         first = self.project.item(qids[0])
@@ -227,12 +226,13 @@ class BriefAnswers(DiscoveryCase):
             self.assertIn(part, entry)
         self.assertIn("partial", answers.split(f"- {qids[7]}:")[1])
         proposals = self.section(text, "Proposals awaiting a person's confirmation")
-        self.assertEqual(re.findall(r"^- (Q-\d+):", proposals, re.M), [qids[2], qids[5]])
+        self.assertEqual(re.findall(r"^- (Q-\d+):", proposals, re.M), [qids[2]])
         self.assertIn("delegated", proposals)
-        self.assertIn("scripted test response", proposals)
+        self.assertIn(f"Test agent for {self.lead}", answers.split(f"- {qids[5]}:")[1])
         opened = self.section(text, "Open information")
-        for index in (2, 3, 5, 7):
+        for index in (2, 3, 7):
             self.assertIn(qids[index], opened)
+        self.assertNotIn(qids[5], opened)
         self.assertNotIn(qids[6], text)
 
     def test_volunteered_confirmed_and_older_answers_say_where_they_came_from(self):
@@ -302,13 +302,13 @@ class BriefAnswers(DiscoveryCase):
         for qid, finding in findings.items():
             saved = self.project.item(qid)
             self.assertEqual({k: finding[k] for k in ("question", "answer", "by", "at", "responseSource")}, {
-                "question": saved["title"], "answer": saved["answer"]["text"], "by": self.lead,
-                "at": saved["answer"]["at"], "responseSource": "human"})
+                "question": saved["title"], "answer": saved["answer"]["text"], "by": saved["answer"]["by"],
+                "at": saved["answer"]["at"], "responseSource": "scripted" if qid == qids[5] else "human"})
         self.assertEqual((findings[qids[7]]["status"], findings[qids[0]]["status"]), ("partial", "complete"))
         proposals = {p["id"]: p["responseSource"] for p in first["proposals"] + second["proposals"]}
-        self.assertEqual(proposals, {qids[2]: "delegated", qids[5]: "scripted"})
+        self.assertEqual(proposals, {qids[2]: "delegated"})
         gaps = [g["id"] for g in second["leadGaps"]]
-        for index in (2, 3, 5, 7):
+        for index in (2, 3, 7):
             self.assertIn(qids[index], gaps)
 
     def test_a_round_of_skips_has_no_findings(self):
@@ -323,7 +323,7 @@ class BriefAnswers(DiscoveryCase):
 
 
 class ScriptedCheckpoint(ProjectCase):
-    """A scripted CP6 response is a proposal on the same card until a person answers it (plan decision 9)."""
+    """Earlier builds kept a scripted CP6 response as a proposal on the card; it stays one until somebody answers."""
 
     by = "Taylor Example"
 
@@ -349,6 +349,9 @@ class ScriptedCheckpoint(ProjectCase):
     def scripted(self, choice=2):
         before = (json.dumps(self.work.item(self.fid), sort_keys=True), list(self.work.items("RSK")))
         card = support.disposition_card(self.work, self.fid, self.by, choice, source="scripted")
+        card.update(status="unknown-verify", answer={"pos": None, "text": None, "by": None, "at": card["answer"]["at"]})
+        card["answerEvents"][-1].update(by=self.by, confidence=None)
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
         self.assertEqual(before, (json.dumps(self.work.item(self.fid), sort_keys=True),
                                   list(self.work.items("RSK"))))
         return card
@@ -369,9 +372,9 @@ class ScriptedCheckpoint(ProjectCase):
         routed = self.dispose("open")
         self.assertEqual((routed["scripted"], routed["approval"]), (True, None))
         self.assertEqual(self.routes(), [self.fid])
-        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+        with self.assertRaisesRegex(wb.WorkbenchError, "show the card again"):
             wb.apply_answer(self.work, card["id"], 3, None, self.by, response_source="scripted")
-        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
             self.dispose()
 
     def test_the_person_answers_the_same_card_without_a_reopen(self):
@@ -386,8 +389,6 @@ class ScriptedCheckpoint(ProjectCase):
         self.assertEqual(len(self.work.items("Q")), cards)
         self.assertEqual(self.routes(), [self.fid])
         self.assertEqual(self.dispose("open")["scripted"], True)
-        with self.assertRaisesRegex(wb.WorkbenchError, "scripted"):
-            wb.apply_answer(self.work, card["id"], 4, None, self.by, response_source="scripted")
         result = wb.apply_answer(self.work, card["id"], 4, None, self.by, response_source="human")
         self.assertEqual(result["status"], "answered")
         answered = self.work.item(card["id"])
@@ -1152,7 +1153,8 @@ class TransferPack(TransferCase):
         items = self.items()
         items["answers"][1]["responseSource"] = "scripted"
         self.pack(items)
-        self.assertEqual(self.show()["proposals"][0]["responseSource"], "scripted")
+        shown = next(a for a in self.show()["answers"] if a["responseSource"] == "scripted")
+        self.assertEqual(shown["by"], f"Test agent for {items['answers'][1]['by']}")
         manifest = self.record.require_manifest()
         manifest["project"]["testRecord"] = False
         wb.write_json(self.root / wb.MANIFEST, manifest)
