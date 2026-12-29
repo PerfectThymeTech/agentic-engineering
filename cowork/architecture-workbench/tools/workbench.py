@@ -7147,9 +7147,13 @@ def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str |
         draft = _ps_path(f"{folder}\\{DRAFTS_DIR}\\{cycle}")
         work = f'$work = "$private\\{cycle}\\work"'
         into = "--record $record --draft $draft --work $work --user $who --mapping-evidence $access"
+        variables = [f"$draft = {draft}", work]
+        wait_for_list = _ps(f"{TRANSFER_LIST} is not there yet: {SYNC_HINT}")
+        first = [*confirm, f'if (-not (Test-Path -LiteralPath "$draft\\{TRANSFER_LIST}" -PathType Leaf)) {{',
+                 f"  Write-Host {wait_for_list}", "  return", "}"]
         if not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
-            return {"first": block([f"$draft = {draft}", work], *confirm, f"python $wb cycle stage {into}")}
-        return {"first": block([f"$draft = {draft}", work], *confirm, f"python $wb cycle import {into}", stop,
+            return {"first": block(variables, *first, f"python $wb cycle stage {into}")}
+        return {"first": block(variables, *first, f"python $wb cycle import {into}", stop,
                                "python $wb cycle summary --record $record --work $work --mapping-evidence $access"),
                 "second": block([work], *confirm, "python $wb cycle commit --record $record --work $work "
                                                   "--confirmed-by $who --mapping-evidence $access")}

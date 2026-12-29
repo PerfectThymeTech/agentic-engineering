@@ -500,6 +500,10 @@ class PrintedCommands(CommandsCase):
             self.assertTrue(block.startswith("& {\n") and block.endswith("\n}"), block)
             self.assertIsNone(re.search(r"<[^>]*>|\.\.\.|…", block), block)
 
+    def assert_waits_for_transfer_list(self, first, action):
+        guard = f'Test-Path -LiteralPath "$draft\\{LIST}" -PathType Leaf'
+        self.assertIn("wait until OneDrive", first[first.index(guard):first.index(f"cycle {action}")])
+
     # AC-007
     def test_a_reviewed_cycle_gets_the_final_confirmation_in_its_own_block(self):
         self.known_path()
@@ -513,6 +517,7 @@ class PrintedCommands(CommandsCase):
             self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
             self.assertIn("'Ann O''Neil'", block)
         self.assertIn("\\Contoso''s project\\Architecture-drafts\\C001'", commands["first"])
+        self.assert_waits_for_transfer_list(commands["first"], "import")
 
     def test_a_draft_without_helper_values_is_only_staged(self):
         draft = self.manual_draft(baseFilesDigest=None)
@@ -522,6 +527,7 @@ class PrintedCommands(CommandsCase):
         self.assertEqual(set(commands), {"first"})
         self.assertIn("cycle stage", commands["first"])
         self.assertNotIn("cycle commit", commands["first"])
+        self.assert_waits_for_transfer_list(commands["first"], "stage")
         commands = self.command("upload", "prepare", "--folder", str(self.redraft(draft)), *prepare[4:])["pcCommands"]
         self.assertIn("cycle import", commands["first"])
         self.assertIn("cycle commit", commands["second"])
@@ -612,6 +618,13 @@ class RunCommands(CommandsCase):
         self.root = self.root.parent.rename(self.folder) / "Architecture"
         upload(output, self.target())
         commands = result["pcCommands"]
+        listing = self.target() / LIST
+        content = listing.read_bytes()
+        listing.unlink()
+        self.assertIn("wait until OneDrive", self.run_block(commands["first"]))
+        self.assertFalse(list((self.tmp / "local").rglob("work")))
+        self.assertFalse(wb.lock_status(wb.Project(self.root))["heldBy"])
+        listing.write_bytes(content)
         page = next(self.target().rglob("agenda.md"))
         content = page.read_bytes()
         page.unlink()
