@@ -450,9 +450,11 @@ def _test_agent(name: str | None) -> str:
 
 
 def _test_agents(value: object, key: str = "") -> list[str]:
-    """The test agents that a record names as a person. Other text may use the words."""
+    """The test agents that a record names as a person, and scripted answers. Other text may use the words."""
     if isinstance(value, dict):
-        return [name for k, v in value.items() for name in _test_agents(v, k)]
+        return ["scripted"] * (value.get("responseSource") == "scripted") + [
+            name for k, v in value.items()
+            for name in _test_agents(v, "by" if (key, k) == ("customerStakeholders", "name") else k)]
     if isinstance(value, list):
         return [name for v in value for name in _test_agents(v, key)]
     return [value] if key in PERSON_KEYS and _is_test_agent(value) else []
@@ -910,16 +912,13 @@ def _leaf(project: Project, question_id: str) -> str:
     return _question_chain(project, question_id)[-1]
 
 
-def answered(project: Project, question_id: str, at: str | None = None) -> bool:
-    """The one rule for facts: a person said it, answered a card, or wrote it in a file that still holds.
-    `at`: the acceptance of a decision record, which keeps the file answers it already had."""
+def answered(project: Project, question_id: str) -> bool:
+    """The one rule for facts: a person said it, answered a card, or wrote it in a file that still holds."""
     question_id = _leaf(project, question_id)
     question = project.item(question_id)
     if not question or prefix_of(question_id) != "Q":
         return False
     events = question.get("answerEvents") or []
-    if at and any(e.get("responseSource") == "file" and parse_ts(e["at"]) <= parse_ts(at) for e in events):
-        return True
     answer, event, cycle = question.get("answer") or {}, _matching_answer(question), project.open_cycle()
     if not event and (events or cycle and cycle in (question.get("askedInCycle"), question.get("createdCycle"))):
         return False
@@ -1106,10 +1105,18 @@ def _open_product_fact(project: Project, ref: str) -> bool | None:
     return _fact_problem(project, evidence.get("id", "")) is not None
 
 
+def _conditions(dp: dict) -> list[str]:
+    """The conditions of the recommendation. "Q-017 resolves to <= 4h" is that question."""
+    named = (dp.get("recommendation") or {}).get("conditions", [])
+    return [match[0] if (match := re.match(r"Q-\d{3,}\b", text)) else text for text in named]
+
+
 def _linked_conditions(project: Project, dp: dict) -> list[str]:
     """The questions a decision waits for, with those that its conditions name."""
     linked = list(dp.get("blockedBy", []))
-    for ref in (dp.get("recommendation") or {}).get("conditions", []):
+    for ref in _conditions(dp):
+        if ref in dp.get("facts", []) and _fact_problem(project, ref):
+            continue
         if prefix_of(ref) == "Q" and not checkpoint_card(project.item(ref) or {"topic": PROCESS_TOPIC}):
             linked.append(ref)
         elif FULL_ID_RE.match(ref) and _open_product_fact(project, ref) is None:
@@ -1123,7 +1130,7 @@ def missing_facts(project: Project, dp: dict) -> list[str]:
     missing = unresolved(project, dp)
     missing += [_leaf(project, ref) if prefix_of(ref) == "Q" else ref
                 for ref in dp.get("facts", []) if _fact_problem(project, ref)]
-    for ref in (dp.get("recommendation") or {}).get("conditions", []):
+    for ref in _conditions(dp):
         if prefix_of(ref) == "Q":
             missing += [] if answered(project, ref) else [_leaf(project, ref)]
         elif FULL_ID_RE.match(ref):
@@ -1359,8 +1366,11 @@ def unresolved(project: Project, subject: dict, *, accepted: bool = False) -> li
     point behind it, keeps the file answers it was accepted with."""
     adr = project.item(subject.get("adr") or "") if accepted else subject
     at = (adr.get("acceptedBy") or {}).get("at") if adr and adr.get("status") == "accepted" else None
+    kept = {_leaf(project, i) for i in (prerequisites(project, subject, historical=True) if at else ())
+            for e in (project.item(i) or {}).get("answerEvents", [])
+            if e.get("responseSource") == "file" and parse_ts(e["at"]) <= parse_ts(at)}
     return sorted(i for i in prerequisites(project, subject)
-                  if checkpoint_card(project.item(i) or {}) or not answered(project, i, at))
+                  if checkpoint_card(project.item(i) or {}) or i not in kept and not answered(project, i))
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
@@ -1373,7 +1383,10 @@ def _ready_for_decision(project: Project, dp: dict) -> bool:
 
 
 def _waits_for(project: Project, dp: dict) -> list[str]:
-    return missing_facts(project, dp) if is_technology_decision(project, dp) else unresolved(project, dp)
+    """A choice that a person made waits for its linked questions only, as when they made it."""
+    choice = dp.get("pendingSelection") or dp.get("selection") or {"by": WORKBENCH}
+    own = choice["by"] == WORKBENCH and is_technology_decision(project, dp)
+    return missing_facts(project, dp) if own else unresolved(project, dp)
 
 
 def _matching_answer(card: dict) -> dict | None:
@@ -2593,14 +2606,14 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         elif classification == "new-information":
             question["status"] = "open"
             source = _user_source(project, by, cycle)
-            evidence = _add_item(project, "EVD", {
+            created = _add_item(project, "EVD", {
                 "answerEvent": event_id, "answerQuestion": question_id,
                 "sourceId": source, "sourceType": "user", "sourceTitle": f"Statement by {by} in Cowork",
                 "sourceDate": transferred["respondedAt"][:10] if transferred else today(), "speakerOrAuthor": by, "statement": text, "statementType": "fact",
                 "topics": [question["topic"]], "confidence": "medium", "freshness": "current",
                 "supersededBy": None, "conflictsWith": []}, cycle)
-            question.setdefault("currentEvidence", []).append(evidence)
-            result["created"].append(evidence)
+            question.setdefault("currentEvidence", []).append(created)
+            result["created"].append(created)
             if (_lead_question(question) and not from_request
                     and (project.cycle_record(cycle) or {}).get("technicalRounds")):
                 # The same lead card stays pending, now showing the new fact, so the
@@ -3130,8 +3143,10 @@ def _documentation_approval(project: Project, at: str | None = None) -> dict | N
 def _include_official(project: Project, source: dict) -> None:
     approval, cycle = _documentation_approval(project), project.open_cycle()
     governance = project.require_manifest()["governance"]
+    excluded = {_address(s) for s in project.items("SRC")
+                if s.get("status") == "excluded" or s["id"] in governance["excludedSources"]}
     if (approval and cycle and source.get("status") == "proposed" and _official_page(source)
-            and "web-public" in governance["allowedSourceTypes"] and source.get("id") not in governance["excludedSources"]):
+            and "web-public" in governance["allowedSourceTypes"] and _address(source) not in excluded):
         source.update(status="included", includedBy={"by": approval["by"], "at": iso(now_utc()), "cycle": cycle})
 
 
@@ -3428,7 +3443,11 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         raise WorkbenchError("a recorded decision needs an open cycle and enough evidence")
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
-    proposed = {**dp, **({"facts": list(dict.fromkeys(facts))} if facts else {}), "blockedBy": _linked_conditions(project, dp)}
+    proposed = {**dp, **({"facts": list(dict.fromkeys(facts))} if facts else {})}
+    # Questions linked to the point would also hold for the accepted choice, so a replacement keeps them as conditions.
+    linked = _linked_conditions(project, proposed) if not record_only else []
+    if not replacing and not record_only:
+        proposed["blockedBy"] = linked
     missing = missing_facts(project, proposed)
     cycle = project.current_cycle()
     if not record_only:
@@ -3437,15 +3456,15 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
             raise WorkbenchError(f"{option_id} isn't the recommended option; update the comparison first")
         if replacing and not kept:
             _check_successor_eligibility(project, dp, advice)
-        if missing and not advice.get("conditional"):
+        if missing and not advice.get("conditional") and not kept:
             raise WorkbenchError(f"{', '.join(missing)} is open: make the recommendation conditional on it, so that the "
                                  "decision is provisional")
-        if advice.get("conditional") and not missing:
+        if advice.get("conditional") and not missing and not kept:
             raise WorkbenchError("nothing is missing any more: make the recommendation unconditional and decide again")
         if not kept:
             if not proposed.get("facts"):
                 raise WorkbenchError("name the facts that decide this technology with --fact")
-            dp.update(facts=proposed["facts"], blockedBy=proposed["blockedBy"])
+            dp.update(facts=proposed["facts"], blockedBy=proposed.get("blockedBy", []))
         # A person's accepted choice keeps its card until a successor is accepted.
         _retire_cards(project, dp, cycle, effective.get("question") if replacing else None)
     stamp = iso(now_utc())
@@ -5195,7 +5214,7 @@ def _with_decisions(project: Project, text: str) -> str:
     points = project.items("DP")
     if not points:
         return text
-    strategy = []
+    text, strategy = text.replace("\r\n", "\n"), []
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
@@ -5210,10 +5229,8 @@ def _with_decisions(project: Project, text: str) -> str:
         heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
         found = re.search(rf"(?ms)^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text)
         body = found[1].strip() if found else ""
-        if DECISIONS_START in body and DECISIONS_END in body:
-            earlier = body.partition(DECISIONS_END)[2].strip()
-        else:
-            earlier = f"{EARLIER}\n\n{body}" if body not in ("", "_Not yet known._") else ""
+        written = _authored_text(body).replace(EARLIER, "").strip()
+        earlier = f"{EARLIER}\n\n{written}" if written not in ("", "_Not yet known._") else ""
         section = "\n\n".join(filter(None, [heading, DECISIONS_START, content, DECISIONS_END, earlier])) + "\n\n"
         text = text[:found.start()] + section + text[found.end():] if found else f"{text.rstrip()}\n\n{section}"
     return text.rstrip() + "\n"
@@ -5737,7 +5754,7 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
     if not manifest.get("project", {}).get("testRecord"):
         for name, data in ((MANIFEST, manifest), ("cycle.json", project.cycle_record(project.current_cycle())),
                            *((rel, project.register(rel)["items"]) for rel in REGISTERS)):
-            problems += [f"{name}: \"{agent}\" is not a person; a real project can't use answers of a test agent"
+            problems += [f"{name}: \"{agent}\" doesn't come from a person; a real project can't use answers of a test agent"
                          for agent in sorted(set(_test_agents(data)))]
     unlisted = _incomplete_transfers(project)
     if unlisted:

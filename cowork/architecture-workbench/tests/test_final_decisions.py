@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import unittest
+from unittest import mock
 
 import golden
 from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
@@ -1322,6 +1323,145 @@ class Examples(ExampleCase):
                 self.assertEqual(set(facts) - set(questions), set())
         for name, code in (("handbook-helper", "QB-AI-01"), ("bike-library", "QB-CST-03")):
             self.assertIn(code, (golden.golden_dir(name) / "facts.md").read_text("utf-8"))
+
+
+class IndependentReview(TextCase):
+    """Defects that an independent review of the finished code found."""
+
+    def chosen_by_a_person(self, conditions=(), accept=True):
+        """A technology that a person selected, as an earlier build recorded it."""
+        dp = self.point()
+        del self.work.item(dp)["facts"]
+        if conditions:
+            self.advise(dp, conditional=True, conditions=conditions)
+        with mock.patch.object(wb, "_refuse_technology_card"):
+            gate = wb.add_item_with_rules(self.work, "Q", {
+                "purpose": "CP3", "ref": dp, "title": "Which runtime?", "whyItMatters": "Test.", "blocks": [dp],
+                "topic": "TOP-business", "depthLevel": "L0"})["id"]
+            wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        wb.select_option(self.work, dp, self.work.item(dp)["options"][0], PERSON)
+        adr = self.adr(dp)
+        if accept:
+            wb.accept_adr(self.work, adr, PERSON)
+        return dp, adr
+
+    def object(self, dp, option, *flags):
+        return self.decide(dp, option, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by", PERSON,
+                           *flags)
+
+    def test_a_replacement_leaves_a_person_s_accepted_choice_valid(self):
+        dp, adr = self.chosen_by_a_person()
+        question = self.unlinked()
+        self.advise(dp, rec=1, conditional=True, conditions=[question])
+        code, result = self.object(dp, 1, "--fact", "EVD-001")
+        self.assertEqual((code, result.get("provisional"), result.get("openFacts")), (0, True, [question]), result)
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if dp in p or adr in p], [])
+
+    def test_a_person_s_choice_is_accepted_although_its_advice_had_conditions(self):
+        for condition in ("Who maintains it", "Q-900 resolves to office staff"):
+            with self.subTest(condition):
+                dp, adr = self.chosen_by_a_person([condition], accept=False)
+                wb.accept_adr(self.work, adr, PERSON)
+                self.assertEqual(self.work.item(dp)["status"], "decided")
+
+    def test_a_condition_that_starts_with_its_question_is_that_question(self):
+        question = self.unlinked()
+        dp = self.waiting(f"{question} resolves to few steps")
+        self.assertEqual(self.missing(dp), [question])
+        self.assertIn(question, self.work.item(dp)["blockedBy"])
+        self.assertEqual(self.say(question)["decideAgain"], [dp])
+        self.assertEqual((self.missing(dp), len(self.checks("DQ-08"))), ([], 1))
+
+    def test_new_information_of_a_person_is_no_answer_from_a_file(self):
+        question = self.unlinked()
+        wb.apply_answer(self.work, question, 6, "There are two offices.", PERSON, "new-information", from_request=True,
+                        response_source="human")
+        item = self.work.item(question)
+        self.assertNotIn("evidence", item["answer"])
+        self.assertNotIn("evidence", item["answerEvents"][-1])
+        self.assertEqual((item["history"][-1]["by"], item["history"][-1]["change"]),
+                         (PERSON, "free-text answer (new-information)"))
+
+    def test_an_excluded_page_stays_out_under_another_id(self):
+        page = {"type": "web-public", "title": "Limits", "location": "https://learn.microsoft.com/en-us/x/limits"}
+        wb.record_approval(self.work, "CP1", PERSON, "include", [], scope=wb.OFFICIAL_DOCS)
+        wb.add_item_with_rules(self.work, "SRC", {**page, "status": "excluded"})
+        for location in (page["location"], page["location"] + "/", page["location"].replace("learn", "LEARN")):
+            again = wb.add_item_with_rules(self.work, "SRC", {**page, "location": location, "status": "proposed"})["id"]
+            self.assertEqual(self.work.item(again)["status"], "proposed", location)
+
+    def test_text_above_the_decisions_stays_too(self):
+        self.assertEqual(self.decide(self.point())[0], 0)
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8").replace(
+            "## 4. Solution strategy\n", "## 4. Solution strategy\n\nWritten by a person.\n"))
+        for _ in range(3):
+            wb.render_handoff(self.work)
+        text = brief.read_text("utf-8")
+        self.assertEqual((text.count("Written by a person."), text.count("**Written earlier**")), (1, 1))
+        self.assertLess(text.index(wb.DECISIONS_END), text.index("Written by a person."))
+
+    def test_a_brief_with_windows_line_endings_keeps_one_section(self):
+        brief = self.work.path(wb.BRIEF)
+        brief.write_bytes(brief.read_text("utf-8").replace("\n", "\r\n").encode())
+        self.assertEqual(self.decide(self.point())[0], 0)
+        brief.write_bytes(brief.read_text("utf-8").replace("\n", "\r\n").encode())
+        wb.render_handoff(self.work)
+        text = brief.read_text("utf-8")
+        self.assertEqual([text.count(f"\n## {n}. ") for n in (4, 9)], [1, 1])
+        self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
+
+    def test_a_contradicted_fact_can_be_the_condition(self):
+        dp, statement = self.point(), self.statement("The office maintains it.")
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", statement)[0], 0)
+        self.conflict(statement, self.statement("Developers maintain it."))
+        self.assertIn(statement, str(self.decide(dp)[1]))
+        self.advise(dp, conditional=True, conditions=[statement])
+        code, result = self.decide(dp)
+        self.assertEqual((code, result.get("openFacts")), (0, [statement]), result)
+
+    def test_an_objection_is_kept_while_an_accepted_decision_stays(self):
+        dp, statement = self.point(), self.statement("The office maintains it.")
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", statement)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.conflict(statement, self.statement("Developers maintain it."))
+        accepted = self.text(dp)
+        self.assertEqual(self.object(dp, 0)[0], 0)
+        self.assertEqual((len(self.work.item(dp)["objections"]), self.text(dp)), (1, accepted))
+
+    def test_an_objection_to_an_earlier_choice_needs_no_new_conditions(self):
+        dp, _ = self.chosen_by_a_person(["DRV-001"], accept=False)
+        code, result = self.object(dp, 0)
+        self.assertEqual((code, result.get("by")), (0, PERSON), result)
+
+    def test_an_accepted_record_survives_a_partial_answer_after_a_contradiction(self):
+        dp = self.point()
+        question, evidence = self.fact(dp), self.statement()
+        self.assertEqual(self.from_file(question, evidence)[0], 0)
+        self.assertEqual(self.decide(dp)[0], 0)
+        adr = self.adr(dp)
+        self.change(adr, conditions=[question])
+        wb.accept_adr(self.work, adr, PERSON)
+        self.change(evidence, freshness="possibly-stale")
+        wb.apply_answer(self.work, question, 6, "The office, partly.", PERSON, "partial", from_request=True,
+                        response_source="human")
+        self.assertEqual(wb.unresolved(self.work, self.work.item(adr)), [])
+        wb.link_follow_up(self.work, question, self.unlinked("Who else maintains it?"))
+        self.assertEqual(wb.unresolved(self.work, self.work.item(adr)), [])
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if adr in p or dp in p], [])
+
+    def test_a_real_project_refuses_a_scripted_answer_under_any_name(self):
+        question = self.unlinked()
+        wb.apply_answer(self.work, question, 2, None, "Kim Berg", from_request=True, response_source="scripted")
+        manifest = self.work.require_manifest()
+        manifest["project"]["testRecord"] = False
+        manifest["people"]["customerStakeholders"] = [{"name": "Test agent", "role": "Sponsor"}]
+        self.work.save_manifest(manifest)
+        self.work.item(question)["answer"]["by"] = self.work.item(question)["answerEvents"][-1]["by"] = "Kim Berg"
+        found = [p for p in wb.lint_tree(self.work)["problems"] if "a real project" in p]
+        self.assertTrue(any("scripted" in p and "questions.json" in p for p in found), found)
+        self.assertTrue(any(wb.MANIFEST in p for p in found), found)
 
 
 if __name__ == "__main__":
