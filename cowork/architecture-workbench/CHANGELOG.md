@@ -53,6 +53,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   then; a second scripted response is refused.
 - Say what each kind of access allows: a writable task folder, a link, a
   read-only copy or Cowork's own file tools. Uploaded files are never a save.
+- Save with one zip and one confirmation in Cowork, also for a new project.
+  One message names the zip, the full path and the step on the PC. Until that
+  step is done, the uploaded zip is only a transfer.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,
