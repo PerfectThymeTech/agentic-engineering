@@ -10,7 +10,8 @@ import unittest
 import golden
 from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
 from test_research_saves import FOLDER, mapping_evidence
-from test_technology_decisions import DecisionCase, PERSON, REASON, SUCCESSOR_REASON
+from test_technology_decisions import (DecisionCase, ExampleCase, PERSON, REASON, SUCCESSOR_REASON, bank, candidates,
+                                       example)
 
 AUTHOR = "Kim Berg (coordinator)"
 SKILLS = golden.WORKBENCH_ROOT / "skills"
@@ -1231,6 +1232,96 @@ class SkillTexts(unittest.TestCase):
                               ("arch-review/SKILL.md", "DQ-08")):
             with self.subTest(name):
                 self.assertIn(command, self.texts[name])
+
+
+class Examples(ExampleCase):
+    """All four examples become final, whichever way their facts arrive."""
+
+    way = "answers"
+
+    def give(self, question, position, answer):
+        if self.way == "answers":
+            super().give(question, position, answer)
+        elif self.way == "test agent":
+            wb.apply_answer(self.work, question, position, None, "Kim Berg", from_request=True, response_source="scripted")
+        else:
+            if not self.work.item("SRC-900"):
+                wb.write_text(self.work.path("01-Evidence/sources/more-notes.md"), "Notes\n")
+                wb._add_item(self.work, "SRC", {
+                    "id": "SRC-900", "type": "sharepoint", "title": "More notes", "status": "included",
+                    "location": "01-Evidence/sources/more-notes.md",
+                    "includedBy": {"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})
+            evidence = wb._add_item(self.work, "EVD", {
+                "sourceId": "SRC-900", "sourceType": "sharepoint", "sourceTitle": "More notes", "sourceDate": "2026-12-11",
+                "speakerOrAuthor": AUTHOR, "statement": answer, "statementType": "fact", "topics": ["TOP-business"],
+                "confidence": "medium", "freshness": "current", "supersededBy": None, "conflictsWith": []})
+            wb.apply_answer(self.work, question, position, None, "", evidence=evidence)
+
+    def decided(self, name, answered):
+        """The steps of arch-options: the candidates that no fact rules out, in the order of the shared list."""
+        points = {}
+        for family, technology in example(name)[1].items():
+            if technology is None:
+                continue
+            found = [(c, sorted(answered[key] for key in rules if key in answered)) for c, rules in candidates(family)]
+            found.sort(key=lambda entry: bool(entry[1]))
+            points[family] = dp = wb.add_item_with_rules(self.work, "DP", {
+                "title": family, "kind": "technology", "status": "proposed", "facts": list(answered.values()),
+                "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}],
+                "recommendation": {"option": found[0][0], "conditional": False, "conditions": []},
+                "options": [{"name": c, "reversibility": "easy", "scores": {"Simple to run": 3 - i},
+                             **({"ruledOutBy": rules} if rules else {})} for i, (c, rules) in enumerate(found[:3])]})["id"]
+            self.assertIn(technology, found[0][0])
+            code, result = self.decide(dp, 0, REASON)
+            self.assertEqual((code, result.get("provisional"), result.get("openFacts")), (0, False, []), result)
+            self.assertTrue(result["text"].startswith(f"Decision: {found[0][0]}\n"), result["text"])
+        return points
+
+    def test_the_decisions_are_final_whichever_way_the_facts_arrive(self):
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            for self.way, stage in (("answers", "seeded"), ("note", "seeded"), ("answers", "onboarded"),
+                                    ("note", "onboarded")):
+                with self.subTest(example=name, way=self.way, stage=stage):
+                    self.tmp = self.tmp / f"{self.way}-{stage}"
+                    self.open(name, stage)
+                    answered = self.answer(name)
+                    if stage == "onboarded":
+                        self.assertTrue(wb.select_mode(self.work)["sparse"], "the other topics are thin")
+                    self.decided(name, answered)
+                    check = next(c for c in golden.read(name, "expected.json")["afterCycle"]
+                                 if c["check"] == "technology-decisions")
+                    ok, detail = golden._check(check, self.work, "C001")
+                    self.assertTrue(ok, detail)
+
+    def test_a_test_agent_alone_reaches_an_accepted_and_saved_record(self):
+        self.way = "test agent"
+        self.open("service-desk", "onboarded", "Test agent")
+        dp = self.decided("service-desk", self.answer("service-desk"))["AI platform"]
+        adr = self.adr(dp)
+        wb.accept_adr(self.work, adr, "Test agent")
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.fresh()
+        review_and_pack(self.work)
+        wb.commit_cycle(self.project, self.work, "Test agent")
+        saved = wb.Project(self.root)
+        self.assertEqual(saved.item(adr)["status"], "accepted")
+        result = golden.evaluate("service-desk", self.root)
+        self.assertTrue(result["ok"], [r for r in result["results"] if not r["ok"]])
+        for question in saved.items("Q"):
+            self.assertTrue(question["answer"]["by"].startswith("Test agent"), question["answer"]["by"])
+
+    def test_the_fact_sheets_are_complete_and_name_no_technology(self):
+        questions = bank()
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            sheet = (golden.golden_dir(name) / "facts.md").read_text("utf-8")
+            facts = example(name)[0]
+            with self.subTest(name):
+                self.assertFalse(wb.names_technology(sheet))
+                codes = dict(re.findall(r"\| (QB-[A-Z]+-\d+) ([A-C]) \|", sheet))
+                self.assertEqual({k: facts.get(k) for k in codes}, codes)
+                self.assertEqual(set(facts) - set(questions), set())
+        for name, code in (("handbook-helper", "QB-AI-01"), ("bike-library", "QB-CST-03")):
+            self.assertIn(code, (golden.golden_dir(name) / "facts.md").read_text("utf-8"))
 
 
 if __name__ == "__main__":

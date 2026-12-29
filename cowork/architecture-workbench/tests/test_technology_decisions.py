@@ -1078,20 +1078,24 @@ class PullRequestFindings(DecisionCase):
         self.assertTrue(passes("Azure Logic Apps"))
 
 
-class ExampleProjects(DecisionCase):
-    """The facts of an example, recorded as answers, lead through the shared list to a recorded decision."""
+class ExampleCase(DecisionCase):
+    """An example project with its facts."""
 
     def setUp(self):
         unittest.TestCase.setUp(self)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
 
-    def open(self, name):
+    def open(self, name, stage="seeded", user=PERSON):
         folder = self.tmp / name
-        self.root = golden.build(name, folder)
+        self.root = golden.build(name, folder, stage)
         self.project = wb.Project(self.root)
         self.work = wb.Project(folder / "work")
-        wb.start_cycle(self.project, self.work, PERSON, "test", False, False, False)
+        wb.start_cycle(self.project, self.work, user, "test", False, False, False)
+
+    def give(self, question, position, answer):
+        """How the fact reaches the project. Other tests give it in a file or as a test agent."""
+        wb.apply_answer(self.work, question, position, None, PERSON, from_request=True)
 
     def answer(self, name):
         facts, questions, topics = example(name)[0], bank(), {}
@@ -1112,7 +1116,7 @@ class ExampleProjects(DecisionCase):
                 "verifyWith": {"stakeholderRole": "Product owner", "targetMeeting": "TBD"},
                 "forward": [{"label": question["answers"][x]} for x in "ABC"]})
             self.assertEqual([w for w in result["warnings"] if "names a technology" in w and code not in FACT_QUESTIONS], [])
-            wb.apply_answer(self.work, result["id"], "ABC".index(letter) + 2, None, PERSON, from_request=True)
+            self.give(result["id"], "ABC".index(letter) + 2, question["answers"][letter])
             answered[code, letter] = result["id"]
         if facts["QB-AI-01"] == "C":
             wb.set_depth(self.work, "TOP-ai", None, False, [answered["QB-AI-01", "C"]], "Fixed rules are enough")
@@ -1134,6 +1138,10 @@ class ExampleProjects(DecisionCase):
                                        *(part for ref in answered.values() for part in ("--fact", ref)))
             self.assertEqual((code, result.get("provisional")), (0, False), result)
         return points
+
+
+class ExampleProjects(ExampleCase):
+    """The facts of an example, recorded as answers, lead through the shared list to a recorded decision."""
 
     def test_the_facts_lead_to_a_recorded_decision(self):
         for name in golden.TECHNOLOGY_EXAMPLES:

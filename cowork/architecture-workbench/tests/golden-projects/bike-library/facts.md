@@ -10,4 +10,5 @@ there or here, choose "I don't know yet".
 | How much happens between the start and the result? | A few fixed steps: read the list, ask people, wait for a yes, save it, tell the coordinator. | QB-INT-11 A |
 | Who maintains it? | The two coordinators. They can configure a tool, but nobody writes software. | QB-DLV-06 A |
 | Is there an Azure foundation? | No, the library uses nothing in Azure. | QB-DLV-10 C |
+| Which licences do people have? | The usual office licences for everybody, with chat and shared lists. Nobody has a licence for an AI assistant. | QB-CST-03 B |
 | How should mechanics be contacted? | By a message in Teams; most have it on their phone. | a preference, no technology |
