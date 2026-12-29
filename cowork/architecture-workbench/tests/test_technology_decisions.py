@@ -840,6 +840,19 @@ class ReviewFindings(DecisionCase):
                 "purpose": "CP3", "ref": unmarked, "title": "Which rule?", "whyItMatters": "Test.",
                 "topic": "TOP-business", "depthLevel": "L0"})
 
+    def test_golden_evaluation_respects_the_decision_points_kind(self):
+        check = {"check": "no-technology-question"}
+        rule = self.point(("Data stays in a SharePoint list", *self.rules[1:]), kind="rule")
+        rule_card = self.earlier_choice(rule)
+        self.assertTrue(golden._check(check, self.work, "C001")[0])
+
+        technology = self.point(("Existing system", "Ready-made connectors", "Own code"), kind="technology")
+        technology_card = self.earlier_choice(technology)
+        ok, detail = golden._check(check, self.work, "C001")
+        self.assertFalse(ok)
+        self.assertIn(technology_card, detail)
+        self.assertNotIn(rule_card, detail)
+
     def test_no_approval_can_turn_the_decision_into_a_person_s(self):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
