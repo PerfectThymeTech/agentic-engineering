@@ -385,8 +385,12 @@ line to add. Add it only if it's really one of your checks.
 In a pull request, `Project checks` is skipped if only files under `specs/`
 differ from the base, or from the newest commit with a green CI run that
 included it, among the pull request's last 100 commits. A skipped job counts as
-passed. In every other case it runs. The merge queue, pushes to `main` and
-manually started runs always run it.
+passed. In every other case it runs. The merge queue and manually started runs
+always run it.
+
+A push to `main` skips it, too, if the merge queue has just tested exactly this
+commit: its CI run there passed and included `Project checks`. After a direct
+push, without a queue, or if that can't be checked, it runs.
 
 To skip your own expensive jobs too, make each one in `.github/workflows/ci.yml`
 depend on `changes` and add the skip condition. For a job with no dependencies:
@@ -412,7 +416,7 @@ success for prerequisites that must pass. For example:
   that counts as passed.
 - If `Project checks` only collects the results of other jobs, never skip it:
   a failed job that still ran would then block nothing. Let it always run, and
-  accept a skipped project job only when just specs changed. Require `changes`
+  accept a skipped project job only when `changes` said so. Require `changes`
   to succeed on pull requests, but accept its expected skip on other events:
 
   ```yaml
@@ -431,12 +435,12 @@ success for prerequisites that must pass. For example:
               .changes.result as $selector
               | ($selector == "success" or ($selector == "skipped" and $event != "pull_request"))
                 and (del(.changes) | all(.[].result;
-                  . == "success" or (. == "skipped" and $event == "pull_request" and $code == "false")))
+                  . == "success" or (. == "skipped" and $code == "false")))
             ' <<< "$JOBS"
   ```
 
-- If your build or tests read `specs/`, remove the `changes` job, its entries
-  in `needs`, and the skip logic, keeping your original conditions.
+- If a job reads `specs/`, let it skip only after the merge queue:
+  `if: ${{ !cancelled() && (github.event_name != 'push' || needs.changes.outputs.code != 'false') }}`
 - A push still cancels the running CI. If a commit's CI didn't finish, the
   next push runs everything, even if it changes only `specs/`.
 - Without a merge queue, bring the branch up to date with `main` before you
