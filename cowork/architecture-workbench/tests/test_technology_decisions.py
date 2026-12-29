@@ -285,6 +285,32 @@ class DecisionCase(ProjectCase):
             "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
             "forward": [{"label": label} for label in ("Office staff", "Developers", "A partner")]})["id"]
 
+    def messages(self, kind="problems"):
+        return " ".join(m for m in wb.lint_tree(self.work)[kind] if "DP-001" in m)
+
+    def save(self):
+        review_and_pack(self.work)
+        wb.commit_cycle(self.project, self.work, PERSON)
+        self.project = wb.Project(self.root)
+        self.work = wb.Project(self.tmp / f"work-{len(self.project.cycle_dirs())}")
+
+    def advise(self, dp, **changes):
+        point = self.work.item(dp)
+        point["recommendation"] = self.advice(point["options"], **changes)
+        wb._recommendation_section(self.work, point, True)
+        wb.touch(point, self.work.open_cycle())
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+    def adr(self, dp, option=0):
+        path = f"05-Decisions/ADR-{len(self.work.items('ADR')) + 1:03d}-runtime.md"
+        fields = {"title": "Runtime", "file": path, "decisionPoint": dp,
+                  "chosenOption": self.work.item(dp)["options"][option]}
+        if self.work.item(dp).get("adr"):
+            fields["supersedes"] = self.work.item(dp)["adr"]
+        adr = wb.add_item_with_rules(self.work, "ADR", fields)["id"]
+        wb.write_text(self.work.path(path), "# Runtime\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        return adr
+
 
 class WorkbenchDecides(DecisionCase):
     def refused(self, dp, text, *args):
@@ -386,32 +412,6 @@ class WorkbenchDecides(DecisionCase):
 
 
 class FromProvisionalToAccepted(DecisionCase):
-    def messages(self, kind="problems"):
-        return " ".join(m for m in wb.lint_tree(self.work)[kind] if "DP-001" in m)
-
-    def save(self):
-        review_and_pack(self.work)
-        wb.commit_cycle(self.project, self.work, PERSON)
-        self.project = wb.Project(self.root)
-        self.work = wb.Project(self.tmp / f"work-{len(self.project.cycle_dirs())}")
-
-    def advise(self, dp, **changes):
-        point = self.work.item(dp)
-        point["recommendation"] = self.advice(point["options"], **changes)
-        wb._recommendation_section(self.work, point, True)
-        wb.touch(point, self.work.open_cycle())
-        self.work.save_register(wb.PREFIX_REGISTER["DP"])
-
-    def adr(self, dp, option=0):
-        path = f"05-Decisions/ADR-{len(self.work.items('ADR')) + 1:03d}-runtime.md"
-        fields = {"title": "Runtime", "file": path, "decisionPoint": dp,
-                  "chosenOption": self.work.item(dp)["options"][option]}
-        if self.work.item(dp).get("adr"):
-            fields["supersedes"] = self.work.item(dp)["adr"]
-        adr = wb.add_item_with_rules(self.work, "ADR", fields)["id"]
-        wb.write_text(self.work.path(path), "# Runtime\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
-        return adr
-
     def test_one_decision_from_the_missing_fact_to_the_named_acceptance(self):
         dp = self.point(conditional=True)
         fact = self.fact(dp)
@@ -477,6 +477,127 @@ class FromProvisionalToAccepted(DecisionCase):
                 self.assertEqual(self.work.item(rule)["pendingSelection"]["by"], PERSON)
             wb.accept_adr(self.work, self.adr(rule, option), PERSON)
         self.assertEqual(self.work.item(rule)["selection"]["option"], self.work.item(rule)["options"][1])
+
+
+class Objections(DecisionCase):
+    words = "We already pay for another *tool*"
+
+    def object(self, dp, option=0, reason=REASON, words=None, by=PERSON):
+        return self.decide(dp, option, reason, "--objection", words or self.words, "--objection-by", by)
+
+    def page(self):
+        wb.render_handoff(self.work)
+        return self.work.path(wb.BRIEF).read_text("utf-8")
+
+    def test_an_objection_that_changes_nothing_is_kept_with_its_reason(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.assertEqual(self.object(dp, reason="Power Automate stays: the other tool has no approval.")[0], 0)
+        entry = self.work.item(dp)["objections"][0]
+        self.assertEqual({k: entry[k] for k in ("by", "text", "option", "reason", "cycle")}, {
+            "by": PERSON, "text": self.words, "option": self.work.item(dp)["options"][0],
+            "reason": "Power Automate stays: the other tool has no approval.", "cycle": "C001"})
+        self.assertTrue(entry["at"])
+        page = self.page()
+        self.assertIn(f"Objection by {PERSON}", page)
+        self.assertIn("&#42;tool&#42;", page)
+
+    def test_an_objection_can_change_the_decision(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        point = self.work.item(dp)
+        self.work.item(point["options"][0])["ruledOutBy"] = [self.fact(dp, "Is it allowed?")]
+        wb.apply_answer(self.work, self.work.items("Q")[-1]["id"], 2, None, PERSON, from_request=True)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.object(dp, 1, "Azure Logic Apps: the first one isn't allowed.")[0], 0)
+        point = self.work.item(dp)
+        self.assertEqual(point["selection"]["option"], point["options"][1])
+        self.assertEqual(point["objections"][0]["option"], point["options"][1])
+        self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m], [])
+
+    def test_an_objection_needs_a_name_and_words(self):
+        dp = self.point()
+        for flags in (("--objection", "No"), ("--objection", "No", "--objection-by", "Copilot"),
+                      ("--objection", " ", "--objection-by", PERSON), ("--objection-by", PERSON)):
+            with self.subTest(flags=flags):
+                self.assertNotEqual(self.decide(dp, 0, REASON, *flags)[0], 0)
+                self.assertNotIn("selection", self.work.item(dp))
+                self.assertNotIn("objections", self.work.item(dp))
+
+    def test_earlier_objections_cannot_be_changed(self):
+        dp = self.point()
+        self.assertEqual(self.object(dp)[0], 0)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.work.item(dp)["objections"][0]["text"] = "I agree"
+        with self.assertRaisesRegex(wb.WorkbenchError, "objections"):
+            wb._preserve_history(self.project, self.work)
+
+    def test_an_accepted_decision_stays_until_its_successor_is_accepted(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        effective = dict(self.work.item(dp)["selection"])
+        self.assertEqual(self.object(dp, reason="Power Automate stays.")[0], 0)
+        self.assertNotIn("pendingSelection", self.work.item(dp))
+        self.assertEqual(self.work.item(dp)["selection"], effective)
+        fact = self.fact(dp)
+        self.advise(dp, rec=1, conditional=True)
+        self.assertEqual(self.object(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
+        point = self.work.item(dp)
+        self.assertEqual((point["selection"], point["status"]), (effective, "decided"))
+        self.assertFalse(wb.is_provisional(self.work, point))
+        self.assertTrue(wb.is_provisional(self.work, point, pending=True))
+        self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m or first in m], [])
+        page = self.page()
+        self.assertIn("Effective: OPT-001 – Power Automate, decided by the Workbench", page)
+        self.assertIn("Provisional replacement: OPT-002 – Azure Logic Apps", page)
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, "Azure Logic Apps: the team can run it.")[0], 0)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
+        self.assertEqual(self.work.item(first)["status"], "superseded")
+
+    def test_the_pages_show_who_decided_why_and_what_is_missing(self):
+        dp = self.point(conditional=True)
+        fact = self.fact(dp)
+        self.assertIn("Not decided yet", self.page())
+        self.assertEqual(self.decide(dp)[0], 0)
+        page = self.page()
+        self.assertIn("Provisional: OPT-001 – Power Automate, decided by the Workbench", page)
+        self.assertIn(f"Missing: {fact}", page)
+        self.assertIn("Reason: Power Automate: few fixed steps", page)
+        self.assertNotIn("CP3", page)
+
+
+class FirstConversation(ProjectCase):
+    def test_a_direction_and_an_objection_stay_text_and_evidence(self):
+        work = self.start_cycle(PERSON)
+        self.assertTrue(wb.select_mode(work)["sparse"])
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(work, "OPT", {"decisionPoint": "DP-001", "name": "Power Automate",
+                                                 "reversibility": "easy", "status": "candidate"})
+        topic = {"topic": "TOP-business", "depthLevel": "L0", "title": "Who will maintain it?", "whyItMatters": "Test.",
+                 "forward": [{"label": label} for label in ("Office staff", "Developers", "A partner")]}
+        fact = wb.add_item_with_rules(work, "Q", topic)["id"]
+        wb.apply_answer(work, fact, 6, "I object: we have another tool.", PERSON, "new-information", from_request=True)
+        said = work.items("EVD")[-1]
+        self.assertEqual((said["statement"], said["speakerOrAuthor"]), ("I object: we have another tool.", PERSON))
+        brief = work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8") + f"""
+## Provisional direction
+
+Provisional: Power Automate
+
+Missing: who will maintain it ({fact}, Operations lead). If developers do, Azure Functions fits better.
+
+Objection: {PERSON} said that there is another tool ({said['id']}). It stays the direction until its rules are known.
+""")
+        wb.render_handoff(work)
+        self.assertEqual([m for m in wb.check_handoff(work)["problems"] if wb.BRIEF in m], [])
+        self.assertEqual(work.items("DP"), [])
 
 
 class EarlierSelections(ProjectCase):

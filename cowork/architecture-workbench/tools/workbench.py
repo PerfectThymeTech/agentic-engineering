@@ -2952,8 +2952,10 @@ def select_option(project: Project, dp_id: str, option_id: str, by: str) -> dict
     return {"decisionPoint": dp_id, "selected": option_id, "pendingReplacement": replacing, "approval": approval}
 
 
-def decide_technology(project: Project, dp_id: str, option_id: str | None, reason: str) -> dict:
-    """The Workbench decides a technology. The record names it as the author, never a person or an approval."""
+def decide_technology(project: Project, dp_id: str, option_id: str | None, reason: str, *,
+                      objection: str | None = None, objection_by: str | None = None) -> dict:
+    """The Workbench decides a technology. The record names it as the author, never a person or an approval.
+    An objection is kept with its outcome, also when the decision stays."""
     dp = project.item(dp_id)
     if dp is None or prefix_of(dp_id) != "DP":
         raise WorkbenchError(f"unknown decision point {dp_id}", EXIT_USAGE)
@@ -2963,6 +2965,10 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         raise WorkbenchError(f"{dp_id} isn't a technology decision; a named person selects it (CP3)")
     if not reason.strip():
         raise WorkbenchError("a decision needs its reason: why, the deciding facts and what would change it")
+    objected = objection is not None or objection_by is not None
+    if objected and (not (objection or "").strip() or not is_named_person(objection_by)):
+        raise WorkbenchError("an objection needs the person's own words (--objection) and name (--objection-by)",
+                             EXIT_USAGE)
     if project.exists(WORK_MARKER):
         _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
     if not project.open_cycle() or select_mode(project)["sparse"]:
@@ -2983,21 +2989,29 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
             card.setdefault("history", []).append(history_entry(cycle, "closed: the Workbench decides technology"))
             touch(card, cycle)
     project.save_register(PREFIX_REGISTER["Q"])
-    selection = {"option": option_id, "by": WORKBENCH, "at": iso(now_utc()), "cycle": cycle, "reason": reason.strip(),
+    stamp = iso(now_utc())
+    if objected:
+        dp.setdefault("objections", []).append({"by": objection_by, "text": objection.strip(), "at": stamp,
+                                                "cycle": cycle, "option": option_id, "reason": reason.strip()})
+        dp.setdefault("history", []).append(history_entry(cycle, f"objection; {option_id} applies", objection_by))
+    selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "recommendationAtSelection": copy.deepcopy(advice), "decisionDigest": _decision_digest(project, dp)}
     replacing = dp["status"] == "decided"
+    # An objection that leaves the accepted decision as it is needs no successor.
+    kept = replacing and objected and dp["selection"]["option"] == option_id
     if replacing:
         if dp.get("pendingSelection"):
-            dp.setdefault("selectionHistory", []).append(dp["pendingSelection"])
-        dp["pendingSelection"] = selection
+            dp.setdefault("selectionHistory", []).append(dp.pop("pendingSelection"))
+        if not kept:
+            dp["pendingSelection"] = selection
     else:
         _activate_choice(project, dp, selection, cycle)
         dp["status"] = "proposed"
-    dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} decided", WORKBENCH))
+    dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} {'stays' if kept else 'decided'}", WORKBENCH))
     touch(dp, cycle)
     project.save_register(PREFIX_REGISTER["DP"])
-    return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing,
-            "provisional": is_provisional(project, dp, pending=replacing), "openFacts": missing}
+    return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing and not kept,
+            "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing}
 
 
 def _adr_digest(project: Project, adr: dict) -> str:
@@ -4624,11 +4638,31 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
     choice = dp.get("selection") or {}
     replacement = dp.get("pendingSelection") or {}
-    state = "Effective" if dp["status"] == "decided" else "Proposed"
-    selected = f"{state}: {choice['option']} by {_plain(choice['by'])}" if choice else "Awaiting CP3"
+    technology = is_technology_decision(project, dp)
+    own = choice.get("by") == WORKBENCH
+    provisional = is_provisional(project, dp)
+    state = "Provisional" if provisional else "Effective" if dp["status"] == "decided" else "Decided" if own else "Proposed"
+
+    def chosen(selection):
+        if selection["by"] != WORKBENCH:
+            return f"{selection['option']} by {_plain(selection['by'])}"
+        return f"{_plain(_choice(project, selection['option'])['label'])}, decided by the Workbench"
+
+    selected = f"{state}: {chosen(choice)}" if choice else "Not decided yet" if technology else "Awaiting CP3"
+    if own and dp["status"] != "decided" and not provisional:
+        selected += "; not accepted yet"
     lines = [f"- {label} | {selected}"]
+    if own:
+        lines.append(f"  - Reason: {_plain(choice['reason'])}")
     if replacement:
-        lines.append(f"  - Proposed replacement: {replacement['option']} by {_plain(replacement['by'])}; not effective.")
+        kind = "Provisional" if is_provisional(project, dp, pending=True) else "Proposed"
+        lines.append(f"  - {kind} replacement: {chosen(replacement)}; not effective.")
+        if replacement["by"] == WORKBENCH:
+            lines.append(f"  - Reason: {_plain(replacement['reason'])}")
+    if dp.get("objections"):
+        last = dp["objections"][-1]
+        lines.append(f"  - Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
+                     f"Outcome: {last['option']}. {_plain(last['reason'])}")
     advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided":
         _, totals = _weighted_scores(project, dp)
@@ -4637,7 +4671,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
             advice = "Historical advice differs from the score leader; reassess before any new choice. " + advice
     lines.append("  - Advice: " + advice.replace("\n", "\n    "))
     if unresolved(project, dp):
-        lines.append("  - CP3 waits for " + ", ".join(unresolved(project, dp)))
+        lines.append(f"  - {'Missing:' if technology else 'CP3 waits for'} " + ", ".join(unresolved(project, dp)))
     for adr in project.items("ADR"):
         if adr.get("decisionPoint") == dp["id"]:
             link = _local_link(source, adr["file"], adr["id"])
@@ -7590,7 +7624,7 @@ def _preserve_history(record: Project, work: Project) -> None:
             updated = work.item(original["id"])
             if rel == PREFIX_REGISTER["ADR"] and original["status"] in ("accepted", "superseded", "deprecated"):
                 _preserve_adr(record, work, original, updated)
-            for key in ("history", "answerEvents", "selectionHistory"):
+            for key in ("history", "answerEvents", "selectionHistory", "objections"):
                 events = original.get(key, [])
                 if updated.get(key, [])[:len(events)] != events:
                     raise WorkbenchError(f"preserve {original['id']} {key}")
@@ -8607,7 +8641,10 @@ def cmd_option(args: argparse.Namespace) -> int:
     elif args.reason is not None:
         if args.by:
             raise WorkbenchError("--reason records a decision of the Workbench; leave out --by", EXIT_USAGE)
-        emit(decide_technology(project, args.dp, args.option, args.reason))
+        emit(decide_technology(project, args.dp, args.option, args.reason, objection=args.objection,
+                               objection_by=args.objection_by))
+    elif args.objection is not None or args.objection_by is not None:
+        raise WorkbenchError("an objection needs its outcome: add --option and --reason, without --by", EXIT_USAGE)
     else:
         emit(select_option(project, args.dp, args.option, args.by))
     return EXIT_OK
@@ -9947,6 +9984,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--option")
     p.add_argument("--by", help="the person who answered the CP3 card")
     p.add_argument("--reason", help="technology only: why, the deciding facts and what would change the decision")
+    p.add_argument("--objection", help="with --reason: a person's own words against the decision")
+    p.add_argument("--objection-by", help="the person who objects")
     p.add_argument("--write", action="store_true")
     p = command("adr", cmd_adr, help="accept a proposed ADR with a named decider (CP5)")
     p.add_argument("action", choices=["accept"])
