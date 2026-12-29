@@ -310,6 +310,7 @@ class DecisionCase(ProjectCase):
             for i, (name, (simple, load)) in enumerate(zip(names or self.names, scores))]
         return wb.add_item_with_rules(work, "DP", {
             "id": dp, "title": "Runtime", "options": options, "blockedBy": [], "status": "proposed",
+            "facts": [work.items("EVD")[0]["id"]],
             "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 1}],
             "recommendation": self.advice(options, rec, conditional), **extra})["id"]
 

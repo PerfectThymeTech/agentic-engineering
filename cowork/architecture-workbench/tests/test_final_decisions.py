@@ -457,5 +457,210 @@ class RealProject(FactCase):
         self.assertTrue(any("a real project" in p for p in wb.lint_tree(self.fresh())["problems"]))
 
 
+class EarlyCase(FactCase):
+    """A project whose other topics are still thin, as after a first conversation."""
+
+    golden_name = "sparse-first-call"
+
+    def setUp(self):
+        super(DecisionCase, self).setUp()
+        self.work = self.start_cycle(PERSON)
+
+    def options(self, names=("Power Automate", "Azure Logic Apps", "Azure Functions")):
+        return [{"name": name, "reversibility": "easy", "status": "candidate",
+                 "scores": {"Simple to run": 3 - i, "Load": 2}} for i, name in enumerate(names)]
+
+    def item(self, facts=(), names=("Power Automate", "Azure Logic Apps", "Azure Functions"), **extra):
+        return {"title": "Runtime", "options": self.options(names), "blockedBy": [], "status": "proposed",
+                "criteria": [{"name": "Simple to run", "ref": None, "weight": 3},
+                             {"name": "Load", "ref": None, "weight": 1}],
+                "recommendation": {"option": names[0], "conditional": False, "conditions": []},
+                **({"facts": list(facts)} if facts else {}), **extra}
+
+    def add(self, item):
+        return wb.add_item_with_rules(self.work, "DP", item)["id"]
+
+    def answered_fact(self, title="Who maintains it?", choice=2):
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("Office staff", "Developers", "A partner")]})["id"]
+        if choice:
+            wb.apply_answer(self.work, question, choice, None, PERSON, from_request=True, response_source="human")
+        return question
+
+    def assess(self):
+        code, result = self.cli("assess", "--root", str(self.work.root), "--handoff")
+        self.assertEqual(code, 0, result)
+        self.fresh()
+        return result
+
+    def accept(self, dp):
+        self.assertEqual(self.decide(dp)[0], 0)
+        adr = self.adr(dp)
+        wb.accept_adr(self.work, adr, PERSON)
+        return adr
+
+    def deepen(self, *, but=()):
+        """Every core topic known in detail, with enough evidence for a design."""
+        for topic in self.work.items("TOP"):
+            topic["level"] = "L1" if topic["id"] in but else "L2"
+            for number in range(wb.SPARSE_EVIDENCE_PER_TOPIC):
+                self.statement(f"{topic['id']} fact {number}", topics=[topic["id"]])
+        self.work.save_register(wb.PREFIX_REGISTER["TOP"])
+        if not self.work.items("DRV"):
+            driver = wb.add_item_with_rules(self.work, "DRV", {
+                "type": "business-goal", "statement": "One place for bookings", "priority": "must", "status": "confirmed",
+                "topics": ["TOP-business"], "sourceRefs": ["EVD-001"]})["id"]
+            wb.add_item_with_rules(self.work, "QAS", {
+                "quality": "availability", "source": "Office", "stimulus": "Outage", "environment": "Workdays",
+                "artifact": "Bookings", "response": "Service is restored", "measure": "Within 4 hours",
+                "status": "draft", "drivers": [driver], "sourceRefs": ["EVD-001"], "validation": None})
+        self.fresh()
+
+
+class OwnFactsOnly(EarlyCase):
+    def test_a_thin_project_decides_accepts_and_saves(self):
+        self.assertTrue(wb.select_mode(self.work)["sparse"])
+        facts = [self.answered_fact(), self.statement()]
+        dp = self.add(self.item(facts))
+        point = self.work.item(dp)
+        self.assertEqual((point["early"], point["facts"], len(point["options"])), (True, facts, 3))
+        self.assertEqual(point["recommendation"]["option"], point["options"][0])
+        self.assertTrue(all(self.work.item(o)["decisionPoint"] == dp for o in point["options"]))
+        adr = self.accept(dp)
+        self.assertEqual(wb.compute_maturity(self.work)["maturity"] < "M2", True)
+        self.assess()
+        self.assertEqual(wb.check_diagrams(self.work)["required"], ["c4-context"])
+        self.save()
+        self.assertEqual(self.project.item(adr)["status"], "accepted")
+        self.assertEqual({d["type"] for d in self.project.items("DIA")}, {"c4-context"})
+
+    def test_one_command_records_the_decision_with_its_options(self):
+        path = self.tmp / "dp.json"
+        wb.write_json(path, self.item([self.answered_fact()]))
+        code, result = self.cli("add", "--root", str(self.work.root), "--prefix", "DP", "--file", str(path))
+        self.assertEqual(code, 0, result)
+        self.fresh()
+        self.assertEqual(result["options"], self.work.item(result["id"])["options"])
+
+    def test_what_is_refused_leaves_nothing_behind(self):
+        fact, unanswered = self.answered_fact(), self.answered_fact("How many?", None)
+        opinion = self.statement(statementType="opinion")
+        broken = self.item([fact])
+        broken["options"][2]["reversibility"] = "maybe"
+        unknown = self.item([fact])
+        unknown["options"][1]["ruledOutBy"] = ["Q-999"]
+        elsewhere = self.item([fact])
+        elsewhere["recommendation"]["option"] = "Something else"
+        two = self.item([fact])
+        two["options"] = two["options"][:2]
+        cases = {
+            "no fact": self.item(), "an open fact": self.item([unanswered]), "an opinion": self.item([opinion]),
+            "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule"),
+            "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it")),
+            "an open question": self.item([fact], blockedBy=[unanswered]),
+            "a condition": self.item([fact], recommendation={
+                "option": "Power Automate", "conditional": True, "conditions": [unanswered],
+                "routes": [{"when": str(i), "option": o["name"]} for i, o in enumerate(self.options())]}),
+            "a mark": self.item([fact], early=True), "a broken option": broken, "an unknown exclusion": unknown,
+            "another option": elsewhere, "two options": two}
+        rel = wb.PREFIX_REGISTER["DP"]
+        before = self.work.path(rel).read_bytes()
+        for name, item in cases.items():
+            with self.subTest(name):
+                with self.assertRaises(wb.WorkbenchError):
+                    self.add(item)
+                self.assertEqual(self.work.path(rel).read_bytes(), before)
+                self.assertEqual((self.work.items("DP"), self.work.items("OPT")), ([], []))
+        with self.assertRaises(wb.WorkbenchError):
+            wb.add_item_with_rules(self.work, "OPT", {**self.options()[0], "decisionPoint": "DP-001"})
+        self.assertEqual(self.add(self.item([fact])), "DP-001")
+
+    def test_a_topic_that_is_not_known_in_detail_is_no_obstacle(self):
+        self.deepen(but=("TOP-data",))
+        self.assess()
+        self.assertFalse(wb.select_mode(self.work)["sparse"])
+        with self.assertRaises(wb.WorkbenchError):
+            self.add(self.item([self.answered_fact()], ("Keep it", "Delete it", "Archive it")))
+        unanswered = self.answered_fact("How many?", None)
+        dp = self.add(self.item([self.answered_fact("Since when?")], blockedBy=[unanswered], recommendation={
+            "option": "Power Automate", "conditional": True, "conditions": ["How many"],
+            "routes": [{"when": str(i), "option": o["name"]} for i, o in enumerate(self.options())]}))
+        self.assertTrue(self.work.item(dp)["early"], "it may also be provisional")
+        self.assertEqual(wb.compute_maturity(self.work)["maturity"], "M1")
+
+    def test_discovery_goes_on_to_the_first_full_design(self):
+        """With and without another decision point, the first full design still needs its views."""
+        dp = self.add(self.item([self.answered_fact()]))
+        self.accept(dp)
+        self.assertEqual(self.assess()["mode"], "discovery")
+        self.deepen()
+        self.assertEqual(self.assess()["mode"], "candidate-design", "the assessment can be repeated")
+        self.assertTrue(wb._full_design(self.work))
+        self.assertIn("c4-container", wb.check_diagrams(self.work)["required"])
+        with self.assertRaises(wb.WorkbenchError):
+            self.save()
+        rule = self.add(self.item([], ("Keep it", "Delete it", "Archive it"), title="Retention"))
+        self.assertNotIn("early", self.work.item(rule))
+
+    def test_the_first_full_design_can_be_saved_without_another_decision(self):
+        adr = self.accept(self.add(self.item([self.answered_fact()])))
+        self.deepen()
+        self.assess()
+        supply_views(self.work)
+        for view in self.work.items("DIA"):
+            if view["type"] == "c4-container":
+                view["adrs"] = [adr]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        self.assertEqual({d["type"] for d in self.project.items("DIA")} >= {"c4-container", "sequence"}, True)
+        self.assertTrue(wb._full_design(self.project))
+
+    def test_an_assessment_before_the_first_decision_does_not_start_the_design(self):
+        self.deepen()
+        self.assertEqual(self.assess()["mode"], "candidate-design")
+        self.change("TOP-data", level="L1")
+        self.fresh()
+        entry = self.work.cycle_record("C001")
+        entry["handoffAt"] = entry["startedAt"]
+        self.work.save_cycle_record(entry)
+        dp = self.add(self.item([self.answered_fact()]))
+        self.change(dp, createdAt=wb.iso(wb.parse_ts(entry["handoffAt"]) + wb._dt.timedelta(seconds=5)))
+        self.assertTrue(self.work.item(dp)["early"])
+        self.assertFalse(wb._full_design(self.work))
+        self.assertLess(wb.compute_maturity(self.work)["maturity"], "M2")
+
+    def test_a_decision_of_an_earlier_build_counts_as_before(self):
+        self.deepen()
+        options = [wb._add_item(self.work, "OPT", {**o, "decisionPoint": "DP-001"}) for o in self.options()]
+        wb._add_item(self.work, "DP", {"title": "Runtime", "options": options, "criteria": ["cost"],
+                                       "status": "proposed", "kind": "technology"})
+        self.assertTrue(wb._full_design(self.work))
+        self.assertNotEqual(wb.select_mode(self.work)["mode"], "candidate-design")
+        self.assertNotIn("M2", {k for k, v in wb.compute_maturity(self.work)["missing"].items()
+                                if any("design" in m or "decision point" in m for m in v)})
+
+    def test_a_first_conversation_ends_with_the_decision(self):
+        entry = self.work.cycle_record("C001")
+        entry["provisionalEvidence"] = "EVD-001"
+        self.work.save_cycle_record(entry)
+        self.add(self.item([self.answered_fact()]))
+        self.assertNotIn("provisionalEvidence", self.work.cycle_record("C001"))
+
+    def test_the_mark_can_not_be_changed_by_hand(self):
+        dp = self.add(self.item([self.answered_fact()]))
+        self.accept(dp)
+        self.assess()
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.fresh()
+        del self.work.item(dp)["early"]
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "early"):
+            self.assess()
+            review_and_pack(self.work)
+
+
 if __name__ == "__main__":
     unittest.main()

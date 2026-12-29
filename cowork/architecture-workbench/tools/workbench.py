@@ -950,6 +950,23 @@ def _statement_problem(project: Project, ref: str | None) -> str | None:
     return None
 
 
+def _fact_problem(project: Project, ref: str) -> str | None:
+    """Why something can't decide a technology, or None. Product documentation counts here, but answers no question."""
+    item, kind = project.item(ref) or {}, prefix_of(ref)
+    if kind == "Q":
+        return None if answered(project, ref) and not checkpoint_card(item) else "isn't answered"
+    if kind == "EVD" and item.get("sourceType") == "web-public":
+        settled = ((item.get("research") or {}).get("conclusion") in ("supported", "contradicted")
+                   and item.get("freshness") == "current" and not item.get("supersededBy")
+                   and (project.item(item.get("sourceId") or "") or {}).get("status") == "included")
+        return None if settled else "isn't confirmed by the documentation"
+    if kind == "EVD":
+        return _statement_problem(project, ref)
+    if kind == "DRV":
+        return None if item.get("status") == "confirmed" else "isn't a confirmed requirement"
+    return "isn't a question, a statement or a requirement"
+
+
 def _lapsed(project: Project, question: dict) -> bool:
     """Answered from a file whose statement no longer holds, so the question may be asked again."""
     return (question.get("status") == "answered" and bool((question.get("answer") or {}).get("evidence"))
@@ -1387,6 +1404,8 @@ def compute_maturity(project: Project) -> dict:
         missing["M2"].append("no quality scenario")
     if not dps:
         missing["M2"].append("no decision point")
+    elif not _full_design(project):
+        missing["M2"].append("no full design yet, only early technology decisions")
     for dp in dps:
         opts = {o for o in dp.get("options", []) if o in options and options[o].get("decisionPoint") == dp["id"]}
         if len(opts) != 3:
@@ -1422,6 +1441,17 @@ def compute_maturity(project: Project) -> dict:
             "missing": {k: v for k, v in missing.items() if v}}
 
 
+def _full_design(project: Project) -> bool:
+    """A technology decided early doesn't start the full design. Another decision point does, and so does an
+    assessment `candidate-design` that was saved after a decision point."""
+    points = project.items("DP")
+    if not points or any(not dp.get("early") for dp in points):
+        return bool(points)
+    first = min(parse_ts(dp["createdAt"]) for dp in points)
+    return any(entry.get("handoff") and entry.get("mode") == "candidate-design" and parse_ts(entry["handoffAt"]) >= first
+               for entry in map(project.cycle_record, project.cycle_dirs()) if entry)
+
+
 def select_mode(project: Project) -> dict:
     """Mode selection (§9.3), evaluated in order. Uses the computed maturity so a
     project with rich context can leave discovery in its first cycle."""
@@ -1443,17 +1473,18 @@ def select_mode(project: Project) -> dict:
     if sparse or coverage < 0.5:
         return {**base, "mode": "discovery", "rule": 2,
                 "reason": "sparse current evidence or maturity M0" if sparse else "fewer than 50% of core topics at L1"}
+    design_due = core_coverage(project, 2) == 1.0 and not _full_design(project)
     ready = [dp["id"] for dp in project.items("DP") if _ready_for_decision(project, dp)]
-    if ready:
+    if ready and not design_due:
         return {**base, "mode": "decision-review", "rule": 4,
                 "reason": f"decision points with all blocking questions answered: {', '.join(ready)}"}
     pending = [s["id"] for s in project.items("SPK") if s.get("status") == "approved"
                and spike_gate(project, s["id"])["allowed"]]
     if pending:
         return {**base, "mode": "validation", "rule": 5, "reason": f"approved spike pending: {', '.join(pending)}"}
-    if core_coverage(project, 2) == 1.0 and not project.items("DP"):
+    if design_due:
         return {**base, "mode": "candidate-design", "rule": 6,
-                "reason": "all core topics at L2 or deeper and no decision points yet"}
+                "reason": "all core topics at L2 or deeper and no full design yet"}
     return {**base, "mode": "follow-up", "rule": 7, "reason": "otherwise: meeting preparation and backlog"}
 
 
@@ -2685,6 +2716,66 @@ def _check_research(item: dict, source: dict) -> None:
         raise WorkbenchError("conflicting public references keep the claim unresolved until a person decides")
 
 
+def _decides_early(project: Project, item: dict) -> bool:
+    """Check a new decision point. A technology needs only its own facts, so it may come before the full design."""
+    if "early" in item:
+        raise WorkbenchError("only the helper marks a decision as early")
+    if item.get("kind") == "technology":
+        problems = [f"{ref} {problem}" for ref in item.get("facts") or [] if (problem := _fact_problem(project, ref))]
+        if problems or not item.get("facts"):
+            raise WorkbenchError("name the facts that decide this technology in `facts`"
+                                 + (f": {'; '.join(problems)}. Link an open question in `blockedBy`" if problems else ""))
+    try:
+        _require_decision_handoff(project)
+    except WorkbenchError as refused:
+        if item.get("kind") != "technology":
+            raise
+        if select_mode(project)["sparse"]:
+            missing = unresolved(project, item)
+            if missing or (item.get("recommendation") or {}).get("conditional"):
+                raise WorkbenchError("so early only a final decision can be recorded: first settle "
+                                     + (", ".join(missing) or "its conditions")) from refused
+        return True
+    return False
+
+
+def _add_with_options(project: Project, item: dict) -> dict:
+    """Record a decision point together with its three options, or nothing. Its recommendation may name them."""
+    rel = PREFIX_REGISTER["DP"]
+    register, path = project.register(rel), project.path(rel)
+    before, content = list(register["items"]), path.read_bytes()
+    item = {**item, "id": item.get("id") or next_id(project, "DP")}
+    ids: dict[str, str] = {}
+
+    def known(option: str | None) -> str | None:
+        if option is not None and option not in ids:
+            raise WorkbenchError(f"{option} isn't one of the three options")
+        return ids.get(option)
+
+    try:
+        for option in item["options"]:
+            if not isinstance(option, dict) or option.get("decisionPoint", item["id"]) != item["id"]:
+                raise WorkbenchError("give all three options as objects, or add them first and give their IDs")
+            unknown = [ref for ref in option.get("ruledOutBy") or [] if not project.item(ref)]
+            if unknown:
+                raise WorkbenchError(f"ruledOutBy names unknown {', '.join(unknown)}; record the fact first")
+            ids[option.get("name", "")] = _add_item(project, "OPT", {
+                "status": "candidate", **option, "decisionPoint": item["id"]})
+        if len(ids) != 3 or len(item["options"]) != 3:
+            raise WorkbenchError("a decision needs three different options")
+        advice = item.get("recommendation")
+        if advice:
+            advice = {**advice, **{key: known(advice[key]) for key in ("option", "otherwise") if key in advice}}
+            if "routes" in advice:
+                advice["routes"] = [{**route, "option": known(route.get("option"))} for route in advice["routes"]]
+        result = add_item_with_rules(project, "DP", {**item, "options": list(ids.values()), "recommendation": advice})
+    except Exception:
+        register["items"][:] = before
+        _write_bytes(path, content)
+        raise
+    return {**result, "options": list(ids.values())}
+
+
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
@@ -2763,9 +2854,15 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         unknown = [ref for ref in item.get("ruledOutBy") or [] if not project.item(ref)]
         if unknown:
             raise WorkbenchError(f"ruledOutBy names unknown {', '.join(unknown)}; record the fact first")
-    if prefix == "DP" or (prefix == "OPT" and not project.item(item.get("decisionPoint") or "")):
-        _require_decision_handoff(project)
+        if not project.item(item.get("decisionPoint") or ""):
+            _require_decision_handoff(project)
     if prefix == "DP":
+        if any(isinstance(option, dict) for option in item.get("options", [])):
+            return _add_with_options(project, item)
+        if is_technology_decision(project, item):
+            item = {**item, "kind": "technology", "id": item.get("id") or next_id(project, "DP")}
+        if _decides_early(project, item):
+            item["early"] = True
         for option_id in item.get("options", []):
             option = project.item(option_id)
             if option is None:
@@ -2774,8 +2871,6 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 raise WorkbenchError(f"{option_id} belongs to {option.get('decisionPoint')}, not {item.get('id')}")
         if not item.get("criteria"):
             raise WorkbenchError("state the evaluation criteria before evaluating options (§14.1)")
-        if is_technology_decision(project, item):
-            item = {**item, "kind": "technology"}
     if prefix == "SPK":
         manifest = project.require_manifest()
         if item.get("dataPolicy") == "customer-data-approved" and not manifest["governance"]["customerDataInSpikes"]:
@@ -2826,6 +2921,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
     identifier = _add_item(project, prefix, item, cycle)
+    if prefix == "DP" and (project.cycle_record(cycle) or {}).get("provisionalEvidence") and project.open_cycle():
+        entry = project.cycle_record(cycle)
+        del entry["provisionalEvidence"]
+        project.save_cycle_record(entry)
     if prefix == "Q":
         if item.get("supersedes"):
             prior = project.item(item["supersedes"])
@@ -3152,9 +3251,8 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
                              "requirement; replace it only with their own objection (--objection, --objection-by)")
     if project.exists(WORK_MARKER):
         _preserve_dependencies(Project(read_json(project.path(WORK_MARKER))["record"]), project, dp)
-    if not project.open_cycle() or select_mode(project)["sparse"]:
-        raise WorkbenchError("a recorded decision needs an open cycle and enough evidence; until then name only a "
-                             "provisional direction in the brief")
+    if not project.open_cycle() or select_mode(project)["sparse"] and not dp.get("early"):
+        raise WorkbenchError("a recorded decision needs an open cycle and enough evidence")
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
     missing = unresolved(project, dp)
@@ -3235,7 +3333,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         raise WorkbenchError(f"CP5 for {adr_id} waits for {', '.join(sorted(blockers))}")
     if dp and is_provisional(project, dp, pending=bool(pending)):
         raise WorkbenchError(f"CP5 for {adr_id}: the decision is provisional; decide again when its conditions are met")
-    if (not project.open_cycle() or not dp or select_mode(project)["sparse"]
+    if (not project.open_cycle() or not dp or select_mode(project)["sparse"] and not dp.get("early")
             or (dp.get("adr") and not pending)
             or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
             or (not pending and (not (dp.get("selection") or {}).get("decisionDigest")
@@ -3411,7 +3509,9 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                       "M4 needs a way to verify every quality scenario."))
     for adr in adrs:
         shown = [d["id"] for d in diagrams if adr["id"] in d.get("adrs", [])]
-        if adr.get("status") == "accepted" and not shown:
+        # Before the full design there is only the context view, which shows no technology.
+        due = _full_design(project) or not (project.item(adr.get("decisionPoint") or "") or {}).get("early")
+        if adr.get("status") == "accepted" and not shown and due:
             found.append(_finding("CS-02", "DIAGRAM_ADR_MISMATCH", "major", "consistency",
                                   f"Accepted {adr['id']} ({adr.get('title')}) isn't reflected in any diagram.",
                                   [adr["id"]], [adr["id"]],
@@ -6615,7 +6715,8 @@ def _handoff_outdated_text(project: Project, cycle: str) -> str:
 
 
 def _new_decision_points(project: Project, cycle: str) -> bool:
-    return any(dp.get("createdCycle") == cycle for dp in project.items("DP"))
+    """Decision points that rest on this cycle's assessment. An early one doesn't."""
+    return any(dp.get("createdCycle") == cycle and not dp.get("early") for dp in project.items("DP"))
 
 
 def _handoff_outdated(project: Project, entry: dict, *, assessment: dict | None = None) -> bool:
@@ -6646,7 +6747,7 @@ def _require_decision_handoff(project: Project) -> None:
     if not entry.get("handoff"):
         raise WorkbenchError("record the post-discovery handoff before creating decision points: "
                              + _handoff_step(project, cycle))
-    if not project.items("DP"):
+    if not _full_design(project):
         _require_first_design_handoff(project, entry)
 
 
@@ -7693,7 +7794,7 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
             if item.get("createdCycle") != cycle:
                 raise WorkbenchError(f"{identifier}: createdCycle must be {cycle} for a new item")
             changed = timestamp(item.get("createdAt"), identifier, started)
-            if prefix_of(identifier) == "DP" and (not handoff or changed < handoff):
+            if prefix_of(identifier) == "DP" and not item.get("early") and (not handoff or changed < handoff):
                 raise WorkbenchError(f"{identifier}: record the discovery handoff before creating a decision point")
         if item.get("updatedAt") != (old or {}).get("updatedAt"):
             changed = timestamp(item.get("updatedAt"), identifier, changed)
@@ -7818,6 +7919,9 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     for dp in work.items("DP"):
         _preserve_dependencies(record, work, dp)
         prior = record.item(dp["id"]) or {}
+        if (dp.get("early") != prior.get("early") if prior else dp.get("early") and not (
+                is_technology_decision(work, dp) and dp.get("facts"))):
+            raise WorkbenchError(f"{dp['id']}: restore the `early` mark that the helper recorded")
         selection = dp.get("selection")
         if selection and not selection.get("decisionDigest") and (
                 not prior or selection != prior.get("selection") or _decision_digest(record, prior) !=
@@ -7858,11 +7962,13 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         item = _provisional_evidence(work, entry)
         _source_permission(record, work, work.item(item["sourceId"]), cycle)
     if assessment["sparse"]:
-        if (entry["mode"] not in ("discovery", "review") or any(not record.item(i["id"]) for prefix in ("DP", "OPT", "ADR")
-                for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
+        early = {dp["id"] for dp in work.items("DP") if dp.get("early")}
+        if (entry["mode"] not in ("discovery", "review") or any(
+                not record.item(i["id"]) and i.get("decisionPoint", i["id"]) not in early
+                for prefix in ("DP", "OPT", "ADR") for i in work.items(prefix)) or any(d != record.item(d["id"]) and (
                     d["type"] != "c4-context" or not d.get("provisional")) for d in work.items("DIA"))):
             raise WorkbenchError("sparse context: no target design, only provisional context")
-    elif not record.items("DP") and work.items("DP"):
+    elif not _full_design(record) and any(not dp.get("early") for dp in work.items("DP")):
         _require_first_design_handoff(work, entry)
     elif not entry.get("handoff") and assessment["mode"] == "candidate-design" and entry["mode"] == "discovery":
         raise WorkbenchError(_handoff_outdated_text(work, cycle))
