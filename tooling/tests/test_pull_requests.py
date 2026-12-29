@@ -168,11 +168,40 @@ class StatusTest(unittest.TestCase):
 
     def describe(self, checks=None, findings=(), runs=(), **changes):
         pr = {**self.PR, **changes}
-        return "\n".join(tool.describe(pr, ["SDD gates"], [self.GREEN] if checks is None else checks, list(findings),
+        return "\n".join(tool.describe(pr, {"SDD gates": set()}, [self.GREEN] if checks is None else checks, list(findings),
                                        tool.running(pr, list(runs)), "main"))
 
     def check(self, number, conclusion):
         return {"name": "SDD gates", "conclusion": conclusion, "databaseId": number, "url": f"https://run{number}"}
+
+    def test_required_check_counts_only_results_from_its_provider(self):
+        def run(number, conclusion, provider):
+            return {**self.check(number, conclusion), "checkSuite": {"app": {"databaseId": provider}}}
+
+        green = run(2, "SUCCESS", 7)
+        red = run(1, "FAILURE", 7)
+        other_green = run(3, "SUCCESS", 42)
+        other_red = run(4, "FAILURE", 42)
+        legacy = {"name": "SDD gates", "conclusion": "SUCCESS", "url": "https://status"}
+        for providers, checks, state, expected in (
+            ([7], [other_green], "CLEAN", "(GitHub App 7) has no verified result"),
+            ([7], [legacy], "CLEAN", "(GitHub App 7) has no verified result"),
+            ([7], [red, other_green], "CLEAN", "(GitHub App 7) failed: https://run1"),
+            ([7], [green, other_red], "CLEAN", "READY TO MERGE"),
+            ([7, 42], [green], "CLEAN", "(GitHub App 42) has no verified result"),
+            ([7, 42], [green, other_green], "CLEAN", "READY TO MERGE"),
+            ([], [legacy], "CLEAN", "READY TO MERGE"),
+            ([7], [green, other_red], "BLOCKED", "GitHub blocks the merge for a reason"),
+            ([7], [red, green, other_red], "BLOCKED", "still counts, rerun it: https://run1"),
+        ):
+            with self.subTest(providers=providers, checks=checks, state=state):
+                context = {"context": "SDD gates"}
+                rules = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+                    {**context, "integration_id": provider} for provider in providers] or [context]}}]
+                with mock.patch.object(tool.sweep, "gh_pages", return_value=[rules]):
+                    required = tool.required_checks(REPO, "main")
+                pr = {**self.PR, "mergeStateStatus": state}
+                self.assertIn(expected, "\n".join(tool.describe(pr, required, checks, [], [], "main")))
 
     def test_says_what_is_missing(self):
         run = {"head_repository": {"full_name": REPO}, "path": ".github/workflows/sdd-review-triage.lock.yml"}

@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import quote
 
+import doctor
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
 import auto_continue  # noqa: E402
 import notify  # noqa: E402
@@ -43,7 +45,7 @@ PULLS = """query($owner: String!, $name: String!, $after: String) { repository(o
 CHECKS = """query($owner: String!, $name: String!, $oid: GitObjectID!, $after: String) {
   repository(owner: $owner, name: $name) { object(oid: $oid) { ... on Commit { statusCheckRollup {
     contexts(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes {
-      ... on CheckRun { name status conclusion databaseId url: detailsUrl }
+      ... on CheckRun { name status conclusion databaseId url: detailsUrl checkSuite { app { databaseId } } }
       ... on StatusContext { name: context conclusion: state url: targetUrl } } } } } } } }"""
 DRAFT = """query($owner: String!, $name: String!, $pr: Int!) { viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $pr) { id reviews(first: 5, states: PENDING) { nodes {
@@ -95,11 +97,10 @@ def pages(query: str, pick: Callable[[dict], dict | None], **variables) -> list[
 # --- status ---------------------------------------------------------------------
 
 
-def required_checks(repo: str, branch: str) -> list[str]:
+def required_checks(repo: str, branch: str) -> dict[str, set[int]]:
     rules = [rule for page in sweep.gh_pages(f"repos/{repo}/rules/branches/{quote(branch, safe='')}?per_page=100")
              for rule in page]
-    return sorted({check["context"] for rule in rules if rule["type"] == "required_status_checks"
-                   for check in rule["parameters"]["required_status_checks"]})
+    return doctor.required_checks(rules)
 
 
 def active_runs(repo: str) -> list[dict]:
@@ -128,29 +129,39 @@ def running(pr: dict, runs: list[dict]) -> list[str]:
     return sorted(found)
 
 
-def check_problems(required: list[str], checks: list[dict]) -> list[str]:
+def check_provider(check: dict) -> int | None:
+    suite = check.get("checkSuite") or {}
+    return (suite.get("app") or {}).get("databaseId")
+
+
+def check_problems(required: dict[str, set[int]], checks: list[dict]) -> list[str]:
     problems = []
-    for name in required:
-        runs = sorted((c for c in checks if c.get("name") == name), key=lambda c: c.get("databaseId") or 0)
-        # Two events can start the same check. One run then cancels the other, which says nothing about the check.
-        newest = ([c for c in runs if c["conclusion"] != "CANCELLED"] or runs or [None])[-1]
-        if not newest:
-            problems.append(f"`{name}` hasn't started")
-        elif newest["conclusion"] in UNFINISHED:
-            problems.append(f"`{name}` is running")
-        elif newest["conclusion"] not in PASSED:
-            problems.append(f"`{name}` {'was canceled' if newest['conclusion'] == 'CANCELLED' else 'failed'}: {newest['url']}")
+    for name, providers in sorted(required.items()):
+        contexts = sorted((c for c in checks if c.get("name") == name), key=lambda c: c.get("databaseId") or 0)
+        for provider in sorted(providers) if providers else [None]:
+            label = f"`{name}`" if provider is None else f"`{name}` (GitHub App {provider})"
+            runs = [c for c in contexts if provider is None or check_provider(c) == provider]
+            # Two events can start the same check. One run then cancels the other, which says nothing about the check.
+            newest = ([c for c in runs if c["conclusion"] != "CANCELLED"] or runs or [None])[-1]
+            if not newest:
+                problems.append(f"{label} hasn't started" if provider is None else f"{label} has no verified result")
+            elif newest["conclusion"] in UNFINISHED:
+                problems.append(f"{label} is running")
+            elif newest["conclusion"] not in PASSED:
+                result = "was canceled" if newest["conclusion"] == "CANCELLED" else "failed"
+                problems.append(f"{label} {result}: {newest['url']}")
     return problems
 
 
-def blocked_reason(required: list[str], checks: list[dict]) -> str:
+def blocked_reason(required: dict[str, set[int]], checks: list[dict]) -> str:
     """Why GitHub blocks a merge although nothing seems to be missing: it counts the newest run of each event."""
-    red = [c for c in checks if c.get("name") in required and c["conclusion"] not in PASSED | UNFINISHED]
+    red = [c for c in checks if (providers := required.get(c.get("name", ""))) is not None
+           and (not providers or check_provider(c) in providers) and c["conclusion"] not in PASSED | UNFINISHED]
     return (f"an older run of `{red[-1]['name']}` still counts, rerun it: {red[-1]['url']}" if red
             else "GitHub blocks the merge for a reason that this overview doesn't know")
 
 
-def missing(pr: dict, required: list[str], checks: list[dict], findings: int, active: list[str]) -> list[str]:
+def missing(pr: dict, required: dict[str, set[int]], checks: list[dict], findings: int, active: list[str]) -> list[str]:
     """What the pull request still needs before a person can merge it; empty when nothing is missing."""
     problems = ["to be marked ready for review"] if pr["isDraft"] else []
     if pr["mergeable"] == "CONFLICTING":
@@ -184,7 +195,7 @@ def finding_line(thread: dict, decides: Callable[[str], bool]) -> str:
             f"{(root['author'] or {}).get('login')}, {todo}: {root['url']}")
 
 
-def describe(pr: dict, required: list[str], checks: list[dict], findings: list[str], active: list[str],
+def describe(pr: dict, required: dict[str, set[int]], checks: list[dict], findings: list[str], active: list[str],
              default: str) -> list[str]:
     queue, problems = pr["mergeQueueEntry"], missing(pr, required, checks, len(findings), active)
     state = (f"merge queue, place {queue['position']} ({queue['state'].lower().replace('_', ' ')})" if queue
@@ -349,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             return status(repo, current["defaultBranchRef"]["name"])
         return answer(repo, args.number, args.head.lower(), read_replies(args.replies))
-    except Stop as err:
+    except (Stop, doctor.PolicyError) as err:
         print(f"Stopped: {err}", file=sys.stderr)
     except (sweep.HistoryIncomplete, sweep.PermissionUnavailable, subprocess.CalledProcessError) as err:
         print(f"Stopped: {reason(err)}\nYou can run the same command again.", file=sys.stderr)
