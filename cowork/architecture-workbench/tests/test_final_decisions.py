@@ -748,8 +748,18 @@ class DecisionText(TextCase):
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
         self.assertIn(wb._plain(line), page)
         adr = self.adr(dp)
+        rel = self.work.item(adr)["file"]
+        acceptance = self.unlinked("Who signs the record?")
+        self.change(adr, conditions=[acceptance, question])
         with self.assertRaisesRegex(wb.WorkbenchError, f"(?s){question}.*{product}|{product}.*{question}"):
             wb.accept_adr(self.work, adr, PERSON)
+        for blockers in (f"{question}, {product}", product):
+            wb.render_handoff(self.work)
+            page = self.work.path(rel).read_text("utf-8")
+            self.assertIn(f"Decision blockers: {blockers}.", page)
+            self.assertIn(f"ADR-only checks: {acceptance}.", page)
+            if not wb.answered(self.work, question):
+                self.say(question)
         self.assertEqual(self.checks("DQ-03") + self.checks("DQ-08"), [])
 
     def test_a_product_fact_waits_for_newer_research(self):

@@ -5514,10 +5514,12 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         dp = project.item(adr["decisionPoint"])
         if not dp or not dp.get("file"):
             raise WorkbenchError(f"{adr['id']}: missing option page")
-        conditions = sorted(prerequisites(project, adr) | prerequisites(project, dp))
+        blockers = _waits_for(project, dp)
+        checks = [ref for ref in unresolved(project, adr) if ref not in blockers]
         docs[adr["file"]] = (f"Decision: {_local_link(adr['file'], dp['file'], dp['id'])} / "
                              f"{adr.get('chosenOption') or 'not selected'}. "
-                             f"CP5 prerequisites: {', '.join(conditions) or 'none registered'}.")
+                             f"Decision blockers: {_plain(', '.join(blockers)) or 'none'}. "
+                             f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
         research.insert(0, "### Product research (not deployment verification)")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
