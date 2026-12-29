@@ -25,7 +25,7 @@ then changes the code or text. New tests are in `tests/test_final_decisions.py`.
 
 ## Phase 3: Finish
 
-- [ ] T009 Update `docs/implementation-design.md`, `docs/operating-guide.md`, `tests/README.md` and `CHANGELOG.md` (FR-001 to FR-017). Verify: a search finds no text there that calls a test agent's answer a suggestion or asks for an approval per documentation page, except in history sections.
+- [X] T009 Update `docs/implementation-design.md`, `docs/operating-guide.md`, `tests/README.md` and `CHANGELOG.md` (FR-001 to FR-017). Verify: a search finds no text there that calls a test agent's answer a suggestion or asks for an approval per documentation page, except in history sections.
 - [ ] T010 Take in the current base. If it contains #455, correct the sentence about scripted answers in `skills/arch-orchestrator/commit-modes.md`; if not, name it in the pull request for #455 to take over. Then run the complete local checks once on the final code: every `tests/test_*.py` file as its own process, at most four at once with low priority, and `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only` (FR-001 to FR-017). Verify: every command exits with 0; record the counts in the ledger.
 
 ## Dependencies
