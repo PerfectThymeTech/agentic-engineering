@@ -266,6 +266,12 @@ CONSEQUENCES = {
     "conflict": ("Use the first account.", "Use the second account.", "Keep both accounts and clarify the difference."),
 }
 
+# The answers for a blocking finding that the last review no longer raises: code, label and consequence.
+RESOLVED_ANSWERS = (("resolved", "Yes, it's resolved", "Close it under your name."),
+                    ("fix-now", "No, fix it now", "Route the fix and re-review."),
+                    ("defer", "Defer to next cycle with owner", "Keep an owner and due date for follow-up."))
+RESOLVED_WORDS_RE = re.compile(r"yes|(?:yes[,.!]?\s+)?(?:(?:it|this)(?:['’]s|\s+is)\s+)?resolved|confirm resolved F-\d{3,}", re.I)
+
 # Finding type -> route targets (§18.4). "sequence" runs the targets in order;
 # "either" lets the reviewer's suggestedRoute pick one.
 ROUTES: dict[str, tuple[str, ...]] = {
@@ -4654,7 +4660,15 @@ def _reviewed_finding(finding: dict) -> dict:
         "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
 
 
+def _finding_answers(review: dict, fid: str) -> tuple[tuple[str, str, str], ...]:
+    if fid in review.get("noLongerDetected", []):
+        return RESOLVED_ANSWERS
+    return tuple((*answer, meaning) for answer, meaning in zip(VARIANTS["finding-disposition"],
+                                                               CONSEQUENCES["finding-disposition"]))
+
+
 def _cp6_context(project: Project, fid: str | None) -> dict:
+    """What binds the card to the current review, with the answers that fit it."""
     cycle = project.open_cycle()
     finding = project.item(fid or "") or {}
     review = latest_review(project)
@@ -4666,7 +4680,10 @@ def _cp6_context(project: Project, fid: str | None) -> dict:
     digest = _fingerprint(_reviewed_finding(finding))
     if digest != review.get("findingDigests", {}).get(fid):
         raise WorkbenchError("CP6 finding changed since review")
-    return {"findingDigest": digest, "reviewIteration": review["iteration"],
+    answers = [{"code": code, "label": label, "consequence": meaning}
+               for code, label, meaning in _finding_answers(review, fid)]
+    return {"options": normalize_question({"forward": answers})["options"],
+            "findingDigest": digest, "reviewIteration": review["iteration"],
             "reviewDigest": _digest(project.path(f"{REVIEWS_DIR}/{cycle}/review.json"))}
 
 
@@ -4696,12 +4713,25 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or parse_ts(event["at"]) < parse_ts(revision["reviewedAt"])):
         raise WorkbenchError(f"CP6 {fid}: answer does not match the reviewed subject")
     if event["pos"] in (2, 3, 4):
-        code, label = VARIANTS["finding-disposition"][event["pos"] - 2]
         row = card["options"][event["pos"] - 1]
-        if (row.get("code") != code or row["label"] != label or event["text"] != label
+        # Earlier builds showed the answers for an unresolved finding on every card.
+        offered = {answers[event["pos"] - 2][:2] for answers in (_finding_answers(revision, fid), _finding_answers({}, fid))}
+        if ((row.get("code"), row["label"]) not in offered or event["text"] != row["label"]
                 or not is_named_person(event.get("by")) or event["by"].strip().casefold() == PROCESS_ROLE.casefold()):
             raise WorkbenchError(f"CP6 {fid}: answer differs from the displayed disposition or lacks an actor")
     return event, revision
+
+
+def _cp6_answer(card: dict, event: dict, revision: dict) -> str | None:
+    """What the person chose, by code. A plain yes in words counts only for a finding that the review no longer raises."""
+    if event["pos"] in (2, 3, 4):
+        return card["options"][event["pos"] - 1]["code"]
+    words = (event.get("text") or "").strip().rstrip(".!")
+    if (event["pos"] == 6 and event.get("classification") == "direct" and RESOLVED_WORDS_RE.fullmatch(words)
+            and card["ref"] in revision.get("noLongerDetected", [])
+            and all(ref == card["ref"] for ref in re.findall(ITEM_ID, words))):
+        return "resolved"
+    return None
 
 
 def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str, ref: str | None) -> dict:
@@ -4709,13 +4739,10 @@ def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str,
     if (card["status"] != "answered" or card.get("supersededBy") or event["by"] != by
             or not is_named_person(by) or by.strip().casefold() == PROCESS_ROLE.casefold()):
         raise WorkbenchError(f"CP6 {fid}: the named actor must match the answer")
-    pos = event["pos"]
-    expected = {2: "open", 3: "accepted-risk", 4: "deferred"}.get(pos)
-    if pos == 6 and event.get("classification") == "direct":
-        text = (event.get("text") or "").strip().casefold()
-        if text == f"confirm resolved {fid}".casefold() and fid in revision.get("noLongerDetected", []):
-            expected = "resolved"
-        elif ref and text == f"convert {fid} to {ref}".casefold() and project.item(ref):
+    expected = {"fix-now": "open", "accept-risk": "accepted-risk", "defer": "deferred",
+                "resolved": "resolved"}.get(_cp6_answer(card, event, revision))
+    if not expected and event["pos"] == 6 and event.get("classification") == "direct" and ref and project.item(ref):
+        if (event.get("text") or "").strip().casefold() == f"convert {fid} to {ref}".casefold():
             expected = {"Q": "converted-question", "SPK": "converted-spike"}.get(prefix_of(ref))
     if expected != decision:
         raise WorkbenchError(f"CP6 {fid}: disposition does not match the prompted answer")
@@ -4730,9 +4757,10 @@ def _check_cp6(project: Project, entry: dict) -> list[str]:
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
                 and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
-            event, _ = _cp6_response(project, card, card.get("ref"), cycle)
+            event, revision = _cp6_response(project, card, card.get("ref"), cycle)
             # A scripted fix route without an approval lasts until this card is answered or replaced.
-            if (event["responseSource"] == "scripted" and event["pos"] == 2 and card["id"] not in approved
+            if (event["responseSource"] == "scripted" and _cp6_answer(card, event, revision) == "fix-now"
+                    and card["id"] not in approved
                     and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
@@ -4791,8 +4819,9 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
                      and q.get("ref") == finding_id and q.get("askedInCycle") == cycle), {})
         if any(card.get(k) != v for k, v in context.items()):
             raise WorkbenchError(f"CP6 {finding_id}: ask for this finding and current review first")
-        event, _ = _cp6_response(project, card, finding_id, cycle)
-        if _cp6_proposal(card) and disposition == "open" and event["pos"] == 2 and event["by"] == by:
+        event, revision = _cp6_response(project, card, finding_id, cycle)
+        if (_cp6_proposal(card) and disposition == "open" and event["by"] == by
+                and _cp6_answer(card, event, revision) == "fix-now"):
             return {"finding": finding_id, "disposition": "open", "scripted": True, "risk": None, "approval": None}
         binding = _cp6_binding(project, card, finding_id, by, disposition, ref)
         if any(a.get("answerEvent") == binding["answerEvent"] for a in approvals_for(project, "CP6", finding_id)):
@@ -6202,7 +6231,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         variant = question.get("variant", "standard")
         if variant in VARIANTS:
             codes = [o.get("code") for o in question["options"][1:4]]
-            if codes != [c for c, _ in VARIANTS[variant]]:
+            resolved = variant == "finding-disposition" and codes == [code for code, *_ in RESOLVED_ANSWERS]
+            if not resolved and codes != [c for c, _ in VARIANTS[variant]]:
                 problems.append(f"{question['id']}: {variant} variant needs codes {[c for c, _ in VARIANTS[variant]]}")
         if question.get("status") == "unknown-verify" and (question.get("answer") or {}).get("pos") == 1:
             linked = [a["id"] for a in project.items("ASM") if a.get("validationQuestion") == question["id"]

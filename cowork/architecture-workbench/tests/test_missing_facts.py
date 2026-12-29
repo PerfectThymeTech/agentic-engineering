@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import wb
+from support import ProjectCase, deliver_review, disposition_card, wb
 from test_final_decisions import TextCase
 from test_technology_decisions import PERSON, REASON, SUCCESSOR_REASON
 
@@ -455,6 +455,88 @@ class StateOnThePages(MissingCase):
         self.assertEqual((shown["questions"], shown["owner"]), ([rest], "Records manager"))
         self.assertEqual(wb.short_summary(self.work).count("How long are the others kept?"), 0)
         self.assertIn("Records manager can settle it", wb.short_summary(self.work))
+
+
+class ResolvedFinding(ProjectCase):
+    """A card about a finding that the last review no longer raises takes a plain yes."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.fid = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Permission unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        deliver_review(self.work)
+
+    def fix(self):
+        disposition_card(self.work, self.fid, PERSON, 2)
+        self.dispose("open")
+        self.work.item("EVD-001")["confidence"] = "low"
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        deliver_review(self.work, "affected", [f"{self.fid}=EVD-001"])
+
+    def dispose(self, action):
+        return wb.dispose_finding(self.work, self.fid, action, PERSON, "Test only", None, "Service owner", "C002")
+
+    def card(self, mark=True):
+        card = wb.add_item_with_rules(self.work, "Q", {"variant": "finding-disposition", "ref": self.fid,
+                                      "title": "Is it resolved?", "whyItMatters": "Delay"})["id"]
+        if mark:
+            wb.mark_asked(self.work, card)
+        return card
+
+    def shown(self, card):
+        native = wb.render_card(self.work, self.work.item(card), "native")
+        return [(option["label"], option["description"]) for option in native["options"][1:4]]
+
+    def test_the_card_offers_yes_no_and_later(self):
+        self.fix()
+        self.assertEqual(self.shown(self.card()), [
+            ("Yes, it's resolved", "Close it under your name."), ("No, fix it now", "Route the fix and re-review."),
+            ("Defer to next cycle with owner", "Keep an owner and due date for follow-up.")])
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "variant" in p], [])
+
+    def test_each_answer_does_what_it_says(self):
+        self.fix()
+        for choice, text, action in ((2, None, "resolved"), (3, None, "open"), (4, None, "deferred"),
+                                     *((6, words, "resolved") for words in (
+                                         "Yes", "Yes, it is resolved", "It's resolved.", f"Confirm resolved {self.fid}"))):
+            with self.subTest(choice=choice, text=text):
+                self.work.item(self.fid).update(disposition="open")
+                card = disposition_card(self.work, self.fid, PERSON, choice, text=text)
+                for other in {"resolved", "open", "deferred", "accepted-risk"} - {action}:
+                    with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                        self.dispose(other)
+                result = self.dispose(action)
+                self.assertEqual((result["disposition"], result["approval"]["by"], result["approval"]["question"]),
+                                 (action, PERSON, card["id"]))
+                self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), [])
+
+    def test_a_finding_that_is_still_there_is_not_closed_by_a_yes(self):
+        card = self.card()
+        labels = [label for label, _ in self.shown(card)]
+        self.assertEqual(labels, [label for _, label in wb.VARIANTS["finding-disposition"]])
+        wb.apply_answer(self.work, card, 6, "Yes, it's resolved", PERSON, "direct", response_source="human")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose("resolved")
+
+    def test_a_card_from_before_the_review_gets_the_answers_for_it(self):
+        disposition_card(self.work, self.fid, PERSON, 2)
+        self.dispose("open")
+        waiting = self.card(mark=False)
+        self.work.item("EVD-001")["confidence"] = "low"
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        deliver_review(self.work, "affected", [f"{self.fid}=EVD-001"])
+        wb.mark_asked(self.work, waiting)
+        self.assertEqual(self.shown(waiting)[0][0], "Yes, it's resolved")
+
+    def test_a_test_agents_no_routes_the_fix_and_its_yes_does_not(self):
+        self.fix()
+        for choice, routed in ((2, []), (3, [self.fid])):
+            with self.subTest(choice):
+                disposition_card(self.work, self.fid, PERSON, choice, source="scripted")
+                self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), routed)
 
 
 if __name__ == "__main__":
