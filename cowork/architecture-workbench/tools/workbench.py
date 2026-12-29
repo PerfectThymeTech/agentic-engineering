@@ -5397,9 +5397,10 @@ DECISIONS_BLOCK = re.compile(
 )
 
 
-def _authored_text(text: str) -> str:
+def _authored_text(text: str, *, keep_lines: bool = False) -> str:
     for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END)):
-        text = re.sub(re.escape(start) + ".*?" + re.escape(end), "", text, flags=re.S)
+        text = re.sub(re.escape(start) + ".*?" + re.escape(end),
+                      lambda m: re.sub(r"[^\r\n]+", "", m[0]) if keep_lines else "", text, flags=re.S)
     return text
 
 
@@ -5887,12 +5888,12 @@ def _authored_problems(project: Project, rel: str, text: str, *, own_page: bool 
             _recommendation_section(project, dp)
         except WorkbenchError as exc:
             problems.append(str(exc))
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         plain = line.replace("*", "").replace("`", "")
         lower = plain.casefold()
-        if own_page and re.search(r"\bF-\d{3,}\b", plain):
-            problems.append(f"{rel}: own text names a finding, whose state can change; say it without the finding, "
-                            f"the generated part lists it: {plain.strip()[:160]}")
+        if own_page and (refs := re.findall(r"\bF-\d{3,}\b", plain)):
+            problems.append(f"{rel}:{number}: own text names a finding ({', '.join(dict.fromkeys(refs))}), whose state "
+                            f"can change; say it without the finding, the generated part lists it: {plain.strip()[:160]}")
         uncertain = re.search(r"\b(?:unverified|uncertain|unknown|unconfirmed|not confirmed|to verify|hypothesis)\b", lower)
         if not uncertain and re.search(r"\bindependent (?:review|reviewer)\b", lower):
             problems.append(f"{rel}: cannot attest reviewer independence")
@@ -5947,7 +5948,7 @@ def check_handoff(project: Project) -> dict:
                 problems.append(f"{rel}: stale generated state; render handoff before review")
         except WorkbenchError as exc:
             problems.append(str(exc))
-        authored = _authored_text(text)
+        authored = _authored_text(text, keep_lines=True)
         own_page = rel in (BRIEF, summary) or (rel.startswith("09-Meeting-Packs/")
                                                and Path(rel).name in HANDOFF_MEETING_PAGES)
         if own_page:

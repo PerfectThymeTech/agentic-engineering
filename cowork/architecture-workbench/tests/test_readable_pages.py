@@ -365,14 +365,19 @@ class GeneratedPages(SavedPages):
         wb.record_checks(self.work, wb.deterministic_checks(self.work))
         wb.render_handoff(self.work)
         self.assertTrue(wb.check_handoff(self.work)["ok"], wb.check_handoff(self.work))
-        line = "Item 6 covers review findings F-001 to F-002."
+        line = "| Item 6 | " + "Bring the paper binder. " * 8 + "See [F-001](#finding) and F-002. |"
         for path in (self.pack / "agenda.md", self.pack / "slide-outline.md", self.work.path(wb.BRIEF)):
             with self.subTest(path.name):
                 before = path.read_bytes()
-                path.write_bytes(before + f"\n{line}\n".encode())
-                problems = [p for p in wb.check_handoff(self.work)["problems"] if line in p]
-                self.assertEqual(len(problems), 1, wb.check_handoff(self.work))
-                self.assertIn(path.name, problems[0])
+                path.write_bytes(before + f"\r\n{line}\r\n{line}\r\n".encode())
+                rel = path.relative_to(self.work.root).as_posix()
+                lines = [n for n, text in enumerate(path.read_text("utf-8").splitlines(), 1) if text == line]
+                problems = [p for p in wb.check_handoff(self.work)["problems"]
+                            if p.startswith(rel + ":") and "own text names a finding" in p]
+                self.assertEqual(len(problems), 2, problems)
+                for number, problem in zip(lines, problems):
+                    self.assertTrue(problem.startswith(f"{rel}:{number}:"), problem)
+                    self.assertIn("F-001, F-002", problem)
                 path.write_bytes(before)
 
     def test_a_question_keeps_its_own_date(self):
