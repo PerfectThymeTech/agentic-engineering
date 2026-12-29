@@ -140,6 +140,17 @@ class MeetingDate(LiveRunCase):
         self.meeting(work, "--date", "TBD")
         self.assertEqual(wb._meeting(wb.Project(work.root)), {"date": "TBD", "title": TITLE})
 
+    def test_a_null_title_stays_null_when_only_the_date_is_given(self):
+        manifest = self.project.require_manifest()
+        manifest["state"]["nextMeeting"]["title"] = None
+        self.project.save_manifest(manifest)
+        work = self.start_cycle(PERSON)
+        pack = self.meeting(work)["pack"]
+        self.assertEqual(self.meeting(work, "--date", DATE), {"pack": pack, "meeting": {"date": DATE, "title": None}})
+        self.assertEqual(work.require_manifest()["state"]["nextMeeting"], {"date": DATE, "title": None})
+        self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
+        self.assertEqual(self.meeting(work)["pack"], pack)
+
     def test_wrong_values_change_nothing(self):
         work = self.start_cycle(PERSON)
         self.meeting(work)

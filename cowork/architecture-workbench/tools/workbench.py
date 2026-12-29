@@ -3484,27 +3484,37 @@ def _unsupported_terms(statement: str, source_text: str) -> list[str]:
 
 
 def _meeting(project: Project) -> dict:
-    meeting = project.require_manifest()["state"].get("nextMeeting") or {}
+    return _display_meeting(project.require_manifest()["state"].get("nextMeeting") or {})
+
+
+def _display_meeting(meeting: dict) -> dict:
     return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting"}
 
 
-def set_meeting(project: Project, date: str | None, title: str | None) -> None:
+def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
     if not project.open_cycle():
         raise WorkbenchError("set the meeting date or title only in an open cycle")
     if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
         raise WorkbenchError("saving this cycle has already begun: finish that save with the same confirmed "
                              "summary, then set the meeting in the next cycle", EXIT_LOCKED)
-    current = _meeting(project)
-    meeting = {"date": current["date"] if date is None else date,
-               "title": current["title"] if title is None else " ".join(title.split())}
-    _check_meeting(meeting, current)
-    folder = _bound_pack(project)
     manifest = project.require_manifest()
+    stored = manifest["state"].get("nextMeeting") or {}
+    changes = {}
+    if date is not None:
+        changes["date"] = date
+    if title is not None:
+        changes["title"] = " ".join(title.split())
+    current = _display_meeting(stored)
+    pack_meeting = {**current, **changes}
+    _check_meeting(pack_meeting, current)
+    folder = _bound_pack(project)
+    meeting = {**stored, **changes}
     manifest["state"]["nextMeeting"] = meeting
     project.save_manifest(manifest)
     if folder:
-        write_json(folder / "meeting.json", {**read_json(folder / "meeting.json"), **meeting})
+        write_json(folder / "meeting.json", {**read_json(folder / "meeting.json"), **pack_meeting})
+    return meeting
 
 
 def _check_meeting(meeting: dict, current: dict) -> None:
@@ -10023,9 +10033,9 @@ def cmd_render(args: argparse.Namespace) -> int:
 def cmd_meeting(args: argparse.Namespace) -> int:
     project = _project(args)
     if args.date is not None or args.title is not None:
-        set_meeting(project, args.date, args.title)
+        meeting = set_meeting(project, args.date, args.title)
         pack = _bound_pack(project)
-        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": _meeting(project)})
+        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting})
         return EXIT_OK
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
