@@ -109,6 +109,19 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.5.0 to the next release
+
+1. **`.gitignore`.** The upgrade commands leave this file alone. See what's new with
+   `git diff "$from" "$to" -- .gitignore`, and take over the lines by hand. Then
+   run `git ls-files -ci --exclude-standard`. It lists files that you track although
+   they are now ignored. If one holds a secret, remove it and replace the secret. If
+   you keep source code in a folder such as `build/`, add an exception like
+   `!path/to/build/`, or Git skips new files there.
+2. **Merge queue, optional.** The checks of a group now get 60 minutes. Your
+   repository keeps its 30 minutes until you run
+   `tooling/repo/setup-repo.sh owner/repo` or change the value under Settings →
+   Rules → Rulesets. Both work, and the preflight doesn't compare this value.
+
 ### 2.4.0 to 2.5.0
 
 A minor release. Follow the

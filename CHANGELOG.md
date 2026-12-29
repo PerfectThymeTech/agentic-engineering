@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- **Two optional principles.** The setup guide has
+  [ready texts](docs/setup.md#optional-principles) for accessible web pages and
+  for evaluations of AI behavior. Copy them into your constitution if you need
+  them (#448).
+
 ### Changed
 
 - After a merge, `ci.yml` no longer tests a commit again that the merge queue has
@@ -25,6 +32,15 @@ and how to upgrade a repository created from the template.
   you changed the numbers in `REVIEW.md`, `spec-reviewer.agent.md` or
   `docs/diagrams/parallel-work.md`, you can now take over these lines unchanged, as
   long as your principles have the same names (#441).
+- `.gitignore` also covers local environment files, private keys, Terraform state,
+  Kubernetes credentials, and common dependency, build and report folders. The
+  upgrade commands don't change this file, so
+  [take over the lines by hand](docs/versioning.md#250-to-the-next-release) (#445).
+- The merge queue waits up to 60 minutes for the required checks instead of 30. The
+  upgrade doesn't change your repository's setting: run `setup-repo.sh` again if you
+  want the new value (#446).
+- New tests that depend on time, focus, a connection or load wait for a condition
+  that the page or the program shows, never for a fixed time (#447).
 
 ### Fixed
 

@@ -13,3 +13,38 @@ __pycache__/
 # Editor and OS files
 .DS_Store
 Thumbs.db
+
+# Secrets and local settings (push protection is only the second check)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# Terraform state, plans and variable values. Not *.tfvars.json: some projects
+# commit such files for settings without secrets.
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+*.tfplan
+*.tfvars
+
+# Kubernetes credentials
+.kube/
+kubeconfig*
+
+# Dependencies, build results, test and coverage reports
+node_modules/
+.venv/
+dist/
+build/
+.pytest_cache/
+test-results/
+playwright-report/
+.coverage
+.coverage.*
+coverage.xml
+coverage/
+htmlcov/

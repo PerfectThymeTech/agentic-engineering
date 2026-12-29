@@ -42,7 +42,8 @@ reference: open a section when a step or a notification sends you there.
      and the copyright notice in `LICENSE`. You may add your own notice.
 6. **Tailor the constitution.** Run `/speckit-constitution` in a pull request
    with the `constitution` label. Keep the principles and fill in *Technology
-   Constraints*.
+   Constraints*. For web pages and AI features, there are
+   [two more principles to copy](#optional-principles).
 7. **Connect your build once the first feature picks a stack.** Put its build
    and test commands in the `Project checks` job
    (`.github/workflows/ci.yml`), the tools agents need in
@@ -500,6 +501,10 @@ it, only through a pull request. To change the policy, edit the file and run
 
 - A workflow that produces a required check needs a `merge_group` trigger, or
   the queue waits for it until it times out.
+- The queue waits up to 60 minutes for the required checks
+  (`check_response_timeout_minutes`). A check without a result by then counts as
+  failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
+  much earlier.
 - Private repositories need GitHub Pro or Team for rulesets, and GitHub
   Enterprise Cloud for a merge queue. The script applies what GitHub accepts
   and prints the rest. Without a ruleset, the checks still show red or green,
@@ -617,6 +622,36 @@ Keep `timeout-minutes: 59` in `copilot-setup-steps.yml`, which is the maximum,
 and keep *Record the session start* as its first step. To check that the hook
 runs, look at `.specify/extensions/agentic/.runtime/budget-hook.log` in the
 session.
+
+## Optional principles
+
+Copy a text into your constitution, as the last of the *Core Principles* and with
+the next free number, in a pull request with the `constitution` label. Reviewers
+then check it like every other principle. Without it, nothing checks for these
+topics.
+
+**If people use your product through web pages:**
+
+```markdown
+### <number>. Accessible Web Pages
+
+Every web page MUST meet WCAG 2.2 Level AA. New and changed user journeys are
+checked for this before a release.
+```
+
+**If a language model answers or acts in your product:**
+
+```markdown
+### <number>. Evaluated AI Behavior
+
+A change to the product's model, prompts, instructions, tools or routing MUST
+pass an evaluation before a release: versioned example conversations with pass
+criteria, run against the change, with recorded results. A regression blocks the
+release.
+
+Until the project has such an evaluation, do a manual check before the release
+instead, and record its scenarios and results in the pull request.
+```
 
 ## Public repositories
 
