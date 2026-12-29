@@ -251,6 +251,21 @@ class ProjectUpload(NewProjectCase):
         (target / LIST).unlink()
         self.assertIn("wait until OneDrive", self.command(*check, code=1)["error"])
 
+    def test_the_check_refuses_a_link_to_an_uploaded_folder(self):
+        folder = self.create(self.tmp)
+        self.command("upload", "prepare", "--folder", str(folder))
+        link = self.tmp / "linked-upload"
+        try:
+            link.symlink_to(folder, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            if os.name == "nt":
+                self.skipTest("creating directory symlinks requires Windows Developer Mode or administrator rights")
+            raise
+        before = tree(folder)
+        result = self.command("upload", "check", "--folder", str(link), code=1)
+        self.assertIn("must not be a symlink or junction", result["error"])
+        self.assertEqual(tree(folder), before)
+
     def test_a_project_without_the_list_of_sources_is_not_ready_for_the_upload(self):
         folder = self.create(self.tmp)
         (folder / "sources.json").unlink()

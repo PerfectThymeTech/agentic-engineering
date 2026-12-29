@@ -7193,6 +7193,16 @@ def _write_transfer_list(folder: Path) -> list[str]:
 
 def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
     """Compare a folder with its list. It only reads, also while files are still arriving."""
+    if folder.is_symlink() or getattr(folder, "is_junction", lambda: False)():
+        raise WorkbenchError("the uploaded folder must not be a symlink or junction")
+    present = set()
+    for path in folder.rglob("*"):
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise WorkbenchError(f"linked content in the uploaded folder: {path.name}")
+        if path.is_file():
+            present.add(path.relative_to(folder).as_posix())
+    if TRANSFER_LIST not in present:
+        raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
     try:
         listed = read_json(folder / TRANSFER_LIST)["files"]
         keys = {mediated_path_key(rel) for rel in listed}
@@ -7202,12 +7212,6 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
         valid = False
     if not valid:
         raise WorkbenchError(f"{TRANSFER_LIST} isn't valid; upload the complete folder again")
-    present = set()
-    for path in folder.rglob("*"):
-        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
-            raise WorkbenchError(f"linked content in the uploaded folder: {path.name}")
-        if path.is_file():
-            present.add(path.relative_to(folder).as_posix())
     missing, changed = [], []
     for rel, digest in sorted(listed.items()):
         try:
@@ -10350,8 +10354,6 @@ def cmd_confirm_access(args: argparse.Namespace) -> int:
 def cmd_upload(args: argparse.Namespace) -> int:
     folder = args.folder
     if args.action == "check":
-        if not (folder / TRANSFER_LIST).is_file():
-            raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
         found = _compare_upload(folder, "Architecture/")
         if found["missing"]:
             step = f"Not all files are here yet: {SYNC_HINT}."
