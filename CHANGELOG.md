@@ -14,6 +14,12 @@ and how to upgrade a repository created from the template.
   [ready texts](docs/setup.md#optional-principles) for accessible web pages and
   for evaluations of AI behavior. Copy them into your constitution if you need
   them (#448).
+- `tooling/repo/pull_requests.py status` shows for every open pull request whether
+  it's ready to merge or what is missing. `answer` settles many review findings at
+  once, in the right order and without a triage round
+  ([process guide](docs/process.md#an-overview-and-many-answers-at-once)). If you
+  adapted the human gates in `.github/copilot-instructions.md`, take over the
+  sentences on posting a person's decisions (#449).
 
 ### Changed
 

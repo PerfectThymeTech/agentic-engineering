@@ -50,11 +50,11 @@ non-negotiable.
 - Review threads are handled by the SDD review triage
   (`.github/agents/review-triager.agent.md`): it applies, rejects, or
   escalates each one. Never resolve an escalated thread without a person's
-  decision. To post one for them, first resolve the threads they rejected or
-  whose fix they verified, then send all `triage:` replies in one review. Write
-  `triage: fixed <commit>` when the finding was right and is fixed (leave the
-  thread open if triage should verify the fix), and `triage: reject <reason>`
-  only when it's wrong or not wanted.
+  decision. To post their decisions, use
+  `python3 tooling/repo/pull_requests.py answer` (`docs/process.md`). Write
+  `triage: fixed <commit>` when the finding was right and the person verified the
+  fix, and `triage: reject <reason>` only when it's wrong or not wanted. If triage
+  should verify the fix, reply in the open thread instead.
 
 ## Working in parallel
 

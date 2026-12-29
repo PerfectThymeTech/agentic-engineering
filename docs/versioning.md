@@ -121,6 +121,9 @@ Upgrading across several releases? Follow every section from your version on.
    repository keeps its 30 minutes until you run
    `tooling/repo/setup-repo.sh owner/repo` or change the value under Settings →
    Rules → Rulesets. Both work, and the preflight doesn't compare this value.
+3. **`.github/copilot-instructions.md`, if you adapted it.** Under *Human gates*,
+   take over the sentences on posting a person's decisions. They now point to
+   `tooling/repo/pull_requests.py`.
 
 ### 2.4.0 to 2.5.0
 
