@@ -8831,6 +8831,14 @@ def _snapshot(work: Project, cycle: str) -> str:
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
+def _commit_blocker(work: Project, review: dict) -> str | None:
+    if open_findings(work, ("blocking",)):
+        return "obtain a named CP6 disposition for open blockers before commit"
+    if review["routes"] and not review["carriedForward"]:
+        return "route and re-review unresolved findings before commit"
+    return None if latest_meeting_pack(work) else "prepare the final meeting pack before commit"
+
+
 @_serialized
 def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None) -> dict:
     """The cycle commit (§21.1). Nothing is done until the record's manifest is
@@ -8901,13 +8909,9 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> 
         if not marker.get("shownSnapshot") or marker["shownSnapshot"] != _snapshot(work, cycle):
             raise WorkbenchError("show the current cycle summary before confirming CP8")
         review = checked["review"]
-        if open_findings(work, ("blocking",)):
-            raise WorkbenchError("obtain a named CP6 disposition for open blockers before commit")
-        if review["routes"] and not review["carriedForward"]:
-            raise WorkbenchError("route and re-review unresolved findings before commit")
-        pack = latest_meeting_pack(work)
-        if not pack:
-            raise WorkbenchError("prepare the final meeting pack before commit")
+        problem = _commit_blocker(work, review)
+        if problem:
+            raise WorkbenchError(problem)
         # Render into a private sibling. The resumable copy never advances ahead of the record.
         shutil.copytree(original.root, publication)
         work = Project(publication)
@@ -9473,6 +9477,12 @@ def cmd_readiness(args: argparse.Namespace) -> int:
 
 
 def _readiness(project: Project, args: argparse.Namespace) -> int:
+    result = _evaluate_readiness(project, args)
+    emit(result)
+    return EXIT_OK if result["readiness"] != "not-ready" else EXIT_FAIL
+
+
+def _evaluate_readiness(project: Project, args: argparse.Namespace) -> dict:
     manifest = project.require_manifest() if not args.attest else project.manifest()
     if manifest is None:
         raise WorkbenchError("no manifest", EXIT_ONBOARDING)
@@ -9516,8 +9526,7 @@ def _readiness(project: Project, args: argparse.Namespace) -> int:
                 "likelihood": "medium", "impact": "medium", "mitigation": "Name a secondary owner",
                 "owner": manifest["people"]["primaryOwner"], "status": "open"}, project.current_cycle())
         render_all(project)
-    emit(result)
-    return EXIT_OK if result["readiness"] != "not-ready" else EXIT_FAIL
+    return result
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -9537,14 +9546,18 @@ def cmd_next_id(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _add_items(project: Project, prefix: str, items: list) -> list:
+    together = _saved_together(project, PREFIX_REGISTER["SRC"]) if prefix == "SRC" and items else nullcontext()
+    with together:
+        return [add_item_with_rules(project, prefix, item) for item in items]
+
+
 def cmd_add(args: argparse.Namespace) -> int:
     data = _load_input(args.file)
     project = _project(args)
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
-    together = _saved_together(project, PREFIX_REGISTER["SRC"]) if args.prefix == "SRC" and items else nullcontext()
-    with together:
-        results = [add_item_with_rules(project, args.prefix, item) for item in items]
+    results = _add_items(project, args.prefix, items)
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10912,16 +10925,29 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _ask(question: str, alone: str) -> bool:
+    if not sys.stdin or not sys.stdin.isatty():
+        raise WorkbenchError(alone, EXIT_ONBOARDING)
+    try:
+        return input(f"{question} [Yes/No] ").strip().casefold() in ("yes", "y")
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
+
+
 def cmd_confirm_access(args: argparse.Namespace) -> int:
-    project, out = Project(args.root, args.out), args.out
+    emit(_confirm_access(args.root, args.by, args.out))
+    return EXIT_OK
+
+
+def _confirm_access(root: Path, by: str, out: Path, what: str = "command") -> dict:
+    project = Project(root, out)
     manifest = project.require_manifest()
-    if not is_named_person(args.by) or project.exists(WORK_MARKER):
+    if not is_named_person(by) or project.exists(WORK_MARKER):
         raise WorkbenchError("confirm-access needs the project's Architecture folder and the person's name", EXIT_USAGE)
     location, shared = manifest["locations"], not manifest["project"].get("testRecord")
     if not shared and not _in_sync_folder(project.root.resolve()) and location.get("backend") not in (
             "sharepoint", "onedrive-sync"):
-        emit({"written": None, "next": "This local test project needs no confirmation. Go on."})
-        return EXIT_OK
+        return {"written": None, "next": "This local test project needs no confirmation. Go on."}
     if (out.is_symlink() or _in_sync_folder(out.resolve())
             or _short_form(out.resolve()).is_relative_to(_short_form(project.root.resolve()))):
         raise WorkbenchError("--out must be a private file outside the project and outside sync", EXIT_USAGE)
@@ -10930,33 +10956,26 @@ def cmd_confirm_access(args: argparse.Namespace) -> int:
         _check_mapping_path(project.root)
         folder = _group_folder(location.get("sharepointRoot") or "")
     with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError):
-        saved = _session_evidence(project, manifest, args.by, True, folder, "")
+        saved = _session_evidence(project, manifest, by, True, folder, "")
         if not shared or saved["access"] == "write":
-            emit({"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."})
-            return EXIT_OK
-    alone = "a person has to run this command in PowerShell and answer there; nothing was written"
-    if not sys.stdin or not sys.stdin.isatty():
-        raise WorkbenchError(alone, EXIT_ONBOARDING)
+            return {"written": None, "validUntil": saved["validUntil"], "next": "Your last confirmation is still valid."}
+    alone = f"a person has to run this {what} in PowerShell and answer there; nothing was written"
     questions = [START_QUESTION]
     if shared:
         questions.append(f"Did you open {location['sharepointRoot']} in the browser, do you see this project there, "
                          "and may you change its files?")
     observed = now_utc()
-    try:
-        for question in questions:
-            if input(f"{question} [Yes/No] ").strip().casefold() not in ("yes", "y"):
-                raise WorkbenchError("not confirmed, so nothing was written. Clarify it, then run the command again",
-                                     EXIT_ONBOARDING)
-    except (EOFError, KeyboardInterrupt) as exc:
-        raise WorkbenchError(alone, EXIT_ONBOARDING) from exc
-    evidence = {"operator": args.by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
+    for question in questions:
+        if not _ask(question, alone):
+            raise WorkbenchError(f"not confirmed, so nothing was written. Clarify it, then run the {what} again",
+                                 EXIT_ONBOARDING)
+    evidence = {"operator": by, "syncCurrent": True, "singleWriter": True, "observedAt": iso(observed),
                 "validUntil": iso(observed + _dt.timedelta(minutes=55)), "localRoot": str(project.root.resolve()),
                 "recordId": _identity(manifest)["recordId"], "currentCycle": manifest["state"]["currentCycle"]}
     if shared:
         evidence.update(method="open-online", access="write", sharepointRoot=location["sharepointRoot"])
     write_json(out, evidence)
-    emit({"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."})
-    return EXIT_OK
+    return {"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."}
 
 
 def cmd_upload(args: argparse.Namespace) -> int:
