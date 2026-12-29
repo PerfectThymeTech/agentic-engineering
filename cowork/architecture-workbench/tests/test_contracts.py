@@ -1147,6 +1147,21 @@ class NewJoinerAndCoworkOnly(ProjectCase):
             self.assertIn("<!-- second-list.md -->", bank)
             self.assertIn("Only here.", bank)
 
+    def test_single_skill_references_resolve_to_the_embedded_technology_table(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            packager.build_single(out)
+            single = out / "single" / "arch-workbench"
+            bank = single / "references" / "arch-clarify-question-bank.md"
+            self.assertIn("# Technology decisions", bank.read_text(encoding="utf-8"))
+            for path in (single / "SKILL.md", single / "interaction-standard.md",
+                         *(single / "references" / f"arch-{skill}.md" for skill in ("options", "clarify", "research"))):
+                with self.subTest(path=path.name):
+                    text = path.read_text(encoding="utf-8")
+                    self.assertIn("references/arch-clarify-question-bank.md#technology-decisions", text)
+                    self.assertNotIn("technology-decisions.md", text)
+
     def test_check_only_reports_a_layout_with_too_many_files(self):
         packager = load_tool("package_skills", "package-skills.py")
         output = io.StringIO()

@@ -195,12 +195,18 @@ def schema_bundle(target: Path) -> str:
     return json.dumps(bundle, indent=1, ensure_ascii=False) + "\n"
 
 
-def add_scripts(target: Path, shared_files: list[Path] | None = None) -> None:
+def _single_refs(text: str) -> str:
+    return text.replace("technology-decisions.md", "references/arch-clarify-question-bank.md#technology-decisions")
+
+
+def add_scripts(target: Path, *, single: bool = False) -> None:
     scripts = target / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     shutil.copy2(HERE / "workbench.py", scripts / "workbench.py")
-    for shared in sorted(SHARED_DIR.glob("*.md")) if shared_files is None else shared_files:
-        (target / shared.name).write_text(shared.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    shared_files = [SHARED_DIR / name for name in SHARED_FILES] if single else sorted(SHARED_DIR.glob("*.md"))
+    for shared in shared_files:
+        text = shared.read_text(encoding="utf-8")
+        (target / shared.name).write_text(_single_refs(text) if single else text, encoding="utf-8", newline="\n")
     (scripts / "schemas.bundle.json").write_text(schema_bundle(target), encoding="utf-8", newline="\n")
 
 
@@ -260,23 +266,19 @@ def build_single(out: Path) -> Path:
     meta = front_matter(text)
     version = (meta.get("metadata") or {}).get("version", "0.0.0")
     header = ("---\nname: arch-workbench\n"
-              "description: Runs the architecture design process for a customer project in Cowork (single-skill "
-              "package). Use when the user wants to start, continue, review, or prepare the next meeting for an "
-              "architecture design. Covers onboarding, context, discovery, public technical research, clarification, options, visualization, "
-              "ADRs, spikes, review, demos, and meeting packs.\n"
+              "description: Starts, continues, or reviews a customer architecture design in Cowork and prepares "
+              "the next meeting (single-skill package).\n"
               "compatibility: Microsoft 365 Copilot Cowork, GitHub Copilot CLI, or VS Code. Fallback package for "
               "platforms without skill composition (assumptions A1, A2).\n"
               f"metadata:\n  author: PerfectThymeTech/agentic-engineering\n  source: cowork/architecture-workbench\n"
               f"  version: {version}\n---\n\n")
-    note = ("> **Single-skill package.** To run a sub-skill that this orchestrator names, read "
-            "`references/<sub-skill>.md` and follow it. The files it names are sections at the end of that file, "
-            "titled with their original path. This skill's own files are `references/arch-orchestrator-<file>.md`. "
-            "The question bank is `references/arch-clarify-question-bank.md` and ends with "
-            "`technology-decisions.md`.\n\n")
-    (target / "SKILL.md").write_text(header + note + _body(text), encoding="utf-8", newline="\n")
+    note = ("> **Single-skill package.** Read `references/<sub-skill>.md` to run a sub-skill. "
+            "Its local files are sections at the end, titled by path. Orchestrator files are "
+            "`references/arch-orchestrator-<file>.md`. The bank is `references/arch-clarify-question-bank.md`.\n\n")
+    (target / "SKILL.md").write_text(header + note + _single_refs(_body(text)), encoding="utf-8", newline="\n")
     for path in sorted(p for p in orchestrator.rglob("*") if p.is_file() and p.name != "SKILL.md"):
         name = "arch-orchestrator-" + path.relative_to(orchestrator).as_posix().replace("/", "-")
-        (references / name).write_text(path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+        (references / name).write_text(_single_refs(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     for folder in skill_folders():
         if folder.name == "arch-orchestrator":
             continue
@@ -291,14 +293,14 @@ def build_single(out: Path) -> Path:
             body = path.read_text(encoding="utf-8") if path.suffix == ".md" and "templates/" not in rel \
                 else _fence(path)
             chunks.append(f"\n\n## File: {rel}\n\n{body}")
-        (references / f"{folder.name}.md").write_text("".join(chunks), encoding="utf-8", newline="\n")
+        (references / f"{folder.name}.md").write_text(_single_refs("".join(chunks)), encoding="utf-8", newline="\n")
         if bank:
             # This layout is at the file limit, so further shared files become part of the bank.
             bank += [f"\n\n<!-- {p.name} -->\n\n" + p.read_text(encoding="utf-8")
                      for p in sorted(SHARED_DIR.glob("*.md")) if p.name not in SHARED_FILES]
             (references / f"{folder.name}-question-bank.md").write_text(
                 "# arch-clarify question bank (all files)\n" + "".join(bank), encoding="utf-8", newline="\n")
-    add_scripts(target, [SHARED_DIR / name for name in SHARED_FILES])
+    add_scripts(target, single=True)
     archive = out / f"arch-workbench-single-{version}.zip"
     zip_folder(target, archive)
     return archive
