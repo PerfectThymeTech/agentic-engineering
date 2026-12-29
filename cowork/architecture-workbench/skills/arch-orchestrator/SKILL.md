@@ -158,31 +158,24 @@ in every summary. Personal OneDrive is for tests only.
    capability gaps run **`arch-research`** before asking for facts, choosing
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
-4. **Deepen discovery.** Run **`arch-clarify`** for technical rounds,
-   five questions by default, ten maximum per round. Ask only `question next`'s
-   `ask` card. Resume the pending card or `round-decision` before moving on.
-   Give the destination-first `question summary`, then wait for Stop or
-   Continue when offered. No filler. Stop preserves gaps for follow-up;
-   record `question stop` before review. Never design a target while sparse;
-   name a provisional direction as text.
-   After the last answer, refresh the handoff per `modes.md` unless this
-   cycle added DPs.
-   In discovery, draw only supported provisional context. For a sparse
-   one-line brief without a design use `cycle provisional` in `modes.md`.
-   Go to step 7. For `follow-up`, if `assess` now says `decision-review`,
-   do steps 5–6. Otherwise update the backlog and do step 5 for undecided
-   technologies or an explicit objection, even to an accepted decision with
-   no pending successor. For the objection do step 6 only if it produces a
-   final replacement; then go to step 7, also when the decision stays or
-   its replacement is provisional. For `validation`,
-   recheck the exact approved spike plan with `gate spike`, run only if
-   allowed, update affected proposals, then go to step 7.
-5. **Decide.** If a decision point's questions are answered, a first
-   design is allowed (`modes.md`), a technology is undecided, or a person
-   objects to a technology decision, run
-   **`arch-options`**: exactly three options each. Check feasibility gaps with
-   **`arch-research`**. It decides technology; relay objections to it. Only a
-   rule or a risk goes to CP3.
+4. **Deepen discovery.** Run **`arch-clarify`** (five questions per round by
+   default, ten max). Ask only `question next`'s `ask` card. Resume any pending
+   card or `round-decision` first. Give the destination-first `question summary`
+   and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
+   record `question stop` before review. After the last answer, refresh the
+   handoff per `modes.md` unless this cycle added DPs.
+   While sparse, give only a provisional direction in text. In discovery, draw
+   only supported provisional context, use `cycle provisional` for a sparse
+   brief (`modes.md`), then go to step 7.
+   For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
+   Otherwise update the backlog and do step 5 for undecided technologies or any
+   explicit objection, even to an accepted decision. Do step 6 only if the
+   objection yields a final replacement. Go to step 7. For `validation`,
+   use `gate spike` to recheck the exact approved plan; run only if allowed,
+   update affected proposals, then go to step 7.
+5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
+   undecided technologies and objections to **`arch-options`** (three options
+   each). Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
    plus an approved plan (CP4) leads to **`arch-spike`**, and only when
