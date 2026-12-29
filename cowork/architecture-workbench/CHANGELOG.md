@@ -104,6 +104,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   decision.
 - Hand an unanswered question over to the person who can know the answer, or
   replace an old question about a technology, with `question follow-up`.
+- Correct six points from a live run. `meeting --date` and `--title` set the
+  next meeting in an open cycle, also in an existing pack, and an import takes
+  them over. The agenda leaves the state of findings to its generated part, so
+  a finding closed in the last review no longer looks open. A card returned
+  without a choice is Skip. Stop or Continue names the questions without any
+  answer first, the brief lists the open risks, and the check before the last
+  review is only for a draft folder.
 - `package-skills.py --check-only` also checks the generated files of both
   layouts. The single-skill entry had 17 characters left without notice.
 - Routing, question and mapping evidence contracts changed. Finish pending

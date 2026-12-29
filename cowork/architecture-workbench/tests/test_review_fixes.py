@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review as review, forward, review_and_pack, supply_views, wb
+from support import ProjectCase, deliver_review as review, forward, review_and_pack, supply_views, tree, wb
 from test_golden_projects import FIRST_CALL_AGENDA, run_golden
 
 
@@ -322,6 +322,11 @@ class RecordBoundary(ProjectCase):
 
     def test_partial_retry_preserves_original_delta_and_confirmation(self):
         work = self.partial()
+        before = tree(work.root)
+        code, result = self.cli("meeting", "--root", str(work.root), "--date", "2027-02-10")
+        self.assertEqual(code, wb.EXIT_LOCKED, result)
+        self.assertIn("already begun", result["error"])
+        self.assertEqual(tree(work.root), before)
         wb.commit_cycle(self.reload(), wb.Project(work.root), PERSON)
         self.assertIn("Added Q-001", self.project.path("11-Cycle-History/C001/delta.md").read_text("utf-8"))
         self.assertEqual(sum(a["checkpoint"] == "CP8" for a in self.project.cycle_record("C001")["approvals"]), 1)

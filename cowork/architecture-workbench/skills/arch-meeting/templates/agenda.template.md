@@ -1,4 +1,4 @@
-# Agenda – {Meeting title} – {yyyy-mm-dd}
+# Agenda
 
 **Project:** {Project name} · **Cycle:** {C###} · **Mode:** {mode} · **Maturity:** {M#}
 **Objective:** {What this meeting must achieve, in one sentence}
@@ -29,12 +29,6 @@
 | Conflict | What disagrees | Question |
 | --- | --- | --- |
 | {CFL-###} | {Source A says … · Source B says …} | {Q-###} |
-
-## Blocking, major, and carried-forward findings
-
-| Finding | Severity | What it means for this meeting |
-| --- | --- | --- |
-| {F-###} | {blocking} | {…} |
 
 ## Next steps and owners
 

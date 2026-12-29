@@ -75,14 +75,21 @@ Keep the meeting date `TBD` if unknown. Include known scope, unresolved
 customer requirements and owners, not invented views, decisions or filler.
 Refresh `render handoff` after review and before the separate commit summary.
 
-1. **The meeting.** Take the date and title from the manifest's
-   `state.nextMeeting`. Keep an unknown date `TBD`; don't block preparation.
+1. **The meeting.** As soon as somebody names the date or title of the next
+   meeting, save it: `meeting --root <work> --date <yyyy-mm-dd> --title "<title>"`
+   (only the value that changed). Then `state.nextMeeting` and every generated
+   page show it. This reserves no folder. Keep an unknown date `TBD`; don't
+   block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.
-   Rescheduling requires a fresh instance. For a manual draft set a fresh
+   If the date changes later in the cycle, set it the same way until the save
+   begins: the folder keeps its name. Name date and title nowhere in your own
+   text: the generated part of the agenda shows them, and a reviewed page must
+   stay as it is after the last review. A new cycle gets a new pack. For a manual draft set a fresh
    32-character lowercase hex `meetingInstance` and `nextMeetingPack` =
    `09-Meeting-Packs/<date>-<slug>-<cycle>-<first 12 hex>/` (no trailing
-   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`
-   matching the manifest. Never select a pack by filename order.
+   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`:
+   those of the manifest or the ones somebody named since; the import on the PC
+   takes them into the record. Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Prioritize (§20.2): blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and
@@ -97,10 +104,14 @@ Refresh `render handoff` after review and before the separate commit summary.
    | 4 | Constraints: security, compliance, platform, timeline | 10 |
    | 5 | Decision makers and next steps | 5 |
 
-   Then check the agenda: every open blocking finding ID, open conflict ID,
-   carried-forward finding ID (`review.json` `carriedForward`), and open
-   major finding ID appears in it. Add a "Next steps" table with `ACT-###`
-   actions and owners.
+   The generated part of the agenda lists the open blocking, major and
+   carried-forward findings and the open conflicts; `render handoff` (step 9)
+   keeps it current. Your own text may name a finding (F-###), but don't
+   repeat its status or severity: a later review can close it, and your text
+   would still show it as open. Then check that the ID of every open blocking
+   and major finding, every finding in `review.json` `carriedForward` and every
+   open conflict appears; without the helper, add the missing IDs yourself. Add
+   a "Next steps" table with `ACT-###` actions and owners.
 3. **Question sheet** (`templates/question-sheet.template.md`). The customer
    owns requirements, quality targets and technical limitations. Do not put
    `audience: technical-lead` questions on their sheet; those stay in the

@@ -39,6 +39,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
+  workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
 Most commands print JSON. Exit codes: 0 ok; 1 a check failed or a rule
@@ -1466,9 +1467,12 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
     return question_budget(project, cycle, entry=entry)
 
 
+NAMED_GAPS = 5
+
+
 def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
     named = []
-    for gap in gaps[:5]:
+    for gap in gaps[:NAMED_GAPS]:
         ref = gap["id"]
         detail = ref
         if roles is not None:
@@ -1477,7 +1481,7 @@ def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
             if role and owner and owner != role:
                 detail += f", assigned to {owner}"
         named.append(f"{gap['question']} ({detail})")
-    return "; ".join(named) + (f"; and {len(gaps) - 5} more" if len(gaps) > 5 else "")
+    return "; ".join(named) + (f"; and {len(gaps) - NAMED_GAPS} more" if len(gaps) > NAMED_GAPS else "")
 
 
 def round_summary(project: Project, access: str) -> dict:
@@ -1494,7 +1498,8 @@ def round_summary(project: Project, access: str) -> dict:
              and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
-    lead, customers = [], []
+    # A longer list is cut in the decision, so questions nobody has answered yet lead it.
+    lead, customers, touched = [], [], set()
     roles = {}
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
@@ -1503,6 +1508,11 @@ def round_summary(project: Project, access: str) -> dict:
             roles[q["id"]] = role
         gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
                      "owner": (q.get("deferral") or {}).get("owner") or role})
+        if q["status"] in ("unknown-verify", "deferred") or proposal(q):
+            touched.add(q["id"])
+    for gaps in (lead, customers):
+        if len(gaps) > NAMED_GAPS:
+            gaps.sort(key=lambda gap: gap["id"] in touched)
     decision = None
     saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
@@ -3474,17 +3484,105 @@ def _unsupported_terms(statement: str, source_text: str) -> list[str]:
 
 
 def _meeting(project: Project) -> dict:
-    meeting = project.require_manifest()["state"].get("nextMeeting") or {}
+    return _display_meeting(project.require_manifest()["state"].get("nextMeeting") or {})
+
+
+def _display_meeting(meeting: dict) -> dict:
     return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting"}
 
 
+def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
+    """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
+    with _local_writer(project):
+        return _set_meeting(project, date, title)
+
+
+def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
+    if not project.open_cycle():
+        raise WorkbenchError("set the meeting date or title only in an open cycle")
+    if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
+        raise WorkbenchError("saving this cycle has already begun: finish that save with the same confirmed "
+                             "summary, then set the meeting in the next cycle", EXIT_LOCKED)
+    manifest = project.require_manifest()
+    stored = manifest["state"].get("nextMeeting") or {}
+    changes = {}
+    if date is not None:
+        changes["date"] = date
+    if title is not None:
+        changes["title"] = " ".join(title.split())
+    current = _display_meeting(stored)
+    pack_meeting = {**current, **changes}
+    _check_meeting(pack_meeting, current)
+    folder = _bound_pack(project)
+    meeting = {**stored, **changes}
+    manifest["state"]["nextMeeting"] = meeting
+    if not folder:
+        project.save_manifest(manifest)
+        return meeting
+
+    metadata = folder / "meeting.json"
+    previous_manifest = project.path(MANIFEST).read_bytes()
+    with tempfile.TemporaryDirectory(dir=folder, suffix=".tmp-workbench") as staging:
+        staged = Path(staging) / "meeting.json.tmp-workbench"
+        write_json(staged, {**read_json(metadata), **pack_meeting})
+        project.save_manifest(manifest)
+        try:
+            os.replace(staged, metadata)
+        except OSError as exc:
+            try:
+                _write_bytes(project.path(MANIFEST), previous_manifest)
+            except OSError as restore_error:
+                raise WorkbenchError("could not restore the manifest after a meeting pack write failed; "
+                                     "retry setting the meeting before continuing", EXIT_PARTIAL) from restore_error
+            raise WorkbenchError("could not update the meeting pack; the manifest was restored. "
+                                 "Retry the meeting update") from exc
+    return meeting
+
+
+def _check_meeting(meeting: dict, current: dict) -> None:
+    """A title that the record already has stays valid, also with unusual spaces."""
+    date, title = meeting.get("date"), meeting.get("title")
+    if not isinstance(date, str) or (date != "TBD" and not _format_ok(date, "date")):
+        raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
+    if title != current["title"] and (not isinstance(title, str) or not title or title != " ".join(title.split())):
+        raise WorkbenchError("meeting title must be one line of text")
+
+
+def _take_over_meeting(work: Project, manifest: dict) -> None:
+    """The manifest isn't part of a draft, so a date set there arrives only in its `meeting.json`."""
+    folder = _bound_pack(work)
+    if not folder:
+        return
+    saved = read_json(folder / "meeting.json")
+    meeting = {key: saved.get(key) for key in ("date", "title")}
+    stored = manifest["state"].get("nextMeeting") or {}
+    current = _display_meeting(stored)
+    changes = {key: value for key, value in meeting.items() if value != current[key]}
+    if not changes:
+        return
+    try:
+        _check_meeting(meeting, current)
+    except WorkbenchError as exc:
+        raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
+    manifest["state"]["nextMeeting"] = {**stored, **changes}
+    work.save_manifest(manifest)
+
+
 def meeting_pack(project: Project) -> Path:
+    with _local_writer(project):
+        return _meeting_pack(project)
+
+
+def _meeting_pack(project: Project) -> Path:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("prepare a meeting pack only in an open cycle")
     current = latest_meeting_pack(project)
     if current:
         return current
+    if _bound_pack(project):
+        raise WorkbenchError("the bound meeting pack does not match the manifest; retry setting the meeting "
+                             "before continuing")
     meeting = _meeting(project)
     if meeting["date"] != "TBD" and not _format_ok(meeting["date"], "date"):
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
@@ -3501,6 +3599,15 @@ def meeting_pack(project: Project) -> Path:
 
 
 def latest_meeting_pack(project: Project) -> Path | None:
+    folder = _bound_pack(project)
+    if folder and project.open_cycle():
+        meeting = read_json(folder / "meeting.json")
+        if any(meeting.get(k) != v for k, v in _meeting(project).items()):
+            return None
+    return folder
+
+
+def _bound_pack(project: Project) -> Path | None:
     """Resolve this cycle's meeting by identity, never newest filename."""
     cycle = project.current_cycle()
     entry = project.cycle_record(cycle) or {}
@@ -3516,8 +3623,6 @@ def latest_meeting_pack(project: Project) -> Path | None:
     meeting = read_json(meta)
     if not isinstance(meeting, dict) or meeting.get("cycle") != cycle or meeting.get("instance") != instance:
         raise WorkbenchError(f"{cycle}: meeting instance mismatch")
-    if project.open_cycle() and any(meeting.get(k) != v for k, v in _meeting(project).items()):
-        return None
     return folder
 
 
@@ -4964,7 +5069,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                    ((BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides"))),
         *facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}" for s in auto_resolutions(project, cycle)]])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status, *outstanding, *decisions(agenda)])
-    rows = [f"## {cycle} - questions by stakeholder", *facts, *conflicts]
+    rows = [f"## {cycle} - questions by stakeholder", when, *facts, *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
@@ -4978,7 +5083,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             rows += ["- " + topic, f"  - Why: {_plain(q['whyItMatters'])}",
                      "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4])]
     docs[sheet] = "\n".join(rows)
-    docs[slides] = "\n".join(["## Current scope", *facts, *decisions(slides), *views(slides)])
+    docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
     return docs
 
 
@@ -7126,6 +7231,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
     work.save_cycle_record(entry)
+    _take_over_meeting(work, manifest)
     lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
     evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
                 "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
@@ -7799,6 +7905,11 @@ def summarize_cycle(record: Project, work: Project) -> dict:
     """What CP8 shows before the commit: changed artifacts, new IDs, status changes."""
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_belongs(record, work)
+    with _local_writer(work):
+        return _summarize_cycle(record, work)
+
+
+def _summarize_cycle(record: Project, work: Project) -> dict:
     cycle = work.open_cycle()
     if not cycle:
         raise WorkbenchError("no open cycle in the working copy")
@@ -7918,9 +8029,15 @@ def commit_cycle(record: Project, work: Project, confirmed_by: str, writer=None)
     (pending, failed, or partial) until the record's manifest is verified, so a
     failure at any step can be retried and the working copy is never discarded
     silently."""
-    writer = writer or _durable_replace
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     _check_work_location(record, work)
+    if not work.root.is_dir():
+        _check_work_belongs(record, work)  # Keep the missing working-copy diagnostic.
+    with _local_writer(work):
+        return _commit_cycle(record, work, confirmed_by, writer or _durable_replace)
+
+
+def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer) -> dict:
     cycle = work.open_cycle()
     if _published(record, work, cycle):
         return _published_result(cycle)
@@ -9852,7 +9969,8 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.action == "preflight":
         if not args.draft:
-            raise WorkbenchError("preflight requires the actual --draft folder", EXIT_USAGE)
+            raise WorkbenchError("preflight requires the actual --draft folder; for a private working copy, "
+                                 "the last review runs the same check itself", EXIT_USAGE)
         destination = Path(args.work) if args.work else Path(tempfile.gettempdir()) / f"wb-check-{uuid.uuid4().hex}"
         emit(import_draft(record, Path(args.draft), Project(destination), args.user, args.take_over,
                           preview=True, before_review=args.before_review))
@@ -9957,6 +10075,11 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_meeting(args: argparse.Namespace) -> int:
     project = _project(args)
+    if args.date is not None or args.title is not None:
+        meeting = set_meeting(project, args.date, args.title)
+        pack = _bound_pack(project)
+        emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting})
+        return EXIT_OK
     emit({"pack": meeting_pack(project).relative_to(project.root).as_posix()})
     return EXIT_OK
 
@@ -10040,7 +10163,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--access", choices=["read", "write"], default="read",
                    help="current operator's independently confirmed access; not a grant")
     command("diagnose", cmd_diagnose, help="inspect a record without writing or reinitializing it")
-    command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
+    p = command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
+    p.add_argument("--date", help="date of the next meeting: yyyy-mm-dd or TBD; an existing pack keeps its pages")
+    p.add_argument("--title", help="title of the next meeting")
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
     p.add_argument("--attest", action="append", help="R5|R6|R7|R8=pass|fail|exception[:note]")
     p.add_argument("--by")

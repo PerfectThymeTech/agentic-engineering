@@ -64,7 +64,7 @@ when an answer is required. No closing prompt or command narration.
 - **Humans decide the rest.** Never answer a question, choose at CP3, accept an
   ADR, accept a risk, opt into a spike or demo, share anything, or confirm a
   commit on the person's behalf. Silence isn't consent, and an inferred fact
-  is never an approval. Save explicit Skip; no signal leaves the card pending.
+  is never an approval. Save Skip; no reply leaves the card pending.
 - **Reuse only explicit authorization.** Sources the person named or
   attached in this request, or that an earlier cycle included, don't need
   CP1 again (`checkpoints.md`). Nothing else carries over.
@@ -183,8 +183,8 @@ in every summary. Personal OneDrive is for tests only.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
-7. **Review.** Before the last draft review, run `cycle preflight
-   --before-review` per `commit-modes.md`. Run **`arch-review`** (read-only). It writes the iteration's
+7. **Review.** Only for a draft folder, first run `cycle preflight
+   --before-review` (`commit-modes.md`). Run **`arch-review`** (read-only). It writes the iteration's
    `review.json`, including `noLongerDetected`: open findings the re-review
    no longer raises. Then settle them (D1):
    `workbench.py finding settle --root <work>`.
