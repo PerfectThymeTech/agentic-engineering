@@ -1495,7 +1495,8 @@ def round_summary(project: Project, access: str) -> dict:
              and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
-    lead, customers = [], []
+    # The decision names only the first five, so questions nobody has answered yet lead.
+    lead, customers, touched = [], [], set()
     roles = {}
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
@@ -1504,6 +1505,10 @@ def round_summary(project: Project, access: str) -> dict:
             roles[q["id"]] = role
         gaps.append({"id": q["id"], "question": q["title"], "status": q["status"],
                      "owner": (q.get("deferral") or {}).get("owner") or role})
+        if q["status"] in ("unknown-verify", "deferred") or proposal(q):
+            touched.add(q["id"])
+    for gaps in (lead, customers):
+        gaps.sort(key=lambda gap: gap["id"] in touched)
     decision = None
     saved = "Your answers are saved in the work folder, but not yet in the project record."
     if budget["roundState"] == "decision":
@@ -9904,7 +9909,8 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.action == "preflight":
         if not args.draft:
-            raise WorkbenchError("preflight requires the actual --draft folder", EXIT_USAGE)
+            raise WorkbenchError("preflight requires the actual --draft folder; for a private working copy, "
+                                 "the last review runs the same check itself", EXIT_USAGE)
         destination = Path(args.work) if args.work else Path(tempfile.gettempdir()) / f"wb-check-{uuid.uuid4().hex}"
         emit(import_draft(record, Path(args.draft), Project(destination), args.user, args.take_over,
                           preview=True, before_review=args.before_review))

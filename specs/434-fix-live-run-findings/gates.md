@@ -53,3 +53,4 @@ as a person's answer or approval.
 - 2026-12-29 — T002: the six cases for AC-001 pass. meeting --date and --title check the open cycle and both values before the first write; an existing pack keeps its folder, and only meeting.json and the manifest change, also after the last review
 - 2026-12-29 — T003: the cases for AC-002 and the 48 tests of test_review_fixes.py pass. An import takes the date and title of the bound pack into the manifest's nextMeeting, after the same checks as meeting; a draft without a pack keeps the record's meeting
 - 2026-12-29 — T004: both cases for AC-003 pass. The findings table is gone from the agenda template; the generated part lists the open findings, and authored text may name one without its status or severity
+- 2026-12-29 — T005: the cases for the order (AC-006) and for the error without --draft (AC-004) pass, and so do the 26 tests of test_visible_state.py
