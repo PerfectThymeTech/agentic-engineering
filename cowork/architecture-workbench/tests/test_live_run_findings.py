@@ -266,6 +266,28 @@ class TransferredMeeting(LiveRunCase):
         self.import_and_commit(output)
         self.assert_everywhere()
 
+    def test_a_reviewed_handoff_keeps_an_omitted_null_value(self):
+        for field, value, omitted in (("date", DATE, "title"), ("title", TITLE, "date")):
+            folder = self.tmp / field
+            record = shutil.copytree(self.root, folder / self.root.name)
+            with self.subTest(field=field), mock.patch.multiple(self, tmp=folder, root=record,
+                                                               project=wb.Project(record)):
+                manifest = self.project.require_manifest()
+                manifest["state"]["nextMeeting"][omitted] = None
+                self.project.save_manifest(manifest)
+                work = self.cowork_cycle()
+                self.meeting(work, f"--{field}", value)
+                self.write_pages(work)
+                deliver_review(work)
+                output = self.tmp / "out" / "handoff"
+                self.transfer("handoff", output, "--work", str(work.root))
+                self.import_and_commit(output)
+                self.assertEqual(self.project.require_manifest()["state"]["nextMeeting"],
+                                 {field: value, omitted: None})
+                for page, label in ((wb.START_HERE, "**Next meeting:** "),
+                                    (wb.CURRENT_STATUS, "## Next meeting\n\n")):
+                    self.assertIn(f"{label}{value}\n", self.project.path(page).read_text("utf-8"))
+
     def test_a_draft_with_the_old_title_of_the_record_is_accepted(self):
         old = "Design  review"
         manifest = self.project.require_manifest()

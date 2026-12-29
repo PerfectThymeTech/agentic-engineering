@@ -3555,14 +3555,16 @@ def _take_over_meeting(work: Project, manifest: dict) -> None:
         return
     saved = read_json(folder / "meeting.json")
     meeting = {key: saved.get(key) for key in ("date", "title")}
-    current = _meeting(work)
-    if meeting == current:
+    stored = manifest["state"].get("nextMeeting") or {}
+    current = _display_meeting(stored)
+    changes = {key: value for key, value in meeting.items() if value != current[key]}
+    if not changes:
         return
     try:
         _check_meeting(meeting, current)
     except WorkbenchError as exc:
         raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
-    manifest["state"]["nextMeeting"] = meeting
+    manifest["state"]["nextMeeting"] = {**stored, **changes}
     work.save_manifest(manifest)
 
 
