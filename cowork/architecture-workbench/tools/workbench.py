@@ -11170,7 +11170,8 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
         if exc.code != EXIT_PARTIAL or _recovery_state(record.manifest() or {}) is None:
             raise
         run.say(str(exc))
-        rel = exc.details["failed"][0]["path"]
+        # Without details the write stopped before its first file.
+        rel = exc.details["failed"][0]["path"] if exc.details else MANIFEST
         staged = work.root.parent / str(record.require_manifest()["state"]["lock"].get("publication")) / rel
         target = record.path(rel)
         # An announced write is never repeated, so another run only helps if the file arrived.

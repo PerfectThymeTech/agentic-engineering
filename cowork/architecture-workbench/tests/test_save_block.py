@@ -400,6 +400,22 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
         self.assertEqual(self.state()["currentCycle"], "C001")
 
+    def test_an_unconfirmed_first_lock_write_is_finished_by_the_same_block(self):
+        self.uploaded()
+        real = wb._checkpoint_publication
+
+        def fail(*args):
+            real(*args)
+            raise OSError("the answer was lost")
+
+        with mock.patch.object(wb, "_checkpoint_publication", side_effect=fail):
+            code, text = self.run_save("yes")
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assert_line(text, r"^C001 not saved: .*run the block again to finish it\.$")
+        code, text = self.run_save()
+        self.assertEqual(code, wb.EXIT_OK, text)
+        self.assertEqual(self.state()["currentCycle"], "C001")
+
     def test_a_failed_write_that_no_run_can_finish_says_so(self):
         self.uploaded()
         with self.failing_write(arrives=False):
