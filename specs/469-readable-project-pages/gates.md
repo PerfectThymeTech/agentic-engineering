@@ -11,8 +11,8 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-29
@@ -59,3 +59,4 @@ as a person's answer or approval.
 - 2026-12-29 — T006: 4 new tests failed on the old texts and pass now; lint-artifacts --skills and package-skills --layout both --check-only report no problem; all skill texts have 506,471 characters (511,733 before), arch-orchestrator/SKILL.md 19,330 (19,593 before). The shared standard names the upload card as a process control, and onboarding no longer records an exception without a Workspace
 - 2026-12-29 — T007: the documents name the generated pages, the card before the upload, EV-07 and the new meaning of CV-01; no current text calls one of the three pages written by hand
 - 2026-12-29 — independent review of T001 to T007 found 4 defects, all reproduced and fixed with 6 tests that failed first: waiting CP3 and CP5 decisions were missing on the pages, a variable in the loop over proposed records replaced the open questions, EV-06 reported other common product names, and IDs in a quoted sentence stood in the first column. Three tests of the old texts were adapted
+- 2026-12-29 — T008: the base has no new commit and #468 isn't merged yet, so there is nothing to replace. On 70ce21e0 all 755 tests in 16 files pass (1 skipped), each file as its own process, at most four at once with low priority; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only report no problem
