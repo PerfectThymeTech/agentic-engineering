@@ -532,6 +532,28 @@ class PrintedCommands(CommandsCase):
         self.assertIn("cycle import", commands["first"])
         self.assertIn("cycle commit", commands["second"])
 
+    def test_a_draft_without_a_verified_review_is_only_staged(self):
+        draft = self.manual_draft()
+        prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", "D:\\Work\\Example", "--user", PERSON)
+        self.assertEqual(set(self.command(*prepare)["pcCommands"]), {"first", "second"})
+        for change in ("another review", "another report", "no receipt", "no review"):
+            with self.subTest(change=change):
+                changed = self.tmp / change
+                shutil.copytree(draft, changed)
+                review = changed / "08-Reviews/C001/review.json"
+                if change == "another review":
+                    wb.write_json(review, {**wb.read_json(review), "outcome": "changes-required"})
+                elif change == "another report":
+                    with open(review.with_name("review-report.md"), "a", encoding="utf-8") as report:
+                        report.write("One more line.")
+                elif change == "no receipt":
+                    shutil.rmtree(changed / "11-Cycle-History/C001/envelopes")
+                else:
+                    review.unlink()
+                commands = self.command(*prepare[:3], str(changed), *prepare[4:])["pcCommands"]
+                self.assertEqual(set(commands), {"first"})
+                self.assertIn("cycle stage", commands["first"])
+
     def test_a_later_draft_can_prepare_commands_with_the_saved_pc_path(self):
         self.known_path()
         draft = self.manual_draft(baseFilesDigest=None)
@@ -670,6 +692,22 @@ class RunCommands(CommandsCase):
                     self.assertEqual([item["title"] for item in project.items("SRC")], ["Notes"] if sources else [])
                     shown = self.run_block(commands["second"])
                 self.assertEqual((self.folder / "sources.json").exists(), not sources)
+
+    def test_a_wrong_source_leaves_nothing_behind(self):
+        copy = self.create(self.tmp)
+        first = wb.read_json(copy / "sources.json")[0]
+        mail = {"type": "outlook", "title": "Kickoff", "location": "Mail: Kickoff", "status": "proposed"}
+        wb.write_json(copy / "sources.json", [first, {**mail, "type": "unknown"}])
+        block = self.command("upload", "prepare", "--folder", str(copy), "--pc-path",
+                             "C:\\Users\\ann\\Contoso's project", "--user", QUOTED)["pcCommands"]["second"]
+        upload(copy, self.folder)
+        for sources, titles in (([first, {**mail, "type": "unknown"}], []),
+                                ([{**first, "title": "Notes of Monday"}, mail], ["Notes of Monday", "Kickoff"])):
+            with self.subTest(sources=sources):
+                wb.write_json(self.folder / "sources.json", sources)
+                shown = self.run_block(block)
+                saved = [item["title"] for item in wb.Project(self.folder / "Architecture").items("SRC")]
+                self.assertEqual(saved, titles, shown)
 
     def test_a_missing_helper_is_named_and_nothing_runs(self):
         copy = self.create(self.tmp)

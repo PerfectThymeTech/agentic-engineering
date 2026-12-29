@@ -7113,8 +7113,15 @@ def _ps_path(path: str) -> str:
     return _ps(path + "\\" if path.endswith(":") else path)
 
 
+def _review_verified(draft: Path, cycle: str) -> bool:
+    """The import's check of the review rounds. Only the import can compare the reviewed files with the record."""
+    with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError):
+        return bool(_verify_rounds(Project(draft), read_json(draft / REVIEWS_DIR / cycle / "review.json")))
+    return False
+
+
 def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None,
-                 sources: bool = False) -> dict[str, str]:
+                 sources: bool = False, reviewed: bool = True) -> dict[str, str]:
     """Complete PowerShell blocks for the person's PC. Each one is pasted as a whole and stops at a failure."""
     new = cycle == "C000"
     slug = str(entry["project"]["id"] if new else entry.get("projectId")).removeprefix("PRJ-")
@@ -7151,7 +7158,7 @@ def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str |
         wait_for_list = _ps(f"{TRANSFER_LIST} is not there yet: {SYNC_HINT}")
         first = [*confirm, f'if (-not (Test-Path -LiteralPath "$draft\\{TRANSFER_LIST}" -PathType Leaf)) {{',
                  f"  Write-Host {wait_for_list}", "  return", "}"]
-        if not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
+        if not reviewed or not all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest")):
             return {"first": block(variables, *first, f"python $wb cycle stage {into}")}
         return {"first": block(variables, *first, f"python $wb cycle import {into}", stop,
                                "python $wb cycle summary --record $record --work $work --mapping-evidence $access"),
@@ -8957,7 +8964,13 @@ def cmd_add(args: argparse.Namespace) -> int:
     project = _project(args)
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
+    # Every item is checked before anything is written, so a wrong one leaves nothing behind.
+    saves = {}
+    project.save_register = lambda rel: saves.update({rel: lambda: Project.save_register(project, rel)})
+    project.save_cycle_record = lambda entry: saves.update(cycle=lambda: Project.save_cycle_record(project, entry))
     results = [add_item_with_rules(project, args.prefix, item) for item in items]
+    for save in saves.values():
+        save()
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10374,7 +10387,8 @@ def cmd_upload(args: argparse.Namespace) -> int:
         if not path.lower().endswith("\\architecture"):
             path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
         commands = _pc_commands(cycle, entry, path, args.user, args.helper_path,
-                                cycle == "C000" and bool(read_json(folder / "sources.json")))
+                                cycle == "C000" and bool(read_json(folder / "sources.json")),
+                                cycle == "C000" or _review_verified(folder, cycle))
         if cycle == "C000":
             entry["locations"]["localPath"] = path
             write_json(folder / "Architecture" / MANIFEST, entry)
