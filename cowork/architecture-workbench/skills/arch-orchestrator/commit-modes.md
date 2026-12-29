@@ -71,7 +71,7 @@ normal library sync and group shortcuts under `OneDrive - <organization>`.
 Use the current operator's independent online check, not the local copy,
 another person's path, a pasted link or historical R6 alone. Refresh
 expired or changed evidence outside sync. Keep it out of work, the handoff
-and the record. On the PC, the person creates it with `confirm-access`.
+and the record. On the PC, the block creates it with `confirm-access`.
 An unbound R5/R6 needs the owner to verify the original library first.
 No permission changes. The helper cannot verify tenant access itself.
 
@@ -148,9 +148,8 @@ several files, and a single refused stale update doesn't make it one.
 
 This applies to a new project, a draft and a finished cycle when the helper
 can't write the verified folder directly. An upload is a **transfer**, never a
-save. The work is saved only later: a new project after the final readiness on
-the PC, a cycle after `cycle commit`. For a new project follow
-`arch-onboarding`, steps 4 to 9.
+save. The work is saved **only when the block on the PC says so**. For a new
+project follow `arch-onboarding`, steps 4 to 9.
 
 1. **Prepare the folder.** `cycle handoff` does this itself. For any other
    draft and for a new project, run `workbench.py upload prepare --folder
@@ -181,21 +180,25 @@ the PC, a cycle after `cycle commit`. For a new project follow
    prompt follows.
 5. **Compare.** Read the target folder and compare the names with `files`. If
    some are missing, name them and offer only the missing files again, in one
-   step. Don't guess why they are missing. Never say how many prompts there
-   were. Name the full target folder again. If no upload is possible, name the
-   task output folder that holds the files: in the first block the person
-   changes only the `$draft` line, or copies a new project into its folder.
-6. **Give the commands.** Give the returned `pcCommands` unchanged, one block
-   at a time: `first`, then `second` after the person has read its result.
-   Never write a command with a placeholder. If the saved path is missing or
-   unsuitable and `pcCommands` is empty, ask for the full path of the project
-   folder on the PC. If the helper rejects the saved path or the person says it
-   is wrong, ask for a correction. Run `upload prepare` with `--pc-path
-   "<path>" --user "<name>"` to get the blocks. Nothing is uploaded again.
-7. **Clean up.** Say with the commands: after the final confirmation the
-   person can delete `Architecture-drafts/<cycle>` (new project:
-   `transfer-files.json`); until then, everybody with access to the project can
-   read it. Cowork can't delete it.
+   step. Don't guess why they are missing. Never name a number of prompts,
+   neither before nor after. Name the full target folder again. If no upload is
+   possible, name the task output folder that holds the files: the person
+   copies them to the target folder.
+6. **Give the block.** Give the returned `pcCommands` unchanged: one block that
+   the person pastes in PowerShell. Never write a command with a placeholder.
+   For a reviewed cycle it shows the summary and asks for CP8. Show no card for
+   the final confirmation. If the saved path is missing or unsuitable and
+   `pcCommands` is empty, ask for the full path of the project folder on the
+   PC, and again if it is rejected. Then run `upload prepare` with
+   `--pc-path "<path>" --user "<name>"`. Nothing is uploaded again.
+7. **Read the line.** The person copies the block's last line here. Don't show
+   the expected line. If it equals `savedLine`, go on as saved. With another
+   check value it is mistyped or from another upload: ask for it again. A line
+   "not saved" names the reason and the next step. Only the project itself is
+   proof: read it before the next cycle. After the save the person can delete
+   `Architecture-drafts/<cycle>` (new project: `transfer-files.json` and
+   `sources.json`); until then, everybody with access to the project can read
+   it. Cowork can't delete it.
 
 ### Choose a mode
 
@@ -218,7 +221,7 @@ start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | None: you start, check, and commit the cycle yourself |
 | Yes | No | **Manual draft** | Private PC staging, fresh independent review, then resume and summary |
-| No | Yes | **Draft** | Import and summary on the PC only if the report and receipt are verified; otherwise stage |
+| No | Yes | **Draft** | One block on the PC; it only stages if the report and receipt aren't verified |
 | No | No | **Manual draft** | Private PC staging and fresh independent review |
 
 "Can run it on the record" means the helper sees the record's files: a
@@ -318,9 +321,9 @@ write the record:
    `output` folder:
 
    **No helper receipt:** for a normal handoff (never an output-only test),
-   provide only `cycle stage --record "<record>" --draft "<draft>" --work
-   "<private local work>" --user "<name>"`: the returned `first` block, or this
-   command with the real paths if the helper can't run here. This validates the overlay but
+   provide only the returned block, or, if the helper can't run here,
+   `cycle stage --record "<record>" --draft "<draft>" --work "<private local
+   work>" --user "<name>"` with the real paths. This validates the overlay but
    neither locks nor writes the base. It remains **unverified**. Run fresh
    independent `arch-review` on that working copy with the PC helper,
    including the report and recorded envelope. Prior iterations count.
@@ -349,18 +352,15 @@ write the record:
    differ, stop. No helper or missing receipt: use the unverified path above.
    Never use this to override output-only or unsupported mediated requests.
 
-   **Verified helper draft:** show only the returned `first` block. It runs
-   `cycle import` and `cycle summary`.
+   **Verified helper draft:** give the returned block. It imports the draft,
+   shows the summary and asks the named person for CP8 in the terminal. Run it
+   again after an interruption.
 
    The import refuses the draft if someone committed since the base cycle or
    holds the lock (exit 3); then start a new draft from the current record.
-   Invalid imports fail without publishing a working copy: correct the
-   draft and try again. Exit 4 means a working copy exists: resume it
-   (`cycle start --resume`) or explicitly discard it before reimporting.
-   Show warnings and unresolved routes. After the person has reviewed the
-   PC summary and explicitly confirmed, they separately run the `second`
-   block with `cycle commit`.
-   Changes invalidate the summary. Never supply CP8 in the draft or a command batch.
+   After an invalid import, correct the draft. If the working copy holds other
+   work, the block prints the command that discards it. Never supply CP8 in the
+   draft or a command batch.
 6. Until `cycle commit` succeeds, say "drafted, pending: not committed" in
    the chat. It updates the summary's status and adds who confirmed CP8. A
    save status in the brief or pack would become wrong, so `render handoff`
@@ -397,8 +397,8 @@ write the record:
    `handoff`, `transfer apply` and a mediated rehearsal can warn that a
    temporary folder could not be deleted. The result of the command counts
    as usual, so don't repeat it. The folder can hold a private copy of the
-   design: name it to the operator, who deletes it. An error is different:
-   it always means that the command failed.
+   design: name it to the operator, who deletes it. The block deletes what its
+   stopped runs left. An error always means that the command failed.
 
 ### Shared recovery barrier
 
