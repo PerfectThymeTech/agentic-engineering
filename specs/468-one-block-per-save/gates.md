@@ -11,8 +11,8 @@ analyze_passes: 1
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-29
@@ -57,3 +57,4 @@ as a person's answer or approval.
 - 2026-12-29 — T005 to T009 are one commit, because the check value, the save command, its cleanup and the printed block are one connected change in workbench.py. test_save_block passes (34 tests); test_direct_upload fails only in the text cases of T010 to T012. Scope compared with the issue and the approved design: unchanged. A write that was announced but never arrived can't be finished, as before (AC-009); the line says so instead of asking for another run.
 - 2026-12-29 — T013: full suite on 93075bb7: 16 modules, 736 tests, 1 skipped, no failure; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only passed
 - 2026-12-29 — scope reassessed after implementation: issue #468, the design approved at b5c82f30 and the diff 73c2a18a..55d46b35 agree; no requirement, impact or task was added or removed
+- 2026-12-29 — implementation complete: T001 to T013 done
