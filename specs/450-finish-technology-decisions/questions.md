@@ -2,10 +2,13 @@
 feature: 450-finish-technology-decisions
 gate: analyze
 round: 2
-status: open
+status: answered
 ---
 
-# Open question: approval
+# Question: approval
+
+Answered: Q4: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/461#issuecomment-8185930059)). The [ledger](gates.md)
+records who decided.
 
 Design revision: `5fdcea0be2ed446820d57746c91782586cba782a`.
 

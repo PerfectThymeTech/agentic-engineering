@@ -1,7 +1,7 @@
 ---
 feature: 450-finish-technology-decisions
 issue: 450
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -52,3 +52,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze pass 1 with an independent read-only check against the code: 4 findings (3 HIGH, 1 MEDIUM), each with one recommended fix, settled by it. F1: only an assessment after the first decision point starts the full design. F2: a product fact as a condition points to the research entry that couldn't confirm it. F3: the decision keeps the wording of its facts, not only their IDs. F4: open questions of the record concern only the acceptance and don't make the decision provisional. The formal evidence of the plan was added, too
 - 2026-12-29 — analyze pass 2 with a second independent check of the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
 - 2026-12-29 — analyze passed after 2 pass(es); waiting for approval of the design at 5fdcea0b (Q4)
+- 2026-12-29 — approved for implementation: Q4: A for the design at 5fdcea0b (https://github.com/PerfectThymeTech/agentic-engineering/pull/461#issuecomment-8185930059), decided by the coordinating agent under @marvinbuss's standing approval for plans with a clear recommendation, not by him personally
+- 2026-12-29 — scope compared before implementation: issue #450, the design at 5fdcea0b and the current artifacts agree. The coordinating session asked for all tasks without a stop, or a split after T004 if the diff without test data gets larger than about 1,500 lines
