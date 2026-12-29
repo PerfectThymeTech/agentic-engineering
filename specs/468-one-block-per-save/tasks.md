@@ -24,7 +24,7 @@ Observed results go to the ledger history, not here.
 
 - [X] T010 Change `skills/arch-orchestrator/commit-modes.md` and `skills/arch-orchestrator/checkpoints.md` as planned in design item 12 (AC-001, AC-005, AC-011). Verify: the text cases pass, step 3 of *Upload the files* and `skills/arch-orchestrator/SKILL.md` are unchanged, and neither file gets longer.
 - [X] T011 Change steps 6, 8 and 9 of `skills/arch-onboarding/SKILL.md` as planned in design item 12 (AC-001, AC-004, AC-005). Verify: the text cases pass, and the file doesn't get longer.
-- [ ] T012 Change `docs/operating-guide.md`, `docs/implementation-design.md` and `CHANGELOG.md` as planned in design item 12 (AC-001, AC-007, AC-010). Verify: no text tells people to run a first and a second block, and all links work.
+- [X] T012 Change `docs/operating-guide.md`, `docs/implementation-design.md` and `CHANGELOG.md` as planned in design item 12 (AC-001, AC-007, AC-010). Verify: no text tells people to run a first and a second block, and all links work.
 
 ## Phase 4: Finish
 

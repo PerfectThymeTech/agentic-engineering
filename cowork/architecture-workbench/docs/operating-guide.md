@@ -74,7 +74,7 @@ same independent checks and named R5/R6 passes bound to that group folder
 and record. Never use a personal site, a filesystem link or a copied tree.
 
 Before you save, let the helper ask you in PowerShell and write the
-verification file. The commands from Cowork do this for you:
+verification file. The block from Cowork does this for you:
 
 ```text
 python tools/workbench.py confirm-access --root "<local Architecture>" --by "Example Operator" --out "<private-file>"
@@ -251,35 +251,40 @@ prompt shows only file names, not the folder. In exceptional cases one more
 prompt follows, for example for files that you left out.
 
 An upload is a transfer, never a save. After it, Cowork compares the names,
-names missing files and gives you finished PowerShell blocks. The upload holds a
-list of its files, `transfer-files.json`, so the PC can check them. If it says
-that files are missing, wait until OneDrive has finished and run the block again.
+names missing files and gives you one block for PowerShell. The upload holds a
+list of its files, `transfer-files.json`, so the PC can check them. If the block
+says that files are missing, wait until OneDrive has finished and run it again.
 
-Cowork asks once for the full path of the project folder on your PC. Paste the
-first block into PowerShell, read its result, and only then paste the second.
-Each block stops at the first problem. `confirm-access` asks you the questions
-for a synced folder. If the helper isn't where the block expects it, the block
-names that path; tell Cowork where the helper is.
+Cowork asks once for the full path of the project folder on your PC. The block
+does everything there and stops at the first problem. For a synced folder it
+asks the questions of `confirm-access`. At the end it prints one line. Copy it
+into Cowork, for example `C001 saved, 54 files, check 7f3a9c`. After a problem
+the line names the reason and the next step, but it proves nothing: Cowork
+always checks the project itself.
 
-- **New project:** the files go straight to the project folder. The first block
-  checks that they are complete. After sync, check C000 online. The second block
-  registers the sources, runs `lint` and records the final readiness. For a
-  shared project with sources, the first readiness command ends with
-  exit code 1 because the sources (R9) are registered after it. That is
-  expected. The project is saved only after the final readiness succeeds.
+You can run the same block again at any time. It picks up an interrupted run,
+finishes a partly written save if that is still safe, and saves nothing twice.
+Details of the last run are in the file that the block names. If the helper
+isn't where the block expects it, the block names that path; tell Cowork where
+the helper is.
+
+- **New project:** the files go straight to the project folder. The block
+  checks that they are complete, registers the sources, runs `lint` and records
+  the final readiness. The project is saved only after that succeeds.
 - **Draft or finished cycle:** the files go to `Architecture-drafts\<cycle>` next
-  to `Architecture`. For a verified handoff, the first block runs `cycle import`
-  and shows the summary, as described in
+  to `Architecture`. For a verified handoff, the block imports the cycle, shows
+  a short summary and asks you to confirm the save. Only your Yes saves it. The
+  single commands are under
   [One reviewed transfer](#one-reviewed-transfer-one-local-commit). For an
-  unverified draft without a helper receipt, it runs `cycle stage`; then get a
-  fresh independent review as described under
-  [Normal manual fallback](#preparing-the-reviewed-work). A finished cycle is
-  saved when `cycle commit` in the second block succeeds after your named
-  confirmation.
+  unverified draft without a helper receipt, it only runs `cycle stage`; then
+  get a fresh independent review as described under
+  [Normal manual fallback](#preparing-the-reviewed-work). After No, nothing is
+  saved. If the working copy holds changes of your own, it stays, and the block
+  prints the command that discards it.
 
 Everybody with access to the project can read the uploaded files, and Cowork
-can't delete them. After the final confirmation you can delete
-`Architecture-drafts\<cycle>`, or `transfer-files.json` of a new project.
+can't delete them. After the save you can delete `Architecture-drafts\<cycle>`,
+or `transfer-files.json` and `sources.json` of a new project.
 
 ## Start a project
 
@@ -436,9 +441,8 @@ accidental changes, not the identity of its author. The result remains
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this
 before the task starts. Use only the named inputs, save private output and
-report it as pending. For verified drafts display only import and summary
-until the person confirms on the PC. If review independence cannot
-be observed say so; manual output without verifiable review evidence needs
+report it as pending. For verified drafts hand over only the block; the person
+confirms on the PC. If review independence cannot be observed say so; manual output without verifiable review evidence needs
 a fresh independent review before committing.
 
 **Check the exact output first.** When read-only checking is permitted, use
@@ -473,7 +477,7 @@ python tools/workbench.py cycle handoff --record BASE --work REVIEWED_WORK --dra
 ```
 
 In Cowork, NEW_FOLDER is a new folder under `/tmp`. Cowork uploads it and gives
-you the commands below as finished blocks: see
+you one block that does the steps below: see
 [Save from Cowork](#save-from-cowork). On the PC, NEW_FOLDER is then
 `Architecture-drafts\<cycle>` next to the record.
 
@@ -700,7 +704,7 @@ that card without spending another slot or starting a new round.
 | Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; confirm a blocking one is resolved |
 | Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, then the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
-| Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or run `cycle import`, `cycle summary`, and `cycle commit` on your PC (draft mode) |
+| Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
 "I don't know yet" never becomes an assumption. The verification backlog
 keeps the owner. Only customer questions go on the meeting sheet. If
@@ -804,11 +808,11 @@ depending on how many questions you answer live.
 | --- | --- |
 | "Someone holds the lock" | Ask them, or wait; after 8 hours you can take it over after confirming |
 | "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). In Cowork, delete the working files it lists by hand: Cowork can't delete files |
-| "Partial commit" | Retry only the same snapshot, working folder and confirmer. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
+| "Partial commit" | Retry only the same snapshot, working folder and confirmer. The same block from Cowork does this and says if it can't. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
 | A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
 | The skills can't write SharePoint or run the helper | Without a verified handoff, use private PC staging and fresh review; never infer approval from a draft |
 | `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
-| Import refused or work already exists | Correct an invalid draft before importing. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |
+| Import refused or work already exists | Correct an invalid draft before importing. After an interruption run the same block again. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |
 | Legacy record or draft lacks a record ID | Finish or recover open work first, back up the idle record, run `readiness --write` once, sync and redraft. Never patch an ID into an existing draft |
 | The answers look wrong | Run `workbench.py validate` and `lint` on the synced library and share the output |
 
