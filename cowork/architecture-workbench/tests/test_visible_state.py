@@ -383,9 +383,24 @@ class SaveWithOneZip(unittest.TestCase):
                 self.assert_in_order(steps, "new folder under `/tmp`", "5. **Workspace", "`sources.json`", "8. **Optional",
                                      "Zip `Architecture`, with its empty folders, and `sources.json`", "9. **Readiness",
                                      "Stop if the project folder holds anything besides the zip",
-                                     "one more folder level", "run `readiness --attest R5=pass --attest R6=pass", "ends with exit code 1",
-                                     "--prefix SRC --file", "the final `readiness --write`", "10. **Report")
+                                     "one more folder level", "ends with exit code 1",
+                                     "--prefix SRC --file", "10. **Report")
                 self.assertIn("R9 is still open. That is expected", steps)
+
+    def test_onboarding_gives_complete_pc_commands(self):
+        for name, (onboarding, _) in self.texts.items():
+            with self.subTest(text=name):
+                pc_steps = onboarding.split("**After one zip**", 1)[1].split("10. **Report", 1)[0]
+                commands = re.findall(r"^ +workbench\.py ((?:readiness|add) .+)$", pc_steps, re.MULTILINE)
+                self.assertEqual(len(commands), 4)
+                for command in commands:
+                    self.assertIn(r'--root "<project folder>\Architecture"', command)
+                    self.assertIn('--mapping-evidence "<private evidence file>"', command)
+                self.assert_in_order(commands[0], "readiness", "--attest R5=pass", "--attest R6=pass", "--by", "--write")
+                self.assertIn(r'add --prefix SRC --file "<project folder>\sources.json"', commands[1])
+                self.assert_in_order(commands[2], "readiness", "--write")
+                self.assert_in_order(commands[3], "readiness", "--no-material-yet", "--attest R5=pass", "--attest R6=pass",
+                                     "--by", "--write")
 
     # AC-004
     def test_an_uploaded_zip_is_a_transfer_until_the_step_on_the_pc(self):

@@ -151,21 +151,39 @@ Only proceed below for a verified empty, writable new destination.
    for R4, and regenerates `START-HERE.md`. See `readiness-checklist.md`.
 
    **After one zip**, the named person does this on the PC. Give the commands
-   with full paths; ask for a path that you don't know. For a shared project,
-   add `--mapping-evidence <private-file>` to each command. R6 stays failed
-   until this step is done.
+   below with the full PC paths in place of `<project folder>` and
+   `<private evidence file>`; ask for a path that you don't know. The examples
+   are for a shared project. For a local test record, omit `--mapping-evidence`
+   and the R5/R6 attestations. Use mapping evidence for a synced test record
+   as for a shared project. R6 stays failed until this step is done.
    1. Stop if the project folder holds anything besides the zip. Otherwise
       unpack the zip there and check that `Architecture\00-Start-Here` is directly
       below the project folder. If there is one more folder level, move
       `Architecture` up first. After sync, verify C000 online.
-   2. Shared project with sources: run `readiness --attest R5=pass
-      --attest R6=pass --by "<name>" --write`. Say in advance that it
-      ends with exit code 1, because R9 is still open. That is expected: any
-      other failed check isn't.
-   3. With sources: `add --prefix SRC --file "<...>\sources.json"`, then
-      the final `readiness --write`. Without material, one `readiness` with
-      `--no-material-yet --write` and the attestations is enough. Add a verified
-      R8 attestation here too.
+   2. Shared project with sources: run the first readiness command.
+
+      ```text
+      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --attest R5=pass --attest R6=pass --by "<name>" --write
+      ```
+
+      Say in advance that it ends with exit code 1, because R9 is still open.
+      That is expected: any other failed check isn't.
+
+   3. With sources: register them, then run final readiness.
+
+      ```text
+      workbench.py add --prefix SRC --file "<project folder>\sources.json" --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>"
+      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --write
+      ```
+
+      Without material, run one readiness command instead of steps 2 and 3:
+
+      ```text
+      workbench.py readiness --root "<project folder>\Architecture" --mapping-evidence "<private evidence file>" --no-material-yet --attest R5=pass --attest R6=pass --by "<name>" --write
+      ```
+
+      Include an R8 attestation in the final readiness command only when a
+      named verifier has the evidence from step 5.
    4. When the result is ready, name the zip and say that the person
       can delete the zip and `sources.json`.
 10. **Report.** Summarize the readiness result, every exception, and the next
