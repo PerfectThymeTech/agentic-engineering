@@ -1,44 +1,38 @@
 ---
 feature: 469-readable-project-pages
-gate: clarify
-round: 1
+gate: analyze
+round: 2
 status: open
-presentation_id: P469a
+presentation_id: P469b
 ---
 
-# Open questions: clarify round 1
+# Question: approval
 
-Answer both in one reply, for example `P469a Q1: A, Q2: A`.
-The spec, plan and tasks are written on the recommended answers.
+Design revision: `e9e0b7de49ad6ef47304f483c39bf410706e6c4c`.
 
-## Q1: The card before the upload
+## Q3: Implementation approval
 
-**Question:** When does Cowork show the card with the summary and the target folder? (FR-001)
+**Question:** Do you approve the spec, plan, and tasks for implementation?
 
-Why it matters: today the target folder is named above every later card of a cycle, and a separate card appears only if the cycle had none. After Stop, the design, the review and the decisions still follow. So the summary on the Stop card is old when the upload starts.
+Why it matters: implementation starts automatically once you approve.
 
-**Recommended:** Option A: the person always decides with the current state in view, and the rule for all earlier cards goes away.
+Approving also confirms what analyze settled by its one recommended fix:
 
-| Option | Description |
-| --- | --- |
-| A | Always, directly before the upload. After Stop, this is one more click |
-| B | Only if there was no Stop or Continue card. One click less, but a person who chose Stop doesn't see the decisions before the upload |
+- A finding that a saved project has from an earlier cycle, and that the new rules no longer report, is settled by the review.
+- The same wrong citation in an option, a decision and the brief gives separate findings.
+- An earlier context summary is replaced once, because it's written from the registers. All other text of people stays.
+- The line about parts that aren't designed yet also appears if there is a decision without a record.
 
-Depends on: none. Covers: FR-001, FR-002.
-Scope, premises and consequences: with B the rule about the target folder above earlier cards stays.
-
-## Q2: A requirement without a part of the solution
-
-**Question:** When is a mandatory requirement without a part of the solution a finding? (FR-012)
-
-Why it matters: in a first conversation there is no solution yet. The check then reports nearly every mandatory requirement, and nobody can settle that. All four findings that were still open in the live test came from this check.
-
-**Recommended:** Option A: before that, the finding says only that the design hasn't begun.
+Changes since the clarify round: see the [comparison](https://github.com/PerfectThymeTech/agentic-engineering/compare/9b81a875f27167bad65f6ef5d09f7d6f7b18e8ca...e9e0b7de49ad6ef47304f483c39bf410706e6c4c).
 
 | Option | Description |
 | --- | --- |
-| A | Only once a solution exists: a decision point, a decision record or a component inside the solution |
-| B | Always, as today, only with better words |
+| A | Approve: start implementation |
+| B | Request changes (describe them) |
 
-Depends on: none. Covers: FR-010, FR-012.
-Scope, premises and consequences: with A the expected findings of the example `rich-context` change.
+# Earlier round
+
+Clarify round 1 (P469a) is answered: Q1: A, Q2: A, narrowed
+([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8195885451),
+[published questions](https://github.com/PerfectThymeTech/agentic-engineering/blob/9b81a875f27167bad65f6ef5d09f7d6f7b18e8ca/specs/469-readable-project-pages/questions.md)). The
+[ledger](gates.md) records who decided.
