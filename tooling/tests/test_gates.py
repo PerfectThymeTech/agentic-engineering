@@ -3400,6 +3400,16 @@ class TriageWorkflowTest(unittest.TestCase):
                 self.assertEqual({value for _, value in switches}, {"false"})
                 self.assertNotIn("create_report_incomplete_issue", lock)
 
+    def test_triage_watchdog_allows_ten_quiet_minutes(self):
+        seconds = 10 * 60
+        frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
+        engine = re.split(r"\n[\w-]+:", frontmatter.split("\nengine:\n", 1)[1], maxsplit=1)[0]
+        self.assertRegex(engine, rf"(?m)^  harness:\n(?: {{4}}[^\n]*\n)* {{4}}watchdog-timeout: {seconds}$")
+
+        lock = (ROOT / ".github/workflows/sdd-review-triage.lock.yml").read_text(encoding="utf-8")
+        step = lock.split("\n      - name: Execute GitHub Copilot CLI\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertRegex(step, rf"(?m)^ {{10}}GH_AW_HARNESS_WATCHDOG_TIMEOUT_MS: {seconds * 1000}$")
+
     def test_the_round_runs_on_the_routed_model_and_threat_detection_stays_strong(self):
         frontmatter = self.WORKFLOW.split("\n---\n", 1)[0]
         tiers = dict(re.findall(r'"(strong|cheap)": "([^"]+)"', frontmatter.split("TIERS = ", 1)[1].split("\n", 1)[0]))
