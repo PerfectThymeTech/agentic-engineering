@@ -39,6 +39,7 @@ Usage (ROOT is an Architecture folder: the record or a working copy):
   workbench.py mediated    check | compare --source FILE --download FILE
   workbench.py transfer    pack --root RECORD --file ITEMS --out FILE | show --file FILE
                            | apply --root WORK --file FILE --digest DIGEST --confirmed-by NAME
+  workbench.py upload      prepare --folder DIR | check --folder DIR
   workbench.py meeting     --root WORK [--date yyyy-mm-dd|TBD] [--title TEXT]
   workbench.py render      start-here|current-status|backlog --root ROOT
 
@@ -6996,6 +6997,9 @@ def _local_files(project: Project) -> dict[str, str]:
 
 DRAFT_SKIP = (MANIFEST, START_HERE, CURRENT_STATUS, CYCLE_LOG)
 DRAFTS_DIR = "Architecture-drafts"
+TRANSFER_LIST = "transfer-files.json"
+SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
+             "upload them again")
 
 
 def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
@@ -7054,6 +7058,70 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     return {**checked, "draft": str(destination), "cloudVerified": False,
             "status": "reviewed private handoff, pending: not committed",
             "next": "Transfer this folder once. Match preflight and import digests, then show the summary before CP8."}
+
+
+def _listed_names(names: list[str]) -> str:
+    return ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+
+
+def _write_transfer_list(folder: Path) -> list[str]:
+    """List every file with its digest beside the files, so that the PC can name what is missing."""
+    files = _mediated_inventory(folder)[1]
+    files.pop(TRANSFER_LIST, None)
+    write_json(folder / TRANSFER_LIST, {"files": {rel: files[rel]["sha256"] for rel in sorted(files)}})
+    return sorted([*files, TRANSFER_LIST])
+
+
+def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
+    """Compare a folder with its list. It only reads, also while files are still arriving."""
+    try:
+        listed = read_json(folder / TRANSFER_LIST)["files"]
+        keys = {mediated_path_key(rel) for rel in listed}
+        valid = (listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
+                 and all(re.fullmatch("[a-f0-9]{64}", digest) for digest in listed.values()))
+    except (WorkbenchError, AttributeError, KeyError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise WorkbenchError(f"{TRANSFER_LIST} isn't valid; upload the complete folder again")
+    present = set()
+    for path in folder.rglob("*"):
+        if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
+            raise WorkbenchError(f"linked content in the uploaded folder: {path.name}")
+        if path.is_file():
+            present.add(path.relative_to(folder).as_posix())
+    missing, changed = [], []
+    for rel, digest in sorted(listed.items()):
+        try:
+            if rel not in present:
+                missing.append(rel)
+            elif _digest(folder / rel) != digest:
+                changed.append(rel)
+        except OSError:  # OneDrive knows the file, but its content isn't here yet
+            missing.append(rel)
+    return {"missing": missing, "changed": changed,
+            "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))}
+
+
+def _upload_content(folder: Path) -> tuple[str, dict]:
+    """The cycle ID and record of a private cycle folder, or C000 and the manifest of a private new project."""
+    project = Project(folder / "Architecture")
+    if not _in_sync_folder(folder.resolve()):
+        if project.exists(MANIFEST) and not project.exists(WORK_MARKER):
+            manifest = project.require_manifest()
+            if manifest["state"]["currentCycle"] == "C000" and not project.open_cycle():
+                sources = folder / "sources.json"
+                if not sources.is_file() or not isinstance(read_json(sources), list):
+                    raise WorkbenchError("write the list of sources to sources.json first, or [] if there is no "
+                                         "material yet", EXIT_USAGE)
+                return "C000", manifest
+        elif not (folder / WORK_MARKER).exists():
+            draft = Project(folder)
+            entries = [entry for cycle in draft.cycle_dirs() if (entry := draft.cycle_record(cycle))
+                       and entry.get("id") == cycle and (entry.get("commit") or {}).get("status") == "pending"]
+            if len(entries) == 1:
+                return entries[0]["id"], entries[0]
+    raise WorkbenchError("--folder needs a private cycle folder or a private new project folder that contains "
+                         "Architecture", EXIT_USAGE)
 
 
 def resolve_draft(record: Project, path: Path) -> Path:
@@ -10084,6 +10152,26 @@ def cmd_meeting(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_upload(args: argparse.Namespace) -> int:
+    folder = args.folder
+    if args.action == "check":
+        if not (folder / TRANSFER_LIST).is_file():
+            raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
+        found = _compare_upload(folder, "Architecture/")
+        if found["missing"]:
+            step = f"Not all files are here yet: {SYNC_HINT}."
+        elif any(found.values()):
+            step = "Compare the named files with the uploaded project before you go on."
+        else:
+            step = "Every uploaded file is here. Go on with the next step."
+        emit({"complete": not any(found.values()), **found, "next": step})
+        return EXIT_FAIL if any(found.values()) else EXIT_OK
+    _upload_content(folder)
+    files = _write_transfer_list(folder)
+    emit({"fileCount": len(files), "files": files})
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="workbench.py", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -10125,6 +10213,12 @@ def build_parser() -> argparse.ArgumentParser:
     apply.add_argument("--file", required=True)
     apply.add_argument("--digest", required=True, help="the digest that `show` listed")
     apply.add_argument("--confirmed-by", required=True, help="the person who confirmed the list")
+    p = command("upload", cmd_upload, root=False, help="prepare files for the upload from Cowork, or check them on the PC")
+    actions = p.add_subparsers(dest="action", required=True)
+    prepare = actions.add_parser("prepare", help="write the list of files into a cycle folder or a new project")
+    prepare.add_argument("--folder", type=Path, required=True, help="the private folder that will be uploaded")
+    check = actions.add_parser("check", help="compare an uploaded new project with its list; it only reads")
+    check.add_argument("--folder", type=Path, required=True)
     p = command("init", cmd_init, help="create the project tree, manifest, registers, and C000")
     p.add_argument("--name", required=True)
     p.add_argument("--customer", required=True)
