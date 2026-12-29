@@ -1171,8 +1171,8 @@ class NewJoinerAndCoworkOnly(ProjectCase):
     def test_every_packaged_skill_carries_the_interaction_standard(self):
         packager = load_tool("package_skills", "package-skills.py")
         standard = (packager.SHARED_DIR / "interaction-standard.md").read_text(encoding="utf-8")
-        for rule in ("one at a time", "ask_user", "allowFreeformInput", "Skip and silence are no answer",
-                     "Explain keeps the question", "Explicit fallback", "No assumed limit", "never send question",
+        for rule in ("one at a time", "ask_user", "allowFreeformInput", "Skip leaves the question open",
+                     "No reply is no answer", "Explain keeps the question", "Explicit fallback", "No assumed limit", "never send question",
                      "Approve All"):
             self.assertIn(rule, standard)
         with tempfile.TemporaryDirectory() as tmp:
