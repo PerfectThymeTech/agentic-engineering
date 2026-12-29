@@ -1,61 +1,26 @@
 ---
 feature: 472-single-prompt-test-agent
-gate: clarify
-round: 1
-status: answered
-presentation_id: P472a
+gate: analyze
+round: 3
+status: open
 ---
 
-# Open questions: clarify round 1
+# Questions: approval
 
-Presentation ID: **P472a**. Answer all in one pull request comment, for
-example: `P472a Q1: A, Q2: A, Q3: A`. `Q1: recommended` works too.
+Design revision: `b2d549832856b9112607a622677a9eafdb96edf3`.
 
-```json
-{"gate": "clarify", "presentation_id": "P472a", "ready_ids": ["Q1", "Q2", "Q3"], "prior_ids": []}
-```
+The answered questions P472a (Q1: A, Q2: A, Q3: A) are in the
+[spec](spec.md#clarifications) and the ledger.
 
-## Q1: Reviews after a new source
+## Q6: Implementation approval
 
-**Question:** How many reviews does a cycle get after a person approves a new source?
+**Question:** Do you approve the spec, plan, and tasks for implementation? Approving also confirms these agent decisions: Q4: withdrawing an approved source later doesn't lower the review limit (otherwise the review of the withdrawal would be refused). Q5: `cycle reconcile` in a test project still needs the owner's name (it checks that the owner calls it; the plan already said so, now the spec and the contract do, too).
 
-Why it matters: The limit should stop endless loops, but a review with findings needs at least one more to check the corrections.
+Why it matters: implementation starts automatically once you approve.
 
-**Recommended:** Option A: the same rule every time, and each extension needs a person's approval.
+**Recommended:** Option A. The last check found no open question or finding.
 
 | Option | Description |
 | --- | --- |
-| A | Three after the newest source, as at the start of a cycle |
-| B | One more. Findings of this review go straight into the next meeting |
-
-Depends on: none. Covers: [AC-005](spec.md#acceptance-criteria).
-
-## Q2: What counts as new
-
-**Question:** Which new information allows further reviews?
-
-Why it matters: Without a clear line, the limit has no effect.
-
-**Recommended:** Option A: a note, transcript or file is new information. Public documentation is looked up by Cowork itself, and answers often react to findings.
-
-| Option | Description |
-| --- | --- |
-| A | Only a source that a person approved, except public documentation |
-| B | Also every answer that a person gives in the chat after the last review |
-
-Depends on: none. Covers: [AC-005](spec.md#acceptance-criteria).
-
-## Q3: Existing test projects
-
-**Question:** What happens to real names that are already in test projects?
-
-Why it matters: They stay in saved cycles, and a lock under such a name isn't released by "Test agent".
-
-**Recommended:** Option A: saved cycles don't change, and test projects can simply be deleted.
-
-| Option | Description |
-| --- | --- |
-| A | Old entries stay; only new ones say "Test agent". An old lock counts as another person's |
-| B | A command replaces the names in all saved files |
-
-Depends on: none. Covers: [AC-001](spec.md#acceptance-criteria).
+| A | Approve: start implementation |
+| B | Request changes (describe them, or name an agent decision to overturn) |
