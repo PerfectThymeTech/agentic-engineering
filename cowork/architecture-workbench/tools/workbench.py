@@ -5233,7 +5233,7 @@ def _with_decisions(project: Project, text: str) -> str:
     points = project.items("DP")
     if not points:
         return text
-    text, strategy = text.replace("\r\n", "\n"), []
+    strategy = []
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
@@ -5246,19 +5246,20 @@ def _with_decisions(project: Project, text: str) -> str:
     for number, content in ((4, "\n\n".join(strategy)),
                             (9, table if records else "No decision record yet. Section 4 has the decisions.")):
         heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
-        found = re.search(rf"(?ms)^{re.escape(heading)}[ \t]*\n(.*?)(?=^## |\Z)", text)
+        found = re.search(rf"(?ms)^{re.escape(heading)}[ \t]*\r?\n(.*?)(?=^## |\Z)", text)
         body = found[1].strip() if found else ""
         written = _authored_text(body).replace(EARLIER, "").strip()
         earlier = f"{EARLIER}\n\n{written}" if written not in ("", "_Not yet known._") else ""
-        section = "\n\n".join(filter(None, [heading, DECISIONS_START, content, DECISIONS_END, earlier])) + "\n\n"
-        text = text[:found.start()] + section + text[found.end():] if found else f"{text.rstrip()}\n\n{section}"
-    return text.rstrip() + "\n"
+        section = "\n\n".join(filter(None, [heading, DECISIONS_START, content, DECISIONS_END, earlier]))
+        rest = text[found.end():] if found else ""
+        text = (text[:found.start()] if found else f"{text.rstrip()}\n\n") + section + ("\n\n" if rest else "\n") + rest
+    return text
 
 
 def _refresh_decisions(project: Project) -> None:
     path = project.path(BRIEF)
     if path.is_file():
-        text = path.read_text(encoding="utf-8")
+        text = path.read_bytes().decode("utf-8")
         updated = _with_decisions(project, text)
         if updated != text:
             write_text(path, updated)
@@ -5588,7 +5589,7 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
     if rel == BRIEF:
         # The managed section now carries the notice that onboarding put under the title.
-        original = original.replace("\r\n", "\n").replace(f"\n{TEST_RECORD_BANNER}\n\n", "\n", 1)
+        original = re.sub(rf"(\r?\n){re.escape(TEST_RECORD_BANNER)}\r?\n\r?\n", r"\1", original, count=1)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
 

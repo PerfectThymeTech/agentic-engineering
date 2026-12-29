@@ -1480,6 +1480,12 @@ class IndependentReview(TextCase):
         wb.render_handoff(self.work)
         text = brief.read_text("utf-8")
         self.assertEqual([text.count(f"\n## {n}. ") for n in (4, 9)], [1, 1])
+        self.assertEqual(text.count("**Test record:**"), 1)
+        authored = "\r\n## My notes\r\n\r\nKeep  this\ttext.   \r\n".encode()
+        brief.write_bytes(brief.read_bytes() + authored)
+        self.assertEqual(self.decide("DP-001")[0], 0)
+        wb.render_handoff(self.work)
+        self.assertTrue(brief.read_bytes().endswith(authored), "text of a person stays byte for byte")
         self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
 
     def test_a_contradicted_fact_can_be_the_condition(self):
