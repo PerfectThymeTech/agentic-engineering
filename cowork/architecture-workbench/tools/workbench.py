@@ -7732,6 +7732,10 @@ def _guard_upload_root(folder: Path) -> None:
 
 
 def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
+    return _inspect_upload(folder, below)[0]
+
+
+def _inspect_upload(folder: Path, below: str = "") -> tuple[dict[str, list[str]], dict[str, str], str]:
     """Compare a folder with its list. It only reads, also while files are still arriving."""
     _guard_upload_root(folder)
     present = set()
@@ -7742,10 +7746,11 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
             present.add(path.relative_to(folder).as_posix())
     if TRANSFER_LIST not in present:
         raise WorkbenchError(f"{TRANSFER_LIST} isn't there yet: {SYNC_HINT}")
+    inventory = (folder / TRANSFER_LIST).read_bytes()
     try:
-        listed = read_json(folder / TRANSFER_LIST)["files"]
+        listed = json.loads(inventory.decode("utf-8"))["files"]
         keys = {mediated_path_key(rel) for rel in listed}
-        valid = (listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
+        valid = (isinstance(listed, dict) and listed and len(keys) == len(listed) and TRANSFER_LIST not in listed
                  and all(re.fullmatch("[a-f0-9]{64}", digest) for digest in listed.values()))
     except (WorkbenchError, AttributeError, KeyError, TypeError, ValueError):
         valid = False
@@ -7760,12 +7765,13 @@ def _compare_upload(folder: Path, below: str = "") -> dict[str, list[str]]:
                 changed.append(rel)
         except OSError:  # OneDrive knows the file, but its content isn't here yet
             missing.append(rel)
-    return {"missing": missing, "changed": changed,
-            "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))}
+    return ({"missing": missing, "changed": changed,
+             "unexpected": sorted(rel for rel in present - {*listed, TRANSFER_LIST} if rel.startswith(below))},
+            listed, hashlib.sha256(inventory).hexdigest())
 
 
-def _require_upload(folder: Path) -> None:
-    found = _compare_upload(folder)
+def _require_upload(folder: Path) -> tuple[dict[str, str], str]:
+    found, listed, list_digest = _inspect_upload(folder)
     if found["missing"]:
         raise WorkbenchError(f"{len(found['missing'])} files of the upload aren't here yet "
                              f"({_listed_names(found['missing'])}): {SYNC_HINT}", details=found)
@@ -7773,6 +7779,7 @@ def _require_upload(folder: Path) -> None:
     if different:
         raise WorkbenchError(f"the folder differs from the uploaded files ({_listed_names(different)}); "
                              "delete it and upload the complete folder again", details=found)
+    return listed, list_digest
 
 
 def _upload_content(folder: Path) -> tuple[str, dict]:
@@ -11087,7 +11094,7 @@ def _require_save_terminal() -> None:
                              EXIT_ONBOARDING)
 
 
-def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
+def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | None:
     draft = record.root.parent / DRAFTS_DIR / cycle
     work = Project(run.path.parent / cycle / "work")
     manifest = record.require_manifest()
@@ -11096,7 +11103,7 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
     if lock.get("flag") in RECOVERY_PHASES and lock.get("cycle") == cycle:
         _require_save_terminal()
         run.say(f"An earlier run was stopped while it wrote {cycle}. This run finishes it.")
-        return _write_cycle(run, record, work, by, cycle, _saved_line(cycle, _listed_digests(draft)))
+        return _write_cycle(run, record, work, by, cycle)
     if cycle_number(state["currentCycle"]) >= cycle_number(cycle):
         terminal = _terminal_publication_status(record, manifest)
         if terminal and terminal["state"] != "terminal-verified":
@@ -11105,17 +11112,19 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
                                  "recovery steps in the operating guide", EXIT_PARTIAL)
         if not (draft / TRANSFER_LIST).is_file():
             raise WorkbenchError(f"{cycle} is already in the project, and there is no upload here to compare it with")
-        _require_saved_upload(record, draft, cycle)
+        try:
+            line = _saved_cycle_line(record, draft, cycle)
+        except (WorkbenchError, OSError, ValueError) as exc:
+            raise WorkbenchError(f"{cycle} is already in the project, but the current upload could not be verified "
+                                 "as the one saved. Keep it and check the project in Cowork") from exc
         run.say(f"{cycle} is already saved. Nothing was changed.")
-        return _saved_line(cycle, _listed_digests(draft))
-    _require_upload(draft)
-    listed = _digest(draft / TRANSFER_LIST)
-    entry, line = Project(draft).cycle_record(cycle) or {}, _saved_line(cycle, _listed_digests(draft))
+        return line
+    _, list_digest = _require_upload(draft)
+    entry = Project(draft).cycle_record(cycle) or {}
     _require_save_terminal()
     run.say("Every uploaded file is here.")
     _confirm_access(record.root, by, run.access, "block")
-    _require_upload(draft)
-    if _digest(draft / TRANSFER_LIST) != listed:
+    if _require_upload(draft)[1] != list_digest:
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
     if not free and not _from_upload(work, draft, cycle):
@@ -11159,7 +11168,7 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str:
                 "the question wasn't answered. Run the block again to go on with it"):
         _drop_copy(run, record, work, by, cycle)
         raise WorkbenchError("the answer was No. Correct the cycle in Cowork, or run the block again", EXIT_ONBOARDING)
-    return _write_cycle(run, record, work, by, cycle, line, shown_snapshot=shown_snapshot)
+    return _write_cycle(run, record, work, by, cycle, shown_snapshot=shown_snapshot)
 
 
 def _from_upload(project: Project, draft: Path, cycle: str) -> bool:
@@ -11167,10 +11176,22 @@ def _from_upload(project: Project, draft: Path, cycle: str) -> bool:
     return drafted.get("from") == _upload_id(draft, Project(draft).cycle_record(cycle) or {})
 
 
-def _require_saved_upload(record: Project, draft: Path, cycle: str) -> None:
-    if not _from_upload(record, draft, cycle):
-        raise WorkbenchError(f"{cycle} is already in the project, but this upload isn't. Read the project in Cowork "
-                             "and start the next cycle there")
+def _saved_cycle_line(record: Project, draft: Path, cycle: str) -> str:
+    """Bind the exact inventory used for the line to the committed upload."""
+    saved = record.cycle_record(cycle) or {}
+    identity = (saved.get("drafted") or {}).get("from")
+    listed, list_digest = _require_upload(draft)
+    matches = identity == list_digest
+    if saved.get("handoffDigest"):
+        rel = f"11-Cycle-History/{cycle}/cycle.json"
+        data = (draft / rel).read_bytes()
+        entry = json.loads(data.decode("utf-8"))
+        matches = (hashlib.sha256(data).hexdigest() == listed.get(rel) and isinstance(entry, dict)
+                   and entry.get("id") == cycle and entry.get("handoffDigest") == identity
+                   and _handoff_digest(entry, listed) == identity)
+    if not matches or _digest(draft / TRANSFER_LIST) != list_digest:
+        raise WorkbenchError("the current inventory does not match the saved upload")
+    return _saved_line(cycle, listed)
 
 
 def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dict, str, str, str | None]:
@@ -11204,8 +11225,8 @@ def _count(items: list, one: str, more: str) -> str:
     return f"{len(items)} {one if len(items) == 1 else more}"
 
 
-def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: str, line: str, *,
-                 shown_snapshot: str | None = None) -> str:
+def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: str, *,
+                 shown_snapshot: str | None = None) -> str | None:
     """Write a confirmed cycle. The evidence of access may have expired since the first question."""
     _confirm_access(record.root, by, run.access, "block")
     try:
@@ -11229,12 +11250,21 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
     run.say(f"{cycle} is saved in {record.root}.", *(f"Warning: {warning}" for warning in warnings))
     run.data["warnings"] = warnings
     draft = record.root.parent / DRAFTS_DIR / cycle
-    if (draft / TRANSFER_LIST).is_file():  # A newer upload may have arrived since the person confirmed.
-        _require_saved_upload(record, draft, cycle)
-    if not warnings and not result.get("alreadyCommitted"):
-        kept = _delete_leftovers(record, work)
+    cleanup = not warnings and not result.get("alreadyCommitted")
+    kept = _delete_leftovers(record, work) if cleanup else []
+    try:
+        line = _saved_cycle_line(record, draft, cycle)
+    except (WorkbenchError, OSError, ValueError) as exc:
+        warning = (f"could not verify the current upload in {draft} as the one saved. Keep the draft and check the "
+                   "project in Cowork")
+        warnings.append(warning)
+        run.data["uploadError"] = str(exc)
+        run.say(f"Warning: {warning}.")
+        line = None
+    if cleanup:
+        folders = [work.root.parent, *([draft] if line else []), *kept]
         run.say("Nobody needs these folders any more, so you can delete them:\n" + "\n".join(
-            f"- {folder}" for folder in (work.root.parent, draft, *kept)))
+            f"- {folder}" for folder in folders))
     return line
 
 

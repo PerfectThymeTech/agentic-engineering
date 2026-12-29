@@ -81,6 +81,12 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         upload(folder, self.target())
         return result.get("savedLine")
 
+    def replacement_handoff(self):
+        work, output = wb.Project(self.tmp / "cowork"), self.tmp / "out" / "replacement"
+        (work.root / REMARKS).write_text("A newer note\n", encoding="utf-8")
+        result = wb.prepare_handoff(self.project, work, output, PERSON)
+        return output, result["savedLine"]
+
     def run_save(self, *answers, **options):
         return self.save(self.project.root, *answers, cycle="C001", **options)
 
@@ -441,17 +447,87 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
         self.assertEqual(self.state()["currentCycle"], "C001")
 
-    def test_finishing_an_earlier_write_never_calls_a_newer_upload_saved(self):
-        draft = self.manual_draft()
-        self.prepared(draft)
+    def assert_saved_without_matching_upload(self, code, text, draft):
+        self.assertEqual(code, wb.EXIT_OK, text)
+        self.assertIn("C001 is saved in", text)
+        self.assertIn("could not verify the current upload", text)
+        self.assertNotIn(LABEL, text)
+        self.assertNotIn(f"- {draft}", text)
+        self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", None))
+
+    def test_a_replacement_manual_draft_does_not_change_the_commit_result(self):
+        for interrupted in (False, True):
+            with self.subTest(interrupted=interrupted):
+                if interrupted:
+                    self.tearDown()
+                    self.setUp()
+                draft = self.manual_draft()
+                self.prepared(draft)
+
+                def replace_upload():
+                    (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
+                    self.prepared(draft)
+                    return "yes"
+
+                if interrupted:
+                    with self.failing_write():
+                        self.assertEqual(self.run_save("yes")[0], wb.EXIT_PARTIAL)
+                    replace_upload()
+                    code, text = self.run_save()
+                else:
+                    code, text = self.run_save(replace_upload)
+                self.assert_saved_without_matching_upload(code, text, self.target())
+                self.assertEqual(self.state()["currentCycle"], "C001")
+                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"), "Too late\n")
+
+    def test_retry_rejects_an_inventory_not_bound_to_the_saved_handoff(self):
+        for already_saved, complete_list in ((False, False), (True, False), (True, True)):
+            with self.subTest(already_saved=already_saved, complete_list=complete_list):
+                if already_saved:
+                    self.tearDown()
+                    self.setUp()
+                expected = self.uploaded()
+                replacement, newer = self.replacement_handoff()
+                self.assertNotEqual(newer, expected)
+                if already_saved:
+                    self.assertEqual(self.run_save("yes")[0], wb.EXIT_OK)
+                else:
+                    with self.failing_write():
+                        self.assertEqual(self.run_save("yes")[0], wb.EXIT_PARTIAL)
+                if complete_list:
+                    shutil.copyfile(replacement / REMARKS, self.target() / REMARKS)
+                    self.command("upload", "prepare", "--folder", str(self.target()))
+                else:
+                    shutil.copyfile(replacement / LIST, self.target() / LIST)
+                before = tree(self.target())
+                code, text = self.run_save()
+                if already_saved:
+                    self.assertEqual(code, wb.EXIT_FAIL, text)
+                    self.assertIn("already in the project", text)
+                    self.assertNotRegex(text, SAVED)
+                else:
+                    self.assert_saved_without_matching_upload(code, text, self.target())
+                self.assertEqual(tree(self.target()), before)
+                self.assertEqual(self.state()["currentCycle"], "C001")
+
+    def test_recovery_rechecks_the_upload_after_renewed_access(self):
+        record, expected = self.synced()
+        replacement, newer = self.replacement_handoff()
+        self.assertNotEqual(newer, expected)
+        draft = record.parent / wb.DRAFTS_DIR / "C001"
         with self.failing_write():
-            self.run_save("yes")
-        (draft / REMARKS).write_text("Too late\n", encoding="utf-8")
-        self.prepared(draft)
-        code, text = self.run_save()
-        self.assertEqual((code, self.state()["currentCycle"]), (wb.EXIT_FAIL, "C001"), text)
-        self.assert_line(text, r"C001 not saved: C001 is already in the project, but this upload isn't.+")
-        self.assertNotIn(f"- {self.target()}", text)
+            self.assertEqual(self.save(record, "yes", "yes", cycle="C001")[0], wb.EXIT_PARTIAL)
+        self.expire()
+
+        def finish_syncing():
+            shutil.copyfile(replacement / LIST, draft / LIST)
+            return "yes"
+
+        code, text = self.save(record, finish_syncing, cycle="C001")
+        self.assert_saved_without_matching_upload(code, text, draft)
+        self.assertEqual(wb.Project(record).require_manifest()["state"]["currentCycle"], "C001")
+        self.assertEqual(len(self.prompts), 1)
+        self.assertEqual((draft / LIST).read_bytes(), (replacement / LIST).read_bytes())
 
     def test_an_unconfirmed_first_lock_write_is_finished_by_the_same_block(self):
         self.uploaded()
