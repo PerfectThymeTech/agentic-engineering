@@ -49,6 +49,9 @@ and how to upgrade a repository created from the template.
 - `gates.py check` finds the commit of every recorded reproduction and
   regression. For some entries, it found none or a wrong one and called the
   evidence stale or missing (#419).
+- A cited requirement, chapter or line range stays valid when another part of the
+  document changes. Before, such a change on `main` reset an approved repair
+  (#427).
 
 ## [2.4.0] - 2026-12-28
 

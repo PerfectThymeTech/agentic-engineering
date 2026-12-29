@@ -296,6 +296,40 @@ class ScopeTest(ScopeHistory):
         (spec.parent / "gates.md").write_text("---\napproval: pending\n---\n")
         self.assertNotEqual(self.classify(self.scope("internalOnly"))["track"], "lightweight")
 
+    def test_only_a_change_in_the_cited_part_invalidates_a_citation(self):
+        """#427: other pull requests change the rest of a cited document."""
+        manual = ("# Guide\n\n## Voice\nStreams audio.\n```sh\n# Start it\nrun\n```\nOne stream.\n\n"
+                  "### Limits\nTen minutes.\n\n## Text\nSends text.\n")
+        spec = ("# Counting\n\n- **FR-001**: Count once.\n  Per batch.\n- **FR-002**: Keep order.\n\n"
+                "### FR-003\nSort.\n\n#### Ties\nBy ID.\n\n## Notes\nNone.\n")
+        for text, anchor, old, new, valid in (
+                (manual, "voice", "Sends text.", "Sends words.", True),
+                (manual, "voice", "# Guide\n", "# Guide\n\n## Setup\nInstall it.\n", True),
+                (manual, "text", "Sends text.\n", "Sends text.\n\n## Video\nPlanned.\n", True),
+                (manual, "voice", "Streams audio.", "Streams video.", False),
+                (manual, "voice", "One stream.", "Two streams.", False),  # `# Start it` is code, no heading.
+                (manual, "voice", "Ten minutes.", "Two minutes.", False),
+                (manual, "voice", "## Voice", "## Voice?", False),  # The same anchor.
+                (manual, "voice", "## Text", "## Voice", False),
+                (manual, "L4", "One stream.", "Two streams.", True),
+                (manual, "L4", "# Guide\n", "# Guide\n\n", False),
+                (spec, "FR-001", "Keep order.", "Sort by name.", True),
+                (spec, "FR-001", "Per batch.", "Per day.", False),
+                (spec, "FR-003", "None.", "Some.", True),
+                (spec, "FR-003", "By ID.", "By name.", False)):
+            with self.subTest(anchor=anchor, new=new):
+                name, kind = ("specs/001-count/spec.md", "spec") if text is spec else ("guide.md", "manual")
+                path = self.root / name
+                path.write_text(text)
+                self.git("add", name)
+                self.git("commit", "-q", "--allow-empty", "-m", "Cited")
+                source = {"kind": kind, "revision": self.git("rev-parse", "HEAD"), "reference": f"{name}#{anchor}",
+                          "authority": "Approved"}
+                self.assertTrue(gates._source_verified(self.feature, source))
+                self.assertEqual(text.count(old), 1)
+                path.write_text(text.replace(old, new))
+                self.assertEqual(gates._source_verified(self.feature, source), valid)
+
     def test_strictest_track_unions_all_impacts(self):
         for flag in ("access", "security", "privacy", "breaking", "destructive", "irreversible"):
             with self.subTest(flag=flag):
