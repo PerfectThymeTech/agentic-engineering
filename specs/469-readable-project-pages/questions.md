@@ -2,11 +2,14 @@
 feature: 469-readable-project-pages
 gate: analyze
 round: 2
-status: open
+status: answered
 presentation_id: P469b
 ---
 
 # Question: approval
+
+Answered: Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8196252919)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `e9e0b7de49ad6ef47304f483c39bf410706e6c4c`.
 

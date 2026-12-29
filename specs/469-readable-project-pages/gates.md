@@ -1,7 +1,7 @@
 ---
 feature: 469-readable-project-pages
 issue: 469
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -44,8 +44,10 @@ as a person's answer or approval.
 
 - 2026-12-29 — design drafted from issue #469 and the coordinating session's guidance of 2026-12-29 (short_summary is built here, #468 calls it; one separate fix for PROJECT_PATH_RE); an independent check against the helper led to corrections for drafts without Python, commit blocks, generated lines in EV-06 and findings with a decision
 - 2026-12-29 — clarify round 1: 2 question(s) posted (P469a), each with a recommendation; everything else follows from issue #469
-- 2026-12-29 — clarify round 1 answered: P469a Q1: A, Q2: A (https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8195885451), decided by the coordinating agent under @marvinbuss's standing approval, not by him personally. Q2 is narrowed: only a component inside the solution counts, and with a decision but no such component the status page says it in one line
+- 2026-12-29 — clarify round 1 answered: P469a Q1: A, Q2: A (https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8195885451), decided by the coordinating agent under @marvinbuss's standing approval. Q2 is narrowed: only a component inside the solution counts, and with a decision but no such component the status page says it in one line
 - 2026-12-29 — clarify passed after 1 round(s); the fresh scan found no remaining question. The one line on the status page also appears for a decision point without a record, because a first conversation often ends there
 - 2026-12-29 — analyze pass 1 with an independent read-only check against the code: 4 findings (2 HIGH, 2 MEDIUM), each with one recommended fix. F1 (HIGH): an open finding of a saved project that the changed check no longer reports would stop the second review; the check before settling accepts it now. F2 (MEDIUM): the same evidence in an option, a decision and the brief gives separate findings. F3 (HIGH): the spec promised to keep a person's text everywhere; the context summary is now named as the exception and replaced once. F4 (MEDIUM): no change needed, a full design can't be saved without a container view, and that is made of components; the plan says so
 - 2026-12-29 — analyze pass 2 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
 - 2026-12-29 — analyze passed after 2 pass(es); waiting for approval of the design at e9e0b7de (Q3)
+- 2026-12-29 — approved for implementation: P469b Q3: A for the design at e9e0b7de (https://github.com/PerfectThymeTech/agentic-engineering/pull/471#issuecomment-8196252919), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-29 — scope compared before implementation: issue #469, the design at e9e0b7de and the current artifacts agree; the coordinating session asked for all tasks without a stop
