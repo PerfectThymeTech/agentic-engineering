@@ -15,7 +15,7 @@
     "reviewReceipt": {
       "type": "object", "required": ["iteration", "report", "review"],
       "properties": {
-        "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "iteration": { "type": "integer", "minimum": 1 },
         "report": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "review": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
       }

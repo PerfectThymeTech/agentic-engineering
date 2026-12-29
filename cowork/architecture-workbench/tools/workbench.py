@@ -3725,13 +3725,28 @@ def review_iterations(project: Project) -> int:
     return int(_review_for_preparation(project, project.current_cycle()).get("iteration", 0))
 
 
+def review_limit(project: Project) -> int:
+    """Three reviews after the newest source that a person approved. Public documentation doesn't count.
+    A source that is withdrawn later still counts, so that its withdrawal can be reviewed."""
+    latest = _review_for_preparation(project, project.current_cycle())
+    now = now_utc()
+    times = [parse_ts(at) for source in project.items("SRC") if source.get("type") != "web-public"
+             and _format_ok(at := (source.get("includedBy") or {}).get("at") or "", "date-time")]
+    newest = max((at for at in times if at <= now), default=None)
+    if not latest or newest is None:
+        return MAX_REVIEW_ITERATIONS
+    return MAX_REVIEW_ITERATIONS + sum(parse_ts(review["reviewedAt"]) < newest
+                                       for review in [*latest.get("priorReviews", []), latest]
+                                       if _format_ok(review.get("reviewedAt") or "", "date-time"))
+
+
 def route_plan(project: Project, exclude: set[str] | frozenset = frozenset()) -> dict:
     """Which open findings go back to which stage this iteration, or are carried
-    forward once the cycle has used its three review iterations (§18.7).
+    forward once the cycle has used its review iterations (§18.7).
     `exclude` holds findings being settled as no longer detected."""
     cycle = project.current_cycle()
     iterations = review_iterations(project)
-    limit = iterations >= MAX_REVIEW_ITERATIONS
+    limit = iterations >= review_limit(project)
     routes, informational = [], []
     for finding in open_findings(project):
         if finding["id"] in exclude:
@@ -4543,7 +4558,7 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
         return {"outcome": "discovery-incomplete", "reason": f"core topics below L1: {', '.join(below)}"}
     blocking = open_findings(project, ("blocking",))
     majors = [f for f in open_findings(project, ("major",)) if f["id"] not in exclude]
-    if blocking or (majors and iteration < MAX_REVIEW_ITERATIONS):
+    if blocking or (majors and iteration < review_limit(project)):
         routes = route_plan(project, exclude)["routes"]
         return {"outcome": "return-to-stage", "reason": "routable blocking or major findings", "routes": routes}
     if MATURITY.index(compute_maturity(project)["maturity"]) >= 3:
@@ -4594,7 +4609,7 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or event.get("responseSource") not in ("human", "scripted")
             or event.get("cardDigest") != _card_digest(card) or card.get("pendingCard") != event["cardDigest"]
             or not isinstance(event.get("at"), str) or not _format_ok(event["at"], "date-time")
-            or type(iteration) is not int or not 1 <= iteration <= MAX_REVIEW_ITERATIONS):
+            or type(iteration) is not int or iteration < 1):
         raise WorkbenchError(f"CP6 {fid}: missing or mismatched prompted answer")
     if event["responseSource"] == "scripted" and not _is_test_project(project):
         raise WorkbenchError(f"CP6 {fid}: scripted response outside a test record")
@@ -5798,7 +5813,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
     outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
-                     f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
+                     f"({reviewed.get('iteration', 0)}/{review_limit(project)}). Reviewer independence: unverified.")
     scripts = _check_cp6(project, entry)
     if scripts:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
@@ -6022,7 +6037,7 @@ def render_handoff(project: Project) -> dict:
             text = text.replace("**Status:** not started · reduced arc42 outline",
                                 "**Status:** draft · reduced arc42 outline", 1)
         if text != original:
-            if review_iterations(project) >= MAX_REVIEW_ITERATIONS and rel.startswith(("00-", "03-", "05-")):
+            if review_iterations(project) >= review_limit(project) and rel.startswith(("00-", "03-", "05-")):
                 raise WorkbenchError(f"{rel}: review limit reached; preserve the draft and start a fresh cycle")
             updates[rel] = text
     if created:
@@ -8340,7 +8355,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         marker = read_json(work.root / WORK_MARKER)
         review = _review_for_preparation(work, cycle)
         marker["reviewFloor"] = review.get("iteration", 0)
-        if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
+        if marker["reviewFloor"] >= review_limit(work):
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
         if before_review:
             history = _verify_rounds(work, review, preparing=True) if marker["reviewFloor"] else []
@@ -8464,7 +8479,9 @@ def review_changes(work: Project) -> list[str]:
 def _check_review_delivery(cycle: str, envelope: dict, review: dict, text: str) -> None:
     rel = f"{REVIEWS_DIR}/{cycle}"
     named = review["findings"] + review.get("noLongerDetected", []) + review.get("rechecked", [])
-    if (cycle not in text or review["outcome"] not in text or f"{review['iteration']}/3" not in text
+    if (cycle not in text or review["outcome"] not in text
+            # A source approved after this review raises the limit, but the report keeps the old one.
+            or not re.search(rf"(?<!\d){review['iteration']}/\d", text)
             or any(fid not in text for fid in named)):
         raise WorkbenchError("review report does not describe the current cycle, iteration, outcome and findings")
     paths = {w["path"] for w in envelope["writes"]}
@@ -8489,7 +8506,7 @@ def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
 def _check_review_inputs(work: Project, review: dict) -> None:
     changes = review_changes(work)
     if changes or not review.get("reviewedInputs"):
-        if review["iteration"] >= MAX_REVIEW_ITERATIONS:
+        if review["iteration"] >= review_limit(work):
             raise WorkbenchError("review limit reached: preserve a separate copy of material edits, restore the "
                                  "reviewed inputs or explicitly discard uncommitted work and start a fresh cycle; "
                                  "never reset the review counter", EXIT_FAIL, changes)
@@ -8921,7 +8938,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if stage_only:
         return lint
     pack = latest_meeting_pack(work)
-    if before_review and not pack and review_iterations(work) < MAX_REVIEW_ITERATIONS - 1:
+    if before_review and not pack and review_iterations(work) < review_limit(work) - 1:
         return lint
     review = {} if before_review else _review_snapshot(work, cycle)
     review["scriptedRoutes"] = scripted
@@ -9473,7 +9490,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
                  no_longer_detected: list[str] | None = None, *, rechecked: list[str] | None = None,
                  base: Project | None = None) -> dict:
     """Write 08-Reviews/{cycle}/review.json for the next review iteration (at
-    most three per cycle, §18.7). `noLongerDetected` lists the open findings the
+    most three after the newest source, §18.7). `noLongerDetected` lists the open findings the
     re-review no longer raises: the deterministic ones the helper finds, plus the
     judgement findings the reviewer names. The reviewer doesn't resolve them; the
     orchestrator settles them afterwards (`finding settle`). The outcome and the
@@ -9481,8 +9498,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     cycle = project.current_cycle()
     old = _review_for_preparation(project, cycle)
     previous = int(old.get("iteration", 0))
-    if previous >= MAX_REVIEW_ITERATIONS:
-        raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
+    most = review_limit(project)
+    if previous >= most:
+        raise WorkbenchError(f"{cycle} already used {most} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
     if (_round_folder(project, cycle, previous + 1).exists()
             and not _can_retry_review(project, cycle, previous + 1)):
@@ -9518,7 +9536,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         raise WorkbenchError("missing previous review; restore the history, never reset the round count")
     if previous:
         _verify_rounds(project, old, preparing=True)
-    if previous == MAX_REVIEW_ITERATIONS - 1:
+    if previous == most - 1:
         if base is None and marker.get("record"):
             base = Project(marker["record"])
         if not base:
@@ -9538,7 +9556,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     outcome = review_outcome(project, iteration, settling)
     findings = [f for f in open_findings(project) if f["id"] not in settling]
     counts = {s: sum(f.get("severity") == s for f in findings) for s in ("blocking", "major", "minor", "observation")}
-    limit = iteration >= MAX_REVIEW_ITERATIONS
+    limit = iteration >= most
     routable = [f for f in findings if f.get("severity") in ROUTABLE_SEVERITIES]
     hits = {_finding_key(f) for f in deterministic_checks(project)}
     excluded = path.with_name("exclusions.json")

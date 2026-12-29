@@ -460,6 +460,8 @@ class NewSource(RecordBoundaryCase):
 
     def add_source(self, kind="workspace", location="01-Evidence/sources/new.md"):
         path = self.tmp / "source.json"
+        if kind == "workspace":
+            wb.write_text(self.work.path(location), "# New information\n")
         wb.write_json(path, {"type": kind, "title": "New information", "location": location, "status": "proposed"})
         code, result = self.cli("add", "--root", str(self.work.root), "--prefix", "SRC", "--file", str(path))
         self.assertEqual(code, 0, result)
@@ -500,7 +502,7 @@ class NewSource(RecordBoundaryCase):
         self.assertEqual(wb.review_iterations(work), 4)
         wb.summarize_cycle(self.project, work)
         wb.commit_cycle(self.project, work, wb.lock_status(self.project)["heldBy"])
-        self.assertEqual(wb.lint_project(self.reload())["errors"], [])
+        self.assertEqual(wb.lint_tree(self.reload())["problems"], [])
         self.assertEqual(self.project.cycle_record("C001")["reviewIterations"], 4)
 
     def test_withdrawing_the_source_can_still_be_reviewed(self):
