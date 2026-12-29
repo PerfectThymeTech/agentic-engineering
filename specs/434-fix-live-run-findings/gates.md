@@ -5,8 +5,8 @@ awaiting: human
 clarify: passed
 clarify_rounds: 0
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
