@@ -8,6 +8,10 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- The setup guide says which jobs on `main` need a condition of their own (#460).
+
 ## [2.6.0] - 2026-12-29
 
 With this minor release, reviews stay with problems that happen in normal use. After
