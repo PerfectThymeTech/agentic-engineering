@@ -1,0 +1,49 @@
+---
+feature: 473-ask-missing-fact
+issue: 473
+awaiting: agent
+clarify: passed
+clarify_rounds: 0
+plan: done
+tasks: done
+analyze: pending
+analyze_passes: 3
+accepted_risks: 0
+approval: pending
+approved_by:
+implement: pending
+converge: pending
+converge_passes: 0
+converge_gap_passes: 0
+updated: 2026-12-29
+---
+
+# Gate ledger: 473-ask-missing-fact
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Mark a gate as passed only
+after its requirements are met. *Who decided* in `REVIEW.md` says what counts
+as a person's answer or approval.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-29 — design drafted from issue #473, its comment, the report and the records of the live test (sixth run), and the coordinating session's guidance of 2026-12-29. Q-008 of claims-check wasn't asked because of its audience, not its depth
+- 2026-12-29 — clarify passed without a question: a scan of scope, data, interaction, edge cases and wording found nothing that issue #473 doesn't settle
+- 2026-12-29 — analyze pass 1 with an independent read-only check against the code: 13 findings (9 HIGH, 4 MEDIUM), each with one recommended fix that is in the design. The most important ones: stored conditions stay authoritative, so no decision becomes final by mistake; asked questions are checked by their round and not by audience; Continue works after a round that ended by itself; the direction needs its marker; the finding card gets its answers when it's bound to the review; the example knows its fact by its words. Narrowed: thin projects stay as they are
+- 2026-12-29 — analyze pass 2, independent and on the corrected design: 2 findings (HIGH), both fixed: the new answers of the finding card need their own consequences, and DQ-03 must not demand a condition again
+- 2026-12-29 — analyze pass 3 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
