@@ -89,14 +89,13 @@ class WindowsRemovalRetry(unittest.TestCase):
 
 
 @contextmanager
-def failed_look(folder: Path, number: int):
-    """Let only the n-th look at the folder itself fail, the way Python does it: `stat()` and the listing
-    raise, `exists()` and `is_dir()` raise or say False depending on the version. Yields the number of looks."""
+def failed_look(target: Path, number: int):
+    """Fail only the n-th metadata check, listing or read of the target. Yields the number of looks."""
     looks = [0]
 
     def failing(check, on_failure):
         def look(path, *args, **kwargs):
-            if isinstance(path, (str, Path)) and Path(path) == folder:
+            if isinstance(path, (str, Path)) and Path(path) == target:
                 looks[0] += 1
                 if looks[0] == number:
                     return on_failure(path)
@@ -107,6 +106,7 @@ def failed_look(folder: Path, number: int):
         raise PermissionError(errno.EACCES, "Permission denied", str(path))
 
     with (patch.object(os, "stat", failing(os.stat, refuse)), patch.object(Path, "iterdir", failing(Path.iterdir, refuse)),
+          patch.object(Path, "read_text", failing(Path.read_text, refuse)),
           patch.object(os.path, "exists", failing(os.path.exists, lambda _path: False)),
           patch.object(os.path, "isdir", failing(os.path.isdir, lambda _path: False))):
         yield looks
@@ -306,6 +306,58 @@ class TemporaryFolders(ProjectCase):
                 self.assertIn("it may still be there", err)
             self.assertEqual((tree(self.root), tree(self.work.root)), before)
 
+    def test_discard_keeps_a_partly_written_commit_it_cannot_read(self):
+        entry = self.work.cycle_record("C001")
+        entry["commit"]["status"] = "partial"
+        self.work.save_cycle_record(entry)
+        before = tree(self.root), tree(self.work.root)
+        for path in self.cycle_paths():
+            with self.subTest(path=path.name, command="status"), unreadable(path, refusals=1):
+                code, out, err = self.run_cli("cycle", "status", "--record", self.root, "--work", self.work.root,
+                                              "--user", OPERATOR)
+                self.assertEqual((code, out), (wb.EXIT_FAIL, ""))
+                self.assertIn(f"{path.as_posix()} can't be checked (Permission denied)", err)
+            self.assertEqual((tree(self.root), tree(self.work.root)), before)
+        self.assert_every_failed_look_at_the_cycle_warns("discard")
+
+    def test_start_keeps_a_copy_whose_cycle_it_cannot_read(self):
+        self.reviewed_private_cycle()
+        self.assertEqual(self.handoff()[0], 0)
+        wb.shutil.rmtree(self.work.root)
+        self.work = self.start_cycle(OPERATOR)
+        wb.release_lock(wb.Project(self.root), OPERATOR)
+        for command in (("start",), ("start", "--discard"), ("import", "--draft", self.output)):
+            self.assert_every_failed_look_at_the_cycle_warns(*command)
+
+    def cycle_paths(self):
+        history = self.work.path("11-Cycle-History")
+        return history, history / "C001", history / "C001" / "cycle.json"
+
+    def test_next_cycle_id_preserves_errors_from_non_cycle_entries(self):
+        entry = self.project.path("11-Cycle-History/notes.txt")
+        entry.touch()
+        is_dir = Path.is_dir
+
+        def refuse_entry(path):
+            if path == entry:
+                # Python 3.13 propagates this stat error from is_dir().
+                raise PermissionError(errno.EACCES, "Permission denied", str(path))
+            return is_dir(path)
+
+        with patch.object(Path, "is_dir", refuse_entry), self.assertRaises(PermissionError) as error:
+            wb.next_id(self.project, "C")
+        self.assertEqual(error.exception.filename, str(entry))
+
+    def assert_every_failed_look_at_the_cycle_warns(self, *command):
+        roots = {self.root: self.tmp / "saved-record", self.work.root: self.tmp / "saved-work"}
+        for path in self.cycle_paths():
+            for root, saved in roots.items():
+                wb.shutil.copytree(root, saved)
+            self.assert_every_failed_look_warns(path, *command, work=self.work.root)
+            for root, saved in roots.items():
+                wb.shutil.rmtree(root, ignore_errors=True)
+                saved.rename(root)
+
     def test_a_draft_is_not_taken_into_an_unreadable_working_folder(self):
         self.reviewed_private_cycle()
         code, _, err = self.handoff()
@@ -325,11 +377,11 @@ class TemporaryFolders(ProjectCase):
                 self.assertIn("it may still be there", error)
                 self.assertEqual(tree(self.tmp), before)
 
-    def assert_every_failed_look_warns(self, folder: Path, *command):
+    def assert_every_failed_look_warns(self, folder: Path, *command, work: Path | None = None):
         for number in range(1, 30):
             before = tree(self.tmp)
-            with self.subTest(command=command, look=number), failed_look(folder, number) as looks:
-                code, out, err = self.run_cli("cycle", *command, "--record", self.root, "--work", folder,
+            with self.subTest(command=command, path=folder.name, look=number), failed_look(folder, number) as looks:
+                code, out, err = self.run_cli("cycle", *command, "--record", self.root, "--work", work or folder,
                                               "--user", OPERATOR)
                 if looks[0] < number:
                     self.assertGreater(number, 1)

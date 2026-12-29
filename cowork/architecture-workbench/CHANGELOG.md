@@ -89,7 +89,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - When the working folder can't be read, `cycle discard`, `cycle start`,
   `cycle import`, `cycle stage`, `cycle preflight` and `cycle status` stop
   and say that the working copy may still be there. With Python 3.14 they
-  took it for a missing folder.
+  took it for a missing folder. The same applies to the cycle files in it, so
+  an unfinished working copy isn't deleted or replaced.
 - Ask what the solution needs, and decide the technology. No question offers a
   technology or asks whether to use AI: 25 questions of the bank are reworded
   and 3 are new. One shared list names the candidates and the facts that rule
