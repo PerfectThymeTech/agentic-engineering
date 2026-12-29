@@ -1,7 +1,7 @@
 ---
 feature: 473-ask-missing-fact
 issue: 473
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,13 +9,13 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Gate ledger: 473-ask-missing-fact
@@ -48,3 +48,5 @@ as a person's answer or approval.
 - 2026-12-29 — analyze pass 2, independent and on the corrected design: 2 findings (HIGH), both fixed: the new answers of the finding card need their own consequences, and DQ-03 must not demand a condition again
 - 2026-12-29 — analyze pass 3 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
 - 2026-12-29 — analyze passed after 3 pass(es); waiting for approval of the design at 9e976b50 (P473a Q1)
+- 2026-12-30 — approved for implementation: P473a Q1: A for the design at 9e976b50 (https://github.com/PerfectThymeTech/agentic-engineering/pull/475#issuecomment-8202711844), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-30 — scope compared before implementation: issue #473 with its comment, the design at 9e976b50 and the current artifacts agree; the only addition is a sixth step of the live test in quickstart.md, for a first conversation with few notes, as asked with the approval

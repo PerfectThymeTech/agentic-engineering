@@ -2,11 +2,14 @@
 feature: 473-ask-missing-fact
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P473a
 ---
 
 # Question: approval
+
+Answered: Q1: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/475#issuecomment-8202711844)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `9e976b503cf6254eec99061ce1c1dae84e3baccf`.
 
@@ -28,5 +31,3 @@ Approving also confirms what analyze settled by its one recommended fix:
 | --- | --- |
 | A | Approve: start implementation (recommended) |
 | B | Request changes (describe them) |
-
-**How to answer:** comment on the pull request, for example `@copilot P473a Q1: A`.

@@ -22,3 +22,7 @@ Live test:
 4. In `bike-library`, leave the question about the maintainer open. The runtime is
    final, and the status page names every decision with its technology.
 5. When a card asks whether a finding is resolved, answer with yes.
+6. Start a first conversation with only a few notes, in which a deciding fact is
+   one that somebody else would know, for example the approved AI model. Look at
+   the direction in the brief: if it waits for a fact that nobody was asked for,
+   report it as an issue of its own. This change doesn't cover thin projects.
