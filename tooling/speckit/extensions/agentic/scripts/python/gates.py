@@ -393,8 +393,12 @@ def _anchored_statement(text: str, anchor: str, spec: bool) -> str:
                                   or spec and marker.match(plain[i])), len(lines))
         stop = next((i for i in range(first + 1, end) if heading.match(plain[i])), end)
     said = [marker.match(plain[first])[2], *lines[first + 1:stop]] if spec else lines[start:stop]
+    if not _filled("\n".join(said)):
+        return ""
     # A chapter added behind the last one separates it with a blank line.
-    return "\n".join(lines[start:end]).rstrip() if _filled("\n".join(said)) else ""
+    while end > start and not lines[end - 1].strip():
+        end -= 1
+    return "\n".join(lines[start:end])
 
 
 def _source_verified(feature_dir: Path, source: object, at: str = "") -> bool:

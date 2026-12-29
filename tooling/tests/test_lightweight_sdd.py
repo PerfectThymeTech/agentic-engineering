@@ -306,6 +306,8 @@ class ScopeTest(ScopeHistory):
                 (manual, "voice", "Sends text.", "Sends words.", True),
                 (manual, "voice", "# Guide\n", "# Guide\n\n## Setup\nInstall it.\n", True),
                 (manual, "text", "Sends text.\n", "Sends text.\n\n## Video\nPlanned.\n", True),
+                (manual, "text", "Sends text.\n", "Sends text.\n \t\n## Video\nPlanned.\n", True),
+                (manual, "text", "Sends text.\n", "Sends text.  \n", False),
                 (manual, "voice", "Streams audio.", "Streams video.", False),
                 (manual, "voice", "One stream.", "Two streams.", False),  # `# Start it` is code, no heading.
                 (manual, "voice", "Ten minutes.", "Two minutes.", False),
@@ -313,6 +315,7 @@ class ScopeTest(ScopeHistory):
                 (manual, "voice", "## Text", "## Voice", False),
                 (manual, "L4", "One stream.", "Two streams.", True),
                 (manual, "L4", "# Guide\n", "# Guide\n\n", False),
+                (manual, "L7", "run\n", "run\t\n", False),
                 (spec, "FR-001", "Keep order.", "Sort by name.", True),
                 (spec, "FR-001", "Per batch.", "Per day.", False),
                 (spec, "FR-003", "None.", "Some.", True),
@@ -1094,8 +1097,8 @@ class StageTest(ScopeHistory):
         (self.feature / "tasks.md").write_text(REPAIR_TASKS)
         self.grant("Approve repair")
         spec = self.root / "specs/001-count/spec.md"
-        spec.write_text(spec.read_text() + "\n## Notes\nClarified wording.\n")
-        self.source["revision"] = self.commit("Edit cited spec")
+        spec.write_text(spec.read_text() + "IDs are compared exactly.\n")
+        self.source["revision"] = self.commit("Edit cited requirement")
         self.check("--through", "tasks", missing="scope")
         self.assertNotIn("Unverified approval history; reopen clarify=pending and downstream gates",
                          self.evidence()["problems"])
