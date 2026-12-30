@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 RULESET = ROOT / "tooling/repo/rulesets/main.json"
-HARNESS_FILES = textwrap.dedent("".join(re.findall(r"^  HARNESS_FILES: \|\n((?:    .*\n)+)", CI, re.M)))
+# As in a project: without the line for the template's own repository.
+HARNESS_FILES = re.sub(r"\$\{\{.*\}\}", "", "".join(re.findall(r"^  HARNESS_FILES: \|\n((?:    .*\n)+)", CI, re.M)))
 
 
 def job_block(name):
@@ -438,6 +439,7 @@ class SpecOnlyChangesTests(unittest.TestCase):
             ("moved away", "true", {"tooling/a.py": None, "src/a.py": "1\n"}, {}),
             ("a listed file is new", "true", {"AGENTS.md": "1\n"}, {}),
             ("only specs", "false", {"specs/001-a/spec.md": "2\n"}, {}),
+            ("every file counts in the template", "true", {"src/app.py": "2\n"}, {"HARNESS_FILES": "/tooling/\n/*\n"}),
             ("default branch unavailable", "true", {"src/app.py": "2\n"}, {"DEFAULT_BRANCH": "gone"}),
             ("direct push", "true", {"src/app.py": "2\n"}, {"GITHUB_EVENT_NAME": "push"}),
         ):

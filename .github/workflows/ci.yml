@@ -22,7 +22,8 @@ permissions:
 env:
   # Every file that `Harness checks` reads. The job checks out nothing else, so a
   # test that needs another file fails until that file is listed here. The job is
-  # skipped if none of them differs from the default branch.
+  # skipped if none of them differs from the default branch. The last line adds
+  # every other file, but only in the template's own repository.
   HARNESS_FILES: |
     /.gitattributes
     /.github/
@@ -33,6 +34,7 @@ env:
     /REVIEW.md
     /docs/setup.md
     /tooling/
+    ${{ github.repository == 'PerfectThymeTech/agentic-engineering' && '/*' || '' }}
 
 concurrency:
   group: ci-${{ github.ref }}
