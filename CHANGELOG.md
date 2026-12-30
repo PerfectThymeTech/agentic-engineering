@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-30
+
+This patch release fixes three things that held up finished work or a new start:
+reviews that reported a check which was still running, finished pull requests that failed in
+the merge queue because of a line number, and issues that didn't start a second time.
+
+The usual upgrade steps are enough, unless you adapted `REVIEW.md`, `sdd-intake.md` or
+`assess-intake.md`. You need no new repository setting, secret or label. See the
+[upgrade notes from 2.9.0](docs/versioning.md#290-to-291).
+
 ### Fixed
 
 - Reviews no longer report a required check that is queued, running or failed as a finding,
@@ -1304,7 +1314,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...HEAD
+[2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...v2.7.0
