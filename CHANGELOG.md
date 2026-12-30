@@ -13,6 +13,13 @@ and how to upgrade a repository created from the template.
 - Reviews no longer report a required check that is queued, running or failed as a finding,
   because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
   about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
+- A finished pull request no longer fails in the merge queue because another one added lines
+  above a text that its spec cites by line numbers. If a cited text has really changed, the
+  message names the citation (#524).
+- `sdd:ready` and `assess:ready` start Copilot again on an issue whose pull request was
+  closed. If Copilot's pull request is still open, the intake links it. It says that Copilot
+  is starting only once Copilot is assigned. If you adapted `sdd-intake.md` or
+  `assess-intake.md`, take over the changes and run `gh aw compile` (#507).
 
 ## [2.9.0] - 2026-12-30
 
