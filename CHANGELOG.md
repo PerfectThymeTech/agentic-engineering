@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-30
+
+The gate ledger is readable again: the record that converge leaves in it is about a tenth of
+its size. Converge itself got simpler, because every pass now compares the whole feature.
+
+**You have nothing to do by hand,** unless you customized the converge command. The usual
+upgrade steps are enough, and you need no new repository setting, secret or label. Ledgers
+that already exist stay valid. No agent has converged with the new text yet. See the
+[upgrade notes from 2.9.1](docs/versioning.md#291-to-2100).
+
 ### Changed
 
 - The record that converge writes to `gates.md` at the end is about a tenth of its size:
@@ -15,7 +25,7 @@ and how to upgrade a repository created from the template.
   largest one so far. It names only what differs from the pass. Older records stay valid
   as they are (#528).
 - Every converge pass compares the whole feature. The passes that compared only a part are
-  gone, because almost no agent used them. The converge skill is 35 lines shorter. A clean
+  gone, because almost no agent used them. The converge skill is 41 lines shorter. A clean
   pass is still the final one (#535).
 
 ## [2.9.1] - 2026-12-30
@@ -1324,7 +1334,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...HEAD
+[2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...v2.8.0

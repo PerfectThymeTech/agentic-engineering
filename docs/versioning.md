@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.9.1
+   to=refs/template/tags/v2.10.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -108,6 +108,38 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.9.1 to 2.10.0
+
+A minor release. The record that converge leaves in `gates.md` is about a tenth of its size,
+and every converge pass compares the whole feature.
+
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template). You need no new
+repository setting, secret or label, so you can skip `setup-repo.sh`. You can also skip
+`gh aw compile`: no agentic workflow changed. The constitution and `REVIEW.md` didn't change.
+
+**In the upgrade pull request:**
+
+1. **Spec Kit files.** The converge command changed. It needs the same care as in
+   [step 3 of 2.4.0 to 2.5.0](#240-to-250).
+2. **Your own scripts, if one calls `convergence.py`.** The call with `operation: select` is
+   gone. One call per pass is left, the assessment.
+
+**After the upgrade is merged:** you don't have to update open pull requests, and no gate
+reopens.
+
+- **Features that have converged** stay converged. Leave their records as they are: there is
+  no migration, and a record that you shorten by hand can lose its validity.
+- **Features in the middle of converge** go on. An agent merges the default branch the next
+  time it resumes there, and follows the new text from then on. The number of passes so far
+  still counts.
+- **Going back to 2.9.1** isn't possible for a feature that has converged with 2.10.0, because
+  the older script rejects the short record.
+
+**Not tried yet:** no agent has converged with the new text. The scripts are tested, and they
+judge all 148 records from two repositories as before. Look at the first new record in a
+`gates.md`: it should have less than 5,000 characters. If it still contains `inventory`, the
+agent worked with the old text.
 
 ### 2.9.0 to 2.9.1
 
