@@ -530,3 +530,5 @@ After producing the result, check if `.specify/extensions.yml` exists in the pro
 
 - If no hooks are registered or `.specify/extensions.yml` does not exist, skip silently
 
+
+Trial of the sync for issue 544.
