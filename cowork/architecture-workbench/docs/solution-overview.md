@@ -73,8 +73,8 @@ Every statement about a feature has one of three states:
 | State | Meaning |
 | --- | --- |
 | **Shown live** (with date) | It ran in Microsoft 365 Copilot Cowork, with invented data. |
-| **Built, not shown live** | It's merged and tested on a PC. It hasn't run in Cowork yet. |
-| **Planned** | It isn't finished. This includes work that is open in a pull request. |
+| **Built, not shown live** | It's merged and has automated tests. It hasn't run in Cowork yet. |
+| **Planned** | It isn't finished. |
 
 Two limits apply to everything here:
 
@@ -84,8 +84,8 @@ Two limits apply to everything here:
 - **We haven't measured a benefit.** There are no numbers on saved time, better
   decisions or lower cost, and this document doesn't claim any.
 
-All examples are invented: the bicycle library, its people, its notes and all
-its numbers.
+All examples are invented: the bicycle library and the bank, their people,
+their notes and all their numbers.
 
 **A few terms**
 
@@ -223,7 +223,9 @@ volunteer mechanics and two coordinators. If a mechanic cancels, a coordinator
 phones people one by one. According to the notes, that usually takes two hours.
 
 The story starts with two pages of notes from two people. Everything in this
-story was shown live on 2026-12-29 or 2026-12-30, unless it says otherwise.
+story was shown live on 2026-12-29 or 2026-12-30, unless it says otherwise. On
+the evening of 2026-12-30 we ran the same example a second time, after several
+repairs. The pictures in step 7 come from that second run.
 
 #### Step 1: Read the notes and find the contradictions
 
@@ -239,19 +241,19 @@ It doesn't choose a side. Both go on the list for the next meeting.
 
 #### Step 2: Ask for the missing facts
 
-![A question card: who will set up the finder and look after it once it runs? Six choices, the first one is "I don't know yet".](images/solution-overview/example-question-card.png)
+![A question card in Cowork: where do the servicing agents work when they would need the assistant? It says why the question matters and what is known. The first of five choices is "I don't know yet".](images/solution-overview/example-question-card.png)
 
-*Rebuilt from the saved question. It shows the content, not the look of the
-card in Cowork.*
+*Real card from Cowork, 2026-12-30. It comes from a second invented example, an
+assistant for the service team of a bank.*
 
 - There's **one question at a time**, with the reason why it matters.
 - **"I don't know yet" is always the first choice.** The question stays open
   and gets an owner. Nobody guesses.
 - After five questions, the person chooses: stop or continue.
 
-In this example there were five questions: who looks after the finder, how many
-steps there are, how the data is connected, whether there is Azure or only
-Microsoft 365, and where mechanics read their messages.
+In the bicycle example there were five questions: who looks after the finder,
+how many steps there are, how the data is connected, whether there is Azure or
+only Microsoft 365, and where mechanics read their messages.
 
 #### Step 3: Decide the technology
 
@@ -292,8 +294,9 @@ source.
 
 ![The status page: what is open and who can settle it, and the decisions with their state.](images/solution-overview/example-status-page.png)
 
-*Status page of the test project after its third cycle, without the last
-sections, in a larger font.*
+*Status page of the test project after its third cycle in the first run,
+without the last sections, in a larger font. In the second run, the page also
+led to the experiment, the prototype and the video.*
 
 #### Step 5: Prepare the next meeting
 
@@ -319,22 +322,25 @@ Teams, and the result says so.
 A **clickable prototype** and a **video** are optional, too. A person approves
 the storyboard first and the finished media later.
 
-![Prototype: two people say yes shortly after each other, and only the first one is confirmed. A yellow bar says that it is a simulation.](images/solution-overview/example-prototype.png)
+![Prototype: two people say yes at the same moment, and only the first one is confirmed. The third person sees that the slot is filled. A yellow bar says that it is a simulation.](images/solution-overview/example-prototype.png)
 
-*Prototype made in Cowork, shown live on 2026-12-30. It's one HTML file that
-opens in any browser.*
+*Prototype made in Cowork, shown live on 2026-12-30 (second run). It's one HTML
+file that opens in any browser. The design here is one shared request: the first
+yes closes it for everybody.*
 
-The first version had mistakes that you notice when you click through it. One
-revision fixed them. After that, we improved the instructions: the prototype is
-clicked through on every path, also in phone size, and a person tries it before
-the video is made. **Built, not shown live**
-([#523](https://github.com/PerfectThymeTech/agentic-engineering/pull/523)).
+In the first run, the prototype had mistakes that you notice when you click
+through it. So we improved the instructions: every path is clicked through, also
+in phone size, and a person tries the prototype before the video is made. In the
+second run, every path worked. Trying it also showed a gap in the design: what
+happens if nobody says yes?
 
-![Four frames of the video: a mechanic cancels, three people get a message, the first yes counts, the clinic is covered.](images/solution-overview/example-video-frames.png)
+![Four frames of the video: a mechanic cancels, three people get a request, the first yes counts, the clinic is covered.](images/solution-overview/example-video-frames.png)
 
-*Frames of a video made on a PC with the improved instructions, not in Cowork.
-The video made in Cowork on 2026-12-30 is 75 seconds long, has an English
-computer voice and captions, and looks plainer.*
+*Frames of the video made in Cowork on 2026-12-30 (second run). It's 52 seconds
+long and has an English computer voice and captions.*
+
+The first version of this video didn't play in the browser and had no voice.
+The second version fixed both ([#548](https://github.com/PerfectThymeTech/agentic-engineering/issues/548)).
 
 #### Step 8: Save
 
@@ -343,8 +349,8 @@ The next conversation reads the record and continues from there.
 
 ### With and without the Workbench
 
-We asked Cowork for the video once without the Workbench and once with it, on
-2026-12-30. It's one comparison, not a study:
+We asked Cowork for the video once without the Workbench and once with it (first
+run), on 2026-12-30. It's one comparison, not a study:
 
 | | Without | With the Workbench |
 | --- | --- | --- |
@@ -385,6 +391,10 @@ All 13 were used live on 2026-12-30.
 | 2026-12-29 | Technology in four example projects with a known right answer | Right in 4 of 4; none of the 31 cards asked for a technology |
 | 2026-12-29 | Is a decision final when its facts are there? | As expected in 2 of 4 projects |
 | 2026-12-30 | All 13 skills, with experiment, prototype and video | All were used. One cycle with all three took 55 minutes, 9 cards and 1 upload prompt. The prototype and video needed a revision, and one save had to be repeated because OneDrive had locked a file. |
+| 2026-12-30, evening | The same example after the repairs, with experiment, prototype and video | 45 minutes, 12 cards and 1 upload prompt for 48 files. The video needed a revision. |
+| 2026-12-30, evening | Two new projects | 2 cards and about 6.5 minutes each, until the project was ready |
+| 2026-12-30, evening | A project with very few notes | 6 questions in 25 minutes; none asked for a technology. The missing facts were listed with the person who can answer. |
+| 2026-12-30, evening | Save while files are locked (we simulated the locks) | With short locks, the save worked. With locks for over 2.5 minutes, it stopped before it changed anything. Running it again saved everything. |
 | 2026-12-30 | Correct one name in a saved project | It works, but it's too much effort: 7 cards and 21 minutes |
 
 The four example projects had four different right answers: an agent in
@@ -393,14 +403,16 @@ Workbench doesn't always choose AI. If fixed rules are enough, it says so.
 
 **What went wrong, and what we did about it**
 
-| Finding from the live tests | State today |
-| --- | --- |
-| A deciding fact was missing, and nobody asked for it | **Built, not shown live** ([#516](https://github.com/PerfectThymeTech/agentic-engineering/pull/516)) |
-| Large uploads sometimes got stuck; a short OneDrive lock stopped a save | **Built, not shown live** ([#517](https://github.com/PerfectThymeTech/agentic-engineering/pull/517)) |
-| A page named the wrong person as the one who approved | **Built, not shown live** ([#526](https://github.com/PerfectThymeTech/agentic-engineering/pull/526)) |
-| The first prototype had mistakes | **Built, not shown live** ([#523](https://github.com/PerfectThymeTech/agentic-engineering/pull/523)) |
-| The start page didn't lead to the experiment and the demo | **Planned**, pull request open ([#530](https://github.com/PerfectThymeTech/agentic-engineering/pull/530)) |
-| Some cards are long and hard to read | **Planned**, pull request open ([#531](https://github.com/PerfectThymeTech/agentic-engineering/pull/531)) |
+| Finding from the live tests | What we changed | State today |
+| --- | --- | --- |
+| A deciding fact was missing, and nobody asked for it | [#516](https://github.com/PerfectThymeTech/agentic-engineering/pull/516) | **Shown live** (2026-12-30), partly solved. The missing facts are now named, with the person who can answer. In one of two projects, three of them still weren't asked. |
+| Large uploads sometimes got stuck; a short OneDrive lock stopped a save | [#517](https://github.com/PerfectThymeTech/agentic-engineering/pull/517) | **Shown live** (2026-12-30) with 48 files and short locks. A longer lock still ends with a confusing message ([#549](https://github.com/PerfectThymeTech/agentic-engineering/issues/549)). More than 50 files: **built, not shown live**. |
+| A page named the wrong person as the one who approved | [#526](https://github.com/PerfectThymeTech/agentic-engineering/pull/526) | **Shown live** (2026-12-30): the right name on every page |
+| Statements in the stored notes lost the name of the person who made them | [#546](https://github.com/PerfectThymeTech/agentic-engineering/pull/546) | **Built, not shown live** |
+| The first prototype had mistakes | [#523](https://github.com/PerfectThymeTech/agentic-engineering/pull/523) | **Shown live** (2026-12-30): every path worked. The first video didn't play ([#548](https://github.com/PerfectThymeTech/agentic-engineering/issues/548)). |
+| The start page didn't lead to the experiment and the demo | [#530](https://github.com/PerfectThymeTech/agentic-engineering/pull/530) | **Shown live** (2026-12-30). But checks that were already answered stay on some pages ([#550](https://github.com/PerfectThymeTech/agentic-engineering/issues/550)). |
+| Some cards are long and hard to read | [#531](https://github.com/PerfectThymeTech/agentic-engineering/pull/531) | **Shown live** (2026-12-30), partly solved. A typed question gets a visible answer. Two important cards are still one long block ([#547](https://github.com/PerfectThymeTech/agentic-engineering/issues/547)). |
+| Experiments and demos asked too many questions | [#527](https://github.com/PerfectThymeTech/agentic-engineering/pull/527) | **Shown live** (2026-12-30), partly solved. One question switches both on. The wish is still confirmed several times ([#521](https://github.com/PerfectThymeTech/agentic-engineering/issues/521)). |
 
 ## 5. What are the technical details?
 
@@ -503,11 +515,11 @@ needs a person as a reviewer.
 
 | Kind | What it covers |
 | --- | --- |
-| **Tests on a PC** | 947 tests passed and 1 was skipped in the full run for [#516](https://github.com/PerfectThymeTech/agentic-engineering/pull/516) on 2026-12-30. They run by hand, not automatically in GitHub. |
+| **Automated tests** | 1,004 tests. They run in GitHub for every pull request. In the [run of 2026-12-30](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52843092519), 992 passed and 12 were skipped, because they need Windows. Those 12 run by hand on a PC. |
 | **Example projects** | Eight invented projects with expected results, for example with few notes or with contradictions |
 | **Live tests in Cowork** | By hand, with a test agent, on the dates in this document |
 
-The PC tests cover the script and the files. They can't show what the language
+The automated tests cover the script and the files. They can't show what the language
 model does in Cowork. That's why the live tests are needed.
 
 ### Security and permissions
@@ -528,6 +540,7 @@ model does in Cowork. That's why the live tests are needed.
 | Limit | What it means |
 | --- | --- |
 | Users need a Microsoft 365 Copilot license, and [Cowork is billed by usage](https://learn.microsoft.com/en-us/copilot/cowork/cowork-faq) | Cost depends on use. We haven't measured the cost of a cycle. |
+| Cowork drops line breaks in the question of a card | A long card becomes one block that is hard to read ([#547](https://github.com/PerfectThymeTech/agentic-engineering/issues/547)) |
 | Cowork can't delete files | Old drafts must be removed by a person |
 | The upload prompt shows file names, but not the target folder | The Workbench names the folder right before it |
 | No reliable lock across several devices | One person saves at a time |
@@ -551,16 +564,16 @@ administrator. That path hasn't been tried. See the
 
 ### Coming next
 
-This work is in open pull requests. It isn't merged:
+These points came out of the live test on 2026-12-30. They are open, and nothing
+is merged for them yet:
 
-| Change | What gets better |
+| Issue | What should get better |
 | --- | --- |
-| [#530](https://github.com/PerfectThymeTech/agentic-engineering/pull/530) | Start page, status page and brief show provisional decisions, experiments, demos and risks |
-| [#531](https://github.com/PerfectThymeTech/agentic-engineering/pull/531) | Important cards have five short lines at most. A typed answer gets a visible reply. The right next step is shown after a save. |
-| [#527](https://github.com/PerfectThymeTech/agentic-engineering/pull/527) | Experiments and demos need fewer questions. Plan, storyboard and result are visible in the chat before the approval. |
-
-After that comes the next live test in Cowork, also for the parts that are
-built but not shown live yet.
+| [#550](https://github.com/PerfectThymeTech/agentic-engineering/issues/550) | Checks that are already answered disappear from the pages, and the review notices old sentences |
+| [#547](https://github.com/PerfectThymeTech/agentic-engineering/issues/547) | The two longest cards become short enough to read |
+| [#548](https://github.com/PerfectThymeTech/agentic-engineering/issues/548) | The first video plays everywhere and has a voice |
+| [#549](https://github.com/PerfectThymeTech/agentic-engineering/issues/549) | A save waits longer for OneDrive and says what to do next |
+| [#521](https://github.com/PerfectThymeTech/agentic-engineering/issues/521), [#539](https://github.com/PerfectThymeTech/agentic-engineering/issues/539) | Fewer confirmations for experiments and demos. The plan and the storyboard can be read while a person approves them. |
 
 ### What must be true before wider use
 
@@ -610,8 +623,8 @@ These are questions, not promises:
 
 ## Slide map
 
-All pictures are 1920 × 1080 pixels (16:9). For the diagrams and the question
-card there's an SVG file with the same name. PowerPoint can insert it, and
+All pictures are 1920 × 1080 pixels (16:9). For the diagrams and the result of the
+experiment there's an SVG file with the same name. PowerPoint can insert it, and
 **Convert to Shape** makes it editable. The pictures are in
 [`images/solution-overview`](images/solution-overview).
 
@@ -651,8 +664,7 @@ card there's an SVG file with the same name. PowerPoint can insert it, and
 
 **When you present:** say that the data is invented, that a test agent gave the
 answers and the approvals, that no independent user has tried it yet, and that
-the benefit isn't measured yet. For slide 14, say that the video was made on a
-PC.
+the benefit isn't measured yet.
 
 ## Sources
 
@@ -666,8 +678,10 @@ PC.
 - **Numbers from the live tests:** the test reports of 2026-12-29 and
   2026-12-30. They aren't part of the repository. The findings are in the linked
   issues and pull requests.
-- **Example:** a test project with invented data. The decision page, the status
-  page and the numbers of the experiment come from its saved files.
+- **Examples:** test projects with invented data. The decision page, the status
+  page and the numbers of the experiment come from the first run. The prototype
+  and the video come from the second run. The question card is a screenshot from
+  the bank example.
 
 If this document and an older document disagree on current behavior, this
 document describes the state of 2026-12-30.
