@@ -11,11 +11,13 @@ and how to upgrade a repository created from the template.
 ## [2.10.0] - 2026-12-30
 
 The gate ledger is readable again: the record that converge leaves in it is about a tenth of
-its size. Converge itself got simpler, because every pass now compares the whole feature.
+its size. Converge itself got simpler, because every pass now compares the whole feature. It
+also asks which test covers what you approved.
 
 **You have nothing to do by hand,** unless you customized the converge command. The usual
 upgrade steps are enough, and you need no new repository setting, secret or label. Ledgers
-that already exist stay valid. No agent has converged with the new text yet. See the
+that already exist stay valid. So far, one feature has converged with the new text, in the
+template's repository, and the questions from #541 are newer than that run. See the
 [upgrade notes from 2.9.1](docs/versioning.md#291-to-2100).
 
 ### Changed
@@ -27,6 +29,9 @@ that already exist stay valid. No agent has converged with the new text yet. See
 - Every converge pass compares the whole feature. The passes that compared only a part are
   gone, because almost no agent used them. The converge skill is 41 lines shorter. A clean
   pass is still the final one (#535).
+- Converge also asks which test covers each approved answer and each behavior in the plan,
+  and it reads the complete diff. Its text now says how to record a skipped check, and that
+  it waits for CI if the pull request doesn't target the default branch (#541).
 
 ## [2.9.1] - 2026-12-30
 
