@@ -1864,15 +1864,18 @@ def _knows(question: dict) -> str:
 def _open_conflicts(project: Project) -> list[dict]:
     """Contradictions between sources: both statements, their open questions and who can settle them."""
     found = []
+    open_questions = _open_information(project)
     for conflict in project.items("CFL"):
         if conflict["status"] != "open":
             continue
         sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
         if len(sides) < 2:
             raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-        current = _leaf(project, conflict["question"]) if conflict.get("question") else None
-        questions = [q for q in _open_information(project) if q["id"] == current
-                     or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
+        roots = [q["id"] for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") == conflict["id"]]
+        if conflict.get("question"):
+            roots.append(conflict["question"])
+        leaves = {_leaf(project, ref) for ref in roots}
+        questions = [q for q in open_questions if q["id"] in leaves]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
     return found

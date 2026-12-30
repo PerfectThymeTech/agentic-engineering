@@ -585,16 +585,20 @@ class StateOnThePages(MissingCase):
             "variant": "conflict", "ref": conflict, "topic": "TOP-business", "depthLevel": "L0",
             "title": "How long is it kept?", "whyItMatters": "Test.",
             "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"}})["id"]
-        self.change(conflict, question=question)
         wb.apply_answer(self.work, question, 6, "14 days for some", PERSON, classification="partial", from_request=True,
                         response_source="human")
         rest = self.unlinked("How long are the others kept?")
         self.change(rest, verifyWith={"stakeholderRole": "Records manager", "targetMeeting": "TBD"})
         wb.link_follow_up(self.work, question, rest)
-        shown = wb._open_conflicts(self.work)[0]
-        self.assertEqual((shown["questions"], shown["owner"]), ([rest], "Records manager"))
-        self.assertEqual(wb.short_summary(self.work).count("How long are the others kept?"), 0)
-        self.assertIn("Records manager can settle it", wb.short_summary(self.work))
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit):
+                if explicit:
+                    self.change(conflict, question=question)
+                shown = wb._open_conflicts(self.work)[0]
+                self.assertEqual((shown["questions"], shown["owner"]), ([rest], "Records manager"))
+                summary = wb.short_summary(self.work)
+                self.assertNotIn("How long are the others kept?", summary)
+                self.assertIn("Records manager can settle it", summary)
 
 
 class ResolvedFinding(ProjectCase):
