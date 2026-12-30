@@ -358,9 +358,13 @@ class SkillTexts(unittest.TestCase):
         return " ".join((self.ROOT / name).read_text("utf-8").split())
 
     def test_an_answer_ends_the_turn_and_the_card_comes_back(self):
-        rule = self.words("_shared/interaction-standard.md").split("**Text typed into one of these three cards**")[1]
+        text = (self.ROOT / "_shared/interaction-standard.md").read_text("utf-8")
+        rule = next(" ".join(part.split()) for part in text.split("\n\n") if part.startswith("**Text typed into"))
+        for card in ("Stop / Continue", "Upload / Not now"):
+            with self.subTest(card=card):
+                self.assertIn(card, rule.split("**")[1])
         for part in ("never the choice", "last message of your turn, without a card", 'Write "go on"', "from the current state"):
-            self.assertIn(part, rule[:600])
+            self.assertIn(part, rule)
 
     def test_the_upload_step(self):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]

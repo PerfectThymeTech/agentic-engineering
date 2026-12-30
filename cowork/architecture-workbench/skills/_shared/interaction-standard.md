@@ -51,10 +51,11 @@ before an upload **Upload** and **Not now** (`commit-modes.md`, *Open the exact
 folder first* and *Upload the files*). Anything but an explicit Yes or Upload
 changes and uploads nothing.
 
-**Text typed into one of these three cards** is a question or a wish, never the
-choice. Text before a card is folded away, so answer it, or say what you don't
-do and why, as the last message of your turn, without a card. End with: Write
-"go on" for the card. Then build the card again from the current state.
+**Text typed into Stop / Continue or Upload / Not now** is a question or a
+wish, never the choice. Text before a card is folded away, so answer it, or
+say what you don't do and why, as the last message of your turn, without a
+card. End with: Write "go on" for the card. Then build the card again from
+the current state.
 
 ## Ask with a native single-select question, one at a time
 

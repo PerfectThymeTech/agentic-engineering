@@ -12,7 +12,10 @@ Live test, with a package built after the merge:
 
 1. Start a cycle: one sentence says what happens until the first card.
 2. End of a round: the card has at most five short lines, names the target and what comes
-   next. Continue: as many questions come as it said, or more only because of an answer.
+   next. Type "What happens if I stop?" instead of choosing. The visible answer ends the
+   turn, says to write "go on", and doesn't start another round. Write "go on" to get
+   the card back. Choose Continue: as many questions come as it said, or more only because
+   of an answer.
 3. Card before the upload: type "Which technology will we use, and why?". The answer is
    visible without unfolding anything, says how to go on, and no card follows. Write "go on":
    the card comes back. Close another card without a choice: it stays pending.
