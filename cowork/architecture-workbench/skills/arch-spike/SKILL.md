@@ -128,16 +128,11 @@ The spike flow of §17.1:
    decision point).
 10. **Teardown** by the cleanup date, and confirm it in the result.
 
-## User interactions
-
-The spike question if nobody asked for the experiment, CP4, and the result.
-
 ## Fallbacks
 
 | Assumption | If it's not available |
 | --- | --- |
 | A8 no environment can run it | Write the plan for a developer (`manual`); the spike stays `approved` until someone runs it |
-| A4 SharePoint writes | Draft mode: write the plan and result files into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 

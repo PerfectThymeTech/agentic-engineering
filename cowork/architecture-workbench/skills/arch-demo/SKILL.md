@@ -1,6 +1,6 @@
 ---
 name: arch-demo
-description: Produces an optional demonstration of the architecture (diagram walkthrough, storyboard, clickable prototype, or working demo with a recording) only when a person asks for one. Invoked by arch-orchestrator when the manifest enables demos. Requires an approved storyboard (CP7a) before any prototype and a final approval (CP7b) before media is stored, and always adds the mandatory disclosures (simulated vs implemented, synthetic vs real data, verified vs illustrative, limitations, not a commitment, date and design version).
+description: Produces an optional demonstration of the architecture (diagram walkthrough, storyboard, clickable prototype, or working demo with a recording) only when a person asks for one. Invoked by arch-orchestrator when the manifest enables demos. Requires an approved storyboard (CP7a) before any prototype and a final approval (CP7b) before media is stored, and always adds the mandatory disclosures.
 compatibility: Microsoft 365 Copilot Cowork, which builds prototype, video and voice itself. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -113,8 +113,8 @@ one that exists.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Set `status: storyboard-draft`.
 4. **CP7a.** Show the scenes as a short table directly above the card: who
-   does what, and what happens. Ask for storyboard approval (approve · revise · stop). On approval,
-   record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
+   does what, and what happens. Ask for storyboard approval (approve · revise ·
+   stop). On approval, record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
    "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
    `storyboardApproval` and set `status: storyboard-approved`.
 5. **Prototype first**, if the type has one. Check
@@ -147,10 +147,6 @@ one that exists.
 
 Code that needs more than one file stays in a repository: `prototypeLink`
 and `prototype-link.md` then hold its link.
-
-## User interactions
-
-The demo question if the request leaves it open, CP7a, trying the prototype, and CP7b.
 
 ## Fallbacks
 
