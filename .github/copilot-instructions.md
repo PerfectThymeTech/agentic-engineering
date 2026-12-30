@@ -100,7 +100,10 @@ CI that the merge requires runs every test, name that check: converge can then
 finish while it still runs. Otherwise name the command that runs every test,
 because converge accepts no partial run.
 
-<!-- Example, not a rule yet: "Quick check: `make check`. Full suite: the check `Project checks`." -->
+<!-- Example, not a rule yet. Keep the second line's words, or converge waits for CI:
+- Quick check: `make check`.
+- Full suite: the check `Project checks`.
+-->
 
 <!-- sdd-agents:start -->
 <!-- Template upgrades replace this block, through sdd-agents:end, as a unit (docs/versioning.md). Keep your own instructions outside it. -->

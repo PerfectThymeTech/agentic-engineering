@@ -573,6 +573,14 @@ class AssessmentTest(unittest.TestCase):
         request["results"][name].update(request["applicable"][name])
         self.assertFalse(convergence.assess(request, convergence.awaited_check(ruleset, instructions))["eligible"])
 
+    def test_the_template_shows_a_declaration_that_counts(self):
+        ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
+        example = (ROOT / convergence.WORKING_RULES).read_text(encoding="utf-8")
+        self.assertIsNone(convergence.awaited_check(ruleset, example), "an example is no declaration")
+        shown = "".join(line for line in example.splitlines(True) if "<!-- Example" not in line).replace("\n-->\n", "\n", 1)
+        self.assertEqual(convergence.awaited_check(ruleset, shown), "Project checks")
+        self.assertEqual(convergence.awaited_check(ruleset, working_rules("Project checks")), "Project checks")
+
     def test_no_pending_proof_without_one_declared_required_full_suite(self):
         ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
         instructions = working_rules("Project checks")

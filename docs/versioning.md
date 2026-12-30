@@ -117,8 +117,9 @@ including **Spec Kit sync** if you don't take over the generated files.
 **Converge no longer waits for CI, if you name the check.** In
 `.github/copilot-instructions.md`, add this line under *This project's working
 rules*, with the check that runs all your tests:
-"Full suite: the check `Project checks`." Without it, nothing changes. If the
-section says what to run while CI isn't finished, remove that part.
+"Full suite: the check `Project checks`." It needs exactly these words, without bold
+text, on a line or list item of its own. Without it, nothing changes. If the section
+says what to run while CI isn't finished, remove that part.
 
 Converge reads the required checks from `tooling/repo/rulesets/main.json`, not from
 GitHub. It only defers the full suite if the file is an active branch ruleset scoped

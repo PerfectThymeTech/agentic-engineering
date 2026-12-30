@@ -157,7 +157,7 @@ expected outcome. Do not invent a command or waive other checks.
    for it. If its run is still queued or running, it counts as `pending`, because
    the merge waits for it. That needs all of this: *This project's working rules*
    in `.github/copilot-instructions.md` name it as `Full suite: the check` followed
-   by the check name in backticks on its own line, and `tooling/repo/rulesets/main.json`
+   by the check name in backticks, on its own line or list item, and `tooling/repo/rulesets/main.json`
    requires it in the active branch ruleset scoped to `~DEFAULT_BRANCH` with no
    exclusions. The required check must not be pinned to a GitHub App: pending
    evidence does not identify the provider.
