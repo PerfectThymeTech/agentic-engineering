@@ -51,13 +51,13 @@ the three options: `question add` rejects anything else.
   filters and refuses the others and says why (CT-07).
 - **One at a time.** Use only `question next`'s `ask` item. Reassess the
   gaps after every answer. Never ask for a batch of answers, duplicate a
-  known fact or add filler. No gaps means no questions.
+  known fact or add filler.
 - **Never ask for a technology.** No question asks to choose, confirm or rank
   a product or a technology, or whether to use AI. A source that lists a
   technology as undecided names a decision for the Workbench, not a question.
   If `question add` warns, reword it.
 - **Separate the audiences.** The user leads the project: ask them first for
-  the deciding facts, also about users and rules. What a decision waits for
+  the deciding facts, also about users and rules. What decides a technology
   comes first in `ask`, whoever can know it. Questions in `forMeeting` go to the
   customer sheet and backlog. Don't use `--person-requested` to bypass
   audience or round controls.
@@ -102,12 +102,13 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 Use `audience: technical-lead` for facts that the person in Cowork can know
 (verification role `Technical lead`) and `audience: customer` for facts that
-only others know. For example, ask the lead who will maintain the solution, not
-which service should run it; ask the customer where data must stay. Do not
-put an audience or round on checkpoint cards. Before
+only others know. For example, ask the lead who will maintain the
+solution, and the customer where data must stay. Do not put an audience or round
+on checkpoint cards. Before
 any live information question run `question budget --root <work>`. If this
-cycle has no `round` and there are new information questions, run `question
-start --root <work>` once (default five; `--round-size 5` through `10`).
+cycle has no `round` and a technology is undecided or a question is new, run
+`question start --root <work> --decision "<technology>" --known <code>=<ID>`
+once, as `technology-decisions.md` says (default five, `--round-size` up to 10).
 Do not restart on resume. Unmarked legacy cycles keep their existing
 limits; never reset a live interview by changing modes.
 
@@ -128,8 +129,8 @@ limits; never reset a live interview by changing modes.
 - `complete`: no eligible gaps remain. Record `question stop --root <work>
   --reason no-blocking-questions` without filler or another prompt.
 
-In manual drafts keep `technicalRounds.limit` and `boundaries` on the
-cycle, `technicalRound` (one-based) and `askedBecause: technical lead
+In manual drafts keep `technicalRounds.limit`, `decisions`, `known` and
+`boundaries` on the cycle, `technicalRound` (one-based) and `askedBecause: technical lead
 discovery round` on each live lead card. Append `{after, by, at}` for each
 explicit continuation (cumulative count, name, actual zoned time).
 
@@ -141,20 +142,19 @@ explicit continuation (cumulative count, name, actual zoned time).
    decisions: a gap they already close needs no question. For each remaining
    gap, open conflict, routed finding, and decision point that's blocked,
    write a candidate question at the allowed depth.
-   For a technology decision take the missing facts from
-   `technology-decisions.md`, the one that separates most candidates first.
+   For each fact in `factsWithoutQuestion` add the bank's question with that code
+   and set `decides` to the code, also on your own question about such a fact.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
    the question about the deciding fact and link it with
    `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
-   The history stays, and the decision waits for the new question.
    Start from the question bank: pick the file for the topic
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
    question), `whyItMatters`, `whatWeKnow` (with EVD IDs), `blocks`
    (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
-   `audience`, `customerAnswerable` (false for technical guidance),
+   `decides`, `audience`, `customerAnswerable` (false for technical guidance),
    `verifyWith` (stakeholder role and target meeting, or TBD for the
    date), and `forward` (three distinct options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
@@ -187,8 +187,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    - **`decideAgain`** in the result: the last fact is there. Tell the
      orchestrator.
    - **Skip:** a card that comes back from the person without a choice is
-     Skip: use `--skip` instead of `--choice N` and don't ask again. The
-     person sees the question again in the list of open questions. An error,
+     Skip: use `--skip` instead of `--choice N` and don't ask again. An error,
      a cancellation or an interruption is no answer
      (`interaction-standard.md`): the same card stays pending. Verify the saved
      event, role, status and counts before presenting another question.

@@ -341,7 +341,7 @@ class AskedInTheRound(MissingCase):
         self.work.item(first)["blocks"] = [self.dp]
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
         self.answer(first)
-        self.assertNotEqual(self.helper("start")[0], 0)
+        self.assertNotEqual(self.helper("start", "--decision", "none")[0], 0)
         for audience in ("customer", "technical-lead"):
             with self.subTest(audience):
                 question = self.question(f"Which model is approved, says the {audience}?", audience=audience)

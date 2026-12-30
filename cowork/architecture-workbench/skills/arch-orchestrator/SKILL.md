@@ -159,9 +159,9 @@ the helper marks the pages. Personal OneDrive is for tests only.
    products or recommending development. Route proposed public sources
    through `arch-context` for CP1. Keep deployment unknowns separate.
 4. **Deepen discovery.** Run **`arch-clarify`** (five questions per round by
-   default, ten max). Ask only `question next`'s `ask` card. Resume any pending
+   default, ten max). Offer and ask only `question next`'s `ask` card. Resume any pending
    card or `round-decision` first. Give the destination-first `question summary`
-   and wait for Stop or Continue when offered. No filler. Stop preserves gaps;
+   and wait for Stop or Continue when offered. Stop preserves gaps;
    record `question stop` before review. After the last answer, refresh the
    handoff per `modes.md` unless this cycle added DPs that aren't `early`.
    Never design a target while sparse.

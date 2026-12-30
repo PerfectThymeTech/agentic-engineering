@@ -995,9 +995,13 @@ def _fact_problem(project: Project, ref: str) -> str | None:
 
 
 def _lapsed(project: Project, question: dict) -> bool:
-    """Answered from a file whose statement no longer holds, so the question may be asked again."""
-    return (question.get("status") == "answered" and bool((question.get("answer") or {}).get("evidence"))
-            and not answered(project, question["id"]))
+    """Answered from a file whose statement no longer holds, or what decides a technology was only guessed in the request.
+    The question may be asked again."""
+    answer = question.get("answer") or {}
+    guessed = (question.get("status") == "unknown-verify" and question.get("decides")
+               and question.get("askedBecause") == FROM_REQUEST and answer.get("pos") != 1)
+    return bool(guessed) or (question.get("status") == "answered" and bool(answer.get("evidence"))
+                             and not answered(project, question["id"]))
 
 
 def _shown_status(project: Project, question: dict) -> str:
@@ -1184,19 +1188,125 @@ def _was_asked(project: Project, ref: str, cycle: str) -> bool:
         and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
 
 
+def _still_asking(project: Project, entry: dict) -> bool:
+    """Only the person's Stop, or the used-up limit of a first conversation, ends the search for deciding facts."""
+    return bool(entry.get("id")) and project.open_cycle() == entry["id"] and (
+        (entry.get("clarification") or {}).get("stopReason") not in ("person-stopped", "cap-reached"))
+
+
+def _facts_without_question(project: Project, entry: dict) -> list[str]:
+    if not _still_asking(project, entry):
+        return []
+    return list(dict.fromkeys(f"{code} ({DECIDING_FACTS[technology][code][0]})"
+                              for technology, facts in _fact_states(project, entry).items()
+                              for code, fact in facts.items() if fact["state"] == "no question"))
+
+
 def _deciding_questions(project: Project, entry: dict) -> list[str]:
-    """Questions that a provisional decision waits for and that can still be asked in this cycle. Only the person's Stop,
-    or the used-up limit of a first conversation, ends this."""
+    """Questions about deciding facts of the round, or that a provisional decision waits for, and that can still be asked
+    in this cycle."""
     cycle = entry.get("id")
-    if (not cycle or project.open_cycle() != cycle
-            or (entry.get("clarification") or {}).get("stopReason") in ("person-stopped", "cap-reached")):
+    if not _still_asking(project, entry):
         return []
     found = [ref for dp in project.items("DP") if is_technology_decision(project, dp)
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
+    found += [ref for facts in _fact_states(project, entry).values() for fact in facts.values() for ref in fact["questions"]]
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and (_lapsed(project, q) and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-                 or q["status"] == "open" and not _was_asked(project, ref, cycle))]
+            and _unasked(project, q, cycle)]
+
+
+# The facts that can rule out a technology, by their code in the question bank, with the role that likely knows them.
+# technology-decisions.md has the candidates; a test keeps both the same.
+_MAINTAINER = ("who maintains the solution, and with which skills", "Operations lead")
+_FOUNDATION = ("whether an Azure foundation exists", "Platform / infrastructure owner")
+DECIDING_FACTS: dict[str, dict[str, tuple[str, str]]] = {
+    "AI platform": {
+        "QB-AI-01": ("whether fixed rules are enough, and whether it only answers or also acts", "Product owner"),
+        "QB-USR-01": ("who uses it", "Product owner"),
+        "QB-USR-03": ("where people work when they need it", "End-user representative"),
+        "QB-AI-12": ("how predictable the steps are", "Product owner"),
+        "QB-AI-04": ("which AI model, region and network are approved", "Security / compliance officer"),
+        "QB-DLV-06": _MAINTAINER},
+    "Runtime": {
+        "QB-INT-11": ("how much happens between the start and the result", "Product owner"),
+        "QB-DLV-13": ("whether the network must be closed", "Security / compliance officer"),
+        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER},
+    "Data store": {
+        "QB-DAT-01": ("whether the solution keeps data of its own", "Product owner"),
+        "QB-DAT-11": ("how that data is connected, and who looks after it", "Business owner"),
+        "QB-DLV-06": _MAINTAINER, "QB-DLV-10": _FOUNDATION},
+    "Integration": {
+        "QB-INT-04": ("which interfaces the other systems offer", "Integration owner"),
+        "QB-INT-08": ("who else uses the same connections", "Integration owner"),
+        "QB-INT-03": ("when the other system must have the information", "Integration owner"),
+        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER}}
+
+
+def _deciding_round(project: Project) -> dict:
+    """The newest cycle whose round is about a technology."""
+    return next((e for c in reversed(project.cycle_dirs()) if (e := project.cycle_record(c))
+                 and (e.get("technicalRounds") or {}).get("decisions")), {})
+
+
+def _round_scope(project: Project, decisions: list[str], known: list[str]) -> dict:
+    """What a round is about, and which of its deciding facts are already known."""
+    if unknown := [name for name in decisions if name not in DECIDING_FACTS and name != "none"]:
+        raise WorkbenchError(f"{', '.join(unknown)} is none of {', '.join(DECIDING_FACTS)}, or none", EXIT_USAGE)
+    if "none" in decisions and len(decisions) > 1:
+        raise WorkbenchError("--decision none can't stand next to a technology", EXIT_USAGE)
+    codes, facts = {code for group in DECIDING_FACTS.values() for code in group}, {}
+    for pair in known:
+        code, _, ref = pair.partition("=")
+        if not ref:
+            raise WorkbenchError(f"--known {pair}: write CODE=ID, for example QB-USR-01=EVD-004", EXIT_USAGE)
+        if code not in codes:
+            raise WorkbenchError(f"{code} is no deciding fact of technology-decisions.md", EXIT_USAGE)
+        problem = "is product documentation" if (project.item(ref) or {}).get("research") else _fact_problem(project, ref)
+        if problem:
+            raise WorkbenchError(f"{code} isn't known: {ref} {problem}")
+        facts[code] = ref
+    return {"decisions": [name for name in DECIDING_FACTS if name in decisions], "known": facts}
+
+
+def _settled(project: Project, technology: str) -> bool:
+    """A final decision needs no more facts, and a project without AI needs no AI platform."""
+    if technology == "AI platform" and (project.depth_map().get("TOP-ai") or {}).get("applies") is False:
+        return True
+    return any(dp.get("technology") == technology and dp.get("selection") and not is_provisional(project, dp)
+               for dp in project.items("DP"))
+
+
+def _unasked(project: Project, question: dict, cycle: str) -> bool:
+    if _lapsed(project, question):
+        return question.get("askedInCycle") != cycle or question.get("askedBecause") == FROM_REQUEST
+    return question["status"] == "open" and not _was_asked(project, question["id"], cycle)
+
+
+def _fact_states(project: Project, entry: dict) -> dict[str, dict[str, dict]]:
+    """Per technology of the round, the state of each deciding fact and the questions about it."""
+    scope, result = entry.get("technicalRounds") or {}, {}
+    questions: dict[str, list[dict]] = {}
+    for q in project.items("Q"):
+        if q.get("decides"):
+            leaf = project.item(_leaf(project, q["id"])) or q
+            unused = leaf["status"] == "obsolete" and not leaf.get("askedInCycle")
+            if leaf not in questions.setdefault(q["decides"], []) and not unused:
+                questions[q["decides"]].append(leaf)
+    for technology in scope.get("decisions") or []:
+        if _settled(project, technology):
+            continue
+        result[technology] = {}
+        for code in DECIDING_FACTS[technology]:
+            about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
+            if any(_unasked(project, q, entry["id"]) for q in about):
+                state = "open"
+            elif not about:
+                state = "known" if ref and not _fact_problem(project, ref) else "no question"
+            else:
+                state = "known" if all(answered(project, q["id"]) for q in about) else "asked"
+            result[technology][code] = {"state": state, "questions": [q["id"] for q in about]}
+    return result
 
 
 def _fact_texts(project: Project, dp: dict) -> list[dict]:
@@ -1830,7 +1940,7 @@ def _lead_question(question: dict) -> bool:
     return question.get("audience") == "technical-lead" and not checkpoint_card(question)
 
 
-def technical_round(project: Project, action: str, by: str, size: int | None) -> dict:
+def technical_round(project: Project, action: str, by: str, size: int | None, scope: dict | None = None) -> dict:
     cycle = project.open_cycle()
     if not cycle:
         raise WorkbenchError("technical rounds require an open cycle")
@@ -1843,7 +1953,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
             raise WorkbenchError("start technical rounds once, before asking any live information questions")
         if size is not None and not 5 <= size <= 10:
             raise WorkbenchError("round size must be between 5 and 10", EXIT_USAGE)
-        entry["technicalRounds"] = {"limit": size or 5, "boundaries": []}
+        entry["technicalRounds"] = {"limit": size or 5, **(scope or {"decisions": [], "known": {}}), "boundaries": []}
     else:
         if size is not None or budget.get("roundState") != "decision" or not is_named_person(by):
             raise WorkbenchError("continue only at a round boundary with a named lead's explicit decision")
@@ -1921,8 +2031,8 @@ def _decision_state(project: Project, dp: dict) -> str:
 def short_summary(project: Project) -> str:
     """What a person needs before an upload or a save. It reads only stored data, never the clock or a path,
     so the same state gives the same words in Cowork and on the PC."""
-    conflicts = _open_conflicts(project)
-    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
+    settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
     blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
     questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
                        key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
@@ -1930,9 +2040,9 @@ def short_summary(project: Project) -> str:
     meeting = _meeting(project)
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
-    return _labelled(("Your sources disagree", _named_conflicts(conflicts)),
+    return _labelled(("Your sources disagree", _named_conflicts(conflicts)), *undecided,
                      ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
-                      or ("" if conflicts else "nothing.")),
+                      or ("" if conflicts or undecided[0][1] else "nothing.")),
                      ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
                      ("Tried and shown", _listed([f"{what.rstrip('.')} ({kind.lower()}; {state}; {item['id']})"
                                                   for kind, what, state, item in _shown_work(project)])),
@@ -1998,10 +2108,10 @@ def round_summary(project: Project, access: str) -> dict:
     saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        conflicts = _open_conflicts(project)
-        settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+        conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
+        settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
         mine, theirs = ([gap for gap in gaps if gap["id"] not in settling] for gaps in (lead, customers))
-        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)),
+        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)), *undecided,
                                              ("Open for you", _named_gaps(mine)),
                                              ("Open for others", _named_gaps(theirs, roles)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
@@ -2010,7 +2120,8 @@ def round_summary(project: Project, access: str) -> dict:
                                      "Continue": f"Up to {budget['cap']} more questions for you."}}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
-            "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
+            "proposals": proposals, "leadGaps": lead, "customerGaps": customers,
+            "undecided": undecided_text(project, own_block=False), "decision": decision,
             "saveStatus": f"pending: {saved}"}
 
 
@@ -2033,7 +2144,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
-        if reason and question["id"] not in budget["deciding"]:
+        # A pending card stays in the list, so that it can be shown again.
+        if reason and question["id"] not in budget["deciding"] and question["status"] not in ("asked", "explained"):
             allowed = allowed_level(project, question.get("topic", ""), sparse)
             filtered.append({"id": question["id"], "depthLevel": question.get("depthLevel"),
                              "allowed": level_str(allowed) if allowed is not None else "topic closed",
@@ -2059,6 +2171,9 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
+    reviewed = bool(project.open_cycle() and (reviews := review_iterations(project)) and reviews >= review_limit(project))
+    if reviewed:
+        cap = 0
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
     partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"
                and not proposal(q)]
@@ -2068,12 +2183,16 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "roundState": round_state,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
-            "needsFollowUp": partial,
+            "needsFollowUp": partial, "deciding": budget["deciding"], "factsWithoutQuestion": budget["factsWithoutQuestion"],
             "forMeeting": [e for e in entries if e["id"] not in budget["liveBlockers"]
                            and not _lead_question(project.item(e["id"]))],
             "batch": (live if round_state else entries)[:cap],
             "filteredDeeperThanAllowed": filtered,
             "next": ("Wait for the pending card; re-ask only that card." if pending else
+                     "This cycle had its last review: don't offer a question. It belongs to the next cycle." if reviewed else
+                     "Add a question with `decides` from the question bank for each fact that decides and has none: "
+                     f"{', '.join(budget['factsWithoutQuestion'])}. Then run this again."
+                     if budget["factsWithoutQuestion"] and not budget["deciding"] and round_state == "active" else
                      "Summarize the round and wait for Stop or Continue." if round_state == "decision" else
                      "Keep remaining gaps in the backlog; do not ask again." if round_state == "stopped" else
                      "No eligible lead questions remain. Finish without filler." if round_state == "complete" else
@@ -2101,8 +2220,8 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
-    deciding = _deciding_questions(project, entry)
-    stop = {} if deciding else entry.get("clarification") or {}
+    deciding, unasked = _deciding_questions(project, entry), _facts_without_question(project, entry)
+    stop = {} if deciding or unasked else entry.get("clarification") or {}
     # A stop at the sparse limit stays true when the answers end the sparse context.
     cap = SPARSE_MAX_QUESTIONS if sparse or stop.get("stopReason") == "cap-reached" else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
@@ -2119,13 +2238,14 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         number = len(rounds["boundaries"]) + 1
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
-        eligible = deciding + [
-            q["id"] for q in outstanding if _lead_question(q) and q["id"] not in deciding
+        # As long as something that decides is open, nothing else uses up a question.
+        eligible = deciding or [
+            q["id"] for q in outstanding if not unasked and _lead_question(q)
             and (q["status"] == "open" or _lapsed(project, q))
             and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
             and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
-                 else "complete" if not eligible else "decision" if not remaining else "active")
+                 else "complete" if not (eligible or unasked) else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
     elif stop.get("stopReason") != "person-stopped":
         # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
@@ -2136,7 +2256,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
-        "deciding": deciding,
+        "deciding": deciding, "factsWithoutQuestion": unasked,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
         "unresolvedBlockers": list(dict.fromkeys([*deciding, *(q["id"] for q in blockers)])),
         "pendingGates": [q["id"] for q in _pending_gates(project)],
@@ -2198,6 +2318,9 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     if "round" in budget:
         if budget["roundState"] == "stopped" or reason == "cap-reached":
             raise WorkbenchError("do not reset a stop or treat a round boundary as a decision")
+        if reason == "no-blocking-questions" and budget["factsWithoutQuestion"]:
+            raise WorkbenchError("these facts decide a technology, and nobody was asked: "
+                                 f"{', '.join(budget['factsWithoutQuestion'])}. Add a question with `decides` for each")
         if reason == "no-blocking-questions" and budget["roundState"] != "complete":
             raise WorkbenchError("eligible technical questions remain: wait for the lead to stop or continue")
     elif reason == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
@@ -3222,6 +3345,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 and all(map(_official_page, proposed)) and not _documentation_approval(project)):
             item = {**item, "forward": [{"label": label, "consequence": effect} for label, effect in OFFICIAL_CHOICES]}
         item = normalize_question(item)
+        if (code := item.get("decides")) and not any(code in facts for facts in DECIDING_FACTS.values()):
+            raise WorkbenchError(f"decides: {code} is no deciding fact of technology-decisions.md", EXIT_USAGE)
+        if item.get("decides") and checkpoint_card(item):
+            raise WorkbenchError("a checkpoint card asks for a permission: put `decides` on a question about the fact",
+                                 EXIT_USAGE)
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
             for old in project.items("Q"):
@@ -3230,7 +3358,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                     continue
                 if (not checkpoint_card(old) and old["status"] != "obsolete" and old["topic"] == item.get("topic")
                         and " ".join(old["title"].casefold().split()) == title):
-                    raise WorkbenchError(f"use the existing question {old['id']} and its recorded context")
+                    raise WorkbenchError(f"use the existing question {old['id']} and its recorded context" + (
+                        "; to say what it decides, add it in other words with `decides` and link both with "
+                        "`question follow-up`" if item.get("decides") and not old.get("decides") else ""))
         if not checkpoint_card(item) and names_technology(
                 item.get("title"), *(option.get("label") for option in item["options"][1:4])):
             warnings.append("this question names a technology: ask for the fact that decides it "
@@ -3252,12 +3382,15 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                     item["supersedes"] = prior["id"]
         mode = select_mode(project)
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
-        if allowed is None:
+        # A fact that decides is asked although its topic is closed or not deep enough yet.
+        states = _fact_states(project, project.cycle_record(project.open_cycle() or "") or {})
+        needed = any(item.get("decides") in facts for facts in states.values())
+        if allowed is None and not needed:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")
         if item.get("topic") == PROCESS_TOPIC and item.get("depthLevel") != "L0":
             raise WorkbenchError(f"{PROCESS_TOPIC} questions are checkpoints and always L0", EXIT_USAGE)
         reason = depth_check(project, item, bool(mode.get("sparse")))
-        if reason:
+        if reason and not needed:
             warnings.append(f"{reason}: stored, but it won't be asked until that changes")
     if prefix == "ASM":
         question = project.item(item.get("validationQuestion") or "")
@@ -3291,6 +3424,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if is_technology_decision(project, item):
             item = {**item, "kind": "technology", "id": item.get("id") or next_id(project, "DP"),
                     "blockedBy": _linked_conditions(project, item)}
+        if item.get("kind") == "technology" and _deciding_round(project) and not item.get("technology"):
+            raise WorkbenchError(f"say in `technology` which one this decides: {', '.join(DECIDING_FACTS)} or other")
         if _decides_early(project, item):
             item["early"] = True
         for option_id in item.get("options", []):
@@ -3382,6 +3517,9 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
     if topic == PROCESS_TOPIC:
         raise WorkbenchError(f"{PROCESS_TOPIC} is reserved for checkpoint questions and has no depth level",
                              EXIT_USAGE)
+    if topic == "TOP-ai" and applies is False and not ((note or "").strip() and basis):
+        raise WorkbenchError("say with --note why the solution uses no AI, and with --basis who or what says so: the brief "
+                             "and the cards show it", EXIT_USAGE)
     _check_depth_basis(project, basis)
     cycle = project.current_cycle()
     rel = PREFIX_REGISTER["TOP"]
@@ -3402,7 +3540,9 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
         entry["level"] = level
         if entry.get("applies") is None:
             entry["applies"] = True
-    entry["basis"] = sorted(set(entry.get("basis", [])) | set(basis), key=lambda x: (prefix_of(x), id_number(x)))
+    # That a topic doesn't apply has its own basis; what supported its depth before says nothing about that.
+    earlier = [] if applies is False and basis else entry.get("basis", [])
+    entry["basis"] = sorted({*earlier, *basis}, key=lambda x: (prefix_of(x), id_number(x)))
     if note:
         entry["note"] = note
     entry["updatedCycle"] = cycle
@@ -5757,6 +5897,55 @@ def _authored_text(text: str, *, keep_lines: bool = False) -> str:
     return text
 
 
+def _undecided(project: Project, own_block: bool = True) -> list[dict]:
+    """The technologies of the newest round about one that have no final decision, each with the facts that are missing.
+    With `own_block`, without those that the text of a provisional decision names itself."""
+    result = []
+    for technology, facts in _fact_states(project, _deciding_round(project)).items():
+        own = [dp for dp in project.items("DP") if dp.get("technology") == technology]
+        named, missing = {ref for dp in own if own_block for ref in _waits_for(project, dp)}, []
+        for code, fact in facts.items():
+            words, role = DECIDING_FACTS[technology][code]
+            if fact["state"] == "no question":
+                missing.append({"id": None, "line": f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)",
+                                "short": f"{words}: {role}, nobody was asked"})
+            for ref in fact["questions"]:
+                if not answered(project, ref) and ref not in named:
+                    missing.append({"id": ref, "line": _missing_text(project, ref),
+                                    "short": f"{words}: {_knows(project.item(ref))}, {ref}"})
+        if missing or not own:
+            result.append({"technology": technology, "decision": bool(own), "missing": missing})
+    return result
+
+
+def _no_ai(project: Project) -> str:
+    topic = project.depth_map().get("TOP-ai") or {}
+    if topic.get("applies") is not False or not (topic.get("note") or "").strip():
+        return ""
+    basis = f" ({', '.join(topic['basis'])})" if topic.get("basis") else ""
+    return f"{topic['note'].strip().rstrip('.')}{basis}."
+
+
+def undecided_text(project: Project, own_block: bool = True) -> list[str]:
+    """What the conversation and the brief say about technologies without a final decision, one block each. Without
+    `own_block`, also what the text of a provisional decision names itself."""
+    blocks = [f"No AI: {reason}"] if (reason := _no_ai(project)) else []
+    for entry in _undecided(project, own_block):
+        first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
+        lines = [fact["line"] for fact in entry["missing"]]
+        blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
+    return blocks
+
+
+def _undecided_points(project: Project) -> tuple[list[tuple[str, str]], set[str]]:
+    """The same for a card, in one line, and the questions that it names."""
+    undecided = _undecided(project, own_block=False)
+    line = "; ".join(entry["technology"] + (f" ({'; '.join(fact['short'] for fact in entry['missing'])})"
+                                            if entry["missing"] else "") for entry in undecided)
+    return ([("Not decided yet", line), ("No AI", _no_ai(project))],
+            {fact["id"] for entry in undecided for fact in entry["missing"] if fact["id"]})
+
+
 def shown_decision(project: Project, dp: dict) -> str:
     """The state of one decision in words: the conversation and the brief show this text unchanged."""
     choice, replacement = dp.get("selection") or {}, dp.get("pendingSelection") or {}
@@ -5845,21 +6034,25 @@ def _direction_lines(project: Project) -> list[tuple[str, str]]:
 
 def _with_decisions(project: Project, text: str) -> str:
     """The brief with its sections about decisions. Text that somebody wrote there stays below its label."""
-    points = project.items("DP")
-    if not points:
-        return text
-    strategy = []
+    points, open_blocks, strategy = project.items("DP"), undecided_text(project), []
+    if not points and not open_blocks:
+        if DECISIONS_START not in text:
+            return text
+        open_blocks = ["Nothing is decided yet."]
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
         strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
         if dp.get("objections"):
             strategy.append(_objection_line(project, dp))
+    strategy += [_plain_block(part) for block in open_blocks for part in block.split("\n\n")]
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
     for number, content in ((4, "\n\n".join(strategy)),
                             (9, table if records else "No decision record yet. Section 4 has the decisions.")):
+        if number == 9 and not points:
+            continue
         heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
@@ -5870,7 +6063,8 @@ def _with_decisions(project: Project, text: str) -> str:
                 for ref in dp["options"]])
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
-            section += f"\n\n{EARLIER}\n\n{written}"
+            # Without a decision the text is still the current one, for example the direction of a first conversation.
+            section += f"\n\n{EARLIER}\n\n{written}" if points else "\n\n" + written.lstrip("\r\n")
         else:
             section += "\n\n" if rest else "\n"
         text = (text[:found.start()] if found else f"{text}\n\n") + section + rest
@@ -9682,8 +9876,12 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
     budget = question_budget(work, entry=entry)
-    if budget["deciding"] and ("round" in budget or budget["remaining"] != 0):
-        raise WorkbenchError(f"a decision waits for {', '.join(budget['deciding'])}, and nobody was asked: ask with "
+    if "round" in budget and "decisions" not in entry["technicalRounds"]:
+        raise WorkbenchError("the round doesn't say which technologies it is about: add technicalRounds.decisions, empty for "
+                             "none, and technicalRounds.known")
+    waiting = budget["deciding"] + budget["factsWithoutQuestion"]
+    if waiting and ("round" in budget or budget["remaining"] != 0):
+        raise WorkbenchError(f"a decision waits for {', '.join(waiting)}, and nobody was asked: ask with "
                              "`question next` (first `question start` if nothing was asked yet), or record that the person "
                              "stopped")
     if budget.get("roundState", "stopped") != "stopped":
@@ -10881,7 +11079,15 @@ def cmd_question(args: argparse.Namespace) -> int:
         emit(round_summary(project, args.access) if args.upload_to is None else upload_card(project, args.upload_to))
         return EXIT_OK
     if args.action in ("start", "continue"):
-        emit(technical_round(project, args.action, args.by, args.round_size))
+        scope = None
+        if args.action == "start":
+            if not args.decision:
+                raise WorkbenchError("say with --decision which technologies the round is about: "
+                                     f"{', '.join(DECIDING_FACTS)}, or none", EXIT_USAGE)
+            scope = _round_scope(project, args.decision, args.known)
+        elif args.decision or args.known:
+            raise WorkbenchError("--decision and --known belong to `question start`", EXIT_USAGE)
+        emit(technical_round(project, args.action, args.by, args.round_size, scope))
         return EXIT_OK
     if args.action == "reopen":
         emit(reopen_gate(project, args.id or ""))
@@ -10940,6 +11146,7 @@ def cmd_option(args: argparse.Namespace) -> int:
             raise WorkbenchError("unknown decision point", EXIT_USAGE)
         texts = [shown_decision(project, dp) if args.dp else f"{dp['id']} {dp['title']}\n\n{shown_decision(project, dp)}"
                  for dp in points]
+        texts += [] if args.dp else undecided_text(project)
         emit("\n\n".join(texts) or "Nothing is decided yet.", "text")
         return EXIT_OK
     if not args.dp:
@@ -12856,6 +13063,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--upload-to", metavar="FOLDER",
                    help="summary: return the card to show directly before the files of a cycle are uploaded")
     p.add_argument("--round-size", type=int, help="start: technical questions per round (5-10, default 5)")
+    p.add_argument("--decision", action="append", default=[], metavar="NAME",
+                   help=f"start: a technology that the round is about ({', '.join(DECIDING_FACTS)}), or none; repeat it for each")
+    p.add_argument("--known", action="append", default=[], metavar="CODE=ID",
+                   help="start: a deciding fact that a source or an answer already gives; repeat it for each")
     p.add_argument("--follow-up")
     p.add_argument("--id")
     p.add_argument("--file", default="-")

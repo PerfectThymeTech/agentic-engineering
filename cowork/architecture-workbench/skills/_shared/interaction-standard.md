@@ -28,10 +28,11 @@ and budget, or who does. They don't have to know technology: **you decide it.**
 - If the person names a technology on their own, record it as their
   requirement. They can object to a decision at any time.
 
-At a round boundary, use `question summary --root <work> --access <access>`
+At a round boundary and after the last question, use `question summary --root <work> --access <access>`
 with the session's `destination` result, or omit access if unverified.
 Present **Destination and access · cycle and round** first. Summarize
-findings with sources, open lead gaps and customer follow-ups separately.
+findings with sources, `undecided` unchanged, open lead gaps and customer
+follow-ups separately.
 Name who gave each finding, when, the response type and whether it is
 partial. List `proposals` apart from findings: a delegated
 response stays an open gap until a person confirms it.
@@ -39,8 +40,8 @@ response stays an open gap until a person confirms it.
 Only if `decision` is present, use one native process control with
 **Stop** and **Continue**, no default. Send its `question`, `header`,
 `message` and `descriptions` unchanged: the question names the open points
-and the save status. This navigation control is not a
-registered information or approval card. Do not pad it with six choices.
+and the save status. Do not pad it with six
+choices.
 If unavailable, ask for the word Stop or Continue. Skip, cancellation,
 silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,

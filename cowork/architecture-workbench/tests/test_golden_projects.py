@@ -137,7 +137,8 @@ class SimulatedSparseRun(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def run_cycle(self) -> None:
+    def run_cycle(self, about: str | None = "AI platform") -> None:
+        """`about=None`: an interview without technical rounds, as earlier builds wrote it."""
         work = self.work
         wb.record_approval(work, "CP1", "Vera Lang", "include all proposed", ["SRC-001", "SRC-002"])
         for source in work.items("SRC"):
@@ -150,12 +151,16 @@ class SimulatedSparseRun(unittest.TestCase):
         roles = ["Business owner", "Product owner", "Integration owner", "Data protection officer", "Product owner"]
         topics = ["TOP-business", "TOP-users", "TOP-integration", "TOP-data", "TOP-ai"]
         ids = []
-        for topic, role in zip(topics, roles):
+        codes = list(wb.DECIDING_FACTS[about]) if about else ()
+        for number, (topic, role) in enumerate(zip(topics, roles)):
             qid = wb.add_item_with_rules(work, "Q", {
                 "topic": topic, "depthLevel": "L0", "title": f"Does {topic} apply?", "whyItMatters": "Scope.",
+                **({"decides": codes[number]} if about else {}),
                 "forward": forward("Yes, fully", "Partly", "No"),
                 "verifyWith": {"stakeholderRole": role, "targetMeeting": "2026-12-15"}})["id"]
             ids.append(qid)
+        if about:
+            wb.technical_round(work, "start", "", None, wb._round_scope(work, [about], []))
         work = wb.Project(work.root)
         wb.mark_asked(work, ids[0], person_requested=True)
         wb.apply_answer(work, ids[0], 2, None, "Elena Ruiz")
@@ -168,6 +173,8 @@ class SimulatedSparseRun(unittest.TestCase):
         wb.apply_answer(wb.Project(work.root), ids[3], 6, "Customer data, no payments", "Elena Ruiz", "direct")
         wb.mark_asked(wb.Project(work.root), ids[4], person_requested=True)
         wb.apply_answer(wb.Project(work.root), ids[4], 1, None, "Elena Ruiz")
+        if about:
+            wb.stop_clarification(wb.Project(work.root), "person-stopped", "Elena Ruiz")
         work = wb.Project(work.root)
         for cid, name, kind, status in (("COMP-001", "Servicing agent", "person", "confirmed"),
                                         ("COMP-002", "Servicing assistant", "software-system", "assumed"),
@@ -224,7 +231,7 @@ class SimulatedSparseRun(unittest.TestCase):
 
     def test_the_c001_cap_mismatch_is_caught(self):
         """C001 regression: 6 of 8 asked, the person stopped, but the pack said the limit was reached."""
-        self.run_cycle()
+        self.run_cycle(about=None)
         record = wb.Project(self.record.root)
         pack = wb.latest_meeting_pack(record) / "agenda.md"
         wb.write_text(pack, pack.read_text(encoding="utf-8") + "\nThese findings stay open; they weren't routed "
