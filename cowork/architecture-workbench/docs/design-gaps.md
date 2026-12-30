@@ -84,7 +84,7 @@ one by one; visually appealing") led to design v3.1 and skills 1.2.0.
 | R7 | Owner: no audit mode; run on its own; ask only when context is missing | Execution first: use known context, ask only what blocks (`question next` `ask` vs `forMeeting`), one at a time, no batch or "continue?" prompts, draft mode completes all safe work | Resolved |
 | R8 | Owner: interactive choices, one by one | `interaction-standard.md` in every skill: one native single-select request (`ask_user`), five options plus free text, Skip is no answer, explicit fallback keeps six choices; `question card --format native` | Resolved; observed in a tenant check, not yet with the 1.2.0 skills |
 | R9 | Owner: visually appealing, structured messages | Presentation standard: status line, facts with sources, consequence, next, decision; restrained icons, tables, numbered steps, captioned diagrams; ledgers stay in the artifacts | Resolved |
-| R10 | Reuse authorization without relaxing human gates | Approval `basis`: CP1 may come from the person's quoted request or an earlier inclusion; CP2–CP8 are always asked | Resolved; widening it is an owner decision (below) |
+| R10 | Reuse authorization without relaxing human gates | Approval `basis`: CP1 may come from the person's quoted request or an earlier inclusion; CP2–CP8 are always asked | Resolved; widening it is an owner decision (below). Since 2026-12-31, a clear request answers whether there is a spike or a demo; the approvals of plan, storyboard and media stay |
 
 **Owner decisions still open (v3.1 keeps the safe default):**
 

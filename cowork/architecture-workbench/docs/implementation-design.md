@@ -161,7 +161,7 @@ v3.1 brings the design in line with the revised implementation (all twelve skill
 | R6 | **Routine findings.** Routed findings are fixed from available evidence (`arch-clarify` writes the tracked question for the meeting, `arch-context` corrects a statement, `arch-meeting` adds the agenda item) and re-reviewed within the limit of reviews. A judgement finding is reported no longer detected only with what resolved it (`--no-longer-detected F-###=Q-###,EVD-###`, stored as the review's `resolutionRefs` and written to the finding's `dispositionRef` and note), never by hiding it or accepting a risk. The live-question cap never blocks a routed finding | C001: major findings were left "blocked" by the question cap | §8.8, §13.2, §18.7, §26.2, §28.3, §28.5 |
 | R7 | **Draft layout.** The real layout is `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts the cycle folder, the `Architecture-drafts` folder, or the task's `output` folder; it picks the record's next cycle and disambiguates by project slug. `cycle status`, `cycle import`, and `cycle summary` state explicitly that the cycle is pending, not committed. Draft mode is a persistence fallback, not an audit mode: all safe work completes through CP8 | C001: Cowork wrote the draft to its task output folder | §6.1, §21.2, §21.3, §23, §26.2 |
 | R8 | **Execution first, no audit mode** (P13). Use the known context (record, included sources, attached files, earlier decisions) before asking; never ask to restate it; progress automatically; stop only for a gate, a blocking question, or a failure. Summary format: status, ✅ known facts with sources, ➡️ what it means, ▶️ next, ❓ decision; IDs, logs, and ledgers stay in the artifacts | Owner direction: "never run things in audit mode … run on its own and solve it on its own if there is enough context" | §1.4, §4.3, §9.1, §9.2, §10.1, §11.4, §13.7, §21.3, §28.1, §28.4, §28.6 |
-| R9 | **Gates vs information questions; authorization reuse.** Approvals record `basis`: `asked` (default), `explicit-request` (the person's own words, `quote` required), or `prior-decision` (sources already included in an earlier cycle). Only CP1 may use the last two. CP2–CP8 (ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, the commit) are always asked; silence or an inference never approves. Relaxing that is the owner's decision (§27.2, O11) | Running on its own must not erode P4 (humans decide) | §4.2, §8.9, §9.4, §22, §27.2, §28.1, §28.6 |
+| R9 | **Gates vs information questions; authorization reuse.** Approvals record `basis`: `asked` (default), `explicit-request` (the person's own words, `quote` required), or `prior-decision` (sources already included in an earlier cycle). Only CP1 may use the last two. CP2–CP8 (ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, the commit) are always asked; silence or an inference never approves. Relaxing that is the owner's decision (§27.2, O11). Relaxed for spike and demo opt-ins on 2026-12-31 (§9.4) | Running on its own must not erode P4 (humans decide) | §4.2, §8.9, §9.4, §22, §27.2, §28.1, §28.6 |
 | R10 | **Interaction standard** (P14). Every question and approval is one native single-select request (`ask_user`: `question` = the full question, then its explanation, reason, known facts and sources, because the dialog shows only this field; `header` = the question alone; `message` with the instruction; `options`; `allowFreeformInput: true`). Options 1–5 are I don't know yet (default) · A · B · C · Explain; the free-text field is choice 6, with no duplicate "Other". One pending question. Skip is no answer: choice 1 for a question, a gate stays pending, never an approval. Explain re-asks the same request with the explanation in it. The explicit text fallback keeps all six choices. No assumed choice limit. Cowork action approvals ("Approve All", "don't ask again") never count as a workbench checkpoint. `question card --format native` builds the request. Presentation: short and structured, restrained accessible icons (🧭 ✅ ⚠️ ❓ ➡️ ▶️ 📄 🗺️ ⏳ 🔒, always with text), tables for comparisons, numbered steps, callouts, captioned rendered diagrams when available, never invented images | Owner direction: interactive choices, asked one by one, and visually appealing text. Tenant evidence (2026-12-14, the user's tenant, a separate UI-only task, not the workbench skills): a real dialog with a listbox; five named options in order plus a "Describe another option" field and Skip; 6 and 12 options rendered; no preselection; free text returned correctly. Sources: [Learn, Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork); the [Microsoft Learning Cowork course skill](https://github.com/MicrosoftLearning/Cowork-Manager-Workshop/blob/main/docs/public/SKILL.md) as an example, not a public API | §0.2, §1.4, §4.3, §8.5, §9.4, §10.1, §13.1, §13.2, §13.3, §13.7, §15.6, §26.2, §27.1, §27.2, §28.1–§28.4 |
 | R11 | **Skills at 1.2.0.** `arch-orchestrator/commit-modes.md` holds the draft procedure, which keeps `SKILL.md` under Cowork's 20,000-character limit. Every skill's `SKILL.md` points to the packaged `interaction-standard.md`; `package-skills.py` checks it | Implementation of R1–R10 | §5, §5.1, §28 |
 
@@ -334,7 +334,7 @@ A Cowork-native **architecture facilitator** that guides the people involved thr
 | P5 | **Independent review** | Reviewer is a separate skill with read-only access to artifacts |
 | P6 | **Every finding has a route** | Reviewer findings map to an earlier stage |
 | P7 | **Durable by default** | SharePoint is the system of record; nothing lives only in conversation |
-| P8 | **Optional is opt-in** | Spikes and demos require explicit approval each time |
+| P8 | **Optional is opt-in** | Spikes and demos need a person's clear request or choice each time, and the approval of each plan and storyboard |
 | P9 | **Structured artifacts** | Skills exchange JSON/YAML + Markdown, not prose only |
 | P10 | **Simple first** | Thin orchestrator; split skills only when they diverge |
 | P11 | **Traceable** | Driver → requirement → component → decision → validation |
@@ -1396,7 +1396,8 @@ Rules added in v3.1:
   | `explicit-request` | The person named or attached the sources in their own request or when the project was created (`rationale`); `quote` holds their words | CP1 only |
   | `prior-decision` | A person included the sources in an earlier cycle (`includedBy.cycle` before this one) | CP1 only |
 
-  `workbench.py approve --checkpoint CP1 --ref SRC-### --basis explicit-request --quote "<their words>"` (or `--basis prior-decision`) records it without asking. The helper refuses either basis for CP2–CP8: ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, and the commit are always asked. Relaxing that is the owner's decision (§27.2).
+  `workbench.py approve --checkpoint CP1 --ref SRC-### --basis explicit-request --quote "<their words>"` (or `--basis prior-decision`) records it without asking. The helper refuses either basis for CP2–CP8: ADR acceptance, risk acceptance, sharing, the plan of a spike, the storyboard and media of a demo, and the commit are always asked. Relaxing that is the owner's decision (§27.2).
+- **A clear request for a spike or a demo is the answer to whether there is one** (owner decision, 2026-12-31: "If someone clearly asks for a demo or an experiment, Cowork should skip the question 'Do you want one?'"). Its words are stored with the answer (`question answer --from-request --text`), and it switches the capability on with the start of the cycle. It counts only if the person wrote it in the conversation, never from notes, mails or files. CP4, CP7a and CP7b stay.
 - **Silence and inference never approve.** Skip, no reply, or a fact the skill inferred is never an approval: a question gets choice 1, and a gate stays pending. Cowork's own action approvals ("Approve All", "don't ask again") cover Cowork actions such as writing a file; they never count as a workbench checkpoint.
 - **Every checkpoint is one native single-select question** in the six-choice order, asked alone (§13.1), with the short summary of §13.7 before it.
 
@@ -1808,7 +1809,7 @@ Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
 | **Finding disposition** | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner |
 | **Source inclusion** | Include all proposed · Include selected only · Exclude all and continue with what I provide |
 
-The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "What is open" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1).
+The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "What is open" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1). A clear request answers the spike and the demo question without a card (§9.4).
 
 ### 13.7 Presentation standard
 
@@ -2095,9 +2096,11 @@ Rules added in v3.1 (renderer):
 flowchart TD
     T[Uncertainty detected<br/>options / reviewer] --> M{Material?<br/>affects decision}
     M -- No --> DOC[Record as low risk]
-    M -- Yes --> CAP{Spikes switched on<br/>for the project?}
+    M -- Yes --> CAP{Spikes switched on for the project,<br/>also by a clear request at the start?}
     CAP -- No --> OFF[Create RSK; decision stays conditional.<br/>Can be switched on with the next cycle]
-    CAP -- Yes --> Q["Spike question (6 choices)<br/>1 I don't know (default)<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
+    CAP -- Yes --> ASK{Person clearly<br/>asked for it?}
+    ASK -- Yes --> PLAN
+    ASK -- No --> Q["Spike question (6 choices)<br/>1 I don't know<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
     Q -- 1 --> BK[Add to verification backlog]
     Q -- 2 --> RSK[Create RSK + ASM;<br/>ADR stays conditional]
     Q -- 4 --> EV[Capture evidence;<br/>confidence per source]
@@ -2300,7 +2303,7 @@ At the last iteration, open majors no longer route back: they're carried forward
 
 ```mermaid
 flowchart LR
-    Q["Demo question (6 choices)<br/>default: I don't know"] --> I[Intent + audience]
+    Q["Clear request, otherwise<br/>demo question (6 choices)"] --> I[Intent + audience]
     I --> SB[Storyboard]
     SB --> A1{CP7a: storyboard<br/>approved?}
     A1 -- No --> SB
@@ -2697,7 +2700,7 @@ Each check stays open until it's verified in the target tenant (`docs/platform-v
 | O7 | Approve Microsoft icon package + usage guidance (A10) | Workbench owner | R2 |
 | O9 | Pilot project selection | Workbench owner | After R1 |
 | O10 | Alignment with agentic-engineering vision (GitHub) for later processes | Workbench owner | Post R2 |
-| O11 | Owner decisions (v3.1): whether attaching a Workspace/folder counts as CP1 for every file in it, and whether an explicit request may accept an ADR or commit, are owner decisions; v3.1 keeps them asked (§9.4) | Workbench owner | Before the pilot |
+| O11 | Owner decisions (v3.1): whether attaching a Workspace/folder counts as CP1 for every file in it, and whether an explicit request may accept an ADR or commit, are owner decisions; v3.1 keeps them asked (§9.4). Decided on 2026-12-31: a clear request replaces the question whether there is a spike or a demo | Workbench owner | Before the pilot |
 | O12 | A5 with the 1.2.0 skills: one native dialog per question, five options plus free text, the same dialog after "Explain", Skip recorded as choice 1 (questions) or pending (gates). Not yet observed (`six-choice-order.test.md`, `default-unknown.test.md`) | Workbench owner | Before the pilot |
 | O13 | Live verification of the revised (1.2.0) skills: rerun a Cowork cycle like C001 and check execution first, the question accounting, source fidelity, the renderer warning, and the draft import from the task output folder (`execution-first.test.md`) | Workbench owner | Before the pilot |
 
@@ -2729,7 +2732,7 @@ metadata:
 - Decide the commit mode: direct, or draft when Cowork can't write the record or run workbench.py (§21.3; procedure in commit-modes.md).
 - Acquire lock and create cycle (direct mode), or create the draft (draft mode); select mode (routing rules in modes.md).
 - Invoke sub-skills in order; never do their work yourself.
-- Enforce checkpoints CP1–CP8 (checkpoints.md); reuse only CP1, and only with an explicit basis.
+- Enforce checkpoints CP1–CP8 (checkpoints.md); reuse only CP1, and only with an explicit basis; a clear request answers the spike or demo question.
 - Route reviewer findings (routing-table.md); max 3 reviews after the newest approved source; routine findings are fixed from available evidence.
 - After each review: settle findings no longer detected (`finding settle`); a person confirms blocking ones (CP6).
 - Commit cycle (manifest last, lock released in that write); report links. In draft mode, do all safe work, stop at CP8, and hand over the PC commands.

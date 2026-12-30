@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -76,3 +76,5 @@ as a person's answer or approval.
 - 2026-12-31 — reset recorded for the fix of analyze pass 5, which changed plan.md and tasks.md at a608feaa
 - 2026-12-31 — tasks and analyze closed again: analyze pass 6 read exactly this plan and these tasks, unchanged since a608feaa
 - 2026-12-31 — approved for implementation: Q3: A for the design at a608feaa (https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8237883090). The owner decided on 2026-12-31 that a clear request replaces the question; the coordinating agent approved spec, plan and tasks under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-31 — scope compared before implementation: issue #521, the owner's answer and the design at a608feaa agree. Base c7bdc1c1 with #554 (short cards) taken in without a conflict
+- 2026-12-31 — T005 done in one commit: the new tests failed first for the expected reasons (15 failures, 3 errors) and pass now; test_optional_work (25) and test_contracts (68) passed locally, the others run in Project checks. A draft written by hand also has to name the request and the words, so checkpoints.md says where they go. The general rules in arch-spike and arch-demo that interaction-standard.md already has are shorter; all skill texts together are 72 characters shorter than at the base
