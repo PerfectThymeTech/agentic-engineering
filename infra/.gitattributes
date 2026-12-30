@@ -1,0 +1,2 @@
+# Terraform and Docker expect the same line endings on every system.
+* text eol=lf
