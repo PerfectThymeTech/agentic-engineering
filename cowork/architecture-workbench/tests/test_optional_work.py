@@ -259,6 +259,22 @@ class TheDemoCard(ProjectCase):
         self.assertTrue(wb.validate_tree(self.work)["ok"])
 
 
+class TheVideo(unittest.TestCase):
+    """The first video of a live run was a black picture without a voice, and its card came before the new file (#548)."""
+
+    def test_the_skill_names_the_format_the_try_and_the_version(self):
+        text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-demo/SKILL.md").read_text("utf-8").split())
+        video, final = (text.split(start)[1].split(end)[0] for start, end in (
+            ("6. **Video", "7. **Disclosures"), ("8. **CP7b", "## Fallbacks")))
+        for part, words in ((video, ("H.264", "`yuv420p`", "AAC", "`+faststart`", "Check codec, length and sound")),
+                            (text.split("## What a good demo is")[0], ("Try it before you say that there's no voice",)),
+                            (text.split("## Fallbacks")[1], ("after a failed try",)),
+                            (final, ("own name (`...-v2.mp4`)", "the card names the files"))):
+            for word in words:
+                with self.subTest(word):
+                    self.assertIn(word, part)
+
+
 class CommandsRun(unittest.TestCase):
     """What a skill writes out with `workbench.py` runs as it stands. A short mention, without it, names what exists."""
 
