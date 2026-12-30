@@ -13,8 +13,8 @@ approval: approved
 approved_by: marvinbuss
 implement: done
 converge: in-progress
-converge_passes: 0
-converge_gap_passes: 0
+converge_passes: 1
+converge_gap_passes: 1
 updated: 2026-12-30
 ---
 
@@ -69,3 +69,5 @@ as a person's answer or approval.
 - 2026-12-30 — T014: all 18 test modules run on the T013 code: 822 tests, 1 skipped, one failing text case that pinned the sentence T012 replaced. The case now expects the new sentence; its module was rerun completely (89 tests, no failure), no other file changed. Lint of skills, schemas and packages passes.
 - 2026-12-30 — scope reassessed before converge: spec.md and plan.md unchanged since the approved revision b2d54983, tasks.md differs by ticks only, the diff stays within cowork/architecture-workbench and this directory; the same evidence applies
 - 2026-12-30 — implementation complete: T001 to T014
+- 2026-12-30 — converge pass 1 (full, initial, 52 keys at 2dd0d3b6): next=repair. One gap, HIGH, US1/AC5 and plan item 5: the report template and arch-review name the review number alone, but the helper accepts only n/<limit>, so a report written from the template is refused; review write also doesn't return the limit. Reopened T012. All 822 tests (1 skipped) and the three lint commands passed on this code
+- 2026-12-30 — T012 done again after converge pass 1: review write returns the limit, the report template and arch-review show n/<limit>, both files stay shorter than on the base. The shared test helper writes its report line from the shipped template: with the old template 5 of 5 NewSource cases failed with 'review report does not describe the current cycle, iteration, outcome and findings', now 5 pass. The three lint commands pass

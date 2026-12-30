@@ -452,7 +452,8 @@ class NewSource(RecordBoundaryCase):
 
     def reviews(self, count):
         for _ in range(count):
-            review(self.work)
+            result = review(self.work)
+        return result["iteration"], result["limit"]
 
     def assert_no_further_review(self):
         with self.assertRaisesRegex(wb.WorkbenchError, "already used"):
@@ -483,7 +484,7 @@ class NewSource(RecordBoundaryCase):
         self.assert_no_further_review()
         before, approvals = self.counts(), self.work.cycle_record("C001")["approvals"]
         self.approve(self.add_source()["id"])
-        self.reviews(1)
+        self.assertEqual(self.reviews(1), (4, 6))
         self.assertEqual(self.counts(), before)
         self.assertEqual(self.work.cycle_record("C001")["approvals"][:len(approvals)], approvals)
         self.reviews(2)

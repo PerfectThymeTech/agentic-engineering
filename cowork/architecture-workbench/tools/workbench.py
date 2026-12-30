@@ -9672,7 +9672,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         _check_resolution(project, record, fid, hits)
     _check_settlements(project, prior + [record], hits)
     write_json(path, record)
-    return {**record, "reason": outcome["reason"]}
+    return {**record, "limit": most, "reason": outcome["reason"]}
 
 
 def record_envelope(project: Project, envelope: dict, check: dict) -> dict:

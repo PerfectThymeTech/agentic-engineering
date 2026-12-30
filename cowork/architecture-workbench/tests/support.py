@@ -158,7 +158,12 @@ def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare
     result = wb.write_review(work, scope, None, wb.VERSION, resolved, rechecked=rechecked)
     cycle = work.current_cycle()
     root = f"08-Reviews/{cycle}"
-    report = f"# {cycle} review {result['iteration']}/3\n{result['outcome']}\n"
+    # The shipped template must satisfy the helper's check of the report.
+    template = golden.WORKBENCH_ROOT / "skills/arch-review/templates/review-report.template.md"
+    report = f"# Review {cycle}\n" + next(line for line in template.read_text("utf-8").splitlines() if "{n}" in line)
+    for field, value in (("n", result["iteration"]), ("limit", result["limit"]), ("outcome", result["outcome"])):
+        report = report.replace("{%s}" % field, str(value))
+    report += "\n"
     report += "\n".join(result["findings"] + result["noLongerDetected"] + result.get("rechecked", []))
     wb.write_text(work.path(f"{root}/review-report.md"), report)
     envelope = {"skill": "arch-review", "version": wb.VERSION, "cycle": cycle, "status": "ok",
