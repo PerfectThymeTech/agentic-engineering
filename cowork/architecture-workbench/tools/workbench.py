@@ -8253,7 +8253,7 @@ ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder 
 UPLOAD_RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
                "Don't call it from a script: a script needs one prompt per file. Don't create folders first: the upload "
                "creates them.")
-UPLOAD_MAX = 50  # Cowork stopped without a message when one step had 82 uploads; 62 worked.
+UPLOAD_MAX = 50  # Of 82 uploads in one step 76 arrived; the prompt for the rest needed a reload. 62 worked.
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
 
