@@ -18,7 +18,7 @@
       "enum": ["confirmed", "refuted", "partially-confirmed", "inconclusive", null]
     },
     "timeboxHours": { "type": "number", "minimum": 1, "maximum": 16 },
-    "environment": { "type": "string", "enum": ["copilot-code", "repo", "manual"] },
+    "environment": { "type": "string", "enum": ["cowork", "copilot-code", "repo", "manual"] },
     "dataPolicy": { "type": "string", "enum": ["synthetic-only", "customer-data-approved"] },
     "plan": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
     "result": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
