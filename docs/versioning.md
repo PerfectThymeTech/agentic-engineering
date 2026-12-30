@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.6.1
+   to=refs/template/tags/v2.7.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -109,40 +109,54 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 2.6.1 to the next release
+### 2.6.1 to 2.7.0
 
-Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template),
-including **Spec Kit sync** if you don't take over the generated files.
+A minor release. The merge queue no longer repeats tests that the pull request has just
+passed, and agents can finish while CI is still running.
 
-**Converge no longer waits for CI, if you name the check.** In
-`.github/copilot-instructions.md`, add this line under *This project's working
-rules*, with the check that runs all your tests:
-"Full suite: the check `Project checks`." It needs exactly these words, without bold
-text, on a line or list item of its own. Without it, nothing changes. If the section
-says what to run while CI isn't finished, remove that part.
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template). You need no
+new repository setting, secret, label or token, so you can skip `setup-repo.sh`. You can
+also skip `gh aw compile`: no agentic workflow changed. The constitution didn't change.
 
-Converge reads the required checks from `tooling/repo/rulesets/main.json`, not from
-GitHub. It only defers the full suite if the file is an active branch ruleset scoped
-to `~DEFAULT_BRANCH` with no exclusions and the required check is not pinned to a
-GitHub App. Otherwise, run the suite as before.
-[Compare both once](setup.md#compare-required-ruleset-checks): the merge really
-has to wait for that check.
+**In the upgrade pull request:**
 
-**If you adapted `REVIEW.md`:** take over the last point under *SDD pull requests*.
+1. **`.github/workflows/ci.yml`, if you adapted it.** Check that both parts are there:
+   - the job *Changed files* as a whole. It now also runs in the merge queue, and it has
+     `actions: read`.
+   - the template's last two steps of `Project checks`, *Name the tested code* and
+     *Store the proof for the merge queue*, at the end of yours, with their condition
+     unchanged. Without them, the queue runs everything, as before.
 
-**The merge queue skips tests that the pull request's CI has just run.** If you
-adapted `.github/workflows/ci.yml`, take over two things from the template:
+   If your `Project checks` only collects the results of other jobs, first read
+   [what its condition has to be](setup.md#skip-your-expensive-jobs-when-only-specs-changed).
+   A mistake there would count untested code as tested. If you wrote that condition
+   yourself, also check what it expects from *Changed files*: in the merge queue, its
+   result is now `success`, no longer `skipped`. With the old expectation, every run in
+   the queue fails, starting with the upgrade.
+2. **`.github/copilot-instructions.md`.** To let agents finish while CI is running,
+   name the check that runs all your tests under *This project's working rules*. Use
+   exactly these words, on a line or list item of its own and without bold text:
 
-1. The job *Changed files* as a whole. It now also runs in the merge queue and needs
-   `actions: read`.
-2. The last two steps of `Project checks`, *Name the tested code* and *Store the proof
-   for the merge queue*, at the end of your own `Project checks`. If that job only
-   collects the results of other jobs, read
-   [what the condition has to be](setup.md#skip-your-expensive-jobs-when-only-specs-changed)
-   first: a mistake there would count untested code as tested.
+   ```markdown
+   - Full suite: the check `Project checks`.
+   ```
 
-Without the second step, everything runs as before. Jobs without the condition of
-*Changed files* always run in the queue.
+   It replaces your old entry for the full suite. Also remove what to run while CI isn't
+   finished. Without this line, agents still need a finished CI run, or run all tests
+   themselves. If CI fails after an agent has finished, see
+   [When CI fails after convergence](process.md#when-ci-fails-after-convergence).
+3. **The ruleset, if you added that line.**
+   [Compare it with GitHub once](setup.md#compare-required-ruleset-checks). Agents read
+   `tooling/repo/rulesets/main.json`, not GitHub, but only GitHub makes the merge wait.
+   The line has no effect if the file ties the check to a GitHub App
+   (`integration_id`), or if its ruleset isn't active for exactly the default branch.
+4. **`REVIEW.md`, if you adapted it.** Take over the last point under *SDD pull
+   requests*. Without it, reviews can report a check that is still running.
+5. **Spec Kit files.** The converge command changed. It needs the same care as in
+   [step 3 of 2.4.0 to 2.5.0](#240-to-250).
+
+**After the upgrade is merged:** merge the upgraded default branch into open pull
+requests. No gate reopens. Until then, the line has no effect there.
 
 ### 2.6.0 to 2.6.1
 
