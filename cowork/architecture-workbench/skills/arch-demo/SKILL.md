@@ -121,7 +121,8 @@ one that exists.
    every path, also back, twice and in another order. Compare every name,
    day, time and list with the story. Repair and repeat until nothing is
    wrong. Now let the person try it and say what to change; that isn't CP7b.
-   A diagram walkthrough uses the rendered diagrams instead.
+   A diagram walkthrough has no prototype: its media are the rendered
+   diagrams, or a video of them.
 6. **Video, only after that**, if one is wanted. Write `narration-script.md`
    from `templates/narration-script.template.md` and record the prototype
    that the person tried. Look at frames from the whole video, and repair it
@@ -131,7 +132,7 @@ one that exists.
    `<work>/.workbench-preview/<demo ID>/`, with nothing else in there and no
    subfolders. Ask for final media approval (approve · revise · stop). On
    approval, list each final project-relative `media/<filename>` path in
-   `media`, also the prototype, and set `prototypeLink` to its path. Then record
+   `media`. If one is a prototype, set `prototypeLink` to its path. Then record
    `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
    Copy its `by`, `at`, `cycle` into `finalApproval`; set `status: final-approved`,
    check `workbench.py gate demo --root <work> --id DEM-### --stage publish`,
