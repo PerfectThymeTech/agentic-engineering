@@ -18,15 +18,36 @@ and how to upgrade a repository created from the template.
   - **Without Azure,** you have nothing to do. The upgrade brings the guide and a check that
     starts only when `infra/` changes.
   - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
-    folder ([upgrade notes](docs/versioning.md#261-to-the-next-release)).
+    folder ([upgrade notes](docs/versioning.md#270-to-the-next-release)).
+
+## [2.7.0] - 2026-12-30
+
+Pull requests get through faster. The merge queue no longer repeats tests that the pull
+request has just passed with exactly the same files. Agents can finish while CI is still
+running; the merge still waits for it. Three small fixes make triage and notices more
+reliable.
+
+**Two things don't happen by themselves:**
+
+- Agents finish while CI is running only if your working rules contain one exact line.
+- If you adapted `ci.yml`, check that the job *Changed files* and the end of
+  `Project checks` are the new ones.
+
+See the [upgrade notes from 2.6.1](docs/versioning.md#261-to-270). You need no new
+repository setting, secret, label or token.
 
 ### Changed
 
 - The merge queue skips `Project checks`, and the jobs that use *Changed files*, if a
   green CI run of the same pull request has tested exactly the same files. The log
-  links that run. If `main` moved, for forks, or if anything is unclear, everything
-  runs. If you adapted `ci.yml`, see the
-  [upgrade notes](docs/versioning.md#261-to-the-next-release) (#481).
+  links that run. If `main` moved, for pull requests from forks, or if anything is
+  unclear, everything runs (#481).
+- Converge no longer waits for CI if you name the required check that runs your full
+  suite under *This project's working rules*. It records the check as `pending` and
+  finishes. A failed or missing check stays a gap, and reviewers don't report a
+  pending one (#480).
+- The agent no longer pushes a commit that changes only `specs/` while CI tests its
+  code, because that cancels the run (#480).
 
 ### Fixed
 
@@ -1206,7 +1227,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...v2.6.0
 [2.5.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.4.0...v2.5.0

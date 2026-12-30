@@ -425,6 +425,9 @@ class SpecOnlyChangesTests(unittest.TestCase):
             with self.subTest(job.splitlines()[0].strip()):
                 condition = re.search(r"^    if: (.*)$", job, re.M)
                 self.assertIsNotNone(condition)
+                # An always-running job may use the decision in its steps to collect results.
+                if condition.group(1) in ("always()", "${{ always() }}"):
+                    continue
                 self.assertRegex(condition.group(1), r"!cancelled\(\)|always\(\)")
                 self.assertIn("needs.changes.outputs.code != 'false'", condition.group(1))
 
