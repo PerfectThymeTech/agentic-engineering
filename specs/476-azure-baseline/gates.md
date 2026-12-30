@@ -66,3 +66,4 @@ as a person's answer or approval.
 - 2026-12-30 — T002 done: 31 tests pass for each stage; a missing security group, a missing route table and a second network each make a test fail; the real azapi provider accepts the request
 - 2026-12-30 — T003 done: 37 tests pass for each stage; an open Premium registry and an open environment each make a test fail
 - 2026-12-30 — T004 done: 8 tests pass for each stage; open storage and storage with a key each make a test fail; the layer creates no identity and no permission
+- 2026-12-30 — T005 done: 3 tests pass on Python 3.10 and 3.13, also 15 times under load; the check fails for a lost value and for missing permission; the image is built in CI only, because Docker does not run on this PC

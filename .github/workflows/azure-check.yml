@@ -67,3 +67,13 @@ jobs:
               echo "::endgroup::"
             done
           done
+
+      - name: Test the example app
+        run: python3 -m unittest discover -s infra/example -v
+
+      - name: Build and start the image of the example app
+        run: |
+          docker build --tag example infra/example
+          docker run --detach --name example --publish 127.0.0.1:8080:8080 example
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz ||
+            { docker logs example; exit 1; }

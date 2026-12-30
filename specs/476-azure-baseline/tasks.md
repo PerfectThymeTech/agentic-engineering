@@ -32,7 +32,7 @@ T001 on.
   Check: the tests pass for `copy = "app"`, and the calculated names are those that
   the base layer creates. The plan has no identity and no permission. Without a subnet
   for private endpoints, it has none and the storage still needs a sign-in (FR-013).
-- [ ] T005 [P] [US2] Add `infra/example/` with `Dockerfile`, `app.py`, `check.py` and
+- [X] T005 [P] [US2] Add `infra/example/` with `Dockerfile`, `app.py`, `check.py` and
   `test_example.py`; add it to `azure-check.yml` (FR-009).
   Check: `python3 -m unittest discover -s infra/example` passes against a local
   stand-in for blob storage, and `check.py` fails if the app doesn't return the
