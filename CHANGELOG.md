@@ -14,6 +14,9 @@ and how to upgrade a repository created from the template.
   2,400 characters instead of 20,500 for a typical feature, and less than 5,000 for the
   largest one so far. It names only what differs from the pass. Older records stay valid
   as they are (#528).
+- Every converge pass compares the whole feature. The passes that compared only a part are
+  gone, because almost no agent used them. The converge skill is 35 lines shorter. A clean
+  pass is still the final one (#535).
 
 ## [2.9.1] - 2026-12-30
 
