@@ -9025,6 +9025,13 @@ def _digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _still_has(path: Path, digest: str | None) -> bool:
+    """Whether a file still has this content. A file that nobody can read doesn't tell."""
+    with suppress(OSError):
+        return digest is not None and _digest(path) == digest
+    return False
+
+
 def _local_files(project: Project) -> dict[str, str]:
     """Hash local payload files. The manifest has a separate transient lock and write guard."""
     files = {}
@@ -10634,7 +10641,7 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
         _checkpoint_publication(record, work, marker, data, previous, 0)
     except (OSError, WorkbenchError) as exc:
-        if isinstance(exc, PermissionError) and _digest(record.path(MANIFEST)) == previous:
+        if isinstance(exc, PermissionError) and _still_has(record.path(MANIFEST), previous):
             # The project doesn't know this publication yet, so the next run starts it afresh.
             original_marker.pop("expectedPublication")
             _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
@@ -12757,7 +12764,7 @@ def cmd_save(args: argparse.Namespace) -> int:
         reason, code = " ".join(str(exc).split()).rstrip("."), getattr(exc, "code", EXIT_FAIL)
         if isinstance(exc, PermissionError) and Path(exc.filename or "").is_relative_to(root):
             # A new project is written in several steps, so only a cycle can say that nothing was changed.
-            unchanged = cycle and before == _digest(record.path(MANIFEST))
+            unchanged = cycle and _still_has(root / MANIFEST, before)
             reason = (f"OneDrive is holding a file of the project. {'Nothing was changed. ' if unchanged else ''}"
                       "Wait a minute and run the same block again")
         line, details = f"{subject} not saved: {reason}.", getattr(exc, "details", None)
@@ -12928,8 +12935,14 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
     try:
         result = commit_cycle(record, work, by, shown_snapshot=shown_snapshot)
     except WorkbenchError as exc:
-        if exc.code != EXIT_PARTIAL or _recovery_state(record.manifest() or {}) is None:
-            raise
+        try:
+            state = _recovery_state(record.manifest() or {})
+        except OSError:
+            if exc.details:
+                raise
+            state = None  # Without details, only the error itself says whether another run helps.
+        if exc.code != EXIT_PARTIAL or state is None:
+            raise exc
         run.say(str(exc))
         # Without details the write stopped before its first file.
         rel = exc.details["failed"][0]["path"] if exc.details else MANIFEST

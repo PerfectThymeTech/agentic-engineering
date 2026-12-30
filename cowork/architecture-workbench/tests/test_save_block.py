@@ -780,6 +780,39 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 code, text = self.run_save("yes")
                 self.assertEqual((code, self.line(text)), (0, expected), text)
 
+    def test_a_manifest_that_cannot_be_read_never_counts_as_unchanged(self):
+        replace, read = os.replace, Path.open
+        for confirmed, reason in (
+                (False, "OneDrive is holding a file of the project. Wait a minute and run the same block again"),
+                (True, "cannot confirm initial publication guard; reconcile before retrying")):
+            with self.subTest(confirmed=confirmed):
+                self.setUp()
+                self.uploaded()
+                before, manifest, held = tree(self.project.root), self.project.path(wb.MANIFEST), not confirmed
+
+                def refuse(path, call, *args, **kwargs):
+                    if held and Path(path) == manifest:
+                        raise PermissionError(13, "Access is denied", str(path))
+                    return call(*args, **kwargs)
+
+                def replaced(source, target):
+                    nonlocal held
+                    held = held or Path(target) == manifest and bool(self.prompts)
+                    return refuse(target, replace, source, target)
+
+                with (mock.patch.object(wb.os, "replace", side_effect=replaced), mock.patch.object(wb.time, "sleep"),
+                      mock.patch.object(Path, "open", lambda path, *args, **kwargs: refuse(
+                          path, read, path, *args, **kwargs))):
+                    code, text = self.run_save("yes")
+                self.assertEqual(code, wb.EXIT_PARTIAL if confirmed else wb.EXIT_FAIL, text)
+                self.assertEqual(len(self.prompts), int(confirmed))
+                self.assert_line(text, f"C001 not saved: {reason}.")
+                if confirmed:
+                    marker, = (path for path in self.private.rglob(wb.WORK_MARKER) if "wb-publish-" not in str(path))
+                    self.assertIn("expectedPublication", wb.read_json(marker))
+                else:
+                    self.assertEqual(tree(self.project.root), before)
+
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
     def test_a_short_lock_does_not_stop_a_save_on_windows(self):
         for announced in (False, True):
