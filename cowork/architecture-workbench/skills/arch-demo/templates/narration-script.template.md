@@ -2,6 +2,8 @@
 
 **Length:** {mm:ss, 45 to 75 seconds} · **Voice:** {synthetic voice, language} · **Storyboard:** approved on {date} (CP7a)
 
+Keep one simulation notice visible throughout the video.
+
 | Time | Scene | Narration | On screen |
 | --- | --- | --- | --- |
 | 0:00 | 1 | "{Who has which problem.} This is a simulation with invented data." | {…} |

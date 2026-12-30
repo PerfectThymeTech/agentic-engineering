@@ -8,6 +8,9 @@
 
 ## Scenes
 
+Keep one simulation notice visible throughout the demo. For video, put one
+short simulation sentence in the opening voice and captions only.
+
 | # | Screen | User action | System response | Simulated or implemented | Data | Narration cue |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | {who has the problem} | {…} | {…} | simulated | synthetic | {…} |
