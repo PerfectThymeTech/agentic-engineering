@@ -95,11 +95,15 @@ This section belongs to the project: template upgrades keep it. Add the rules
 that you would otherwise repeat in every approval. The SDD agents follow them.
 They can't weaken a rule of the constitution or skip a gate.
 
-Also name your commands here: the quick check after each task, and the full suite
-that converge runs when CI isn't finished. The second one must run every test,
+Also name your quick check after each task and your full suite here. If a check of
+CI that the merge requires runs every test, name that check: converge can then
+finish while it still runs. Otherwise name the command that runs every test,
 because converge accepts no partial run.
 
-<!-- Example, not a rule yet: "Quick check: `make check`. Full suite: `make test`." -->
+<!-- Example, not a rule yet. Keep the second line's words, or converge waits for CI:
+- Quick check: `make check`.
+- Full suite: the check `Project checks`.
+-->
 
 <!-- sdd-agents:start -->
 <!-- Template upgrades replace this block, through sdd-agents:end, as a unit (docs/versioning.md). Keep your own instructions outside it. -->
@@ -266,8 +270,11 @@ a repair.
 - Test what you changed. After each task, run the project's quick check (named in
   *This project's working rules*, otherwise its linter) and the tests that the
   task names. Leave the full suite to CI, unless CI has none. Only converge needs
-  its result: a finished green run for the pushed head counts, otherwise run the
-  suite there yourself.
+  its result: a green run for the pushed head counts, or a running one if *This
+  project's working rules* name its check. Otherwise run the suite there yourself.
+- While CI tests your code, don't push a commit that changes only `specs/`: it
+  cancels that run. Push it with the next code commit, or at the end of converge
+  or of the session.
 - Choose the simplest test that proves the behavior. Put cases with the same
   setup into one table.
 - Respect the session budget: run `gates.py budget --feature-dir <dir>`
