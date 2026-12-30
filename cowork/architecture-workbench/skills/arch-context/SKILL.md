@@ -104,7 +104,7 @@ duplicate them as customer evidence.
    since their `lastProcessedCycle`, plus any the person asks for.
 2. **CP1: confirm sources only if needed.** For sources named or attached in
    this request, show `add`'s `next` before recording (don't ask again):
-   `workbench.py approve --checkpoint CP1 --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
+   `workbench.py approve --checkpoint CP1 --root <work> --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
    Sources included unchanged in the base record: `--basis prior-decision`.
    Register a revised original as a separate source; never replace the base
    document or treat a newly included source as prior authorization. For any other
@@ -119,7 +119,7 @@ duplicate them as customer evidence.
    card with `question card --mark-asked` and record the reply with
    `question answer --response-source human` before you change any source: a
    changed source invalidates the card. Next, record
-   `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
+   `workbench.py approve --checkpoint CP1 --root <work> --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
    Then set its status; for inclusion, use the recorded `by` and `cycle` with the
    inclusion time (with zone) in `includedBy`. Preserve prior inclusions. Only then
@@ -129,7 +129,7 @@ duplicate them as customer evidence.
    `current-status.md`.
    If only official documentation is proposed, the card offers it for the whole
    project. After that answer, or in the person's own words, record it once with
-   `workbench.py approve --checkpoint CP1 --official-docs --decision include --by "<name>"`
+   `workbench.py approve --checkpoint CP1 --official-docs --root <work> --decision include --by "<name>"`
    (`exclude` withdraws it). The helper then includes these pages, also later.
 3. **Fetch.** Read each included source with the person's permissions. If it
    fails, set `lastError` on the source, continue with the others, and
@@ -151,7 +151,7 @@ duplicate them as customer evidence.
      `freshness: superseded` with `supersededBy`, then add the new one.
    - **Contradiction** (same subject, incompatible statements):
      add both items, then add a conflict with
-     `workbench.py add --prefix CFL` (`topics`, at least two `evidence` IDs,
+     `add --prefix CFL` (`topics`, at least two `evidence` IDs,
      `description`, `status: open`). Reference the conflict in each item's
      `conflictsWith`. The orchestrator routes it to `arch-clarify`.
    - **New**: add it.

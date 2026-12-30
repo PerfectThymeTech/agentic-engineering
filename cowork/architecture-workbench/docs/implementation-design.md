@@ -499,7 +499,7 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 2. Sub-skills MUST return a **result envelope** (section 8.10).
 3. Sub-skills MUST NOT write to `00-Start-Here/project-manifest.json`; only the orchestrator does, as the last write of a commit (onboarding is the exception on creation).
 4. Reviewer has read-only access to all artifacts; it writes only to `08-Reviews/` (CT-10) and never sets a finding's disposition (§18.7).
-5. Optional skills are invoked only when `manifest.capabilities.{spike|demo}.enabled = true` **and** the user approved in the current cycle.
+5. Optional skills are invoked only when `manifest.capabilities.{spike|demo}.enabled = true` **and** the user approved in the current cycle. The start of a cycle can switch both on for the project (`cycle start --enable`); the save stores it (§17, §19).
 6. Skills write to the working copy, never to the record. In draft mode (§21.3) the working copy is the draft folder.
 7. Sub-skills never ask in batches (v3.1). Every question or approval is one native single-select request, sent alone: one pending question at a time, then wait (§13.1). Each skill's `SKILL.md` points to the packaged `interaction-standard.md` for how to ask and present (§13.7).
 8. Sub-skills use the known context first and ask only what blocks the next step (v3.1, P13). They never ask "continue?", never ask the person to confirm a batch, and never ask for context the record or the request already holds.
@@ -1796,7 +1796,7 @@ Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
 | Variant | Positions 2–4 |
 |---|---|
 | **Spike question** | Proceed without spike, document uncertainty · Run a short technical spike · I already know the answer and will provide details |
-| **Demo question** | Diagram walkthrough · Simulated experience prototype · Working technical demo + recording plan |
+| **Demo question** | Diagram walkthrough · Clickable prototype and video · Working technical demo |
 | **Conflict resolution** | Source A is correct · Source B is correct · Both partially – needs reformulation |
 | **Finding disposition** | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner |
 | **Source inclusion** | Include all proposed · Include selected only · Exclude all and continue with what I provide |
@@ -2088,13 +2088,13 @@ Rules added in v3.1 (renderer):
 flowchart TD
     T[Uncertainty detected<br/>options / reviewer] --> M{Material?<br/>affects decision}
     M -- No --> DOC[Record as low risk]
-    M -- Yes --> Q["Spike question (6 choices)<br/>1 I don't know (default)<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
+    M -- Yes --> CAP{Spikes switched on<br/>for the project?}
+    CAP -- No --> OFF[Create RSK; decision stays conditional.<br/>Can be switched on with the next cycle]
+    CAP -- Yes --> Q["Spike question (6 choices)<br/>1 I don't know (default)<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
     Q -- 1 --> BK[Add to verification backlog]
     Q -- 2 --> RSK[Create RSK + ASM;<br/>ADR stays conditional]
     Q -- 4 --> EV[Capture evidence;<br/>confidence per source]
-    Q -- 3 --> CAP{Spike capability<br/>enabled in manifest?}
-    CAP -- No --> EN[Ask owner to enable<br/>or choose alternative]
-    CAP -- Yes --> PLAN[Write spike-plan.md]
+    Q -- 3 --> PLAN[Write spike-plan.md]
     PLAN --> APP[User approves plan + timebox]
     APP --> RUN[Execute via coding capability]
     RUN --> RES[spike-result.md + evidence]

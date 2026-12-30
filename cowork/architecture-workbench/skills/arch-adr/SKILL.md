@@ -23,9 +23,9 @@ named person accepts (design §16, principle P4).
   Skip is no answer, never an approval. Messages are short and structured:
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
-- **AI-generated ADRs are always `proposed`.** `workbench.py add --prefix ADR`
+- **AI-generated ADRs are always `proposed`.** `add --prefix ADR`
   refuses any other status.
-- **Accepted only by a named decider (CP5).** `workbench.py adr accept --by`
+- **Accepted only by a named decider (CP5).** `adr accept --by`
   refuses agents and placeholders. Never accept on someone's behalf, and
   never treat silence or "looks good" from someone who isn't a decider as
   acceptance: ask.
@@ -122,7 +122,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 5. **Reject.** The helper has no reject command, on purpose: rejection is
    rare and needs a reason. Set the register entry's `status: rejected` with
    a history entry (`by`, the reason), set the file's status line to
-   `rejected`, and record `workbench.py approve --checkpoint CP5 --by "<name>"
+   `rejected`, and record `workbench.py approve --root <work> --checkpoint CP5 --by "<name>"
    --decision "rejected: <reason>" --ref ADR-###`. The decision point goes
    back to `open`.
 6. **Deprecate.** An accepted decision that no longer applies (scope changed)

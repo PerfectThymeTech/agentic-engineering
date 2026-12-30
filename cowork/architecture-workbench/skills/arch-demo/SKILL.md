@@ -1,6 +1,6 @@
 ---
 name: arch-demo
-description: Produces an optional demonstration of the architecture (diagram walkthrough, storyboard, clickable prototype, or working demo with a recording) only when a person asks for one. Invoked by arch-orchestrator after a person chose a demo type in the demo question and the manifest enables demos. Requires an approved storyboard (CP7a) before any prototype and a final approval (CP7b) before media is stored, and always adds the mandatory disclosures (simulated vs implemented, synthetic vs real data, verified vs illustrative, limitations, not a commitment, date and design version).
+description: Produces an optional demonstration of the architecture (diagram walkthrough, storyboard, clickable prototype, or working demo with a recording) only when a person asks for one. Invoked by arch-orchestrator when the manifest enables demos. Requires an approved storyboard (CP7a) before any prototype and a final approval (CP7b) before media is stored, and always adds the mandatory disclosures.
 compatibility: Microsoft 365 Copilot Cowork, which builds prototype, video and voice itself. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -25,9 +25,9 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   in the artifacts.
 - **Only on request** (CT-09). No demo assets unless `capabilities.demo.enabled`
   is true **and** a person chose choice 2, 3, or 4 in the demo question this
-  cycle. `workbench.py add --prefix DEM` refuses otherwise. If demos are
-  disabled, ask for another answer in this cycle. The owner can enable them
-  only while no cycle is open; the next cycle asks again.
+  cycle. `add --prefix DEM` refuses otherwise. Demos can be
+  switched on only at the start of a cycle (`--enable demo`). If they're off
+  in the manifest and the cycle's `enabled`, say so and go on without one.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -64,17 +64,17 @@ and `10-Demonstrations/demos.json`.
 
 `10-Demonstrations/demos.json` and `10-Demonstrations/DEM-###-<slug>/` with
 `storyboard.md`, `disclosures.md`, `narration-script.md` for a video, and
-`media/` (the approved prototype and video).
+`media/` (the approved files: prototype, video, diagrams or slides).
 
 ## Demo types (§19.2)
 
 | Type | What people get | Demo question choice |
 | --- | --- | --- |
 | `diagram-walkthrough` | The rendered diagrams with narration | 2 Diagram walkthrough |
-| `storyboard` | The scenes as images or slides | 3 (simple form) |
-| `clickable-prototype` | A page they click through, with simulated systems | 3 Simulated experience prototype |
-| `working-demo` | Spike code, extended | 4 Working technical demo + recording plan |
-| `recorded-prototype` | The prototype and a video of it | 4, when a recording is wanted |
+| `recorded-prototype` | A page they click through, with simulated systems, and a video of it | 3 Clickable prototype and video |
+| `clickable-prototype` | Only the page | 3, if nobody wants a video |
+| `storyboard` | Only the scenes, as images or slides | 3, if that's enough |
+| `working-demo` | Spike code, extended | 4 Working technical demo |
 
 **You build all of it here**, in Cowork's own sandbox: page, video, voice and
 captions. Use another tool only if the manifest names one in
@@ -100,37 +100,37 @@ one that exists.
 
 ## Procedure
 
-1. **Demo question.** The orchestrator has `arch-clarify` ask the demo
-   question (`"variant": "demo"`, a checkpoint question under `TOP-process`
-   for the project owner, never on the customer question sheet). Choice 1
-   (the default) means no demo.
+1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
+   `arch-clarify` asks it. Choice 1 (the default) means no demo.
 2. **Register.** On choice 2, 3, or 4:
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
    `by` from the answer, `at`, `cycle`), and `dataPolicy`.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Set `status: storyboard-draft`.
-4. **CP7a.** Ask for storyboard approval (approve · revise · stop). On approval,
-   record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
+4. **CP7a.** Show the scenes as a short table directly above the card: who
+   does what, and what happens. The card repeats the story in one sentence,
+   because Cowork can fold away the text above it. Ask for storyboard approval (approve · revise ·
+   stop). On approval, record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
    "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
    `storyboardApproval` and set `status: storyboard-approved`.
-5. **Prototype first.** Check
+5. **Prototype first**, if the type has one. Check
    `workbench.py gate demo --root <work> --id DEM-### --stage prototype` and set
    `status: prototyping`. Build one HTML file that works without internet.
    Then use it like a stranger, on a wide screen and at phone width: click
    every path, also back, twice and in another order. Compare every name,
    day, time and list with the story. Repair and repeat until nothing is
    wrong. Now let the person try it and say what to change; that isn't CP7b.
-   A diagram walkthrough has no prototype: its media are the rendered
-   diagrams, or a video of them.
+   Without a prototype, the media are the rendered diagrams, or the scenes as
+   images or slides. Check them the same way.
 6. **Video, only after that**, if one is wanted. Write `narration-script.md`
-   from `templates/narration-script.template.md` and record the prototype
-   that the person tried. Look at frames from the whole video, and repair it
+   from `templates/narration-script.template.md` and record what the person
+   tried or saw. Look at frames from the whole video, and repair it
    before you show it. Set `status: recorded`.
 7. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`).
-8. **CP7b.** Until then, prototype and video lie only in
-   `<work>/.workbench-preview/<demo ID>/`, with nothing else in there and no
-   subfolders. Ask for final media approval (approve · revise · stop). On
+8. **CP7b.** Until then, all files for `media/`, also diagrams and slides, lie
+   only in `<work>/.workbench-preview/<demo ID>/`, with nothing else in there
+   and no subfolders. Ask for final media approval (approve · revise · stop). On
    approval, list each final project-relative `media/<filename>` path in
    `media`. If one is a prototype, set `prototypeLink` to its path. Then record
    `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
@@ -144,10 +144,6 @@ one that exists.
 
 Code that needs more than one file stays in a repository: `prototypeLink`
 and `prototype-link.md` then hold its link.
-
-## User interactions
-
-The demo question (through `arch-clarify`), CP7a, trying the prototype, and CP7b.
 
 ## Fallbacks
 
