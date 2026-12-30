@@ -619,6 +619,8 @@ shows the decision, why, the deciding facts and what would change it.
   otherwise. You are asked for it, too, before the cycle ends; "I don't know yet"
   leaves it with that role. If little is known in a first conversation, it is only a direction in
   the brief. When the last fact arrives, the Workbench decides again.
+- **Not decided yet** names each fact that is still missing and who can know it. You
+  see it in the brief, in the summary and on the last card, also after a Stop.
 - **Check before acceptance** lists what doesn't change the decision but should
   be clear before you accept its record. The record can't be accepted while a
   question there is open. A check on a line of its own goes away once its
@@ -685,8 +687,11 @@ dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
 you're asked for, if any. IDs and logs stay in the record.
 
-Technical rounds start with `question start --root WORK` (five questions
-by default, `--round-size` 5–10). Each useful gap gets one card. You can
+Technical rounds start with `question start --root WORK --decision "AI platform"
+--known QB-USR-01=EVD-004` (five questions by default, `--round-size` 5–10):
+once `--decision` per technology that the round is about, or `none`, and once
+`--known` per deciding fact that the record already has. The facts that decide
+are asked first, then the other useful gaps, one card each. You can
 stop early between cards. With further eligible questions, `question summary
 --root WORK` shows destination, current access, each finding with its
 respondent, date, response type and status, proposals still to confirm and

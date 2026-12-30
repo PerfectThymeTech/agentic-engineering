@@ -45,8 +45,17 @@ precedence over older text about CP3, facts and test projects below.
   change the choice (#473). Any other linked question is a check before the
   acceptance, and CP5 waits for it. This is computed, not stored. It can be saved but not accepted. A changed comparison,
   recommendation or fact needs a new decision before acceptance.
-- **Asked in the round.** An open question that a provisional decision waits for
-  comes first in `question next`, whatever its depth and audience. A round that
+- **Before a decision exists.** The helper has the 14 facts that rule a candidate
+  out, per technology with the role that can know each (`DECIDING_FACTS`; a test
+  compares it with the shared list). `question start --decision` says which
+  technologies the round is about, and `--known` which facts the record has. Every
+  other fact needs a question with `decides` (#512). It is **open** until somebody
+  was asked, and **known** with an answer that counts. A final decision or
+  `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
+  what is still missing for the conversation, the cards, the summary and section 4
+  of the brief.
+- **Asked in the round.** A question about such a fact, or one that a provisional
+  decision waits for, comes first in `question next`, whatever its depth and audience. A round that
   ended by itself goes on for it. `_preflight` refuses the last review and a save
   while nobody was asked. Only the person's Stop, or the used-up limit of a
   first conversation, ends this. A question handed over after "I don't know yet"
@@ -2599,7 +2608,7 @@ gantt
 
 | Golden project | Setup | Expected |
 |---|---|---|
-| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; no live question unless it blocks (v3.1); context diagram marked unresolved; first-call agenda and question sheet |
+| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; no live question unless it blocks (v3.1) or decides a technology (#512); context diagram marked unresolved; first-call agenda and question sheet |
 | `rich-context` | Transcripts, RFP, prior decks | Candidate design; 2+ decision points; container + MS diagram |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | CFL created; conflict question; not auto-resolved |
 | `review-regression` | Seeded: ADR not in diagram, driver without component, question without owner | Reviewer finds all 3 with correct routes; after the routed fixes, a re-review no longer detects them, and the orchestrator settles them as resolved by re-review (D1), listed in the CP8 summary |

@@ -103,7 +103,7 @@ independence or subjective quality.
 
 | Name | Setup | Expected |
 | --- | --- | --- |
-| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; context diagram marked unresolved; first-call agenda |
+| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only, except for facts that decide the AI platform; context diagram marked unresolved; first-call agenda |
 | `rich-context` | Transcripts, an RFP, prior decks | Candidate design; 2+ decision points; context, container, sequence, Microsoft solution and security/data-flow sources |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | Track a conflict question; ask only on request or a real dependency. Skip keeps both accounts open |
 | `review-regression` | Seeded: ADR not in a diagram, driver without a component, question without an owner | The reviewer finds all three with the correct routes; after the fixes, the orchestrator settles them as "resolved by re-review" (D1) |
@@ -119,7 +119,8 @@ project with its facts as answers and as a note, seeded and thin.
 `test_readable_pages.py` covers the summary before an upload, pages that never
 contradict each other, cited sources and plain words. `test_missing_facts.py`
 covers which facts keep a decision provisional, that somebody is asked for them,
-the text of a decision and the card for a resolved finding. In a real run
+the text of a decision and the card for a resolved finding. `test_deciding_facts.py`
+covers that every fact that decides is known, asked or named before a round ends. In a real run
 answer only from the notes and `facts.md`, and never name a technology.
 
 `expected.json` says when a decision has to be final. In `claims-check` the
@@ -128,7 +129,9 @@ answer): provisional until the answer in `facts.md` is given, final afterwards.
 `conditionMatches` identifies the missing fact by its question or statement.
 Every other expected decision has to be final. Further decisions of the run may
 be provisional, but `run-golden.py evaluate` fails if one waits for a question
-that nobody was asked.
+that nobody was asked. `deciding-facts` checks the same without a decision, in
+`claims-check` and `sparse-first-call`: every fact is known or asked, or the brief
+names it after a Stop.
 
 All golden projects are test records (`project.testRecord`, local backend):
 readiness shows R5 as an exception, and START-HERE carries the test banner.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 import unittest
 from unittest import mock
@@ -13,6 +14,30 @@ from test_technology_decisions import PERSON, REASON
 
 LIST = golden.WORKBENCH_ROOT / "skills" / "_shared" / "technology-decisions.md"
 MODEL = "Which AI model did the supervisor approve, and for which region?"
+
+
+class SkillTexts(unittest.TestCase):
+    """The commands in the skills are the helper's own."""
+
+    def test_the_commands_exist(self):
+        commands = next(a for a in wb.build_parser()._actions if isinstance(a, argparse._SubParsersAction)).choices
+        known = {name: {o for action in commands[name]._actions for o in action.option_strings}
+                 for name in ("question", "depth", "option")}
+        seen = set()
+        for path in sorted((golden.WORKBENCH_ROOT / "skills").rglob("*.md")):
+            for text in re.findall(r"`([^`]+)`", path.read_text("utf-8")):
+                name, *words = text.replace("workbench.py ", "").split() or [""]
+                if name in known:
+                    used = {word for word in words if word.startswith("--")}
+                    self.assertLessEqual(used, known[name], f"{path.name}: {text}")
+                    seen |= used
+        self.assertLessEqual({"--decision", "--known", "--applies"}, seen)
+
+    def test_the_skills_name_the_new_fields(self):
+        for name, words in (("arch-clarify/SKILL.md", ("`decides`", "`factsWithoutQuestion`", "`decisions`", "`known`")),
+                            ("arch-options/SKILL.md", ("`technology`", *(f"`{name}`" for name in wb.DECIDING_FACTS)))):
+            text = (golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8")
+            self.assertEqual([word for word in words if word not in text], [], name)
 
 
 class DecidingCase(MissingCase):

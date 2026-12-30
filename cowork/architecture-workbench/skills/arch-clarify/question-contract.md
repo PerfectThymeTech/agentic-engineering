@@ -36,7 +36,7 @@ contract tests CT-01 to CT-07 check it.
   with more useful gaps, wait for explicit Stop or Continue. Record the
   named continuation with `question continue`, or a named early or boundary
   stop with `question stop`. This is a process choice, never CP8 or an
-  information answer. Skip or silence grants no continuation. No filler.
+  information answer. Skip or silence grants no continuation.
   Recover the same pending card or boundary when resuming.
 - **Legacy interviews without rounds** (design v3.1). `question next`
   puts a question in `ask` only when it blocks the next step: it blocks an
