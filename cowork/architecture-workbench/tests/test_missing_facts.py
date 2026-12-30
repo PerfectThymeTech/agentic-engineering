@@ -543,8 +543,8 @@ class StateOnThePages(MissingCase):
     DIRECTIONS = (
         "Provisional, no decision yet. The notes leave seven technology choices open.\n\nWhy: a few steps.\n\n"
         "Missing:\n\n- who maintains it",
-        "**Provisional, no decision yet: Copilot Studio**\nMissing: who maintains it.",
-        "Provisional, no decision yet: Copilot Studio\n\nWhy: few steps.\n\nMissing: who maintains it.\n\n"
+        "**Provisional, no decision yet: Azure Functions**\nMissing: who maintains it.",
+        "Provisional, no decision yet: Azure Functions (a plan with network isolation)\n\nWhy: few steps.\n\nMissing: who maintains it.\n\n"
         "You can object at any time.")
 
     def write(self, text):
@@ -580,7 +580,7 @@ class StateOnThePages(MissingCase):
         self.assertEqual(section.partition("**Written earlier**")[2].strip(), mine)
 
     def test_what_a_person_wrote_near_a_direction_stays(self):
-        headline = "Provisional, no decision yet: Copilot Studio"
+        headline = "Provisional, no decision yet: Azure Functions"
         why = "Why: the works council must approve this."
         notes = "Missing:\n\n- Kim Berg's note\n\n    indented block"
         dp = self.point()
@@ -604,6 +604,52 @@ class StateOnThePages(MissingCase):
         self.decided(self.point())
         self.assertNotIn("Written earlier", self.section())
 
+    def test_final_and_provisional_decisions_have_the_same_state_on_every_page(self):
+        final, provisional, question = self.point(title="Runtime"), self.point(title="Platform"), self.unlinked()
+        self.routes(provisional, question, other=question)
+        self.write("\n\n".join([
+            self.bounded("**Provisional, no decision yet: Azure Functions**\n\nMissing: who maintains it.\n\n"
+                         "Provisional, no decision yet: Azure SQL Database\n\nWhy: it is relational.\n\nMissing:\n\n"
+                         "- how long bookings are kept\n- whether a foundation exists (Q-004)\n\nYou can object at any time."),
+            "The team likes short lists."]))
+        self.decided(final)
+        self.decided(provisional)
+        wb.accept_adr(self.work, self.adr(final), PERSON)
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        for _ in range(2):
+            wb.render_handoff(self.work)
+            wb.render_all(self.work)
+        folder = pack.relative_to(self.work.root).as_posix()
+        waits = "how long bookings are kept; whether a foundation exists (Q-004)"
+        for rel in (wb.BRIEF, wb.CURRENT_STATUS, f"{folder}/agenda.md", f"{folder}/slide-outline.md",
+                    "11-Cycle-History/C001/cycle-summary.md"):
+            with self.subTest(rel):
+                text = self.work.path(rel).read_text("utf-8").partition(wb.HANDOFF_END)[0]
+                for name, state in ((final, "in force"), (provisional, "provisional")):
+                    line = next(line for line in text.splitlines() if name in line and "Power Automate" in line)
+                    self.assertIn(state, line.casefold())
+                line, = [line for line in text.splitlines() if "Azure SQL Database" in line]
+                self.assertIn(f"rovisional, no decision yet; waits for {waits}", line)
+                self.assertNotIn("Azure Functions:", text)
+        status = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
+        self.assertRegex(status, rf"provisional; {provisional}\); waits for .*{question}\)")
+        written = self.section().partition(wb.EARLIER)[2]
+        self.assertIn("Azure SQL Database", written)
+        self.assertNotIn("Azure Functions", written, "a decision point covers it")
+        self.assertIn("The team likes short lists.", written)
+
+    def test_the_brief_keeps_no_copy_of_the_cycle_the_maturity_or_the_date(self):
+        path = self.work.path(wb.BRIEF)
+        path.write_text("# Brief\n\n**Status:** draft · **Cycle:** C001 · **Maturity:** M0 · **Updated:** 2026-11-30\n\n"
+                        "The pilot is **Updated:** 2026-11-30 · by hand.\n", encoding="utf-8")
+        wb.render_handoff(self.work)
+        text = path.read_text("utf-8")
+        self.assertIn("**Status:** draft\n", text)
+        self.assertIn("The pilot is **Updated:** 2026-11-30 · by hand.", text)
+        self.assertNotIn("**Maturity:**", text)
+
     def test_the_status_page_names_each_decision(self):
         waiting, provisional, accepted, rule = self.point(title="Trigger"), self.point(title="Platform"), self.point(), \
             self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
@@ -618,7 +664,8 @@ class StateOnThePages(MissingCase):
         wb.render_all(self.work)
         page = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
         self.assertEqual(page.split("## Decisions\n\n")[1].split("\n\n")[0].splitlines(), [
-            f"- Trigger: not decided yet ({waiting})", f"- Platform: Power Automate (provisional; {provisional})",
+            f"- Trigger: not decided yet ({waiting})", f"- Platform: Power Automate (provisional; {provisional}); "
+            f"waits for How many steps? (Operations lead can know it; {question})",
             f"- Runtime: Azure Logic Apps (in force; {accepted})", f"- Retention: waits for a person's choice ({rule})"])
         self.assertNotIn("superseded", page)
         start = self.work.path(wb.START_HERE).read_text("utf-8")
