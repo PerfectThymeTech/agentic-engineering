@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 0
+analyze_passes: 1
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,9 @@ as a person's answer or approval.
 - 2026-12-30 — agent decision Q8: the check also runs for an upgrade that changes infra/ — a path filter can't tell the difference, and it needs no setting
 - 2026-12-30 — agent decision (visual): one flowchart at the top of the guide, left to right — it is the order in which a change travels
 - 2026-12-30 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-30 — analyze pass 1 at 63df01c25b1ab30cbccd0381ed2109016d3af825: 8 findings, 0 CRITICAL, 0 HIGH. F1 MEDIUM places share one environment; F2 MEDIUM T009 check can't be observed in this pull request; F3 MEDIUM no update path for the pinned versions; F4 MEDIUM removing Azure leaves links; F5 LOW size rule can't be checked for IDs; F6 LOW app has one identity, not two; F7 LOW impact and scenario count incomplete; F8 LOW wording of the DNS rule
+- 2026-12-30 — agent decision Q9 (F1, MEDIUM): each preview place gets its own container environment and subnet — unread code of two pull requests must not reach each other; no change with one place
+- 2026-12-30 — agent decision Q10 (F2, MEDIUM): the proof that other pull requests start no run is the first one after the merge — GitHub compares all files of a pull request
+- 2026-12-30 — agent decision Q11 (F3, MEDIUM): the guide has the Dependabot entries, the template doesn't switch them on — FR-011 forbids updates for repositories without Azure
+- 2026-12-30 — agent decision Q12 (F4-F8): corrected the texts in place — each had one clear fix
+- 2026-12-30 — spec changed by Q9: clarify, plan, tasks and analyze reopened and scanned again; no new question

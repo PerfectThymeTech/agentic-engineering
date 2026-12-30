@@ -41,12 +41,12 @@ T001 on.
 
 **Goal**: The borders of a preview place exist in the base layer.
 
-- [ ] T006 [US3] Add the container environment, subnet and security rules for
-  previews in `infra/base/previews.tf` and `infra/base/network.tf` with
+- [ ] T006 [US3] Add the container environment, subnet and security rules of each
+  preview place in `infra/base/previews.tf` and `infra/base/network.tf` with
   `infra/base/tests/previews.tftest.hcl` (FR-007).
   Check: the tests compare the complete list of outgoing rules with
-  `data-model.md`, with and without own DNS servers, and see none of these parts in a
-  stage without previews.
+  `data-model.md`, with and without own DNS servers. Two places get two environments and
+  subnets; a stage without previews gets none of these parts.
 - [ ] T007 [US3] Add the two identities of each place, the sign-in from GitHub and the
   permissions to `infra/base/previews.tf` and its test; add `copy = "preview-1"` to
   `infra/app/tests/app.tftest.hcl` (FR-006, FR-008).
@@ -63,17 +63,20 @@ T001 on.
   Check by hand: the guide starts the request to the platform team with the table of
   subnets per stage from `data-model.md`, followed by at most ten rows for the rest. It
   has the three kinds of networks, the consequences of fewer subnets (FR-013), the
-  command for the narrow network role, how to turn Azure on and how to remove it, the
-  cost, and one section with everything that is untested. All links work, and the diagram renders
-  on GitHub.
+  command for the narrow network role, the entries for Dependabot, how to turn Azure on,
+  the cost, and one section with everything that is untested. It says how to remove
+  Azure, including the links to the guide in `README.md` and `docs/setup.md`. All links
+  work, and the diagram renders on GitHub.
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)
 
 - [ ] T009 [US4] Add the list for infrastructure to `REVIEW.md` and the entry under
   *Unreleased* in `CHANGELOG.md` (FR-012, FR-011).
   Check by hand: without `infra/`, `docs/azure.md` and `azure-check.yml`, the tests in
-  `tooling/tests` still pass. Record in the pull request which runs a commit starts
-  that doesn't touch `infra/`.
+  `tooling/tests` still pass. `azure-check.yml` is the only new workflow and starts only
+  for `infra/**` and itself. This pull request can't show the missing run, because GitHub
+  compares all its files; name the first one after the merge as the proof in the pull
+  request.
 
 ## Order
 

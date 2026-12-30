@@ -9,7 +9,7 @@ Nothing here was tested in Azure.
 | Plan | What is wrong | Better | Evidence |
 | --- | --- | --- | --- |
 | Afterwards, the place goes back to `main` | A pull request can take a resource out of Terraform's state without deleting it. Going back to `main` then doesn't see it, and it stays | Delete everything in the resource group of the place directly in Azure, and its state too | Tested: `removed { lifecycle { destroy = false } }` plans `forget`, and the state is empty afterwards |
-| Places share the container environment of `int`; a click per preview if `int` is connected to a company network | With a network from a platform team, that connection is the normal case. The click would be the rule, and agents would wait for people | Own container environment and subnet for previews, with rules that block private addresses | Documented: apps in one environment can call each other; security groups work per subnet |
+| Places share the container environment of `int`; a click per preview if `int` is connected to a company network | With a network from a platform team, that connection is the normal case. The click would be the rule, and agents would wait for people | Own container environment and subnet for each place, with rules that block private addresses | Documented: apps in one environment can call each other; security groups work per subnet |
 | The identity of a place has rights in its resource group | A general `Contributor` could also create a virtual machine in the subnet of the private endpoints, which the preview rules don't cover | Only the roles for the service types of the baseline. The list of roles is the list of allowed services | Documented role definitions |
 | The app layer has its own permissions | Then the identity of a place must be able to grant permissions | The base layer creates all identities and permissions, also those for the places | Follows from the row above |
 | A check from `main` reads the Terraform and allows only listed providers and modules | Reading Terraform with an own program is easy to trick | Terraform does it itself: it may install providers only from a folder that `main` filled. Programs in the code (`provisioner`) are visible in the plan before they run | Tested: a foreign provider fails at `init`; a `local-exec` hidden in a module is in the JSON of the plan |
@@ -58,9 +58,8 @@ storage:
 | Registry, `Basic` | 5 |
 | One private endpoint | 7 |
 | **Per stage** | **about 34** |
-| Own container environment for previews, only in `int` | 22 |
+| Each preview place, for its own container environment, only in `int` | 22 |
 | Registry, `Premium` with its private endpoint, instead of `Basic` | 57 |
-| An empty preview place | 0 |
 
 A public app needs one more address (4 USD).
 
@@ -110,7 +109,8 @@ It is here so that both can be judged together.
   round, because a cancelled run may not reach its end. If something is left, the
   place reports a fault and accepts no further round. `az resource delete` already
   handles dependencies between resources.
-- **Consequences:** a place costs nothing between rounds. Each round tests a new
+- **Consequences:** between rounds, only the container environment of a place costs
+  something. Each round tests a new
   installation, not an update of an existing one; updates are tested in `int`.
   Nobody can open the app after the round (accepted, Q2).
 - **Several places:** the number of the pull request decides which one it gets. That

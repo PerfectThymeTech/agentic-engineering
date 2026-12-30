@@ -20,6 +20,6 @@ python3 -m unittest discover -s infra/example
 | --- | --- |
 | All commands | Exit code 0, no sign-in, less than five minutes |
 | Change `network.mode` in a settings file without the matching settings | The test stops with a sentence that names the setting |
-| Pull request that doesn't touch `infra/` | No run of *Azure baseline check* |
+| Pull request that doesn't touch `infra/`, after the merge | No run of *Azure baseline check* |
 | Pull request that touches `infra/` | One run of *Azure baseline check* |
 | Read `docs/azure.md` | You can write the request to the platform team from its table |

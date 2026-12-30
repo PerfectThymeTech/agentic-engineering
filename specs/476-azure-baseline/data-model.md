@@ -7,7 +7,7 @@ who may change it.
 
 This table starts the request to the platform team. The guide takes it over.
 
-| Stage | Containers | Private endpoints | Previews | Together |
+| Stage | Containers | Private endpoints | Preview place | Together |
 | --- | --- | --- | --- | --- |
 | **`int` with previews** | `/27` | `/28` | `/27` | one `/25` |
 | **`int` without previews** | `/27` | `/28` | - | one `/26` |
@@ -18,7 +18,8 @@ This table starts the request to the platform team. The guide takes it over.
   changed later. With `/26`, a stage without previews needs a `/25`.
 - **Private endpoints:** no delegation. `/28` has 11 usable addresses. The storage of
   the app needs one, a `Premium` registry two and each preview place one.
-- **Previews:** delegated like the first one. One subnet for all places.
+- **Preview place:** delegated like the first one. One subnet per place, one place by
+  default. A second place still fits into the `/25`.
 - **Only two subnets for `int`:** no preview places, everything else works.
 - **Only one subnet:** see FR-013. Not for `prd`.
 
@@ -28,7 +29,7 @@ This table starts the request to the platform team. The guide takes it over.
 | --- | --- | --- | --- |
 | Network, subnets | Once | Platform team or base layer, depending on `network.mode` | Of the network, or base |
 | Security groups | One per subnet | Base layer; the platform team with `existing-subnets` | Base |
-| Container environment | Once, in `int` a second one for previews | Base layer | Base |
+| Container environment | One for `app` and one per place | Base layer | Base |
 | Registry, log workspace | Once | Base layer | Base |
 | Private endpoint of the registry | Once, only with `Premium` | Base layer | Base |
 | Private DNS zones | Once, only with `create` | Base layer | Base |
@@ -40,8 +41,8 @@ This table starts the request to the platform team. The guide takes it over.
 ## Copies
 
 `app` exists in every stage. `preview-1`, `preview-2` and so on exist only in `int`,
-one for each entry in `resource_groups.previews`. Each copy has its own resource
-group, its own Terraform state and its own two identities.
+one for each entry in `previews`. Each copy has its own container environment, resource
+group, Terraform state and `app` identity. A place also has its own `deploy` identity.
 
 | State of a place (step 2) | Next |
 | --- | --- |
@@ -61,7 +62,7 @@ this table.
 | `app` identity of a copy | Read images | AcrPull | Registry of the stage |
 | `app` identity of a copy | Read and write blobs | Storage Blob Data Contributor | Resource group of the copy |
 | `deploy` identity of a place | List everything | Reader | Resource group of the place |
-| Same | Manage container apps | Container Apps Contributor | Resource group of the place, environment for previews |
+| Same | Manage container apps | Container Apps Contributor | Resource group of the place, its environment |
 | Same | Manage and start jobs | Container Apps Jobs Contributor | Same two |
 | Same | Manage storage accounts | Storage Account Contributor | Resource group of the place |
 | Same | Create private endpoints and join, nothing else | Own role, `preview_role_id` | Resource group of the place, subnet of the private endpoints, DNS zone |
@@ -74,12 +75,12 @@ At the environment, the first two roles only allow to read it and to start somet
 in it. Changing the environment itself needs another role.
 
 No identity of a place may grant a permission, change the network, or read or change
-the resources of `app`. A preview can open a connection to the private endpoints of
-`int`, but it has no permission there. Reading the logs of `int` is acceptable because `int` holds only
-made-up data. An image in the registry can't replace the one in `int`, because each
-stage names its image by digest.
+the resources of `app` or of another place. A preview can open a connection to the
+private endpoints of `int`, but it has no permission there. Reading the logs of `int`
+is acceptable because `int` holds only made-up data. An image in the registry can't
+replace the one in `int`, because each stage names its image by digest.
 
-## Network rules for previews
+## Network rules for a preview place
 
 Outgoing, checked from top to bottom:
 
@@ -91,4 +92,5 @@ Outgoing, checked from top to bottom:
 | Deny | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` | All |
 | Allow (default of Azure) | Internet | All |
 
-Incoming from other subnets is denied, except the load balancer of Azure.
+Subnets of other places are private addresses, too, so they are blocked. Incoming from
+other subnets is denied, except the load balancer of Azure.

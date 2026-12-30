@@ -77,10 +77,14 @@ Answers from [@marvinbuss on P476a](https://github.com/PerfectThymeTech/agentic-
   (agent decision Q7).
 - Q8: Does the check run when an upgrade of the template changes `infra/`? → A: Yes, in
   that pull request only (FR-011) (agent decision Q8).
+- Q9: Do several preview places share one container environment? → A: No, each has its
+  own environment and subnet. Otherwise unread code of two pull requests could call
+  each other. With one place, the default, nothing changes (FR-007) (agent decision
+  Q9).
 
 ## User Scenarios & Testing *(mandatory)*
 
-Acceptance scenarios: Each user story below has numbered ones, eleven in total.
+Acceptance scenarios: Each user story below has numbered ones, ten in total.
 
 ### User Story 1 - An architect prepares Azure for a project (Priority: P1)
 
@@ -119,7 +123,7 @@ settings file and each kind of network.
 
 1. **Given** a network from the platform team, **When** the project enters its ID
    and free address ranges, **Then** the plan creates the subnets in it and no
-   network. Without a range for previews, it has no preview places.
+   network. Without previews in the settings, it has no preview places.
 2. **Given** subnets from the platform team, **When** the project enters their
    IDs, **Then** the plan creates neither network nor subnets.
 3. **Given** a project without a platform team, **When** it chooses `create`,
@@ -198,7 +202,7 @@ touch `infra/`.
   permissions.
 - **FR-006**: The app layer MUST be able to exist several times on one base. It
   MUST NOT create an identity or a permission.
-- **FR-007**: Preview places MUST have their own container environment in their own
+- **FR-007**: Each preview place MUST have its own container environment in its own
   subnet. From there, private addresses MUST be blocked, except the own subnet, the
   private endpoints of the stage and the named DNS servers.
 - **FR-008**: The identity of a preview place MUST only be able to create the
