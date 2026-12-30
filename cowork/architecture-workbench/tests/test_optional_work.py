@@ -271,6 +271,21 @@ class DraftSkillContracts(unittest.TestCase):
                 self.assertIn("stop here", branch)
 
 
+class TheSpikeCards(unittest.TestCase):
+    def test_the_cards_show_the_failure_criterion_and_result(self):
+        text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-spike/SKILL.md").read_text("utf-8").split())
+        for start, end, phrases in (
+                ("4. **CP4.**", "5. **Gate.**",
+                 ("card repeats the question, what counts as a failure and the limits",)),
+                ("7. **Result.**", "8. **Update.**",
+                 ("the **result**, what it **doesn't prove**, and what **changes in the design**",
+                  "Begin the `question` of the next card with the same sentences, without line breaks"))):
+            section = text.split(start, 1)[1].split(end, 1)[0]
+            for phrase in phrases:
+                with self.subTest(section=start, phrase=phrase):
+                    self.assertIn(phrase, section)
+
+
 class TheVideo(unittest.TestCase):
     """The first video of a live run was a black picture without a voice, and its card came before the new file (#548)."""
 
