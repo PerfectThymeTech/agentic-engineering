@@ -8,6 +8,18 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- **A start for projects in Azure**, switched off. The [Azure guide](docs/azure.md)
+  explains the stages `int`, `dev`, `tst` and `prd`, has the list for your platform team,
+  and names what isn't tested yet. The new folder `infra/` has the Terraform for it, one
+  settings file per stage and a small example app. Nothing is deployed: the workflows for
+  that follow (#483). `REVIEW.md` has a new point *Infrastructure* (#476).
+  - **Without Azure,** you have nothing to do. The upgrade brings the guide and a check that
+    starts only when `infra/` changes.
+  - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
+    folder ([upgrade notes](docs/versioning.md#270-to-the-next-release)).
+
 ## [2.7.0] - 2026-12-30
 
 Pull requests get through faster. The merge queue no longer repeats tests that the pull
