@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The record that converge writes to `gates.md` at the end is about a tenth of its size:
+  2,400 characters instead of 20,500 for a typical feature, and less than 5,000 for the
+  largest one so far. It names only what differs from the pass. Older records stay valid
+  as they are (#528).
+
 ## [2.9.1] - 2026-12-30
 
 This patch release fixes three things that held up finished work or a new start:
