@@ -144,16 +144,17 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                     "11-Cycle-History/C001/cycle.json: questions.asked is 1, but 2 were asked live; the commit records 2"]
         real_ones = ["ADR-001: its title differs", "11-Cycle-History/C001/envelopes/02-arch-adr.json: this result of arch-adr "
                      "is failed, but its latest one, 11-Cycle-History/C001/envelopes/03-arch-adr.json, is ok and counts"]
+        reported = "11-Cycle-History/C001/envelopes/01-arch-context.json: source-unreadable: The contract could not be read."
         closed = [{"id": f"F-00{n}", "note": "resolved by re-review C001 (iteration 2): no longer detected"} for n in (1, 2)]
 
         def with_warnings(*args):
             summary, *rest = real(*args)
-            return {**summary, "warnings": [*image, *internal, *real_ones], "autoResolved": closed}, *rest
+            return {**summary, "warnings": [*image, *internal, *real_ones, reported], "autoResolved": closed}, *rest
 
         with mock.patch.object(wb, "_save_cycle_summary", side_effect=with_warnings):
             _, text = self.run_save("yes")
-        self.assertEqual(re.findall("Warning: (.*)", text), real_ones)
-        self.assertIn("The last review closed 2 findings. The review report names them.", text)
+        self.assertEqual(re.findall("Warning: (.*)", text), [*real_ones, "The contract could not be read."])
+        self.assertIn("The reviews of this cycle closed 2 findings.", text)
         self.assertNotRegex(text, "F-001|re-review|iteration")
         self.assertEqual(self.details()["summary"]["warnings"][:3], image)
 

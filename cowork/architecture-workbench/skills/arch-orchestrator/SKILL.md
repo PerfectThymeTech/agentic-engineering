@@ -154,9 +154,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
 3. **Collect.** Nonempty `baselineChecks`: run step 7 on the untouched
    copy first, including report and receipt. Only then repair or enrich
    the record. See `modes.md`. Run **`arch-context`**. CP1 (which sources to include) is
-   asked only for sources nobody authorized yet: sources the person named or
-   attached in this request, and sources an earlier cycle included, are
-   recorded without asking (`checkpoints.md`). Then, if any topic has no
+   asked only for sources nobody authorized yet (`checkpoints.md`). Then, if any topic has no
    depth level yet or the context is sparse, run **`arch-discovery`**.
    Reconcile depth with current evidence. Run `workbench.py assess --root
    <work> --handoff` now, before creating DPs. In drafts save that `mode`
@@ -228,10 +226,9 @@ the helper marks the pages. Personal OneDrive is for tests only.
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
     Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,
     run `workbench.py cycle delta --record <record> --work <work>`, then show the CP8 summary from
-    `workbench.py cycle summary --record <record> --work <work>`: changed
-    artifacts, new IDs, status changes, findings resolved by re-review
-    (`autoResolved`), the question statement, maturity before and after,
-    and `recordStatus` ("pending: not committed"). Commit only after the
+    `workbench.py cycle summary --record <record> --work <work>`: what is
+    new and changed, by title, closed findings (`autoResolved`), answered and
+    open questions, maturity before and after, and `recordStatus` ("pending: not committed"). Commit only after the
     person confirms:
     `workbench.py cycle commit --record <record> --work <work> --confirmed-by "<name>"`.
     The record's manifest is written last and releases the lock in the same

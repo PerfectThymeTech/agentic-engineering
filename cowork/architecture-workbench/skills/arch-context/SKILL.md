@@ -51,9 +51,9 @@ clarification skill does that (design §11).
   source types not in `governance.allowedSourceTypes`, and log each skip. Use
   public web sources only, and never send customer content to external sites.
 - **Nothing without CP1, and no CP1 twice.** Only sources a person included
-  are processed. Sources the person named or attached in this request, and
-  sources an earlier cycle included, are already authorized: record them
-  without asking (`checkpoints.md` in `arch-orchestrator`).
+  are processed. Sources the person named or attached in this request or when
+  the project was created, and sources an earlier cycle included, are already
+  authorized: record them without asking.
 - **Don't ask for what you can read.** Use the documents in the record
   (`01-Evidence/sources/`), the attached Workspace or project files, and the
   included sources before asking anyone for content. Never ask the person to

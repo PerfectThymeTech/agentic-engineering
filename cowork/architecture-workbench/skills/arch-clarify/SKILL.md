@@ -63,8 +63,8 @@ the three options: `question add` rejects anything else.
   audience or round controls.
 - **Count what was asked, not what was written.** Technical limits apply
   per round, even on sparse input. Checkpoint prompts, explanation repeats, and
-  answers the person gave unprompted don't count. Report the numbers only
-  with the `statement` from `question budget`.
+  answers the person gave unprompted don't count. Pages and
+  envelopes use the `statement` from `question budget`.
 - **Every open question has an owner.** Set `verifyWith.stakeholderRole`
   (from the role list below) and `verifyWith.targetMeeting` (the next
   meeting's date, or `TBD`) on every question (review check QQ-01).

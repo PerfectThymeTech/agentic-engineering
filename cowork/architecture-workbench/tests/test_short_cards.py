@@ -471,12 +471,14 @@ class SkillTexts(unittest.TestCase):
         for name, words in (
                 ("arch-onboarding/SKILL.md", "put their name and words in `rationale`"),
                 ("arch-context/SKILL.md", "`rationale` has the name and the words"),
+                ("arch-context/SKILL.md", "in this request or when the project was created, and sources an earlier cycle"),
                 ("arch-orchestrator/commit-modes.md", "Never say that the cycle has to be discarded"),
                 ("_shared/interaction-standard.md", "Don't announce or number facts and questions"),
                 ("_shared/interaction-standard.md", 'IDs ("DP-002"), counters')):
             self.assertIn(words, self.words(name), name)
         self.assertNotIn("word for word", self.words("arch-orchestrator/SKILL.md"))
-        self.assertNotIn("discard uncommitted work", self.words("arch-review/SKILL.md"))
+        for text in (self.words("arch-review/SKILL.md"), (golden.WORKBENCH_ROOT / "tools/workbench.py").read_text("utf-8")):
+            self.assertNotIn("discard uncommitted work", text)
 
     def test_every_closing_message_names_the_new_conversation(self):
         for name, word in (("arch-orchestrator/SKILL.md", "Continue"), ("arch-onboarding/SKILL.md", "Run")):

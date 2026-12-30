@@ -9,7 +9,7 @@ from `questions.json`; never re-order or drop a choice.
 
 **Explanation:** {Only after choice 5: the explanation the person asked for.}
 **Why this matters:** {One or two sentences on the architecture stake.}
-**What we know:** {What the evidence says so far, with EVD-### IDs, or "Nothing recorded yet."}
+**What we know:** {What the evidence says so far, who said it and when, or "Nothing recorded yet."}
 **Blocks:** {DP-### title}
 
 1. ◉ **I don't know yet – mark for verification** *(default)*

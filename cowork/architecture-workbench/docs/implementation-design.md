@@ -1369,7 +1369,7 @@ Rules added in v3:
 
 | # | Checkpoint | Skill | Cannot be skipped because |
 |---|---|---|---|
-| CP1 | Confirm sources to include (v3.1: not again for sources the person named or attached in this request, or that an earlier cycle included) | context | Permissions and sensitivity |
+| CP1 | Confirm sources to include (v3.1: not again for sources the person named or attached in this request or when the project was created, or that an earlier cycle included) | context | Permissions and sensitivity |
 | CP2 | Answer the questions that block, or defer an unknown with an owner and date | clarify | No assumptions |
 | CP3 | Select an option for a rule or a risk, or defer. Not for technology | options | Humans decide |
 | CP4 | Approve spike | spike | Cost, access, data |
@@ -1393,7 +1393,7 @@ Rules added in v3.1:
   | `basis` | Meaning | Allowed for |
   |---|---|---|
   | `asked` (default) | The person decided when asked at the checkpoint | Every checkpoint |
-  | `explicit-request` | The person named or attached the sources in their own request; `quote` holds their words | CP1 only |
+  | `explicit-request` | The person named or attached the sources in their own request or when the project was created (`rationale`); `quote` holds their words | CP1 only |
   | `prior-decision` | A person included the sources in an earlier cycle (`includedBy.cycle` before this one) | CP1 only |
 
   `workbench.py approve --checkpoint CP1 --ref SRC-### --basis explicit-request --quote "<their words>"` (or `--basis prior-decision`) records it without asking. The helper refuses either basis for CP2–CP8: ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, and the commit are always asked. Relaxing that is the owner's decision (§27.2).
@@ -1539,7 +1539,7 @@ Rules added in v3.1 (source fidelity and portable sources):
 - **A resolved referent is a separate item.** When the skill is confident who "you" or "the team" is, it records that as a separate item with `inferred: true`, an opinion at `low` confidence, and writes a verification question for the meeting.
 - **EV-06 checks it.** `workbench.py add --prefix EVD` warns at intake, and the deterministic review check EV-06 (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its `quote`, `snapshot`, or stored source document doesn't contain (§18.3). Inferred items are exempt. The same check reads sentences in the brief, the options and the reasons of decisions that cite evidence: a product that none of the cited evidence mentions is a major finding. The reviewer compares the rest of the statement (EV-07).
 - **Use what the record holds before asking.** Sources registered with a project path are read from `01-Evidence/sources/` in the record (§6.1). A document the person attaches without a SharePoint URL is copied there and registered with that path. The skill never asks the person to paste a source the record already holds, and asks for an attachment only when a source can't be read and it matters for the next step.
-- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
+- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request or when the project was created, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
 
 ---
 
@@ -2354,7 +2354,7 @@ Complete as text next to the media. The media itself shows one short notice all 
 Rules added in v3.1:
 
 - **States come only from the registers.** The cycle summary, the question sheet and `context-summary.md` are generated completely, and the first part of every other page is. Own text in the agenda, the slide outline and the brief names no finding; the check before the last review reports the line.
-- **The budget statement, word for word.** When a page or a message says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
+- **The budget statement, word for word.** When a page or a result envelope says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
 - **Never claim a limit.** No artifact says a question limit was reached unless the statement says so. Lint flags any sentence in the cycle summary, the envelopes, or the latest meeting pack that claims a limit was reached while live slots remain (C001 said "8-question limit reached" with 6 of 8 asked).
 - **Source-only diagrams** are linked in `diagrams/` with the note "source only, rendered later": a note, not an error (§15.6).
 

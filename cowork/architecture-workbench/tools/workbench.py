@@ -9807,7 +9807,7 @@ def _check_review_inputs(work: Project, review: dict) -> None:
     if changes or not review.get("reviewedInputs"):
         if review["iteration"] >= review_limit(work):
             raise WorkbenchError("review limit reached: preserve a separate copy of material edits, restore the "
-                                 "reviewed inputs or explicitly discard uncommitted work and start a fresh cycle; "
+                                 "reviewed inputs and take the edits into the next cycle; "
                                  "never reset the review counter", EXIT_FAIL, changes)
         raise WorkbenchError("review missing input fingerprints or design changed; re-review affected files",
                              EXIT_FAIL, changes)
@@ -12728,8 +12728,9 @@ def cmd_upload(args: argparse.Namespace) -> int:
 
 
 SAVE_LABEL = "Copy this line into Cowork:"
-# Notes that a step of Cowork left for the next one. A failed step stays a warning.
-INTERNAL = re.compile(r"no[- ]current[- ]render|renderer-unavailable|/envelopes/[^:]*: (?!this result of )|questions\.asked is ")
+# Notes that need nobody. Everything else that a step of Cowork reports stays a warning, without its file and code.
+INTERNAL = re.compile(r"no[- ]current[- ]render|renderer-unavailable|duplicate-removed|questions\.asked is ")
+REPORTED = re.compile(r"^\S+/envelopes/\S+\.json: (?!this result of )(?:[a-z]+(?:-[a-z]+)+: )?")
 
 
 class _SaveRun:
@@ -12889,8 +12890,8 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
     changed = [rel for group in summary["changedFiles"].values() for rel in group]
     closed = summary["autoResolved"]
     run.say(rendered, f"{_count(changed, 'project file changes', 'project files change')}.",
-            *([f"The last review closed {_count(closed, 'finding', 'findings')}. The review report names them."] if closed else []),
-            *(f"Warning: {warning}" for warning in summary["warnings"] if not INTERNAL.search(warning)))
+            *([f"The reviews of this cycle closed {_count(closed, 'finding', 'findings')}."] if closed else []),
+            *(f"Warning: {REPORTED.sub('', warning)}" for warning in summary["warnings"] if not INTERNAL.search(warning)))
     run.keep(status="waiting for the answer", line=None, summary=summary)
     run.name_file()
     name = record.require_manifest()["project"]["name"]
