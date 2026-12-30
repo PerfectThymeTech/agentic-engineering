@@ -4,12 +4,49 @@ Three layers, from fully deterministic to human-judged:
 
 | Layer | What | How to run |
 | --- | --- | --- |
-| Unit and contract tests | `workbench.py` rules, the packaging tools, and the contract tests CT-01 to CT-14 against the helper (`test_workbench.py`, `test_contracts.py`, `test_golden_projects.py`) | `python3 -m unittest discover -s cowork/architecture-workbench/tests -v` |
+| Unit and contract tests | `workbench.py` rules, the packaging tools, and the contract tests CT-01 to CT-14 against the helper (`test_workbench.py`, `test_contracts.py`, `test_golden_projects.py`) | The check `Project checks` runs all of them. [On Windows](#tests-on-windows), run only a few |
 | Golden-project evaluation | Deterministic checks of a **real** cycle run (the skills ran in Cowork, Copilot CLI, or VS Code) | `python3 cowork/architecture-workbench/tests/run-golden.py evaluate <name> --root <Architecture>` |
 | Conversational contract tests and rubric | What the model shows and how good its output is | `contract-tests/*.test.md` scripts, scored with `evaluation-rubric.md` |
 
 Run every command from the repository root. Everything uses the Python 3
 standard library only.
+
+## Tests in CI
+
+For every pull request, `Project checks` in `.github/workflows/ci.yml` runs
+the three checks of skills, schemas and packages, and then every
+`tests/test_*.py` on Linux. A new file needs no entry. The summary of the run
+says how many tests ran and which were skipped.
+
+While you work, run the files that your change touches, for example:
+
+```text
+python -m unittest discover -s cowork/architecture-workbench/tests -p test_save_block.py -v
+```
+
+A complete run on a PC takes 35 to 70 minutes and isn't needed.
+
+## Tests on Windows
+
+A few tests need Windows, and CI skips them. Run them on a PC, in about four
+minutes:
+
+```text
+python -m unittest discover -s cowork/architecture-workbench/tests -k OnWindows -k on_windows -k LocalWriters -v
+```
+
+Run them before you merge a change to one of these parts of `workbench.py`:
+
+| Part | Tests |
+| --- | --- |
+| The PowerShell block that a person runs, and `save` behind it | `RunCommandsOnWindows` |
+| Where a project is on the PC, and whether OneDrive syncs that folder | `PcPathOnWindows`, `test_registered_locations_are_read_on_windows`, `test_an_extended_length_path_is_still_synced_on_windows` |
+| Renaming, replacing or deleting files that Windows or OneDrive holds | `test_a_briefly_blocked_rename_is_retried_on_windows`, `test_a_short_lock_does_not_stop_a_save_on_windows`, `test_a_copy_of_a_read_only_folder_is_deleted_on_windows` |
+| The guard against two programs that write at once | `LocalWriters` (CI tests the Linux half) |
+
+A new test that needs Windows gets `skipUnless(os.name == "nt", ...)` with the
+reason, and a name that ends in `_on_windows` (a class: `OnWindows`). The
+command then finds it.
 
 ## Combined Cowork journey
 
