@@ -212,6 +212,38 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertTrue((self.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
         self.assertNotIn("Nothing was saved", text)
 
+    def test_an_isolated_copy_of_an_older_upload_is_replaced_only_if_untouched(self):
+        original = self.manual_draft(buildId=None)
+        entry_path = original / "11-Cycle-History/C001/cycle.json"
+        original_entry = wb.read_json(entry_path)
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                wb.write_json(entry_path, original_entry)
+                self.prepared(original)
+                code, text = self.run_save()
+                self.assertNotEqual(code, 0)
+                self.assertIn("ready for an independent review", text)
+                self.assertIsNone(self.state()["lock"]["heldBy"])
+                if changed:
+                    wb.write_text(self.work / REMARKS, "Kept on this PC\n")
+                wb.write_json(entry_path, {**original_entry, "buildId": wb.build_info()["buildId"]})
+                self.prepared(original)
+                if not changed:
+                    wb.acquire_lock(self.reload(), "Vera Lang")
+                    code, text = self.run_save("yes")
+                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
+                    self.assertEqual(self.state()["lock"]["heldBy"], "Vera Lang")
+                    self.assertTrue(self.work.exists())
+                    wb.release_lock(self.reload(), "Vera Lang")
+                code, text = self.run_save("yes" if changed else "no")
+                if changed:
+                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
+                    self.assertEqual((self.work / REMARKS).read_text("utf-8"), "Kept on this PC\n")
+                else:
+                    self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+                    self.assertIn("unchanged private copy of the earlier one was deleted", text)
+                    self.assertFalse(self.work.exists())
+
     def test_a_changed_copy_of_an_older_upload_stops_with_the_command_that_removes_it(self):
         draft = self.manual_draft()
         self.prepared(draft)

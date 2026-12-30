@@ -8298,7 +8298,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
-    if (draft / TRANSFER_LIST).is_file():
+    uploaded = (draft / TRANSFER_LIST).is_file()
+    if uploaded:
         _require_upload(draft)
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
@@ -8374,9 +8375,12 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
                              "drafts")
     with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
         result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
-        if not isolated and not preview:
+        if not preview and (not isolated or uploaded):
             marker = read_json(staged.root / WORK_MARKER)
-            write_json(staged.root / WORK_MARKER, {**marker, "uploadSnapshot": _snapshot(staged, cycle)})
+            marker["uploadSnapshot"] = _snapshot(staged, cycle)
+            if isolated:
+                marker["uploadStagedBy"] = user
+            write_json(staged.root / WORK_MARKER, marker)
     if preview:
         if "imported" in result:
             result["checkedFiles"] = result.pop("imported")
@@ -11735,12 +11739,20 @@ def _discard_command(record: Project, work: Project, by: str) -> str:
             + (f" --mapping-evidence {_ps(str(access))}" if access and Path(access).is_file() else ""))
 
 
-def _why_copy_stays(record: Project, work: Project, by: str, cycle: str) -> str | None:
-    """Only a copy that owns the lock and holds nothing but its upload may be deleted. Return what else applies."""
+def _why_copy_stays(record: Project, work: Project, by: str, cycle: str, *, older_upload: bool = False) -> str | None:
+    """Only discard untouched work that owns the lock, or an older upload staged by this operator without a lock."""
     marker = read_json(work.root / WORK_MARKER)
-    lock = record.require_manifest()["state"]["lock"]
-    if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
-            or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+    state = record.require_manifest()["state"]
+    lock = state["lock"]
+    if _pending_cycle(work) != cycle:
+        return "lock"
+    owned = lock.get("heldBy") == by and lock.get("cycle") == cycle and lock.get("workId") == marker["workId"]
+    entry = work.cycle_record(cycle) or {}
+    isolated = (older_upload and not lock.get("heldBy") and not lock.get("workId") and not record.open_cycle()
+                and marker.get("uploadStagedBy") == by and marker.get("cycle") == cycle
+                and marker.get("baseCycle") == state["currentCycle"] and entry.get("lockHolder") == by
+                and (entry.get("drafted") or {}).get("in") == "cowork")
+    if lock.get("flag") or not (owned or isolated):
         return "lock"
     _check_work_belongs(record, work)
     return "changed" if marker.get("uploadSnapshot") != _snapshot(work, cycle) else None
@@ -11749,7 +11761,7 @@ def _why_copy_stays(record: Project, work: Project, by: str, cycle: str) -> str 
 def _drop_older_copy(record: Project, work: Project, by: str, cycle: str) -> bool:
     """Make room for a new upload of the same cycle. Whether the folder is free now."""
     with suppress(WorkbenchError, OSError, ValueError, KeyError), _local_writer(record), _local_writer(work):
-        if _why_copy_stays(record, work, by, cycle) is None:
+        if _why_copy_stays(record, work, by, cycle, older_upload=True) is None:
             _discard_cycle(record, work, by)
     return _work_is_free(work)
 
