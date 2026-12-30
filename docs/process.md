@@ -220,7 +220,8 @@ finding.
 
 **After two automatic reviews of a kind, you decide.** The count starts again
 when the pull request becomes ready again. If code changed after the second
-spec-conformance review requested changes, a 🔔 says so. For Copilot, the
+spec-conformance review requested changes, a 🔔 says so, unless you answered all
+its findings with `triage: fixed` or `triage: reject`. For Copilot, the
 `SDD gates` summary lists the files that changed since. Add `sdd:re-review`, or
 re-request Copilot under **Reviewers**, whenever you want another review.
 
