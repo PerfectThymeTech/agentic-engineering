@@ -7247,7 +7247,8 @@ def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str
         return _acquire_lock(record, user, take_over, cycle, work_id)
 
 
-def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None, work_id: str | None) -> dict:
+def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None, work_id: str | None, *,
+                  replace_lock: str | None = None) -> dict:
     if not is_named_person(user):
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
@@ -7260,7 +7261,8 @@ def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None
         raise WorkbenchError("a cycle was partly written: retry `cycle commit` in the original working copy, "
                              "or restore the complete base before an owner releases the lock", EXIT_LOCKED, status)
     if holder == user and status["cycle"] and (not work_id or previous.get("workId") != work_id):
-        raise WorkbenchError("resume or discard the original working copy first", EXIT_LOCKED, status)
+        if not replace_lock or previous.get("workId") != replace_lock or status["cycle"] != cycle or status["flag"]:
+            raise WorkbenchError("resume or discard the original working copy first", EXIT_LOCKED, status)
     if holder and holder != user:
         if not status["stale"]:
             raise WorkbenchError(f"{holder} holds the lock since {status['since']} (cycle {status['cycle']}). "
@@ -7685,10 +7687,15 @@ def _interrupted_run(record: Project, work: Project, user: str, cycle: str) -> s
 
 @contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
-           preview: bool = False, draft: Path | None = None):
+           preview: bool = False, draft: Path | None = None, replace_work_id: str | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
     manifest = record.require_manifest()
+    lock = manifest["state"]["lock"]
+    replace_lock = replace_work_id if lock.get("workId") == replace_work_id else None
+    if replace_work_id and lock["heldBy"] and (not replace_lock or lock["heldBy"] != user
+                                              or lock["cycle"] != cycle or lock["flag"]):
+        raise WorkbenchError("the working copy's lock changed before staging the replacement", EXIT_LOCKED)
     work_id = (None if isolated or preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
@@ -7696,8 +7703,8 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
             write_json(Path(temp) / WORK_MARKER, _run_identity(record, work, cycle, work_id))
-            _acquire_lock(record, user, take_over, cycle, work_id)
-        published = False
+            _acquire_lock(record, user, take_over, cycle, work_id, replace_lock=replace_lock)
+        published = released = False
         try:
             shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
             write_json(staged.root / WORK_MARKER, {"record": str(record.root.resolve()), **_identity(manifest),
@@ -7708,14 +7715,24 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             if preview:
                 return
             _require_removable(record, work)
+            if replace_work_id:
+                marker = read_json(work.root / WORK_MARKER)
+                if marker.get("workId") != replace_work_id or marker.get("uploadSnapshot") != _snapshot(work, cycle):
+                    raise WorkbenchError("the older working copy changed while staging and was kept", EXIT_UNCOMMITTED)
+            if isolated and replace_lock:
+                if record.require_manifest()["state"]["lock"] != manifest["state"]["lock"]:
+                    raise WorkbenchError("the working copy's lock changed while staging the replacement", EXIT_LOCKED)
+                _release_lock(record, user)
+                released = True
             previous = work.root.with_name(f"previous-{work_id[:8]}")
             _replace_folder(staged.root, work.root, previous)
             published = True
             _delete_previous(previous)
         finally:
-            if not published and not isolated and not preview:
+            if not published and (released or not isolated and not preview):
                 current = record.require_manifest()
-                if current["state"]["lock"].get("workId") == work_id:
+                lock = current["state"]["lock"]
+                if (released and not lock.get("heldBy") and not lock.get("workId")) or lock.get("workId") == work_id:
                     current["state"]["lock"] = manifest["state"]["lock"]
                     record.save_manifest(current)
 
@@ -8304,6 +8321,13 @@ def resolve_draft(record: Project, path: Path) -> Path:
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
                  *, isolated: bool = False, preview: bool = False, before_review: bool = False) -> dict:
+    return _import_draft(record, draft, work, user, take_over, isolated=isolated, preview=preview,
+                         before_review=before_review)
+
+
+def _import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False, *,
+                  isolated: bool = False, preview: bool = False, before_review: bool = False,
+                  replace_work_id: str | None = None) -> dict:
     """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
     Python, so it drafted the cycle in its output folder (synced by OneDrive).
     On the PC this turns the draft into a working copy of the record, after the
@@ -8323,7 +8347,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user) or not _work_is_free(work)):
+    if (isolated or preview) and (take_over or not is_named_person(user)
+                                  or not (replace_work_id or _work_is_free(work))):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
@@ -8364,7 +8389,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if cycle != expected:
         raise WorkbenchError(f"the draft's cycle is {cycle}, but the record's next cycle is {expected}", EXIT_USAGE)
     pending = _pending_cycle(work)
-    if pending:
+    if pending and not replace_work_id:
         raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
                              EXIT_UNCOMMITTED, {"cycle": pending})
     errors = schemas().validate(entry, "cycle")
@@ -8378,7 +8403,10 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         _compatible_build(entry)
     elif entry.get("skillVersions") and entry["skillVersions"] != skill_versions():
         raise WorkbenchError("incompatible skill versions in manual draft")
-    if (isolated or preview) and (lock_status(record)["heldBy"] or record.open_cycle()):
+    lock = record_manifest["state"]["lock"]
+    replace_lock = replace_work_id if (lock.get("workId") == replace_work_id and lock["heldBy"] == user
+                                      and lock["cycle"] == cycle and not lock["flag"]) else None
+    if (isolated or preview) and ((lock["heldBy"] and not replace_lock) or record.open_cycle()):
         raise WorkbenchError("record is busy; do not stage, preflight or take over", EXIT_LOCKED)
     if entry.get("baseDigest") and entry["baseDigest"] != _base_digest(record):
         raise WorkbenchError("draft base manifest or registers changed; start from the current record", EXIT_LOCKED)
@@ -8389,7 +8417,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if not isolated and not entry.get("baseFilesDigest"):
         raise WorkbenchError("verified transfer needs the original baseFilesDigest; use private stage for manual "
                              "drafts")
-    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
+    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft,
+                replace_work_id=replace_work_id) as staged:
         result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
         if not preview and (not isolated or uploaded):
             marker = read_json(staged.root / WORK_MARKER)
@@ -11622,23 +11651,17 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
     older = not free and not _from_upload(work, draft, cycle)
-    if older and _drop_older_copy(record, work, by, cycle):
-        run.say("A new upload is here. The unchanged private copy of the earlier one was deleted.")
-        older, free = False, True
+    isolated = not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
+                    and _review_verified(draft, cycle))
     if older:
-        run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
-                _discard_command(record, work, by))
-        raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command if "
-                             "nobody needs it, then run the block again", EXIT_UNCOMMITTED)
-    if not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
-            and _review_verified(draft, cycle)):
-        if free:
-            _import_upload(record, draft, work, by, isolated=True)
+        _replace_upload(run, record, draft, work, by, cycle, isolated=isolated)
+        run.say("A new upload is here. The unchanged private copy of the earlier one was deleted.")
+    elif free:
+        _import_upload(record, draft, work, by, isolated=isolated)
+    if isolated:
         run.say(f"The draft is ready for an independent review in {work.root}.")
         raise WorkbenchError("the independent review of these files is missing. Review the cycle first")
-    if free:
-        _import_upload(record, draft, work, by)
-    else:
+    if not (older or free):
         run.say(f"An earlier run already copied this upload to {work.root}. This run goes on with it.")
         try:
             start_cycle(record, work, by, None, False, True, False)
@@ -11800,12 +11823,20 @@ def _why_copy_stays(record: Project, work: Project, by: str, cycle: str, *, olde
     return "changed" if marker.get("uploadSnapshot") != _snapshot(work, cycle) else None
 
 
-def _drop_older_copy(record: Project, work: Project, by: str, cycle: str) -> bool:
-    """Make room for a new upload of the same cycle. Whether the folder is free now."""
-    with suppress(WorkbenchError, OSError, ValueError, KeyError), _local_writer(record), _local_writer(work):
-        if _why_copy_stays(record, work, by, cycle, older_upload=True) is None:
-            _discard_cycle(record, work, by)
-    return _work_is_free(work)
+def _replace_upload(run: _SaveRun, record: Project, draft: Path, work: Project, by: str, cycle: str, *,
+                    isolated: bool) -> None:
+    """Keep the old upload until a replacement has passed import and staging."""
+    with _local_writer(record), _local_writer(work):
+        if not work.exists(WORK_MARKER) or _why_copy_stays(record, work, by, cycle, older_upload=True) is not None:
+            run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
+                    _discard_command(record, work, by))
+            raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command "
+                                 "if nobody needs it, then run the block again", EXIT_UNCOMMITTED)
+        try:
+            marker = read_json(work.root / WORK_MARKER)
+            _import_draft(record, draft, work, by, isolated=isolated, replace_work_id=marker["workId"])
+        except WorkbenchError as exc:
+            raise _in_cowork(exc) from exc
 
 
 def _drop_copy(run: _SaveRun, record: Project, work: Project, by: str, cycle: str) -> bool:

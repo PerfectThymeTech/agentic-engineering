@@ -258,6 +258,53 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, expected), text)
 
+    def test_a_refused_replacement_preserves_the_older_copy_and_lock(self):
+        draft = self.manual_draft()
+        entry_path = draft / "11-Cycle-History/C001/cycle.json"
+        original = wb.read_json(entry_path)
+        for isolated in (True, False):
+            with self.subTest(isolated=isolated):
+                old = dict(original)
+                if isolated:
+                    old.pop("buildId")
+                wb.write_json(entry_path, old)
+                self.prepared(draft)
+                self.run_save()
+                self.assertEqual(self.state()["lock"]["heldBy"], None if isolated else wb.TEST_AGENT)
+                before, lock = tree(self.work), self.state()["lock"]
+                for replacement, error in (({**original, "recordId": "a" * 32}, "recordId mismatch"),
+                                           ({**original, "handoffDigest": "b" * 64}, "reviewed handoff changed")):
+                    wb.write_json(entry_path, replacement)
+                    self.prepared(draft)
+                    code, text = self.run_save("yes")
+                    self.assertNotEqual(code, 0, text)
+                    self.assertIn(error, text)
+                    self.assertEqual(tree(self.work), before)
+                    self.assertEqual(self.state()["lock"], lock)
+                wb.discard_cycle(self.reload(), wb.Project(self.work), wb.TEST_AGENT)
+
+    def test_an_unreviewed_replacement_releases_the_old_lock_only_when_published(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.run_save()
+        before, lock = tree(self.work), self.state()["lock"]
+        self.assertEqual(lock["heldBy"], wb.TEST_AGENT)
+        entry_path = draft / "11-Cycle-History/C001/cycle.json"
+        entry = wb.read_json(entry_path)
+        entry.pop("buildId")
+        wb.write_json(entry_path, entry)
+        wb.write_text(draft / REMARKS, "A newer note\n")
+        self.prepared(draft)
+        with mock.patch.object(wb, "_replace_folder", side_effect=wb.WorkbenchError("cannot publish working copy")):
+            _, text = self.run_save()
+        self.assertIn("cannot publish working copy", text)
+        self.assertEqual(tree(self.work), before)
+        self.assertEqual(self.state()["lock"], lock)
+        _, text = self.run_save()
+        self.assertIn("ready for an independent review", text)
+        self.assertIn("A newer note", (self.work / REMARKS).read_text("utf-8"))
+        self.assertIsNone(self.state()["lock"]["heldBy"])
+
     def test_without_a_terminal_nothing_is_imported(self):
         self.uploaded()
         before = tree(self.project.root)
