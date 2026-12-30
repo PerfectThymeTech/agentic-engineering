@@ -212,6 +212,8 @@ belongs to this intended operation and is safe to run independently.
 Do not queue unrelated actions, dependent writes or the manifest together.
 Never suppress prompts, approve for the person or count grouping as CP8.
 If Cowork shows one confirmation for several files, the same rule applies.
+Quote its exact wording in the chat, so that it can be added to
+`docs/platform-verification.md`.
 
 You, the orchestrator, decide the commit mode once per cycle, before you
 start the cycle (`SKILL.md`, step 2), and tell the person which one applies.

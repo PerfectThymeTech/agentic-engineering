@@ -910,7 +910,8 @@ class SaveTexts(unittest.TestCase):
         for name, (_, modes) in self.texts.items():
             with self.subTest(text=name):
                 self.assert_in_order(plain(section(modes, "### Choose a mode")), "**Approve All**",
-                                     "one confirmation for several files", "the same rule applies")
+                                     "one confirmation for several files", "the same rule applies",
+                                     "Quote its exact wording in the chat", "`docs/platform-verification.md`")
 
     def test_the_guide_explains_the_steps_on_the_pc(self):
         text = self.save_section()
