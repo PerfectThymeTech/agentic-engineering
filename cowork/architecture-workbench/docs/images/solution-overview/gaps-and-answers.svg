@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Four gaps, and what the Workbench does about them</title>
+<desc id="d">Table with four gaps on the left and the answer of the Workbench on the right.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">Four gaps, and what the Workbench does about them</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">The gaps are our own observations from design work. They aren&#x27;t measured.</tspan></text>
+<text font-size="28" fill="#a4262c" font-weight="700"><tspan x="80" y="222.6">What goes wrong today</tspan></text>
+<text font-size="28" fill="#1f7a5a" font-weight="700"><tspan x="1000" y="222.6">What the Workbench does</tspan></text>
+<rect x="80" y="246" width="800" height="176" rx="16" fill="#fbe9e9" stroke="#e9c4c5" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="112" y="304.3">Hidden assumptions</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="351.65">A guess looks like a fact, because nobody wrote down where</tspan><tspan x="112" y="386.75">it came from.</tspan></text>
+<rect x="1000" y="246" width="840" height="176" rx="16" fill="#e4f2ec" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1032" y="304.3">Every statement keeps its source</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1032" y="351.65">“I don&#x27;t know yet” is a normal answer. It becomes an open</tspan><tspan x="1032" y="386.75">question, never a guess.</tspan></text>
+<path d="M892 334H984" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="80" y="446" width="800" height="176" rx="16" fill="#fbe9e9" stroke="#e9c4c5" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="112" y="504.3">Lost continuity</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="551.65">Reasons live in chats, recordings and people&#x27;s heads.</tspan></text>
+<rect x="1000" y="446" width="840" height="176" rx="16" fill="#e4f2ec" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1032" y="504.3">One project record in SharePoint</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1032" y="551.65">Sources, answers, decisions and history in one place. A</tspan><tspan x="1032" y="586.75">newcomer doesn&#x27;t need the chat.</tspan></text>
+<path d="M892 534H984" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="80" y="646" width="800" height="176" rx="16" fill="#fbe9e9" stroke="#e9c4c5" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="112" y="704.3">Gaps found late</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="751.65">The customer&#x27;s review is the first real check of the design.</tspan></text>
+<rect x="1000" y="646" width="840" height="176" rx="16" fill="#e4f2ec" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1032" y="704.3">A review before the meeting</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1032" y="751.65">A separate review step checks every cycle. Gaps go back to the</tspan><tspan x="1032" y="786.75">step that can close them.</tspan></text>
+<path d="M892 734H984" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="80" y="846" width="800" height="176" rx="16" fill="#fbe9e9" stroke="#e9c4c5" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="112" y="904.3">Slow meeting preparation</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="951.65">Agenda, questions and slides are put together by hand each</tspan><tspan x="112" y="986.75">time.</tspan></text>
+<rect x="1000" y="846" width="840" height="176" rx="16" fill="#e4f2ec" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1032" y="904.3">The meeting pack is a result of the work</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1032" y="951.65">Agenda, question sheet and slide outline come from the same</tspan><tspan x="1032" y="986.75">record.</tspan></text>
+<path d="M892 934H984" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+</svg>

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">From conversations to a decided design</title>
+<desc id="d">Notes, documents, answers and public product documentation go into the Workbench in Cowork. Decisions, open questions, a meeting pack, experiment results, a prototype and a video come out. Everything is kept in a project record in SharePoint.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">From conversations to a decided design</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">The Cowork Architecture Workbench at a glance</tspan></text>
+<text font-size="30" fill="#52636d" font-weight="700"><tspan x="80" y="234.5">What goes in</tspan></text>
+<rect x="80" y="256" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="108" y="307.45">Meeting notes</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="108" y="345.75">and transcripts</tspan></text>
+<rect x="80" y="398" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="108" y="449.45">Documents</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="108" y="487.75">you choose</tspan></text>
+<rect x="80" y="540" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="108" y="591.45">Your answers</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="108" y="629.75">one question at a time</tspan></text>
+<rect x="80" y="682" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="108" y="733.45">Product documentation</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="108" y="771.75">public pages, with your approval</tspan></text>
+<path d="M510 532H604" fill="none" stroke="#1f7a5a" stroke-width="7" marker-end="url(#ag)"/>
+<rect x="616" y="206" width="688" height="610" rx="22" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="36" fill="#1d2b33" font-weight="700"><tspan x="650" y="262.2">Architecture Workbench</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="650" y="302.7">13 skills in Microsoft 365 Copilot Cowork</tspan></text>
+<rect x="650" y="336" width="620" height="100" rx="16" fill="#fff" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="29" fill="#1f7a5a" font-weight="700"><tspan x="678" y="377.55">Understand</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="678" y="413.75">Read the sources, find the gaps, ask for facts</tspan></text>
+<rect x="650" y="452" width="620" height="100" rx="16" fill="#fff" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="29" fill="#1f7a5a" font-weight="700"><tspan x="678" y="493.55">Decide</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="678" y="529.75">Rule out what doesn&#x27;t fit, choose, give the reason</tspan></text>
+<rect x="650" y="568" width="620" height="100" rx="16" fill="#fff" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="29" fill="#1f7a5a" font-weight="700"><tspan x="678" y="609.55">Prove (optional)</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="678" y="645.75">Experiment, clickable prototype, short video</tspan></text>
+<rect x="650" y="684" width="620" height="100" rx="16" fill="#fff" stroke="#b5d8c9" stroke-width="2"/>
+<text font-size="29" fill="#1f7a5a" font-weight="700"><tspan x="678" y="725.55">Check</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="678" y="761.75">Review the design before a customer sees it</tspan></text>
+<path d="M1316 532H1410" fill="none" stroke="#1f7a5a" stroke-width="7" marker-end="url(#ag)"/>
+<text font-size="30" fill="#52636d" font-weight="700"><tspan x="1420" y="234.5">What comes out</tspan></text>
+<rect x="1420" y="256" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="1448" y="307.45">Decisions</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1448" y="345.75">with the facts behind them</tspan></text>
+<rect x="1420" y="398" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="1448" y="449.45">Open questions</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1448" y="487.75">with the role that can answer</tspan></text>
+<rect x="1420" y="540" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="1448" y="591.45">Meeting pack</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1448" y="629.75">agenda, questions, slide outline</tspan></text>
+<rect x="1420" y="682" width="420" height="122" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="31" fill="#1d2b33" font-weight="700"><tspan x="1448" y="733.45">Something to try</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1448" y="771.75">test result, prototype, video</tspan></text>
+<rect x="80" y="850" width="860" height="170" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="32" fill="#8a5200" font-weight="700"><tspan x="112" y="904.4">A person stays in charge</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="949.65">People give the facts, approve each important step and can</tspan><tspan x="112" y="984.75">object to every decision.</tspan></text>
+<rect x="980" y="850" width="860" height="170" rx="16" fill="#e6eff9" stroke="#b4cde8" stroke-width="2"/>
+<text font-size="32" fill="#1d5fa8" font-weight="700"><tspan x="1012" y="904.4">The project record in SharePoint</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1012" y="949.65">Sources, answers, decisions and history. Nothing is saved without</tspan><tspan x="1012" y="984.75">a named confirmation.</tspan></text>
+</svg>
