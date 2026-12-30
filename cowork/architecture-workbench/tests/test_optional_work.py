@@ -259,6 +259,54 @@ class TheDemoCard(ProjectCase):
         self.assertTrue(wb.validate_tree(self.work)["ok"])
 
 
+class DraftSkillContracts(unittest.TestCase):
+    def test_draft_work_stops_before_approval(self):
+        for skill, start, end, pending in (
+                ("arch-spike", "2. **Spike question.**", "Otherwise create the spike question", "leave the spike proposed"),
+                ("arch-demo", "2. **Register.**", "3. **Storyboard.**", "leave the demo requested")):
+            with self.subTest(skill):
+                text = " ".join((golden.WORKBENCH_ROOT / f"skills/{skill}/SKILL.md").read_text("utf-8").split())
+                branch = text.split(start, 1)[1].split(end, 1)[0]
+                self.assertIn(f"Without the helper, {pending}", branch)
+                self.assertIn("stop here", branch)
+
+
+class TheSpikeCards(unittest.TestCase):
+    def test_the_cards_show_the_failure_criterion_and_result(self):
+        text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-spike/SKILL.md").read_text("utf-8").split())
+        for start, end, phrases in (
+                ("4. **CP4.**", "5. **Gate.**",
+                 ("card repeats the question, what counts as a failure and the limits",)),
+                ("7. **Result.**", "8. **Update.**",
+                 ("the **result**, what it **doesn't prove**, and what **changes in the design**",
+                  "Begin the `question` of the next card with the same sentences, without line breaks"))):
+            section = text.split(start, 1)[1].split(end, 1)[0]
+            for phrase in phrases:
+                with self.subTest(section=start, phrase=phrase):
+                    self.assertIn(phrase, section)
+
+
+class TheVideo(unittest.TestCase):
+    """The first video of a live run was a black picture without a voice, and its card came before the new file (#548)."""
+
+    def test_the_skill_names_the_format_the_try_and_the_version(self):
+        text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-demo/SKILL.md").read_text("utf-8").split())
+        video, final = (text.split(start)[1].split(end)[0] for start, end in (
+            ("6. **Video", "7. **Disclosures"), ("8. **CP7b", "## Fallbacks")))
+        voice = text.split("**You build all of it here**")[1].split("## What a good demo is")[0]
+        fallback = text.split("## Fallbacks")[1].split("## Result envelope")[0]
+        for part, words in ((video, ("H.264", "`yuv420p`", "`+faststart`", "Check codec, length and sound",
+                                     "Add the generated narration as the AAC audio track")),
+                            (voice, ("Before saying there's no voice, even on the storyboard card, "
+                                     "try Cowork's own audio tool",)),
+                            (fallback, ("Use captions without voice only if generating the narration "
+                                        "or adding it to the video failed. Say what failed.",)),
+                            (final, ("own name (`...-v2.mp4`)", "the card names the files"))):
+            for word in words:
+                with self.subTest(word):
+                    self.assertIn(word, part)
+
+
 class CommandsRun(unittest.TestCase):
     """What a skill writes out with `workbench.py` runs as it stands. A short mention, without it, names what exists."""
 

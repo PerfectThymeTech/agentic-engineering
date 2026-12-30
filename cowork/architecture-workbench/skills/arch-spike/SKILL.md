@@ -12,9 +12,7 @@ metadata:
 
 A spike answers one falsifiable question, such as "Can X do Y under Z?",
 within a fixed timebox, with throwaway code, so that a decision rests on
-evidence instead of hope (design §17). You plan the spike, get it approved,
-have it executed through a coding capability, and record what it proved.
-You never start one on your own.
+evidence (design §17).
 
 ## Hard rules
 
@@ -25,8 +23,8 @@ You never start one on your own.
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
-  `capabilities.spike.enabled` is true in the manifest; a person chose
-  choice 3 in the spike question; a named person approved the plan and timebox (CP4); and
+  spikes are switched on; a person chose choice 3 in the spike question; a
+  named person approved the plan and timebox (CP4); and
   `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
@@ -76,11 +74,12 @@ The spike flow of §17.1:
    testable gap. If absent, return to the orchestrator for `arch-research`
    before proposing an experiment. Do not retest a published answer or
    substitute a spike for customer requirements or a settings check.
-   If the uncertainty doesn't affect a decision, record a
-   low risk and stop.
-2. **Spike question.** Are spikes off in the manifest and the cycle's `enabled`? They can be switched on only at the
-   start of a cycle (`--enable spike`): say so, record the uncertainty as a
-   risk (`add --prefix RSK`), keep the decision conditional, and go on.
+   If no decision depends on it, record a low risk and stop.
+2. **Spike question.** Without the helper, leave the spike proposed and stop
+   here; the experiment follows in a later cycle. Are spikes on neither in the
+   manifest nor in the cycle's `enabled`? Only the start of a cycle can switch
+   them on (`--enable spike`): say so, record the uncertainty as a risk
+   (`add --prefix RSK`), keep the decision conditional, and go on.
    Otherwise create the spike question (`question add` with
    `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
    `arch-clarify` asks it:
@@ -100,25 +99,26 @@ The spike flow of §17.1:
    `manual`), `dataPolicy` (`synthetic-only` unless allowed), and
    `plan` (the plan's path). It starts as `proposed`. Write
    `07-Technical-Spikes/SPK-###-<slug>/spike-plan.md` from
-   `templates/spike-plan.template.md`: success and failure criteria,
-   timebox, environment, data, access, non-goals, cleanup.
+   `templates/spike-plan.template.md`.
 4. **CP4.** Show the plan as a table of four rows directly above the card:
    the question, when it fails, how and how long, what it can't show. The
-   card repeats the question and the limits in one sentence, because Cowork can
-   fold away the text above it. Ask a named person to approve it and the timebox
-   (approve · revise · cancel). On approval:
+   card repeats the question, what counts as a failure and the limits in two short
+   sentences, because Cowork folds away the text above it. Ask a named person to
+   approve it and the timebox (approve · revise · cancel). On approval:
    `workbench.py approve --root <work> --checkpoint CP4 --by "<name>" --decision "plan and timebox approved" --ref SPK-###`.
    Copy its `by`, `at`, `cycle` into `approval`; set `status: approved`.
 5. **Gate.** `workbench.py gate spike --root <work> --id SPK-###`. Run only
    when it returns `allowed: true`.
 6. **Run** the plan (`coding-capability-interface.md`) and set `status:
-   running`. Save script and output in `evidence/`. Stop at the timebox.
+   running`. Stop at the timebox.
 7. **Result.** Write `spike-result.md` from
    `templates/spike-result.template.md` with the outcome: `confirmed`,
    `refuted`, `partially-confirmed`, or `inconclusive` (timebox reached),
    and the architecture implication. Set `status: closed`, `outcome`,
-   `result`, and `implication`. Tell the person at once, in three lines: the
-   **result**, what it **doesn't prove**, and what **changes in the design**.
+   `result`, and `implication`. Tell the person at once, in one or two short
+   sentences: the **result**, what it **doesn't prove**, and what **changes in the
+   design**. Begin the `question` of the next card with the same sentences, without
+   line breaks; what stands above a card is folded away.
 8. **Update.** Return state changes so the orchestrator updates the decision
    point, the ADR's conditions and validation, and the risks (for example a
    confirmed spike validates an assumption; a refuted one reopens the
@@ -151,9 +151,3 @@ The spike flow of §17.1:
   "errors": []
 }
 ```
-
-## Files
-
-- `coding-capability-interface.md`: where an experiment runs.
-- `templates/spike-plan.template.md`: the plan a person approves at CP4.
-- `templates/spike-result.template.md`: the outcome and its architecture implication.
