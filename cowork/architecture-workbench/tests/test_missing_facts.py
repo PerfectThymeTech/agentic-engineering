@@ -449,6 +449,28 @@ class ReadableDecision(MissingCase):
         wb.accept_adr(self.work, self.adr(dp), PERSON)
         self.assertNotIn("Check before acceptance", self.text(dp))
 
+    def test_punctuation_in_one_check_does_not_keep_it_after_the_answer(self):
+        dp, question = self.point(), self.unlinked()
+        for words in ("Confirm the scope of backup and restore", "Confirm the scope of backup, restore and retention",
+                      "Confirm the scope of backup\nand restore"):
+            with self.subTest(words):
+                self.work.item(question).update(status="open", answer=None, answerEvents=[])
+                self.work.save_register(wb.PREFIX_REGISTER["Q"])
+                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words} ({question})")
+                self.assertIn(question, self.lines(dp, "Check before acceptance")[0])
+                self.say(question)
+                self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_a_check_with_two_questions_remains_until_both_are_answered(self):
+        dp = self.point()
+        backup, access = self.unlinked("How are backups restored?"), self.unlinked("Who has access?")
+        words = f"confirm restore ({backup}) and confirm access ({access})"
+        self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
+        self.say(backup)
+        self.assertEqual(self.lines(dp, "Check before acceptance"), [f"- {words}"])
+        self.say(access)
+        self.assertNotIn("Check before acceptance", self.text(dp))
+
     def test_a_check_without_a_question_is_never_done(self):
         dp = self.point()
         question = self.fact(dp)

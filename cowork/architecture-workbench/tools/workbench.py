@@ -1289,9 +1289,13 @@ def _otherwise(project: Project, advice: dict, ref: str) -> str:
 
 
 def _is_done(project: Project, check: str) -> bool:
-    """A check that only names questions is done once all of them are answered. Text that may hold a second check stays."""
-    refs = re.findall(ITEM_ID, check)
-    return bool(refs) and not re.search(r"[,;\n]|\.\s|\band\b", check.strip()) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
+    """A check is done when every part is tracked by answered questions."""
+    # A comma or conjunction can end a check after its reference; before it, it can just be part of the wording.
+    check = re.sub(rf"({ITEM_ID}\)?)(?:\s*,\s*(?:and\s+)?|\s+and\s+)", r"\1; ", check)
+    parts = re.split(r"(?m:^[ \t]*\d+[.)][ \t]+)|(?:;\s*|\.\s+)(?![^()\n]*\))", check)
+    tracked = [re.findall(ITEM_ID, part) for part in parts if part.strip()]
+    return bool(tracked) and all(refs and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
+                                 for refs in tracked)
 
 
 def _listed_part(name: str, entries: list[str]) -> str:
