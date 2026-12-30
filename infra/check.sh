@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 terraform fmt -check -diff -recursive .
+if command -v shellcheck >/dev/null; then shellcheck ./*.sh; fi
 
 if ! cmp base/stage.tf app/stage.tf; then
   echo "base/stage.tf and app/stage.tf must be identical: copy your change to the other layer." >&2

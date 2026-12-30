@@ -15,11 +15,11 @@ Each task is one commit with its test written first. The commands are in
 
 ## Phase 2: User Story 2 - `int` runs the newest `main` (P1)
 
-- [ ] T002 [US2] Remove the state container and its permission from `infra/base/previews.tf`,
+- [X] T002 [US2] Remove the state container and its permission from `infra/base/previews.tf`,
   add outputs for the image and the client IDs, and adjust the tests (FR-013).
   Check: `the_permissions_of_a_place_are_exactly_these` has one entry less, and no storage
   container is planned.
-- [ ] T003 [US2] Add `infra/deploy.sh` with `base` and `app` and their tests (FR-004, FR-007,
+- [X] T003 [US2] Add `infra/deploy.sh` with `base` and `app` and their tests (FR-004, FR-007,
   FR-008).
   Check with stand-ins: the applied file is the planned one; the image is imported before the
   deployment; a failed check gives a failure and shows its log; deletions are in the summary.
@@ -32,7 +32,7 @@ Each task is one commit with its test written first. The commands are in
 
 ## Phase 3: User Story 1 - An agent tests its change (P1)
 
-- [ ] T005 [US1] Add `empty` to `infra/deploy.sh` with its tests (FR-004).
+- [X] T005 [US1] Add `empty` to `infra/deploy.sh` with its tests (FR-004).
   Check with stand-ins: it repeats until the list is empty, and fails after five times. It uses
   only the resource group from the settings of `main`.
 - [ ] T006 [US1] Add the jobs `preview` and `report` to `azure.yml` (FR-003, FR-005, FR-010).
