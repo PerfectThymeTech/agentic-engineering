@@ -68,7 +68,7 @@ You can object at any time.
 
 **Show** the returned `text`, or `option text`, unchanged. While something is
 missing it starts with `Provisional: {technology}` and can't be accepted.
-`ask` in the result names questions that it waits for: go on with
+`ask` in the result names questions that decide: go on with
 `question next`. When `question answer`
 returns `decideAgain`, make the recommendation unconditional and decide again
 in the same run.

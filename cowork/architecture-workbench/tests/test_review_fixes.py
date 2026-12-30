@@ -1001,6 +1001,7 @@ class GoldenCycles(unittest.TestCase):
         elif name == "sparse-first-call":
             for topic in ("business", "scope", "data", "users", "integration"):
                 question(work, topic=f"TOP-{topic}")
+            wb.technical_round(work, "start", PERSON, None, wb._round_scope(work, ["AI platform"], []))
             self.diagrams(work, False)
         elif name == "conflicting-sources":
             qid = wb.add_item_with_rules(work, "Q", {"variant": "conflict", "ref": "CFL-001", "topic": "TOP-data",
@@ -1011,7 +1012,7 @@ class GoldenCycles(unittest.TestCase):
             self.assertFalse(wb.next_batch(work)["ask"])
         else:
             self.regression(work)
-        wb.stop_clarification(work, "no-blocking-questions", PERSON)
+        wb.stop_clarification(work, "person-stopped" if name == "sparse-first-call" else "no-blocking-questions", PERSON)
         pack = wb.meeting_pack(work)
         agenda = FIRST_CALL_AGENDA if name == "sparse-first-call" else "\n".join(
             i["id"] for i in work.items("CFL") + work.items("DP"))

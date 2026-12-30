@@ -294,6 +294,98 @@ class TheRound(DecidingCase):
         self.assertRegex(self.ok("next")["next"], "QB-DLV-10")
 
 
+class FromTheReview(DecidingCase):
+    """Dead ends and gaps that a review of the implementation found."""
+
+    def close(self, topic, *basis, note=None):
+        return self.cli("depth", "--root", str(self.work.root), "--topic", topic, "--applies", "no",
+                        *(part for ref in basis for part in ("--basis", ref)), *(("--note", note) if note else ()))
+
+    def test_a_closed_topic_does_not_block_a_fact_that_decides(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))
+        self.assertEqual(self.close("TOP-platform", self.statement(), note="No Azure resources")[0], 0)
+        self.fresh()
+        with self.assertRaisesRegex(wb.WorkbenchError, "closed"):
+            self.lead("Which region?", topic="TOP-platform")
+        network = self.question("Must the network be closed?", "QB-DLV-13", topic="TOP-platform", depthLevel="L2")
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [network])
+        self.answer(network)
+        self.assertEqual(self.state("QB-DLV-13"), "known")
+        self.assertIs(self.work.depth_map()["TOP-platform"]["applies"], False)
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+
+    def test_no_ai_needs_its_own_reason(self):
+        self.start("AI platform")
+        evidence = self.statement()
+        wb.set_depth(self.work, "TOP-ai", "L1", None, [evidence], "The email asks for an AI assistant")
+        code, result = self.close("TOP-ai", evidence)
+        self.assertNotEqual(code, 0)
+        self.assertIn("--note", str(result))
+        self.fresh()
+        self.assertIsNot(self.work.depth_map()["TOP-ai"]["applies"], False)
+        self.change("TOP-ai", applies=False, level="L0", note="")
+        wb.render_handoff(self.work)
+        check = {"check": "deciding-facts", "value": ["AI platform"]}
+        self.assertEqual(golden._check(check, self.work, "C001"), (False, "no AI, without a reason"))
+
+    def test_the_cards_name_what_a_provisional_technology_waits_for(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))
+        dp, network = self.point(technology="Runtime"), self.question("Must the network be closed?", "QB-DLV-13")
+        self.routes(dp, network, other=network)
+        self.decided(dp)
+        self.answer(network, "1")
+        for number in range(4):
+            self.answer(self.lead(f"What about part {number}?"))
+        self.lead("Is there a fixed date?")
+        card = wb.round_summary(self.work, "unverified")["decision"]["question"]
+        for text in (card, wb.short_summary(self.work)):
+            self.assertIn(f"Runtime (whether the network must be closed: Security officer, {network})", text)
+            self.assertEqual(text.count("the network"), 1)
+        self.assertNotIn("Also open", "".join(wb.undecided_text(self.work)), "its own block has it")
+
+    def test_a_later_cycle_says_which_technology_it_settles(self):
+        self.start("Runtime", known=self.all_but(technology="Runtime"))
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.fresh()
+        with self.assertRaisesRegex(wb.WorkbenchError, "technology"):
+            self.point()
+
+    def test_an_unprompted_guess_is_no_answer_to_a_deciding_fact(self):
+        for flags in (("--choice", "2", "--response-source", "delegated"),
+                      ("--choice", "6", "--text", "Maybe fixed", "--classification", "assumption", "--response-source", "human")):
+            with self.subTest(flags):
+                if "technicalRounds" not in self.work.cycle_record("C001"):
+                    self.start("AI platform", known=self.all_but("QB-AI-12"))
+                steps = self.question(f"How predictable are the steps {flags[1]}?", "QB-AI-12")
+                self.ok("answer", "--id", steps, "--by", PERSON, "--from-request", *flags)
+                self.assertEqual(self.state("QB-AI-12"), "open")
+                self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [steps])
+                self.answer(steps, "1")
+                self.assertEqual(self.state("QB-AI-12"), "asked")
+
+    def test_a_wrong_code_and_an_existing_question(self):
+        self.start("AI platform", known=self.all_but("QB-DLV-06"))
+        with self.assertRaisesRegex(wb.WorkbenchError, "QB-AI-21"):
+            self.question("Which skills does the team have?", "QB-AI-21")
+        old = self.question("Which skills does the team have?")
+        with self.assertRaisesRegex(wb.WorkbenchError, f"{old}.*question follow-up"):
+            self.question("Which skills does the team have?", "QB-DLV-06")
+        self.ok("follow-up", "--id", old, "--follow-up", self.question("Who maintains it, with which skills?", "QB-DLV-06"))
+        self.assertEqual(self.state("QB-DLV-06"), "open")
+
+    def test_no_warning_about_the_depth_of_a_question_that_comes_next(self):
+        self.start("AI platform", known=self.all_but("QB-DLV-06"))
+        for code, warned in (("QB-DLV-06", False), (None, True)):
+            result = wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-operations", "depthLevel": "L3", "title": f"Who maintains it, {code}?", "whyItMatters": "Test.",
+                "audience": "customer", "forward": [{"label": x} for x in "ABC"], **({"decides": code} if code else {})})
+            self.assertEqual(any("won't be asked" in text for text in result["warnings"]), warned)
+
+
 class TheExamples(DecidingCase):
     """An example project fails if a deciding fact is neither known, asked nor named."""
 
@@ -356,8 +448,10 @@ class TheExamples(DecidingCase):
         licence = "the Microsoft 365 licence covers it"
         for passes, title, first in (
                 (True, "Does the library's Microsoft 365 plan include Power Automate for its users?", "Yes, for everybody"),
-                (True, "Is Power Automate included in the plan that people have?", "Yes"),
+                (True, "Is Power Automate included in the Microsoft 365 plan that people have?", "Yes"),
                 (False, "Should our plan include Microsoft Foundry?", "Yes"),
+                (False, "Do you plan to include Microsoft Foundry in the solution?", "Yes"),
+                (False, "Does the plan for the pilot include Azure Functions?", "Yes"),
                 (False, "What should the finder run on?", f"Power Automate ({licence})")):
             with self.subTest(title):
                 question = self.question(title, forward=[{"label": first}, {"label": "No"}, {"label": "Only some"}])
