@@ -321,5 +321,5 @@ Use the four parts of "What the person sees", then add:
   acceptance or reviewer independence from a status.
 - **Links:** `00-Start-Here/START-HERE.md`, the cycle summary, the meeting
   pack's agenda, and the verification backlog. IDs and details stay there.
-- **How to continue:** "Open a new conversation and write: Continue
-  architecture design for <project>."
+- **How to continue:** after a save "Open a new conversation and write: Continue
+  architecture design for <project>." Before that: run the block, paste its last line here.

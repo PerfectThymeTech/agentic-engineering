@@ -2027,15 +2027,17 @@ def _new_line(project: Project) -> str:
     """What the current cycle brings."""
     cycle = project.current_cycle()
     approved = {ref for approval in (project.cycle_record(cycle) or {}).get("approvals", [])
-                if approval["checkpoint"] in ("CP4", "CP7a", "CP7b") for ref in approval.get("refs") or []}
+                if approval["decision"].lower() in OPTIONAL_DECISIONS.get(approval["checkpoint"], ())
+                for ref in approval.get("refs") or []}
 
     def tried(prefix: str) -> list[dict]:
-        return [item for item in project.items(prefix) if item["id"] in approved or item.get("createdCycle") == cycle]
+        return [item for item in project.items(prefix) if item["status"] not in ("cancelled", "rejected")
+                and (item["id"] in approved or item.get("createdCycle") == cycle)]
 
     def changed(item: dict) -> bool:
         return any(entry.get("cycle") == cycle for entry in item.get("history", []))
 
-    answers = [q for q in project.items("Q") if not checkpoint_card(q)
+    answers = [q for q in project.items("Q") if not checkpoint_card(q) and not q.get("supersededBy")
                and (q.get("answerEvents") or [{}])[-1].get("cycle") == cycle and answered(project, q["id"])]
     sources = [s for s in project.items("SRC") if s["status"] == "included"
                and (s.get("includedBy") or {}).get("cycle") == cycle]
@@ -2059,15 +2061,14 @@ def _open_line(project: Project, waiting: list[str] | None = None) -> str:
     conflicts = _open_conflicts(project)
     settling = {ref for conflict in conflicts for ref in conflict["questions"]}
     undecided, provisional, rules, covered = [], [], [], set()
+    no_ai, families = (project.depth_map().get("TOP-ai") or {}).get("applies") is False, [dp.get("technology") for dp in project.items("DP")]
     for dp in project.items("DP"):
         technology, name = is_technology_decision(project, dp), dp.get("technology")
-        name = name if name in DECIDING_FACTS else dp["title"]
-        if not dp.get("selection"):
-            (undecided if technology else rules).append(name)
-            covered.add(name)
-        elif technology and is_provisional(project, dp):
-            provisional.append(name)
-            covered.add(name)
+        if no_ai and name == "AI platform" or dp.get("selection") and not (technology and is_provisional(project, dp)):
+            continue
+        covered.add(name)
+        name = name if name in DECIDING_FACTS and families.count(name) == 1 else dp["title"]
+        (provisional if dp.get("selection") else undecided if technology else rules).append(name)
     undecided += [entry["technology"] for entry in _undecided(project) if entry["technology"] not in covered]
     parts = []
     if conflicts:
@@ -2082,7 +2083,7 @@ def _open_line(project: Project, waiting: list[str] | None = None) -> str:
     if waiting is None:
         numbers = [_count(questions, "question", "questions")] if questions else []
     else:
-        mine = set(waiting) | {q["id"] for q in questions if _lead_question(q)}
+        mine = set(waiting) - settling | {q["id"] for q in questions if _lead_question(q)}
         others = [q for q in questions if q["id"] not in mine]
         numbers = [_count(mine, "question", "questions") + " for you" + (f", {len(others)} for others" if others else "") if mine
                    else _count(others, "question", "questions") + " for others"] if mine or others else []
@@ -2105,11 +2106,16 @@ def open_points(project: Project) -> str:
                        key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
     required = [d for d in project.items("DRV") if d["priority"] == "must" and d.get("status") != "obsolete"]
     meeting, no_ai = _meeting(project), _no_ai(project)
+
+    def who(q: dict) -> str:
+        role, owner = (q.get("verifyWith") or {}).get("stakeholderRole"), (q.get("deferral") or {}).get("owner")
+        return f"{role}, assigned to {owner}" if role and owner and role != owner else _knows(q)
+
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
     lists = (("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts]),
              ("Not decided yet", undecided),
-             ("Still open", [f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions]),
+             ("Still open", [f"{q['title']} ({who(q)}; {q['id']})" for q in questions]),
              ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
              ("Required", [f"{d['statement'].rstrip('.')} ({d['id']})" for d in required]))
     return "\n\n".join([*(_listed_part(name, entries) for name, entries in lists if entries),
@@ -8801,9 +8807,9 @@ def _upload_steps(count: int) -> int:
     return -(-count // UPLOAD_MAX)
 
 
-def _continue_with(project_id: str) -> str:
+def _continue_with(project_id: str | None) -> str | None:
     """The sentence for the next cycle. It needs a new conversation, because an old one keeps its copies of the files."""
-    return f"Continue architecture design for {project_id.removeprefix('PRJ-')}."
+    return f"Continue architecture design for {project_id.removeprefix('PRJ-')}." if project_id else None
 
 
 def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
@@ -12394,13 +12400,13 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId", "")),
+          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId")),
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
 
 SAVE_LABEL = "Copy this line into Cowork:"
-NO_IMAGE = re.compile(r"no current render|renderer-unavailable")
+NO_IMAGE = re.compile(r"no[- ]current[- ]render|renderer-unavailable")
 
 
 class _SaveRun:

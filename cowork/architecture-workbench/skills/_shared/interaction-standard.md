@@ -71,10 +71,9 @@ Cowork skills request it with the `ask_user` tool.
   first.
 - **Not a Markdown list.** Don't write the choices as a list in your message
   and hope the person types a number. The choices go in the question request.
-- **Request shape.** The Microsoft Learning Cowork course skill uses these
-  fields; use the fields your `ask_user` tool actually exposes. In a tenant
-  live test (Cowork, 2026-12-27) the dialog showed only `question` and the
-  options, so everything the person needs to choose goes in `question`:
+- **Request shape.** Use the fields your `ask_user` tool actually exposes. The
+  dialog shows only `question` and the options, so everything the person needs to
+  choose goes in `question`:
 
   | Field | What goes in it |
   | --- | --- |

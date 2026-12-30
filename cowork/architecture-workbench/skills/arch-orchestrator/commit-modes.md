@@ -170,9 +170,10 @@ project follow `arch-onboarding`, steps 4 to 9.
 3. **Ask on a card.** Never ask on a card of your own whether to save or
    upload. Directly before each upload of a cycle, show the card from
    `question summary --root <work> --upload-to "<full target folder>"`
-   unchanged. Without the helper, write the same points yourself. For a new
-   project, ask with `fileCount` and the folder. Upload only after **Upload**.
-   On **Not now** show `details` as the last message of your turn, without a card.
+   unchanged. Without the helper, write yourself what is new, what is open and
+   the target. For a new project, ask with `fileCount` and the folder. Upload only
+   after **Upload**. On **Not now** show `details` as the last message of your turn,
+   without a card, and say how to go on ("Write go on").
 4. **Upload** as `next` in the last result says: directly, once per file, all
    in one step, never from a script. If `next` names several steps, finish each
    before the next.
@@ -203,9 +204,8 @@ project follow `arch-onboarding`, steps 4 to 9.
 ### Choose a mode
 
 Prefer a confirmed local commit on a verified synced library over per-file
-connector requests. SharePoint REST `$batch` does not support uploading
-multiple files. Graph JSON batching is not a Cowork upload connector or
-one approval. Never invent a batch call. If Cowork actually shows **Approve
+connector requests. Never invent a batch call: neither SharePoint REST `$batch`
+nor Graph JSON batching uploads files with one approval. If Cowork actually shows **Approve
 All**, the person may use it only after checking that every pending action
 belongs to this intended operation and is safe to run independently.
 Do not queue unrelated actions, dependent writes or the manifest together.

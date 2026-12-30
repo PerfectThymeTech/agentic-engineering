@@ -136,7 +136,8 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
     def test_only_a_missing_image_is_no_warning(self):
         self.uploaded()
         real = wb._save_cycle_summary
-        image = ["DIA-001: source-only, no current render", "arch-visualize: renderer-unavailable: DIA-001 is stored source only"]
+        image = ["DIA-001: source-only, no current render", "arch-visualize: renderer-unavailable: DIA-001 is stored source only",
+                 "arch-visualize: no-current-render: DIA-001 is stored source only"]
 
         def with_warnings(*args):
             summary, *rest = real(*args)
@@ -145,7 +146,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         with mock.patch.object(wb, "_save_cycle_summary", side_effect=with_warnings):
             _, text = self.run_save("yes")
         self.assertEqual(re.findall("Warning: (.*)", text), ["ADR-001: its title differs"])
-        self.assertEqual(self.details()["summary"]["warnings"][:2], image)
+        self.assertEqual(self.details()["summary"]["warnings"][:3], image)
 
     def test_yes_cannot_confirm_a_summary_from_another_window(self):
         self.uploaded()

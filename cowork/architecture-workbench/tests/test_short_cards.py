@@ -46,9 +46,10 @@ class CardCase(PageCase, MissingCase):
         return self.item("DEM", type="storyboard", status="requested", dataPolicy="synthetic-only", requestedBy={
             "question": "Q-999", "by": PERSON, "at": "2026-12-10T10:00:00Z", "cycle": "C000"}, **fields)
 
-    def approve(self, checkpoint, ref):
+    def approve(self, checkpoint, ref, decision=None):
+        decision = decision or wb.OPTIONAL_DECISIONS.get(checkpoint, ["included"])[0]
         entry = self.work.cycle_record("C001")
-        entry["approvals"].append({"checkpoint": checkpoint, "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": "approved",
+        entry["approvals"].append({"checkpoint": checkpoint, "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": decision,
                                    "refs": [ref]})
         self.work.save_cycle_record(entry)
 
@@ -94,6 +95,30 @@ class New(CardCase):
         self.assertEqual(self.new(), "2 sources, 1 experiment, 1 demo.")
         wb.set_depth(self.work, "TOP-ai", None, False, [rules], "Fixed rules are enough")
         self.assertEqual(self.new(), "2 sources, 1 experiment, 1 demo. The solution uses no AI.")
+
+    def test_only_what_was_really_tried_or_included(self):
+        spike, demo = self.spike(), self.demo()
+        self.approve("CP4", spike, "rejected")
+        self.approve("CP7a", demo, "rejected")
+        self.approve("CP1", spike)
+        source = self.work.items("SRC")[0]
+        source.update(status="excluded", includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        self.assertEqual(self.new(), "no answer, source or decision.")
+        self.change(spike, createdCycle="C001")
+        self.assertEqual(self.new(), "1 experiment.")
+        self.change(spike, status="cancelled")
+        self.assertEqual(self.new(), "no answer, source or decision.")
+
+    def test_a_handed_over_question_counts_once(self):
+        skipped, asked = self.question("Who runs it?", "Technical lead", "technical-lead"), self.question("Who will run it?")
+        root, evidence = str(self.work.root), self.statement("The board runs it.")
+        for argv in (("start", "--decision", "none"), ("card", "--id", skipped, "--mark-asked"),
+                     ("answer", "--id", skipped, "--skip", "--by", PERSON), ("follow-up", "--id", skipped, "--follow-up", asked)):
+            code, result = self.cli("question", argv[0], "--root", root, *argv[1:])
+            self.assertEqual(code, 0, result)
+        self.fresh()
+        self.assertEqual(self.from_file(asked, evidence)[0], 0)
+        self.assertEqual(self.new(), "1 answer.")
 
     def test_decisions_with_their_state(self):
         dp, missing = self.point(), self.unlinked()
@@ -152,6 +177,19 @@ class Open(CardCase):
         self.decided(dp)
         self.assertEqual(self.open(), "Where the data lives, Runtime and Integration aren't decided yet; "
                                       "How people are asked is provisional; 1 question.")
+
+    def test_two_decisions_about_one_technology_keep_their_names(self):
+        first, _ = (self.point(technology="Runtime", title=f"Runtime of the {part}") for part in ("finder", "import"))
+        self.assertEqual(self.open(), "Runtime of the finder and Runtime of the import aren't decided yet.")
+        self.decided(first)
+        self.assertEqual(self.open(), "Runtime of the import isn't decided yet.")
+
+    def test_without_ai_its_platform_is_not_open(self):
+        rules = self.statement()
+        self.point(technology="AI platform")
+        self.assertEqual(self.open(), "AI platform isn't decided yet.")
+        wb.set_depth(self.work, "TOP-ai", None, False, [rules], "Fixed rules are enough")
+        self.assertEqual(self.open(), "nothing.")
 
     def test_a_rule_waits_for_a_person(self):
         self.point(("Keep it", "Delete it", "Archive it"), title="Retention", kind="rule")
@@ -236,7 +274,7 @@ class RoundEnd(CardCase):
     def test_deciding_facts_count_once_with_and_without_a_question(self):
         wb.add_item_with_rules(self.work, "Q", {
             "topic": "TOP-business", "depthLevel": "L0", "title": "Must the network be closed?", "whyItMatters": "Test.",
-            "audience": "customer", "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "audience": "technical-lead", "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
             "forward": [{"label": x} for x in "ABC"], "decides": "QB-DLV-13"})
         entry = self.work.cycle_record("C001")
         wb.technical_round(self.work, "start", "", None, wb._round_scope(self.work, ["Runtime"], [
@@ -258,6 +296,12 @@ class RoundEnd(CardCase):
         self.round(6)
         self.assertEqual(self.shown()[0]["Open"],
                          "your sources disagree on 1 point; Runtime isn't decided yet; 1 question for you.")
+
+    def test_the_question_of_a_contradiction_counts_once(self):
+        _, question = self.conflict()
+        self.change(question, audience="technical-lead", customerAnswerable=False)
+        self.round(5)
+        self.assertEqual(self.shown()[0]["Open"], "your sources disagree on 1 point.")
 
     def test_the_target_of_a_shared_and_of_a_test_record(self):
         self.round(6)
@@ -284,8 +328,11 @@ class NextConversation(UploadCase):
         self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
 
     def test_the_preparation_of_a_draft_returns_it(self):
-        result = self.command("upload", "prepare", "--folder", str(self.manual_draft()))
-        self.assertEqual(result["continueWith"], self.expected())
+        draft = self.manual_draft()
+        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["continueWith"], self.expected())
+        path = draft / "11-Cycle-History/C001/cycle.json"
+        wb.write_json(path, {key: value for key, value in wb.read_json(path).items() if key != "projectId"})
+        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["continueWith"])
 
 
 class SkillTexts(unittest.TestCase):
@@ -304,6 +351,7 @@ class SkillTexts(unittest.TestCase):
     def test_the_upload_step(self):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
         for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
+                     'say how to go on ("Write go on")', "what is new, what is open and the target",
                      '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
@@ -311,6 +359,10 @@ class SkillTexts(unittest.TestCase):
     def test_every_closing_message_names_the_new_conversation(self):
         for name in ("arch-orchestrator/SKILL.md", "arch-onboarding/SKILL.md"):
             self.assertIn('"Open a new conversation and write: ', self.words(name), name)
+
+    def test_a_pending_draft_stays_in_its_conversation(self):
+        last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]
+        self.assertRegex(last, "^ after a save .*Before that: .*last line")
 
     def test_a_cycle_starts_with_a_sentence(self):
         self.assertIn("Before the first command, say in one sentence", self.words("arch-orchestrator/SKILL.md"))

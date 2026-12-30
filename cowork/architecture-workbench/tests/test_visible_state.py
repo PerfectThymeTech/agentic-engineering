@@ -114,7 +114,7 @@ class VisibleState(ProjectCase):
         listed = summary["decision"]["details"]
         self.assertEqual([listed.count(qid) for qid in mine[5:]], [1] * 7)
         self.assertIn(f"- How long are records kept? (Compliance lead; {theirs})\n"
-                      f"- Where are records kept? (Alex Smith; {deferred})", listed)
+                      f"- Where are records kept? (Records manager, assigned to Alex Smith; {deferred})", listed)
         self.assertEqual(summary["customerGaps"][1]["owner"], "Alex Smith")
         self.assertEqual(saved, "Saved: Your answers are saved in the work folder, but not yet in the project record.")
         self.assertEqual((summary["decision"]["header"], summary["decision"]["options"]), (title, ["Stop", "Continue"]))

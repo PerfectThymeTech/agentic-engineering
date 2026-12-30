@@ -53,7 +53,7 @@ Terminal, after the save:
 
 ```text
 C002 is saved in C:\...\Architecture.
-For the next cycle, open a new conversation in Cowork and write: Continue architecture design for claims-check.
 Nobody needs these folders any more, so you can delete them: ...
+For the next cycle, open a new conversation in Cowork and write: Continue architecture design for claims-check.
 C002 saved, 45 files, check bf510f
 ```
