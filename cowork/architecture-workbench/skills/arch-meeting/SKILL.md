@@ -80,11 +80,10 @@ Refresh `render handoff` after review and before the separate commit summary.
 1. **The meeting.** As soon as somebody names the date or title of the next
    meeting, save it: `meeting --root <work> --date <yyyy-mm-dd> --title "<title>"`
    (only the value that changed). Then `state.nextMeeting` and every generated
-   page show it. This reserves no folder. Keep an unknown date `TBD`; don't
-   block preparation.
+   page show it. Keep an unknown date `TBD`; don't block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.
    If the date changes later in the cycle, set it the same way until the save
-   begins: the folder keeps its name. Name date and title nowhere in your own
+   begins; the folder is renamed too. Name date and title nowhere in your own
    text: the generated part of the agenda shows them, and a reviewed page must
    stay as it is after the last review. A new cycle gets a new pack. For a manual draft set a fresh
    32-character lowercase hex `meetingInstance` and `nextMeetingPack` =

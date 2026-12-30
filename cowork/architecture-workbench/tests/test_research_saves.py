@@ -303,6 +303,9 @@ class SharedVerification(ProjectCase):
 
     def setUp(self):
         super().setUp()
+        manifest = self.project.require_manifest()
+        manifest["people"]["primaryOwner"] = "Vera Lang"
+        self.project.save_manifest(manifest)
         self.backup = self.copy_tree("backup")
         self.work = self.start_cycle(self.operator)
         review_and_pack(self.work)
@@ -388,6 +391,17 @@ class SharedVerification(ProjectCase):
         self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
         self.assertEqual(wb.start_cycle(self.project, wb.Project(self.tmp / "next"), "Second Operator",
                                         None, False, False, False)["cycle"], "C001")
+
+
+class RestoredTestProject(ProjectCase):
+    def test_anybody_named_can_finalize_it_because_the_test_agent_owns_it(self):
+        backup = self.copy_tree("backup")
+        work = self.start_cycle("First Operator")
+        review_and_pack(work)
+        crash_commit(self, self.project, work, "First Operator", "after-write")
+        shutil.copyfile(backup / wb.BRIEF, self.project.path(wb.BRIEF))
+        args = ["cycle", "reconcile", "--record", str(self.root), "--backup", str(backup), "--user"]
+        self.assertEqual(self.cli(*args, "Second Operator")[1]["status"], "base-restored")
 
 
 class ReviewedHandoff(ProjectCase):
@@ -729,7 +743,7 @@ class TechnicalRounds(ProjectCase):
 
     def test_two_rounds_with_pending_card_and_decision_restored(self):
         ids = self.questions(11)
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.command("continue", "--by", self.lead, ok=False)
         for qid in ids[:5]:
             self.assertEqual(self.command("next")["ask"][0]["id"], qid)
@@ -754,7 +768,7 @@ class TechnicalRounds(ProjectCase):
         self.command("card", "--id", ids[5], "--mark-asked", "--person-requested", ok=False)
         self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead,
                      "--response-source", "human", ok=False)
-        self.command("start", ok=False)
+        self.command("start", "--decision", "none", ok=False)
         with self.assertRaises(wb.WorkbenchError):
             wb.technical_round(wb.Project(self.root), "continue", "user", None)
         budget = self.command("continue", "--by", self.lead)
@@ -779,8 +793,8 @@ class TechnicalRounds(ProjectCase):
     def test_ten_is_the_maximum_and_no_filler_is_needed(self):
         ids = self.questions(10)
         for size in ("4", "11"):
-            self.command("start", "--round-size", size, ok=False)
-        self.command("start", "--round-size", "10")
+            self.command("start", "--decision", "none", "--round-size", size, ok=False)
+        self.command("start", "--decision", "none", "--round-size", "10")
         for qid in ids:
             self.ask(qid)
             self.answer(qid)
@@ -791,7 +805,7 @@ class TechnicalRounds(ProjectCase):
 
     def test_continue_offers_the_size_of_the_round(self):
         ids = self.questions(8)
-        self.command("start", "--round-size", "7")
+        self.command("start", "--decision", "none", "--round-size", "7")
         for qid in ids[:7]:
             self.ask(qid)
             self.answer(qid)
@@ -804,7 +818,7 @@ class TechnicalRounds(ProjectCase):
     def test_skip_early_stop_volunteered_fact_and_checkpoint_are_distinct(self):
         qid, volunteered, remaining = self.questions(3)
         gate = self.add_question(variant="demo", title="Which demo?", topic="TOP-process")
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.ask(gate)
         self.answer(gate, "1")
         self.command("answer", "--id", volunteered, "--by", self.lead, "--choice", "3", "--from-request",
@@ -820,7 +834,7 @@ class TechnicalRounds(ProjectCase):
 
     def test_new_information_keeps_the_same_lead_card_pending(self):
         qid = self.questions(1)[0]
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.ask(qid)
         result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human",
                               "--text", "We already run Azure API Management.", "--classification", "new-information")
@@ -837,7 +851,7 @@ class TechnicalRounds(ProjectCase):
 
     def test_volunteered_non_answer_keeps_an_unasked_lead_question_eligible(self):
         qid = self.questions(1)[0]
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human", "--from-request",
                      "--text", "We already run Azure API Management.", "--classification", "new-information")
         result = self.command("next")
@@ -853,7 +867,7 @@ class TechnicalRounds(ProjectCase):
         known = "Existing delivery constraints apply."
         fact = "The pilot uses API Management."
         qid = self.add_question(title="Which pattern fits?", audience="technical-lead", whatWeKnow=known)
-        self.command("start")
+        self.command("start", "--decision", "none")
         original = self.ask(qid)
         result = self.command("answer", "--id", qid, "--by", self.lead, "--choice", "6", "--response-source", "human",
                               "--text", fact, "--classification", "new-information")
@@ -877,7 +891,7 @@ class TechnicalRounds(ProjectCase):
                                  verifyWith={"stakeholderRole": "Data protection officer", "targetMeeting": "TBD"})
         advice = self.add_question(title="Which Microsoft integration pattern fits?", audience="technical-lead")
         self.command("card", "--id", need, "--person-requested", "--mark-asked", ok=False)
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.assertEqual(self.command("next")["ask"][0]["id"], advice)
         self.ask(advice)
         self.command("answer", "--id", advice, "--by", self.lead, "--skip")
@@ -901,7 +915,7 @@ class TechnicalRounds(ProjectCase):
         qid = self.questions(1)[0]
         self.command("answer", "--id", qid, "--by", self.lead, "--choice", "2", "--from-request",
                      "--response-source", "human")
-        self.command("start")
+        self.command("start", "--decision", "none")
         self.assertEqual(self.command("next")["ask"], [])
         self.assertIsNone(self.command("summary")["decision"])
         self.reload()
@@ -915,6 +929,11 @@ class PublicResearch(ProjectCase):
         code, result = self.cli(*args, "JSON batching limits")
         self.assertEqual(code, 0, result)
         self.assertEqual(result["query"], "Microsoft Graph JSON batching limits")
+        self.assertEqual(self.project.require_manifest()["people"]["primaryOwner"], wb.TEST_AGENT)
+        self.assertEqual(self.cli(*args, "agent test limits")[0], 0)
+        manifest = self.project.require_manifest()
+        manifest["people"]["primaryOwner"] = "Vera Lang"
+        self.project.save_manifest(manifest)
         for unsafe in ("Contoso Bank", "Contoso", "Vera Lang", "https://private.example", "user@example.org",
                        "JSON\nhidden", "secret=private", "C:\\Projects\\Private"):
             code, result = self.cli(*args, unsafe)

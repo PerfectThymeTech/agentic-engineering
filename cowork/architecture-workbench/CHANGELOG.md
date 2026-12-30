@@ -199,6 +199,20 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Go on when an update left files behind that the package no longer has, as
   Cowork does. `build-info` names them (`additionalFiles`). A missing or changed
   file still stops the skill, and the message names it.
+- Ask for every fact that decides a technology before a round ends (#512).
+  `question start` needs `--decision`: the technologies that the round is about,
+  or `none`. `--known CODE=ID` names the facts that the record already has. The
+  helper asks for the others first, refuses to end the round or to save while
+  nobody was asked, unless the person stops, and names what stays open, with the
+  role that can know it, in the brief, the summary and the cards. New fields:
+  `decides` on a question, `technology` on a decision point. Saved projects stay
+  valid.
+- Compare the names on the pages with the record before each review and before a
+  save. A page that names somebody else as asking, choosing or approving stops
+  the step, in real projects too; the message names the file and the line.
+- Enter "Test agent" in a test project also for owners, deciders and statements
+  that somebody typed. Every page has the test note exactly once.
+- Give the meeting folder its new name when the date or title changes.
 
 ### Workbench 1.3.1 candidate
 

@@ -48,6 +48,7 @@
         "title": { "type": "string", "minLength": 1 },
         "kind": { "description": "The Workbench decides a technology; a person decides a rule or a risk at CP3. Without a kind the option names decide.", "enum": ["technology", "rule"] },
         "facts": { "description": "Questions, evidence and requirements that decide a technology.", "$ref": "common.schema.json#/$defs/idList" },
+        "technology": { "description": "Which technology this decision settles.", "enum": ["AI platform", "Runtime", "Data store", "Integration", "other"] },
         "early": { "description": "A technology decided before the full design began. Set by the helper.", "const": true },
         "file": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
         "blockedBy": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },

@@ -60,7 +60,7 @@ class DiscoveryCase(ProjectCase):
 class ResponseTypes(DiscoveryCase):
     def test_content_answers_name_their_response_type(self):
         qid, = self.technical()
-        self.question("start")
+        self.question("start", "--decision", "none")
         self.ask(qid)
         before = self.snapshot()
         for pos, extra in (("2", ()), ("3", ()), ("4", ()),
@@ -75,7 +75,7 @@ class ResponseTypes(DiscoveryCase):
 
     def test_skip_needs_no_response_type(self):
         qid, = self.technical()
-        self.question("start")
+        self.question("start", "--decision", "none")
         self.ask(qid)
         self.question("answer", "--id", qid, "--by", self.lead, "--skip")
         self.assertEqual(self.project.item(qid)["status"], "unknown-verify")
@@ -118,7 +118,7 @@ class ResponseTypes(DiscoveryCase):
 
     def test_a_person_confirms_a_proposal_and_history_remains(self):
         qid, = self.technical()
-        self.question("start")
+        self.question("start", "--decision", "none")
         self.ask(qid)
         self.answer(qid, "3", "delegated")
         self.assertEqual(self.question("next")["ask"], [])
@@ -160,7 +160,7 @@ class ResponseTypes(DiscoveryCase):
 
     def test_older_events_without_a_response_type_still_count(self):
         qid, = self.technical()
-        self.question("start")
+        self.question("start", "--decision", "none")
         self.ask(qid)
         self.answer(qid)
         del self.project.item(qid)["answerEvents"][-1]["responseSource"]
@@ -192,7 +192,7 @@ class BriefAnswers(DiscoveryCase):
         # The later topic gets the lower IDs, so topic order and ID order differ.
         identity = self.technical(4, topic="TOP-identity")
         qids = self.technical(4) + identity
-        self.question("start", "--round-size", "5", "--by", self.lead)
+        self.question("start", "--decision", "none", "--round-size", "5", "--by", self.lead)
         outcomes = {
             0: ("2", "human", ()), 1: ("6", "human", ("--text", "Use | queues\nfor bursts.", "--classification", "direct")),
             2: ("3", "delegated", ()), 3: ("1", None, ()), 4: ("4", "human", ()), 5: ("2", "scripted", ()),
@@ -239,7 +239,7 @@ class BriefAnswers(DiscoveryCase):
     def test_volunteered_confirmed_and_older_answers_say_where_they_came_from(self):
         volunteered, confirmed, older = self.technical(3)
         self.answer(volunteered, "2", "human", "--from-request")
-        self.question("start")
+        self.question("start", "--decision", "none")
         self.ask(confirmed)
         self.answer(confirmed, "2", "delegated")
         self.answer(confirmed, "2", "human", "--from-request")
@@ -314,7 +314,7 @@ class BriefAnswers(DiscoveryCase):
 
     def test_a_round_of_skips_has_no_findings(self):
         self.technical(5)
-        self.question("start")
+        self.question("start", "--decision", "none")
         for _ in range(5):
             asked = self.question("next")["ask"][0]["id"]
             self.ask(asked)
@@ -1508,7 +1508,7 @@ class PackagedJourney(TransferCase):
         # Answer a question on the PC and read it back in the brief.
         work = folder / "work"
         self.cycle("start", work, "--user", self.lead, "--trigger", "test")
-        self.run_helper("question", "start", "--root", work, "--by", self.lead)
+        self.run_helper("question", "start", "--decision", "none", "--root", work, "--by", self.lead)
         self.run_helper("question", "card", "--root", work, "--id", self.known, "--mark-asked", "--format", "native")
         self.run_helper("question", "answer", "--root", work, "--id", self.known, "--by", self.lead,
                         "--choice", "2", "--response-source", "human")
@@ -1544,7 +1544,7 @@ class PackagedJourney(TransferCase):
         again = folder / "again"
         self.cycle("start", again, "--user", self.second, "--trigger", "test")
         self.assertEqual(helper.current_answers(helper.Project(again)), answers)
-        offered = json.dumps([self.run_helper("question", "start", "--root", again, "--by", self.second),
+        offered = json.dumps([self.run_helper("question", "start", "--decision", "none", "--root", again, "--by", self.second),
                               self.run_helper("question", "next", "--root", again, "--include-non-blocking")])
         for answer in answers:
             self.assertNotIn(f'"{answer["id"]}"', offered)

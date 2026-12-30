@@ -96,6 +96,14 @@
       "required": ["limit", "boundaries"],
       "properties": {
         "limit": { "type": "integer", "minimum": 5, "maximum": 10 },
+        "decisions": {
+          "description": "The technologies that the round is about; empty for none. Rounds of earlier builds lack it.",
+          "type": "array", "uniqueItems": true, "items": { "enum": ["AI platform", "Runtime", "Data store", "Integration"] }
+        },
+        "known": {
+          "description": "Deciding facts that a source or an answer already gave at the start: code to item ID.",
+          "type": "object", "additionalProperties": { "type": "string", "pattern": "^(?:EVD|Q|DRV)-[0-9]{3,}$" }
+        },
         "boundaries": {
           "type": "array",
           "items": {

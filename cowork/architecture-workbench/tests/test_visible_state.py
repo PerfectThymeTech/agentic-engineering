@@ -62,7 +62,7 @@ class VisibleState(ProjectCase):
         record, self.project = self.project, self.start_cycle(PERSON)
         self.root = self.project.root
         qid = self.add_question(title="Which channel?", audience="technical-lead")
-        self.question("start")
+        self.question("start", "--decision", "none")
         first = self.ask(qid)
         for text in ("Example: with A, guests need an invitation.", "A channel is where people open the assistant."):
             card = self.answer(qid, "5", "--text", text)["card"]
@@ -102,7 +102,7 @@ class VisibleState(ProjectCase):
                                      verifyWith={"stakeholderRole": "Records manager", "targetMeeting": "TBD"})
         self.project.item(deferred).update(status="deferred", deferral={"owner": "Alex Smith", "until": "C002"})
         self.project.save_register(wb.PREFIX_REGISTER["Q"])
-        self.question("start")
+        self.question("start", "--decision", "none")
         for qid in mine[:5]:
             self.ask(qid)
             self.answer(qid, "2")

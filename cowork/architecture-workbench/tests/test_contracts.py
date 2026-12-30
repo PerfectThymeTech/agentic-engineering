@@ -91,7 +91,7 @@ class SixChoiceContract(ProjectCase):
                                 "--until", "C003", "--by", "Vera Lang")
         self.assertEqual((code, result["status"]), (0, "deferred"))
         question = self.reload().item(qid)
-        self.assertEqual(question["deferral"], {"owner": "Tom Becker", "until": "C003"})
+        self.assertEqual(question["deferral"], {"owner": wb.TEST_AGENT, "until": "C003"})
         self.assertEqual(len(question["options"]), 6)
 
     def test_ct05_free_text_is_always_last(self):
@@ -462,6 +462,10 @@ class OptInGates(ProjectCase):
         item["storyboardApproval"] = {"by": "Vera Lang", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
         item["status"] = "storyboard-approved"
         self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
+        wb.write_text(folder / "storyboard.md", f"Requested by Robin Vale ({demo})")
+        with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person"):
+            wb.record_approval(self.project, "CP7a", "Vera Lang", "storyboard approved", [demo])
+        wb.write_text(folder / "storyboard.md", "Scene 1")
         wb.record_approval(self.project, "CP7a", "Vera Lang", "storyboard approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "prototype")["allowed"])
         item["finalApproval"] = {"by": "Vera Lang", "at": "2026-12-10T11:00:00Z", "cycle": "C001"}

@@ -45,8 +45,17 @@ precedence over older text about CP3, facts and test projects below.
   change the choice (#473). Any other linked question is a check before the
   acceptance, and CP5 waits for it. This is computed, not stored. It can be saved but not accepted. A changed comparison,
   recommendation or fact needs a new decision before acceptance.
-- **Asked in the round.** An open question that a provisional decision waits for
-  comes first in `question next`, whatever its depth and audience. A round that
+- **Before a decision exists.** The helper has the 14 facts that rule a candidate
+  out, per technology with the role that can know each (`DECIDING_FACTS`; a test
+  compares it with the shared list). `question start --decision` says which
+  technologies the round is about, and `--known` which facts the record has. Every
+  other fact needs a question with `decides` (#512). It is **open** until somebody
+  was asked, and **known** with an answer that counts. A final decision or
+  `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
+  what is still missing for the conversation, the cards, the summary and section 4
+  of the brief.
+- **Asked in the round.** A question about such a fact, or one that a provisional
+  decision waits for, comes first in `question next`, whatever its depth and audience. A round that
   ended by itself goes on for it. `_preflight` refuses the last review and a save
   while nobody was asked. Only the person's Stop, or the used-up limit of a
   first conversation, ends this. A question handed over after "I don't know yet"
@@ -59,7 +68,9 @@ precedence over older text about CP3, facts and test projects below.
   Older text in both sections stays below "Written earlier", except a direction
   marked "Provisional, no decision yet" once there is a choice.
 - **Test projects.** The helper stores "Test agent" for everybody who starts,
-  answers, approves or confirms there. A real project refuses that name before a save.
+  answers, approves or confirms there, and for its owners. A real project refuses that name before a save.
+- **Names on pages.** Before a review and a save the helper compares who asked,
+  chose or approved on a page with the record and refuses another name.
 - **Documentation.** One CP1 approval with the scope `official-docs` covers
   learn.microsoft.com without its forum, support.microsoft.com and
   azure.microsoft.com for the whole project. It can be withdrawn.
@@ -123,7 +134,7 @@ output-only work takes precedence and ends before any PC staging.
 | Onboarding and observation | Initialize only a new empty folder. Missing or broken manifest: `diagnose` is read-only; recover the matching backup. A label is intended, not verified. R8 requires a named attestation and evidence bound to both Workspace and record ID. Show exceptions and consult `cycle status` for the live lock; generated pages do not cache lock ownership. |
 | Clarification | One card at a time. A card that comes back without a choice is Skip. An error, a reported cancellation, an interruption or a card that is still open is no answer. Count open information items, meeting items, live blockers and pending gates separately. A partial answer delegates its remaining dependency to the linked same-topic, same-level follow-up. Preserve `answerEvents` across corrections and bind user evidence to the originating event. Reopening supersedes a skipped gate without replacing its history. |
 | Decisions | CP3 cards carry `optionId`, canonical visible label and a digest of all criteria, options and recommendation. Check the exact displayed answer and digest at selection, import and CP5. No selection by ordinal. Conditional `routes` contain a distinct `when` for every option including fallback. Generate the assessment section from these routes with `option recommendation --write`. |
-| Continuity | Retain every prior ID, all append-only histories, trace links, cycle files and meeting notes. Reserve the complete ID set on commit, and consult historical deltas for older records. The `meeting` command binds `meetingInstance`, producing cycle, date and title to `meeting.json` and `nextMeetingPack`. A new cycle creates a new outcome page. `meeting --date` and `--title` change `state.nextMeeting` in the open cycle until its save begins. They reserve no pack; one that exists gets the values in its `meeting.json` and keeps its folder and identity. Never infer recency from filename order. |
+| Continuity | Retain every prior ID, all append-only histories, trace links, cycle files and meeting notes. Reserve the complete ID set on commit, and consult historical deltas for older records. The `meeting` command binds `meetingInstance`, producing cycle, date and title to `meeting.json` and `nextMeetingPack`. A new cycle creates a new outcome page. `meeting --date` and `--title` change `state.nextMeeting` in the open cycle until its save begins. They reserve no pack; one that exists gets the values in its `meeting.json` and its folder name, and keeps its pages and identity. Never infer recency from filename order. |
 | Review | `reviewedInputs` hashes the brief, design files, evidence, decision records, diagram sources and outputs, material manifest fields and finding content. Generated pages, settlement metadata and subsequent meeting bookkeeping are excluded. Use `review changes` and re-review the affected inputs. Record a matching review report and envelope with `envelope check --record` before settlement. The receipt covers the actual report and outcome. Independence is a runtime fact, never inferred from hashes. A manual draft without verifiable coverage remains pending. Surface carried IDs and consequences, not a readiness label alone. |
 | Rendering and demo | A render is current only with verified source and image hashes from a successful render. Keep historical paths but use only `currentRenders`. CP7b covers the complete staged media set, intended paths, bytes, disclosures and the approved storyboard. Check again after copying and before publishing. No implicit permission to share. |
 | Publication | Before CP8 verify the final meeting pack, content-bound handoff and decision chain. Stage generated output in a private sibling; on prepublication failure the original manifest and working files stay resumable. For partial writes keep the original working copy and publication tree unchanged; retry the same confirmation only. Resume uses the saved mode, phase, pending card and legal next action, not the projected next cycle. |
@@ -916,7 +927,7 @@ erDiagram
 
 Notes (v3):
 
-- `project.testRecord`: a test project, never a system of record. `init --test-record` sets it, and a `local` backend is always a test record. Readiness R5 then becomes an exception instead of a block (§10.2), and `START-HERE.md` and `current-status.md` show a "Test record: not a system of record" banner.
+- `project.testRecord`: a test project, never a system of record. `init --test-record` sets it, and a `local` backend is always a test record. Readiness R5 then becomes an exception instead of a block (§10.2), and every page shows a "Test record: not a system of record" banner once.
 - `locations.backend`: `sharepoint` (the record in a Team site library), `onedrive-sync` (the same library synced to a PC), or `local` (a test folder).
 - `capabilities.demo.prototypeTool` and `videoTool`: `null` means Cowork itself.
 - `capabilities.spike.environment`: `cowork` (Cowork's own sandbox, the default), `copilot-code`, `repo` (repository + GitHub Copilot), or `manual` (a developer runs the plan, §17.3).
@@ -2603,7 +2614,7 @@ gantt
 
 | Golden project | Setup | Expected |
 |---|---|---|
-| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; no live question unless it blocks (v3.1); context diagram marked unresolved; first-call agenda and question sheet |
+| `sparse-first-call` | One email, one meeting invite | Discovery mode; L0/L1 questions only; no live question unless it blocks (v3.1) or decides a technology (#512); context diagram marked unresolved; first-call agenda and question sheet |
 | `rich-context` | Transcripts, RFP, prior decks | Candidate design; 2+ decision points; container + MS diagram |
 | `conflicting-sources` | Two transcripts with contradictory residency statements | CFL created; conflict question; not auto-resolved |
 | `review-regression` | Seeded: ADR not in diagram, driver without component, question without owner | Reviewer finds all 3 with correct routes; after the routed fixes, a re-review no longer detects them, and the orchestrator settles them as resolved by re-review (D1), listed in the CP8 summary |

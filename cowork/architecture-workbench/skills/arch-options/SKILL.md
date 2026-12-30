@@ -119,9 +119,9 @@ traceability links (`DRV → DP` as `depends-on`).
    (the three objects of step 3), `facts` for a technology, `blockedBy`,
    `drivers`, `recommendation` (`{option, conditional, conditions, routes}`,
    which names options by `name`), and `status: proposed`. The helper records
-   all of it or nothing and returns the IDs. Also set `kind`: `technology`, or `rule` for a rule or a risk, also when it
-   mentions a product ("Data stays in SharePoint"). Without it the helper goes
-   by the option names.
+   all of it or nothing and returns the IDs. Also set `kind`: `rule` for a rule or a risk, also when it
+   mentions a product ("Data stays in SharePoint"), or `technology` with `technology`:
+   `AI platform`, `Runtime`, `Data store`, `Integration` or `other`.
    For a conditional recommendation, use ordered `routes` of `{when, option}`
    covering every option that isn't ruled out, including the fallback if
    neither prerequisite holds. The first route names the preferred option.

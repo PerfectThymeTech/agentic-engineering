@@ -22,8 +22,8 @@ For CP6, `routing-table.md` defines how to bind the answer to the named actor,
 review and finding. A project role is not evidence of the respondent. A
 `delegated` reply never approves anything.
 
-**Test projects.** The helper records every reply as "Test agent". In a draft
-written without the helper, use this name yourself, never the account's name.
+**Names.** Pages and step results name who asked, chose or approved as the
+record does ("Test agent" in a test project), never the signed-in account.
 
 CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
 

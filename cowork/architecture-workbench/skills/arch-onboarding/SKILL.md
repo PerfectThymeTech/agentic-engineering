@@ -27,8 +27,8 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
 - **The record is group-owned.** The system of record is a library or folder
   in the engagement's Team site. Personal OneDrive is never the record of a
   real project (R5). A **test record** (`init --test-record`) may live in a
-  local folder or personal OneDrive: R5 becomes an exception, and every
-  status page says "Test record: not a system of record".
+  local folder or personal OneDrive: R5 becomes an exception, and the
+  helper writes "Test record" on every page.
 - **Block on required checks.** R1, R2, R3, R5, R6, R9, and R10 must pass.
   Without them the project is `not-ready` and no cycle starts.
 - **Safe defaults.** Customer data in spikes and demos is `false`. Spikes,
@@ -79,6 +79,7 @@ Only proceed below for a verified empty, writable new destination.
    sensitivity classification. Propose a slug (lowercase, hyphenated, for
    example `contoso-servicing-agent`) and let the person confirm it.
 2. **Owners (R3, R4).** Primary owner, secondary owner, deciders, reviewers.
+   In a test record the helper enters "Test agent"; don't ask.
    A missing secondary owner is an exception, recorded as a risk.
 3. **Location (R5, R6).** Use the selected folder. For a shared library,
    pass its canonical HTTPS folder URL without query or fragment, including

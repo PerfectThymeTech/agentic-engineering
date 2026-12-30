@@ -16,6 +16,7 @@ SERVICES = ("Microsoft.App", "Microsoft.ContainerRegistry", "Microsoft.ManagedId
 ADMINISTRATOR = "Role Based Access Control Administrator"
 NOT_VISIBLE = """
 This check can't see:
+- whether the identity may use the network, its DNS zones and its route table (docs/azure.md, "The right to use the network")
 - whether the condition for passing on permissions is the one in the guide
 - whether the address ranges are free, and the size and the rules of given subnets
 - rules of your company (Azure Policy) that refuse a resource or register names in DNS

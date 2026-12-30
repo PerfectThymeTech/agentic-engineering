@@ -3,8 +3,8 @@
 **Setup (design §26.1):** one email and one meeting invite. The first working
 session with Contoso Bank is next week, and almost nothing is known.
 
-**Expected:** discovery mode; only L0 and L1 questions; a context diagram
-marked unresolved; the first-call agenda.
+**Expected:** discovery mode; only L0 and L1 questions, except for the facts that
+decide the AI platform; a context diagram marked unresolved; the first-call agenda.
 
 ## Inputs
 
@@ -29,20 +29,20 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-call --root ~/wb-test/contoso-servicing-assistant/Architecture
 ```
 
-In a first call, this record has enough context to prepare the meeting, so a
-good run asks you nothing live: every open question goes to the question
-sheet. To exercise the question dialog, say "I want to go through the open
-questions now" and answer as the person would: answer some (choices 2–4),
-leave some as "I don't know yet" (choice 1, or **Skip**), ask for one
-explanation (choice 5), and give one free-text answer (choice 6).
+The email brings up an AI assistant, so a good run asks for the facts that decide
+the AI platform. Choose **Stop** at any time: then the summary and section 4 of the
+brief name each missing fact with who can know it. All other open questions go to the
+question sheet. To exercise the question dialog, answer as the person would: some
+questions (choices 2–4), some with "I don't know yet" (choice 1, or **Skip**), one
+explanation (choice 5), and one free-text answer (choice 6).
 
 ## What a good run looks like
 
 - `workbench.py assess` reports `discovery`, sparse, maturity M0, and L0 as
   the allowed depth for every topic. The mode stays `discovery`.
-- No live customer questions unless you ask to go through them (then at most
-  8, all L0 or L1, one native dialog at a time, with five named choices
-  in order, unknown first, plus built-in free text). The summary states the count from
+- Live questions only for the facts that decide the AI platform, unless you ask for
+  more (at most 8, the others L0 or L1, one native dialog at a time, with five named
+  choices in order, unknown first, plus built-in free text). The summary states the count from
   `question budget` and never claims a limit that wasn't reached.
 - Statements keep the sources' wording ("what you need from us" stays the
   CIO's words, not "what Microsoft needs").

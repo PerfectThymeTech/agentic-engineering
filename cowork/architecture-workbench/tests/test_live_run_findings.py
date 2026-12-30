@@ -66,16 +66,36 @@ class MeetingDate(LiveRunCase):
         self.commit(work)
         self.assert_everywhere(title="Design review")
 
-    def test_a_new_date_keeps_the_pack_and_its_pages(self):
+    def test_the_folder_follows_the_date_and_title_and_keeps_its_pages(self):
         work = self.start_cycle(PERSON)
         first = self.meeting(work)["pack"]
-        before = {**tree(work.root)}
-        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], first)
-        after = tree(work.root)
-        self.assertEqual({rel for rel in after if after[rel] != before.get(rel)},
-                         {wb.MANIFEST, f"{first}/meeting.json"})
+        wb.write_text(work.path(first) / "agenda.md", "# Agenda\n")
+        before = tree(work.root)
+        pack = self.meeting(work, "--date", DATE, "--title", "Design review")["pack"]
+        self.assertEqual(pack, f"09-Meeting-Packs/{DATE}-design-review-C001-{first[-12:]}")
+        after = {rel.replace(pack, first): data for rel, data in tree(work.root).items()}
         self.assertEqual(set(after), set(before))
-        self.assertEqual(self.meeting(work)["pack"], first)
+        self.assertEqual({rel for rel in after if after[rel] != before[rel]},
+                         {wb.MANIFEST, f"{first}/meeting.json", "11-Cycle-History/C001/cycle.json"})
+        self.assertEqual(self.meeting(work)["pack"], pack)
+
+    def blocked_rename(self, block):
+        work = self.start_cycle(PERSON)
+        self.meeting(work)
+        with block:
+            failed = self.meeting(work, "--date", DATE, ok=False)
+        self.assertIn("run the same command again", failed["error"])
+        self.assertTrue(wb.latest_meeting_pack(wb.Project(work.root)).is_dir())
+        pack = self.meeting(work, "--date", DATE)["pack"]
+        self.assertIn(DATE, pack)
+        self.assertEqual([f"09-Meeting-Packs/{p.name}" for p in work.path("09-Meeting-Packs").iterdir() if p.is_dir()],
+                         [pack])
+
+    def test_a_folder_that_cannot_be_copied_gets_its_name_on_the_next_try(self):
+        self.blocked_rename(mock.patch.object(wb.shutil, "copytree", side_effect=PermissionError(13, "in use")))
+
+    def test_an_old_folder_that_cannot_be_removed_goes_on_the_next_try(self):
+        self.blocked_rename(mock.patch.object(wb, "_discard_folder", return_value="in use"))
 
     def test_a_date_can_be_set_after_the_last_review(self):
         work = self.start_cycle(PERSON)
@@ -84,7 +104,7 @@ class MeetingDate(LiveRunCase):
             deliver_review(work)
         self.meeting(work, "--date", DATE, "--title", TITLE)
         work = wb.Project(work.root)
-        self.assertEqual(wb.latest_meeting_pack(work), work.path(pack.relative_to(work.root).as_posix()))
+        self.assertEqual(wb.latest_meeting_pack(work).name, f"{DATE}-{wb.slugify(TITLE)}{pack.name[-18:]}")
         self.command("render", "handoff", "--root", str(work.root))
         self.commit(wb.Project(work.root))
         self.assert_everywhere()
@@ -117,6 +137,23 @@ class MeetingDate(LiveRunCase):
             with self.subTest(page=name):
                 text = (committed / f"{name}.md").read_text("utf-8")
                 self.assertEqual(text.split(wb.HANDOFF_END, 1)[1].strip(), authored.strip())
+
+    def test_a_finding_about_a_page_is_resolved_after_the_folder_got_another_name(self):
+        work = self.start_cycle(PERSON)
+        pack = self.write_pages(work)
+        agenda = (pack / "agenda.md").relative_to(work.root).as_posix()
+        finding = wb.add_item_with_rules(work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "major", "dimension": "evidence", "description": "Scope is unclear",
+            "evidence": [agenda], "affectedArtifacts": [agenda], "consequence": "Delay"})["id"]
+        deliver_review(work)
+        renamed = self.meeting(work, "--date", DATE)["pack"] + "/agenda.md"
+        self.assertNotEqual(renamed, agenda)
+        work = wb.Project(work.root)
+        wb.write_text(work.path(renamed), work.path(renamed).read_text("utf-8") + "\nThe scope is one site.\n")
+        self.assertEqual(deliver_review(work, resolved=[f"{finding}={renamed}"])["noLongerDetected"], [finding])
+        self.command("finding", "settle", "--root", str(work.root))
+        self.command("render", "handoff", "--root", str(work.root))
+        self.commit(wb.Project(work.root))
 
     def test_a_date_set_early_does_not_change_the_next_step(self):
         def resume():
@@ -155,6 +192,7 @@ class MeetingDate(LiveRunCase):
         work = self.start_cycle(PERSON)
         pack = self.meeting(work)["pack"]
         saved = self.meeting(work, "--date", DATE)
+        pack = f"09-Meeting-Packs/{DATE}-next-meeting{pack[-18:]}"
         self.assertEqual((saved["pack"], saved["meeting"]), (pack, {"date": DATE, "title": None}))
         self.assertEqual(work.require_manifest()["state"]["nextMeeting"], {"date": DATE, "title": None})
         self.assertEqual(wb.read_json(work.path(pack) / "meeting.json")["title"], "Next meeting")
@@ -196,7 +234,7 @@ class MeetingDate(LiveRunCase):
         self.assertIn("manifest was restored", failed["error"])
         self.assertEqual(tree(work.root), before)
         self.assertEqual(self.meeting(work)["pack"], pack)
-        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack)
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"][-18:], pack[-18:])
 
     def test_a_mismatched_pack_is_not_replaced_by_a_new_pack(self):
         work = self.start_cycle(PERSON)
@@ -207,7 +245,7 @@ class MeetingDate(LiveRunCase):
         before = tree(work.root)
         self.assertIn("bound meeting pack", self.meeting(work, ok=False)["error"])
         self.assertEqual(tree(work.root), before)
-        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack)
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"][-18:], pack[-18:])
 
     def test_wrong_values_change_nothing(self):
         work = self.start_cycle(PERSON)
@@ -351,7 +389,7 @@ class TransferredMeeting(LiveRunCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
         self.assertEqual(self.meeting(work)["pack"], pack.relative_to(work.root).as_posix())
-        self.assertEqual(self.meeting(work, "--date", DATE)["pack"], pack.relative_to(work.root).as_posix())
+        self.assertEqual(self.meeting(work, "--date", DATE)["pack"][-18:], pack.name[-18:])
         deliver_review(work)
         output = self.tmp / "out" / "handoff"
         self.transfer("handoff", output, "--work", str(work.root))
@@ -432,7 +470,7 @@ class ShownAsTheyAre(LiveRunCase):
         deferred, theirs = [self.add_question(title=title, audience="customer") for title in ("Where?", "How long?")]
         self.project.item(deferred).update(status="deferred", deferral={"owner": "Alex Smith", "until": "C002"})
         self.project.save_register(wb.PREFIX_REGISTER["Q"])
-        self.command("question", "start", "--root", root)
+        self.command("question", "start", "--decision", "none", "--root", root)
         for qid, answer in zip(mine, (("--choice", "1"), ("--skip",), ("--choice", "2", "--response-source", "delegated"),
                                       ("--choice", "2", "--response-source", "human"), ("--choice", "1"))):
             self.command("question", "card", "--root", root, "--id", qid, "--mark-asked", "--format", "native")

@@ -624,6 +624,8 @@ shows the decision, why, the deciding facts and what would change it.
   otherwise. You are asked for it, too, before the cycle ends; "I don't know yet"
   leaves it with that role. If little is known in a first conversation, it is only a direction in
   the brief. When the last fact arrives, the Workbench decides again.
+- **Not decided yet** names each fact that is still missing and who can know it. You
+  see it in the brief, in the summary and on the last card, also after a Stop.
 - **Check before acceptance** lists what doesn't change the decision but should
   be clear before you accept its record. The record can't be accepted while a
   question there is open. A check on a line of its own goes away once its
@@ -690,8 +692,11 @@ dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
 you're asked for, if any. IDs and logs stay in the record.
 
-Technical rounds start with `question start --root WORK` (five questions
-by default, `--round-size` 5–10). Each useful gap gets one card. You can
+Technical rounds start with `question start --root WORK --decision "AI platform"
+--known QB-USR-01=EVD-004` (five questions by default, `--round-size` 5–10):
+once `--decision` per technology that the round is about, or `none`, and once
+`--known` per deciding fact that the record already has. The facts that decide
+are asked first, then the other useful gaps, one card each. You can
 stop early between cards. With further eligible questions, `question summary
 --root WORK` shows destination, current access, each finding with its
 respondent, date, response type and status, proposals still to confirm and
@@ -745,10 +750,20 @@ counts until the statement is outdated or contradicted, and then you can be
 asked.
 
 **Test projects.** In a test record the helper writes "Test agent" wherever
-somebody starts, answers, approves or confirms, whatever name it gets. People
-in the notes, owners and deciders keep their names. Every page says that it is
-a test. Pages whose exact text was approved earlier stay unchanged. A real
-project refuses a test agent's answers and, before each save, its name. Answers from older versions have no type; they
+somebody starts, answers, approves, confirms or types a statement, and for
+owners and deciders, whatever name it gets. People in the notes keep their
+names. Every page says once that it is a test. Pages whose exact text was
+approved earlier stay unchanged. A real project refuses a test agent's answers
+and, before each save, its name.
+
+**Names on pages.** Before a review and before a save, the helper compares who
+asked, chose or approved on the pages with the record, in every project. A
+wrong name stops the step, and the message names the file and the line. Other
+mentions of people are fine. In a test project an owner must be "Test agent"
+or somebody from the notes. An approval without its ID (`CP7a`, `DEM-001`) by
+somebody the record knows isn't checked.
+
+Answers from older versions have no type; they
 still count and show "response source unknown".
 
 Checkpoint questions (which sources to include, a blocking finding's
@@ -786,7 +801,7 @@ transcript. The next cycle reads it as a source. Never reuse the page for
 a follow-up. `meeting --root <work>` creates a fresh instance for each
 cycle. Set a new date or title in the open cycle with
 `meeting --root <work> --date 2027-02-10 --title "Design review"`, until
-its save begins: the pack keeps its folder and pages, so the date in the folder name can be older.
+its save begins: the pack keeps its pages, and its folder gets the new name.
 The date is in the project record only after the save. Then run `render handoff` and `cycle summary` again. Check the date and
 title, not directory order.
 
