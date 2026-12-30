@@ -56,6 +56,20 @@ class OnlyWhatLeadsElsewhere(MissingCase):
         self.decided(dp)
         self.assertEqual(self.missing(dp), [second])
 
+    def test_a_word_condition_needs_an_alternate_route_and_a_verifier(self):
+        dp, fact = self.point(), "whether the service can wait 90 days"
+        condition = f"{fact} (Service owner can know it)"
+        self.routes(dp, condition, own=fact, other="who maintains the service")
+        self.refused(dp, "leads to no other option")
+        self.routes(dp, fact, other=fact)
+        self.refused(dp, "who can verify the fact")
+        self.routes(dp, condition, other=fact.upper())
+        self.refused(dp, "helper writes", f"Why: it depends on {fact}.")
+        result = self.decided(dp)
+        self.assertTrue(result["provisional"])
+        alternative = self.work.item(self.work.item(dp)["options"][1])["name"]
+        self.assertIn(f"{condition} {alternative} wins if:", self.line(result["text"], "Missing"))
+
     def test_a_linked_question_is_a_condition_or_a_check(self):
         dp = self.point()
         question = self.fact(dp)

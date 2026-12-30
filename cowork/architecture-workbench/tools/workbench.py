@@ -1209,19 +1209,41 @@ def _reason_parts(reason: str) -> dict[str, str]:
     return {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
 
 
+def _word_condition(ref: str) -> re.Match[str] | None:
+    return re.fullmatch(r"(.+?)\s+\(([^()\r\n]+) can know it\)", ref)
+
+
+def _mentions_condition(text: str, refs: set[str]) -> bool:
+    ids = set(re.findall(ITEM_ID, text))
+    for ref in refs:
+        if FULL_ID_RE.match(ref):
+            if ref in ids:
+                return True
+        else:
+            fact = match[1] if (match := _word_condition(ref)) else ref
+            words = " ".join(fact.split()).rstrip(".?!").casefold()
+            if words and re.search(rf"(?<!\w){re.escape(words)}(?!\w)", " ".join(text.split()).casefold()):
+                return True
+    return False
+
+
 def _check_conditions(project: Project, dp: dict, missing: list[str], reason: str) -> None:
     """What is open is a condition that leads to another option, or a check before the acceptance. Only the skill can tell
     which, so the helper asks for it instead of guessing."""
     advice, parts = dp.get("recommendation") or {}, _reason_parts(reason)
-    named = {ref: {ref, _leaf(project, ref)} & set(missing) for ref in _conditions(dp) if FULL_ID_RE.match(ref)}
-    elsewhere = " ".join(r["when"] for r in advice.get("routes", []) if r["option"] != advice.get("option"))
-    for ref in (ref for ref, still_open in named.items() if still_open):
-        names = {ref, _leaf(project, ref)}
-        if not names & set(re.findall(ITEM_ID, elsewhere)):
+    elsewhere = [r["when"] for r in advice.get("routes", []) if r["option"] != advice.get("option")]
+    for ref in _conditions(dp):
+        named = FULL_ID_RE.match(ref)
+        names = {ref, _leaf(project, ref)} if named else {ref}
+        if not names.intersection(missing):
+            continue
+        if not any(_mentions_condition(when, names) for when in elsewhere):
             raise WorkbenchError(f"{ref} leads to no other option: name in the route to another option which answer leads "
                                  "there. If none does, take it out of the conditions and name it after "
                                  "`Check before acceptance:`")
-        if names & set(re.findall(ITEM_ID, reason)):
+        if not named and (not (words := _word_condition(ref)) or not words[2].strip()):
+            raise WorkbenchError(f"{ref}: say who can verify the fact: write `<fact> (<role> can know it)` in the condition")
+        if _mentions_condition(reason, names):
             raise WorkbenchError(f"the helper writes what is missing: leave {ref} out of the reason")
     checks = re.findall(ITEM_ID, parts.get("Check before acceptance", ""))
     if linked := [ref for ref in unresolved(project, dp) if ref not in missing and ref not in checks]:
@@ -1254,12 +1276,14 @@ def _fact_line(project: Project, fact: dict) -> str:
 
 def _otherwise(project: Project, advice: dict, ref: str) -> str:
     """Which other option wins depending on a missing fact, in the words of the comparison."""
-    names = {ref, _leaf(project, ref), *(c for c in _conditions({"recommendation": advice}) if _leaf(project, c) == ref)}
+    names = {ref}
+    if FULL_ID_RE.match(ref):
+        names.update(c for c in _conditions({"recommendation": advice}) if FULL_ID_RE.match(c) and _leaf(project, c) == ref)
     return "".join(
         f" {project.item(route['option'])['name']} wins if: "
         + re.sub(rf"\s*\({ITEM_ID}(?:, {ITEM_ID})*\)", "", route["when"]).strip().rstrip(".") + "."
         for route in advice.get("routes", [])
-        if route["option"] != advice.get("option") and names & set(re.findall(ITEM_ID, route["when"])))
+        if route["option"] != advice.get("option") and _mentions_condition(route["when"], names))
 
 
 def _is_done(project: Project, check: str) -> bool:

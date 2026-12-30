@@ -313,7 +313,7 @@ class DecisionCase(ProjectCase):
             "recommendation": self.advice(options, rec, conditional), **extra})["id"]
 
     @staticmethod
-    def advice(options, rec=0, conditional=False, conditions=("Who maintains it",)):
+    def advice(options, rec=0, conditional=False, conditions=("Who maintains it (Operations lead can know it)",)):
         if not conditional:
             return {"option": options[rec], "conditional": False, "conditions": []}
         order = [options[rec], *(o for o in options if o != options[rec])]

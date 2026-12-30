@@ -785,9 +785,16 @@ class DecisionText(TextCase):
         self.assertNotIn("Missing", self.text(dp))
 
     def test_words_wait_as_long_as_they_are_a_condition(self):
-        dp = self.waiting("Whether the service can wait 90 days; no page could be read")
-        self.assertEqual(self.missing(dp), ["Whether the service can wait 90 days; no page could be read"])
-        self.assertIn("no page could be read", self.line(self.text(dp), "Missing"))
+        legacy = "Whether the service can wait 90 days; no page could be read"
+        dp = self.waiting(f"{legacy} (Service owner can know it)")
+        point = self.work.item(dp)
+        for advice in (point["recommendation"], point["selection"]["recommendationAtSelection"]):
+            advice["conditions"] = [legacy]
+            for route in advice["routes"]:
+                route["when"] = "Recorded before free-text routes were checked"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertEqual(self.missing(dp), [legacy])
+        self.assertIn(legacy, self.line(self.text(dp), "Missing"))
 
     def test_only_an_open_fact_can_be_a_condition(self):
         dp = self.point()

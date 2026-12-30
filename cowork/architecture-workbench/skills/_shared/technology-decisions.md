@@ -40,7 +40,8 @@ only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
 route. Everything else that is open goes after `Check before acceptance:`, with
-its ID. Use words instead of an ID only if no page could be read.
+its ID. If no page could be read, write `{fact} ({role} can know it)` as the
+condition and repeat the fact's wording in the other option's `when`.
 
 **Decide** with `option select --reason "Why: {one or two sentences about this
 project} This would change it: {what else would lead elsewhere}"`. Don't repeat
