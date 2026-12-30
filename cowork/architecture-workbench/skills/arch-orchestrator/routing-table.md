@@ -103,11 +103,9 @@ review's `iteration` in `08-Reviews/<cycle>/review.json` counts them, and
   re-review". The CP8 summary lists every one of them. A wrongly closed
   finding comes back as `reopened` the next time it's detected.
 - **Blocking findings still need a person (CP6).** `finding settle` returns
-  them in `needsPerson`; ask a new finding-disposition question. Only the
-  person's direct free-text answer `Confirm resolved F-001` (substitute
-  the actual finding ID) after a review no longer detects it supports
-  `finding dispose --disposition resolved --by
-  "<name>"`. Lint rejects a blocking finding resolved by re-review.
+  them in `needsPerson`; ask a new finding-disposition question, which then
+  offers yes, no and later. Only the person's yes supports
+  `finding dispose --disposition resolved --by "<name>"`. Lint rejects a blocking finding resolved by re-review.
 - A person sets every other disposition (CP6). You record it.
 - A finding that comes back after `resolved` is reopened with history, not
   duplicated (`workbench.py review checks --write` does this for the

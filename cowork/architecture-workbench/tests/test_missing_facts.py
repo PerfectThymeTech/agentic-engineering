@@ -649,5 +649,20 @@ class ExampleStates(ExampleCase):
             self.assertIn("Copilot Studio", golden._chosen_technologies(self.work, "C001")[0][0])
 
 
+class SkillTexts(unittest.TestCase):
+    """No text demands what the helper no longer needs."""
+
+    def test_the_texts_fit_the_helper(self):
+        skills = golden.WORKBENCH_ROOT / "skills"
+        for path in sorted(skills.rglob("*.md")):
+            text = " ".join(path.read_text("utf-8").split())
+            for phrase in ("Confirm resolved", "outcome page.**", "content reviewed by"):
+                self.assertFalse(phrase in text, f"{path.relative_to(skills)}: {phrase}")
+        rule = (skills / "_shared/technology-decisions.md").read_text("utf-8")
+        self.assertIn(wb.DIRECTION, rule)
+        for name in ("_shared/technology-decisions.md", "arch-orchestrator/SKILL.md"):
+            self.assertIn("`ask`", (skills / name).read_text("utf-8"), name)
+
+
 if __name__ == "__main__":
     unittest.main()

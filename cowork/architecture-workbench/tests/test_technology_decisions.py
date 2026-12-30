@@ -192,8 +192,8 @@ class SkillTexts(unittest.TestCase):
 
     def test_the_decision_text_has_every_part(self):
         text = LIST.read_text(encoding="utf-8")
-        for part in ("Decision: ", "Why: ", "Deciding facts: ", "This would change it: ", "You can object at any time.",
-                     "Provisional: ", "Missing: "):
+        for part in ("Decision: ", "Why: ", "Deciding facts:\n- ", "This would change it: ", "You can object at any time.",
+                     "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
     def test_question_contract_allows_products_only_to_ask_for_facts(self):

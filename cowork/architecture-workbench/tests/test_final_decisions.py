@@ -1274,8 +1274,8 @@ class SkillTexts(unittest.TestCase):
         for rule, place in {
                 r"use \"Test agent\" wherever a name is needed": "arch-orchestrator/checkpoints.md",
                 r"\*\*What counts as a fact\.\*\*": "_shared/technology-decisions.md",
-                r"condition only if another option would win": "_shared/technology-decisions.md",
-                r"Deciding facts: \{": "_shared/technology-decisions.md",
+                r"condition only if an answer leads to another option": "_shared/technology-decisions.md",
+                r"Deciding facts: - \{": "_shared/technology-decisions.md",
                 r"approve --checkpoint CP1 --official-docs": "arch-context/SKILL.md",
                 r"decision text unchanged": "_shared/interaction-standard.md"}.items():
             with self.subTest(rule):
