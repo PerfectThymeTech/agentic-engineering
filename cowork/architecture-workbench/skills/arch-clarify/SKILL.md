@@ -63,8 +63,8 @@ the three options: `question add` rejects anything else.
   audience or round controls.
 - **Count what was asked, not what was written.** Technical limits apply
   per round, even on sparse input. Checkpoint prompts, explanation repeats, and
-  answers the person gave unprompted don't count. Report the numbers only
-  with the `statement` from `question budget`.
+  answers the person gave unprompted don't count. Pages and
+  envelopes use the `statement` from `question budget`.
 - **Every open question has an owner.** Set `verifyWith.stakeholderRole`
   (from the role list below) and `verifyWith.targetMeeting` (the next
   meeting's date, or `TBD`) on every question (review check QQ-01).
@@ -152,7 +152,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
-   question), `whyItMatters`, `whatWeKnow` (with EVD IDs), `blocks`
+   question), `whyItMatters`, `whatWeKnow` (who said it and when; the EVD IDs go in `currentEvidence`), `blocks`
    (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
    `decides`, `audience`, `customerAnswerable` (false for technical guidance),
    `verifyWith` (stakeholder role and target meeting, or TBD for the

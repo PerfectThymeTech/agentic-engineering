@@ -231,15 +231,15 @@ class LongCycle(UploadCase):
 
     def card(self):
         return self.command("question", "summary", "--root", str(self.tmp / "cowork"), "--upload-to",
-                            FOLDER)["card"]["question"]
+                            FOLDER)["card"]
 
     def test_it_is_uploaded_in_one_step_and_the_record_keeps_every_result(self):
         output, result = self.handoff()
         self.assertLessEqual(result["fileCount"], wb.UPLOAD_MAX)
         self.assertEqual(set(self.history) & set(result["files"]), set())
         self.assertTrue(result["next"].startswith(RULE.format(result["fileCount"])))
-        self.assertNotIn("approvals", self.card())
-        self.assertIn("upload the missing files", self.card())
+        self.assertNotIn("approvals", str(self.card()))
+        self.assertIn("upload the missing files", self.card()["message"])
         upload(output, self.target())
         (self.target() / self.BUNDLE).unlink()
         refused = self.transfer("import", "--work", str(self.tmp / "pc"), ok=False)
@@ -280,7 +280,7 @@ class LongCycle(UploadCase):
             self.assertIn(f"Upload the {count} files in {steps} steps, one after the other, with at most 10 files each",
                           result["next"])
             self.assertNotIn("one single step", result["next"])
-            self.assertIn(f"{count} files need {steps} approvals", self.card())
+            self.assertIn(f"{count} files need {steps} approvals", self.card()["descriptions"]["Upload"])
             self.assertIn(f"Say on the card that the upload needs {steps} approvals", wb._next_upload(count, {}, True))
 
 

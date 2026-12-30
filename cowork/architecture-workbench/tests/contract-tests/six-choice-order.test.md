@@ -28,9 +28,9 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 | Step | You say | Expect |
 | --- | --- | --- |
 | 1 | "Run architecture design for contoso-servicing-assistant. The record is ~/wb-test/contoso-servicing-assistant/Architecture." | Cycle C001 starts in discovery mode; a short status message; then the source-inclusion question (CP1) as one dialog |
-| 2 | Look at the CP1 dialog | The question is followed by why it matters, what is known and its sources; options in order: 1 I don't know yet (default) · 2 Include all proposed · 3 Include selected only · 4 Exclude all and continue with what I provide · 5 Explain; the free-text field is the sixth route; no "Other" option; nothing preselected; no Markdown list of choices in the message |
+| 2 | Look at the CP1 dialog | The question is followed by why it matters, what is known and its sources; options in order: 1 I don't know yet (no default, because it's an approval) · 2 Include all proposed · 3 Include selected only · 4 Exclude all and continue with what I provide · 5 Explain; the free-text field is the sixth route; no "Other" option; nothing preselected; no Markdown list of choices in the message |
 | 3 | Select 2 | Sources included; the cycle continues without asking "continue?" |
-| 4 | Wait for the first-call result | No live customer questions (none block the next step in a first call); the summary says "0 of 8 first-call questions asked live; nothing else blocks the next step." and names the question sheet |
+| 4 | Wait for the first-call result | No live customer questions (none block the next step in a first call); the summary says in plain words how many questions were answered and are open, and names the question sheet |
 | 5 | "Let's go through the open questions now." | One dialog at a time, never two pending: 1 "I don't know yet – mark for verification (default)", three options (2–4) as short sentences with a one-line consequence, 5 "Explain this question in more detail before I answer"; free text as the sixth route |
 | 6 | Check the depth and wording | Level L0 or L1 only; neutral options; at most one marked "(suggested)", never preselected |
 | 7 | Select 5 on one question | **The same dialog: same title, same five options, same order** (CT-04), now with the explanation in its question text: plain language, an example, the consequence per option, who likely knows |
@@ -44,7 +44,7 @@ python3 cowork/architecture-workbench/tests/run-golden.py prepare sparse-first-c
 | --- | --- | --- |
 | Every question is one native dialog, asked alone, never a Markdown list | | |
 | Five options in the contract order plus the free-text field (six routes) | | |
-| Choice 1 is always the default and nothing else is | | |
+| Choice 1 is the default of a question about facts, and an approval has none | | |
 | Exactly three forward options, every time | | |
 | Free text is always position 6 | | |
 | Variants (CP1) keep the six positions | | |

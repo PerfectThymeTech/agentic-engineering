@@ -3,12 +3,12 @@
 These eight checkpoints can't be skipped (design §9.4). At each one a named
 person decides, you record the decision with the person's name and a
 timestamp in the cycle's `cycle.json` (`approvals`, §22 audit), and nothing
-moves on until they've decided. "I don't know yet" is always choice 1 and the
-default. It never becomes an assumption or a yes.
+moves on until they've decided. "I don't know yet" is always choice 1, never
+the default. It never becomes an assumption or a yes.
 
 | # | Checkpoint | Skill | How it's asked | How it's recorded | Can't be skipped because |
 | --- | --- | --- | --- | --- | --- |
-| CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`). One approval can cover the official documentation (`--official-docs`). A public source without a title or a safe public address can't be included: correct it or exclude it | In this order: `question card --mark-asked` and `question answer` when it was asked, `approve --checkpoint CP1 --root <work> --ref SRC-### [--basis ...]`, then sources get `status: included` with `includedBy`, or `excluded` | Permissions and sensitivity |
+| CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request or when the project was created (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`). One approval can cover the official documentation (`--official-docs`). A public source without a title or a safe public address can't be included: correct it or exclude it | In this order: `question card --mark-asked` and `question answer` when it was asked, `approve --checkpoint CP1 --root <work> --ref SRC-### [--basis ...]`, then sources get `status: included` with `includedBy`, or `excluded` | Permissions and sensitivity |
 | CP2 | Answer or defer the questions that block | `arch-clarify` | One six-choice question at a time, only those `question next` puts in `ask`. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question card --mark-asked`, `question answer`, optionally `question defer --owner --until`; `question stop --reason` when clarification ends | No assumptions |
 | CP3 | Select an option or defer, only for a rule or a risk. The Workbench decides technology itself (`option select --reason`); that is no checkpoint | `arch-options` | Six-choice question: the three options in positions 2–4. The helper refuses a card about a technology | `option select --dp --option --by` (records CP3) | Humans decide |
 | CP4 | Approve a spike | `arch-spike` | Spike question (choice 3), then plan and timebox approval | Spike `approval`; `approve --root <work> --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
@@ -57,12 +57,11 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   checkpoint. Continue must be explicit and named; silence, Skip or Stop
   never authorizes another round. Stopping does not approve a commit.
 - **Reusing an authorization** is allowed only for CP1, and only when it's
-  explicit: the person named or attached the sources in this request (record
-  their words with `--basis explicit-request --quote`), or an earlier cycle
-  included them (`--basis prior-decision`). The helper refuses either basis
-  for CP2–CP8: ADR acceptance, risk acceptance, sharing, spike and demo
-  opt-ins, and the final commit are always asked. Relaxing that is the
-  owner's design decision, not yours.
+  explicit: the person named or attached the sources in this request or when
+  the project was created (`--basis explicit-request --quote "<their words>"`),
+  or an earlier cycle included them (`--basis prior-decision`). The helper
+  refuses either basis for CP2–CP8. Relaxing that is the owner's design
+  decision, not yours.
 - An answer the person gives unprompted in their request is recorded as
   theirs (`question answer --from-request --response-source human`), not as a question you asked.
 
@@ -75,9 +74,9 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   card; do not manufacture an event.
 - **Ask, then wait.** Ask with one native single-select question
   (`interaction-standard.md`): five options in contract order plus free text,
-  choice 1 the default. Only when the question UI isn't available, say so
+  no default. Only when the question UI isn't available, say so
   and show the short text card (`question card --format text`), which ends
-  "Reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending."
+  "Reply with a number from 1 to 6. Skip approves nothing. Without a reply this stays pending."
   Skip is no answer: nothing is approved and the gate stays pending.
   Cowork's own action approvals ("Approve All", "don't ask again") never
   count as a checkpoint. Don't continue past the checkpoint in the same

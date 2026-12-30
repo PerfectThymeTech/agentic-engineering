@@ -135,19 +135,27 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         _, text = self.run_save("no")
         self.assertRegex(text[:text.index(self.prompts[0])], r"\d+ project files? change")
 
-    def test_only_a_missing_image_is_no_warning(self):
+    def test_internal_notes_are_no_warnings(self):
         self.uploaded()
         real = wb._save_cycle_summary
         image = ["DIA-001: source-only, no current render", "arch-visualize: renderer-unavailable: DIA-001 is stored source only",
                  "arch-visualize: no-current-render: DIA-001 is stored source only"]
+        internal = ["11-Cycle-History/C001/envelopes/01-arch-context.json: duplicate-removed: EVD-005 was a duplicate",
+                    "11-Cycle-History/C001/cycle.json: questions.asked is 1, but 2 were asked live; the commit records 2"]
+        real_ones = ["ADR-001: its title differs", "11-Cycle-History/C001/envelopes/02-arch-adr.json: this result of arch-adr "
+                     "is failed, but its latest one, 11-Cycle-History/C001/envelopes/03-arch-adr.json, is ok and counts"]
+        reported = "11-Cycle-History/C001/envelopes/01-arch-context.json: source-unreadable: The contract could not be read."
+        closed = [{"id": f"F-00{n}", "note": "resolved by re-review C001 (iteration 2): no longer detected"} for n in (1, 2)]
 
         def with_warnings(*args):
             summary, *rest = real(*args)
-            return {**summary, "warnings": [*image, "ADR-001: its title differs"]}, *rest
+            return {**summary, "warnings": [*image, *internal, *real_ones, reported], "autoResolved": closed}, *rest
 
         with mock.patch.object(wb, "_save_cycle_summary", side_effect=with_warnings):
             _, text = self.run_save("yes")
-        self.assertEqual(re.findall("Warning: (.*)", text), ["ADR-001: its title differs"])
+        self.assertEqual(re.findall("Warning: (.*)", text), [*real_ones, "The contract could not be read."])
+        self.assertIn("The reviews of this cycle closed 2 findings.", text)
+        self.assertNotRegex(text, "F-001|re-review|iteration")
         self.assertEqual(self.details()["summary"]["warnings"][:3], image)
 
     def test_yes_cannot_confirm_a_summary_from_another_window(self):
