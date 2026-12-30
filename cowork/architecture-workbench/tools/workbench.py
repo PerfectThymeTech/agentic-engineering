@@ -384,12 +384,24 @@ def read_json(path: Path) -> object:
         raise WorkbenchError(f"{path.as_posix()}: invalid JSON ({exc})", EXIT_USAGE) from exc
 
 
+def _past_short_lock(rename) -> None:
+    """Repeat a rename that failed because Windows or OneDrive briefly held the file or folder open."""
+    for attempt in range(MAX_WRITE_ATTEMPTS):
+        try:
+            rename()
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.1 * (attempt + 1))
+
+
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp-workbench")
     with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    os.replace(tmp, path)
+    _past_short_lock(lambda: os.replace(tmp, path))
 
 
 def write_json(path: Path, data: object) -> None:
@@ -7850,22 +7862,16 @@ def _folder_that_renames(chosen: Path) -> Path | None:
 
 def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome: str) -> None:
     """Rename a finished folder, or explain which folder to choose instead of `chosen`."""
-    for attempt in range(MAX_WRITE_ATTEMPTS):
-        try:
-            source.rename(target)
-            return
-        except OSError as exc:
-            # Windows can briefly hold a newly copied directory open.
-            if os.name == "nt" and isinstance(exc, PermissionError) and attempt < MAX_WRITE_ATTEMPTS - 1:
-                time.sleep(0.1 * (attempt + 1))
-                continue
-            folder = _folder_that_renames(chosen)
-            where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
-                     "before it ends" if folder else
-                     "a new private local folder outside sync, on a drive that can rename folders")
-            raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
-                                 f"the record is unchanged. Repeat the command with {option} set to {where}",
-                                 EXIT_USAGE) from exc
+    try:
+        _past_short_lock(lambda: source.rename(target))
+    except OSError as exc:
+        folder = _folder_that_renames(chosen)
+        where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
+                 "before it ends" if folder else
+                 "a new private local folder outside sync, on a drive that can rename folders")
+        raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
+                             f"the record is unchanged. Repeat the command with {option} set to {where}",
+                             EXIT_USAGE) from exc
 
 
 def _replace_folder(source: Path, target: Path, previous: Path) -> None:
@@ -9454,7 +9460,7 @@ def _write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp-workbench")
     tmp.write_bytes(data)
-    os.replace(tmp, target)
+    _past_short_lock(lambda: os.replace(tmp, target))
 
 
 def _durable_replace(target: Path, data: bytes) -> None:
@@ -9467,7 +9473,7 @@ def _durable_replace(target: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, target)
+        _past_short_lock(lambda: os.replace(tmp, target))
         if os.name != "nt":
             fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -11989,10 +11995,14 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
         run.say(str(exc))
         # Without details the write stopped before its first file.
         rel = exc.details["failed"][0]["path"] if exc.details else MANIFEST
-        staged = work.root.parent / str(record.require_manifest()["state"]["lock"].get("publication")) / rel
+        lock = record.require_manifest()["state"]["lock"]
+        staged = work.root.parent / str(lock.get("publication")) / rel
         target = record.path(rel)
-        # An announced write is never repeated, so another run only helps if the file arrived.
-        if rel != MANIFEST and staged.is_file() and not (target.is_file() and _digest(target) == _digest(staged)):
+        # A file error before a write was announced leaves nothing open. An announced write is never repeated,
+        # so another run only helps if the file arrived.
+        between = isinstance(exc.__cause__, OSError) and (lock.get("progress") or {}).get("inFlight") is None
+        if (rel != MANIFEST and not between and staged.is_file()
+                and not (target.is_file() and _digest(target) == _digest(staged))):
             raise WorkbenchError(f"{cycle} is only partly written, and the block can't finish it because of {rel}. Change "
                                  "nothing in the project and follow the recovery steps in the operating guide",
                                  EXIT_PARTIAL, exc.details) from exc
