@@ -150,3 +150,5 @@ The template follows [Semantic Versioning](https://semver.org/). Releases are
 listed in [CHANGELOG.md](CHANGELOG.md); [docs/versioning.md](docs/versioning.md)
 explains what each version number means and how to upgrade a repository you
 created from the template.
+
+Temporary change for a test.
