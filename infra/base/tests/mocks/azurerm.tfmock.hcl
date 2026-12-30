@@ -41,3 +41,15 @@ mock_resource "azurerm_user_assigned_identity" {
     principal_id = "22222222-2222-2222-2222-222222222222"
   }
 }
+
+mock_resource "azurerm_container_app_environment" {
+  defaults = {
+    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.App/managedEnvironments/cae-mock"
+  }
+}
+
+mock_resource "azurerm_storage_container" {
+  defaults = {
+    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.Storage/storageAccounts/stmock/blobServices/default/containers/state-mock"
+  }
+}

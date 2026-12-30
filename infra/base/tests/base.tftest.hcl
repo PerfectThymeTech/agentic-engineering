@@ -57,14 +57,14 @@ run "the_app_has_exactly_two_permissions" {
 
   assert {
     condition = toset([for key, permission in azurerm_role_assignment.stage : "${key}: ${permission.role_definition_name}"]) == toset([
-      "app reads images: AcrPull",
-      "app stores data: Storage Blob Data Contributor",
+      "app: app reads images: AcrPull",
+      "app: app uses its data: Storage Blob Data Contributor",
     ])
     error_message = "The app may only read images and use its own data."
   }
 
   assert {
-    condition     = endswith(azurerm_role_assignment.stage["app stores data"].scope, "/resourceGroups/${var.resource_groups.app}")
+    condition     = endswith(azurerm_role_assignment.stage["app: app uses its data"].scope, "/resourceGroups/${var.resource_groups.app}")
     error_message = "The app may only use the data in its own resource group."
   }
 }

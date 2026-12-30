@@ -132,6 +132,89 @@ run "given_subnets_get_no_rules_from_here" {
   }
 }
 
+run "the_permissions_of_a_place_are_exactly_these" {
+  command = plan
+
+  # The end of each line is the place where the permission applies.
+  assert {
+    condition = toset([
+      for key, permission in azurerm_role_assignment.stage :
+      "${trimprefix(key, "preview-1: ")} | ${startswith(local.permissions[key].role, "/") ? "own role" : local.permissions[key].role} | ${regex("[^/]+/[^/]+$", permission.scope)}"
+      if startswith(key, "preview-1: ")
+      ]) == toset([
+      "app reads images | AcrPull | registries/crmock",
+      "app uses its data | Storage Blob Data Contributor | resourceGroups/rg-place-1",
+      "deploy lists its place | Reader | resourceGroups/rg-place-1",
+      "deploy manages apps | Container Apps Contributor | resourceGroups/rg-place-1",
+      "deploy starts apps in its environment | Container Apps Contributor | managedEnvironments/cae-mock",
+      "deploy manages jobs | Container Apps Jobs Contributor | resourceGroups/rg-place-1",
+      "deploy starts jobs in its environment | Container Apps Jobs Contributor | managedEnvironments/cae-mock",
+      "deploy manages storage | Storage Account Contributor | resourceGroups/rg-place-1",
+      "deploy creates private endpoints | own role | resourceGroups/rg-place-1",
+      "deploy joins the private endpoints | own role | subnets/snet-mock",
+      "deploy gives the app its identity | Managed Identity Operator | userAssignedIdentities/id-mock",
+      "deploy copies images | Container Registry Data Importer and Data Reader | registries/crmock",
+      "deploy reads logs | Log Analytics Reader | workspaces/log-mock",
+      "deploy uses its Terraform state | Storage Blob Data Contributor | containers/state-mock",
+    ])
+    error_message = "A place got another permission. Read data-model.md of #476 before you change this list."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.stage) == 2 + 2 * 14
+    error_message = "Every permission belongs to the app or to one of the two places."
+  }
+
+  assert {
+    condition = alltrue([
+      for key, permission in azurerm_role_assignment.stage :
+      startswith(local.permissions[key].role, "/") ? permission.role_definition_id == var.network.preview_role_id : permission.role_definition_name == local.permissions[key].role
+    ])
+    error_message = "The only role of our own is the narrow one from the settings."
+  }
+}
+
+run "a_given_dns_zone_can_be_joined" {
+  command = plan
+
+  variables {
+    network = {
+      vnet_id          = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
+      subnets          = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
+      blob_dns_zone_id = "/subscriptions/s/resourceGroups/rg-dns/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"
+      preview_role_id  = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+    }
+  }
+
+  assert {
+    condition = (
+      azurerm_role_assignment.stage["preview-1: deploy joins the DNS zone"].scope == var.network.blob_dns_zone_id &&
+      azurerm_role_assignment.stage["preview-1: deploy joins the DNS zone"].role_definition_id == var.network.preview_role_id
+    )
+    error_message = "A place may register the address of its private endpoint, but not change the zone."
+  }
+}
+
+run "only_the_environment_of_a_place_can_sign_in" {
+  command = plan
+
+  assert {
+    condition = { for copy, credential in azurerm_federated_identity_credential.deploy : copy => credential.subject } == {
+      preview-1 = "repo:octo/demo:environment:preview-1"
+      preview-2 = "repo:octo/demo:environment:preview-2"
+    }
+    error_message = "Each place has its own sign-in, bound to its GitHub environment."
+  }
+
+  assert {
+    condition = (
+      { for copy, container in azurerm_storage_container.state : copy => container.name } == { preview-1 = "preview-1", preview-2 = "preview-2" } &&
+      endswith(azurerm_storage_container.state["preview-1"].storage_account_id, "/storageAccounts/${var.state_account}")
+    )
+    error_message = "Each place has its own Terraform state."
+  }
+}
+
 run "a_stage_without_previews_has_none_of_this" {
   command = plan
 
@@ -140,7 +223,10 @@ run "a_stage_without_previews_has_none_of_this" {
   }
 
   assert {
-    condition     = keys(azurerm_container_app_environment.stage) == ["app"] && length(local.preview_rules) == 0
+    condition = (
+      keys(azurerm_container_app_environment.stage) == ["app"] && length(local.preview_rules) == 0 &&
+      length(azurerm_user_assigned_identity.deploy) == 0 && length(azurerm_role_assignment.stage) == 2
+    )
     error_message = "Without previews, there is only the app."
   }
 }

@@ -48,7 +48,7 @@ T001 on.
   Check: the tests compare the complete list of outgoing rules with
   `data-model.md`, with and without own DNS servers. Two places get two environments and
   subnets; a stage without previews gets none of these parts.
-- [ ] T007 [US3] Add the two identities of each place, the sign-in from GitHub and the
+- [X] T007 [US3] Add the two identities of each place, the sign-in from GitHub and the
   permissions to `infra/base/previews.tf` and its test; add `copy = "preview-1"` to
   `infra/app/tests/app.tftest.hcl` (FR-006, FR-008).
   Check: the test compares the complete list of permissions with `data-model.md` and

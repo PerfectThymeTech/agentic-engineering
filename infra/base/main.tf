@@ -4,19 +4,25 @@ locals {
   # One container environment per copy. Preview places are never public.
   environments = { for copy in keys(local.copies) : copy => { public = copy == "app" && var.public } }
 
-  # Every permission of the stage is in this list. The app layer has none.
-  permissions = {
-    "app reads images" = {
-      identity = azurerm_user_assigned_identity.app["app"].principal_id
+  resource_group_ids = {
+    for copy, settings in local.copies : copy =>
+    "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${settings.resource_group}"
+  }
+
+  # Every permission of the stage: these for the running app, and those of the
+  # preview places (previews.tf). The app layer grants none.
+  permissions = merge(local.preview_permissions, [for copy in keys(local.copies) : {
+    "${copy}: app reads images" = {
+      identity = azurerm_user_assigned_identity.app[copy].principal_id
       role     = "AcrPull"
       scope    = azurerm_container_registry.stage.id
     }
-    "app stores data" = {
-      identity = azurerm_user_assigned_identity.app["app"].principal_id
+    "${copy}: app uses its data" = {
+      identity = azurerm_user_assigned_identity.app[copy].principal_id
       role     = "Storage Blob Data Contributor"
-      scope    = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/${local.copies["app"].resource_group}"
+      scope    = local.resource_group_ids[copy]
     }
-  }
+  }]...)
 }
 
 resource "azurerm_log_analytics_workspace" "stage" {
@@ -105,8 +111,11 @@ resource "azurerm_user_assigned_identity" "app" {
 resource "azurerm_role_assignment" "stage" {
   for_each = local.permissions
 
-  principal_id         = each.value.identity
-  principal_type       = "ServicePrincipal"
-  role_definition_name = each.value.role
-  scope                = each.value.scope
+  principal_id   = each.value.identity
+  principal_type = "ServicePrincipal"
+  scope          = each.value.scope
+
+  # Azure's own roles have a name here, the role for preview places has an ID.
+  role_definition_name = startswith(each.value.role, "/") ? null : each.value.role
+  role_definition_id   = startswith(each.value.role, "/") ? each.value.role : null
 }
