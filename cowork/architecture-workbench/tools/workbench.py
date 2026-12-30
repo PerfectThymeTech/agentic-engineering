@@ -8364,10 +8364,11 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
-            write_json(work.path(WORK_MARKER), {**read_json(work.path(WORK_MARKER)), "uploadFiles": len(files)})
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
+    with suppress(OSError):  # Only the upload question shows this number.
+        write_json(work.path(WORK_MARKER), {**read_json(work.path(WORK_MARKER)), "uploadFiles": len(files)})
     commands = {}
     with suppress(WorkbenchError):
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
