@@ -3401,6 +3401,7 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
             raise WorkbenchError("use adr accept to bind CP5 to the named decision")
         entry["subjectDigest"] = _adr_digest(project, adr)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
+        _add_test_note(project)
         if checkpoint == "CP7b":
             demo = project.item(refs[0])
             if not demo_gate(project, demo, "prototype")["allowed"]:
@@ -3666,6 +3667,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     path = project.path(adr["file"])
     if not path.is_file() or not re.fullmatch(rf"05-Decisions/{adr_id}-[a-z0-9-]+\.md", adr["file"]):
         raise WorkbenchError("CP5 requires the actual proposed ADR file at its own ID")
+    _add_test_note(project)
     document = _adr_status(path.read_bytes(), "proposed", "accepted")
     document = re.sub(rb"(?m)^- \*\*Accepted by:\*\*[^\r\n]*",
                       lambda _: f"- **Accepted by:** {by}, {stamp[:10]} (CP5)".encode(), document)
@@ -5868,8 +5870,8 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 
 
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
-    if rel == BRIEF:
-        # The managed section now carries the notice that onboarding put under the title.
+    if TEST_RECORD_BANNER in state:
+        # The managed section now carries the notice that stood under the title.
         original = re.sub(rf"(\r?\n){re.escape(TEST_RECORD_BANNER)}\r?\n\r?\n", r"\1", original, count=1)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
@@ -6765,6 +6767,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                "add measurable scenarios here.\n")
     write_text(project.path(ICON_VERSION), icon_version_text(None))
     render_all(project)
+    _add_test_note(project)
     return {"root": str(root), "project": manifest["project"]["id"], "readiness": readiness}
 
 
@@ -6813,6 +6816,48 @@ TEST_RECORD_BANNER = ("> **Test record:** not a system of record. Use it for tes
 
 def _banner(manifest: dict) -> list[str]:
     return [TEST_RECORD_BANNER, ""] if manifest.get("project", {}).get("testRecord") else []
+
+
+def _pages_to_keep(project: Project) -> set[str]:
+    """Copies of sources, and pages whose exact content a person approved. A change would undo the approval."""
+    keep = {source["location"].replace("\\", "/") for source in project.items("SRC")
+            if is_project_path(source.get("location"))}
+    keep.update(adr.get("file") for adr in project.items("ADR") if adr.get("status") != "proposed")
+    for cycle in project.cycle_dirs():
+        for approval in (project.cycle_record(cycle) or {}).get("approvals", []):
+            for item in filter(None, map(project.item, approval["refs"] if approval.get("subjectDigest") else [])):
+                if approval["checkpoint"] == "CP4":
+                    keep.add(item.get("plan"))
+                elif approval["checkpoint"] in ("CP7a", "CP7b") and (folder := _demo_dir(project, item["id"])):
+                    names = ("storyboard.md", "disclosures.md")[:1 if approval["checkpoint"] == "CP7a" else 2]
+                    keep.update((folder / name).relative_to(project.root).as_posix() for name in names)
+    legacy = (project.cycle_record(project.current_cycle()) or {}).get("legacyRecommendations", {})
+    return keep | {dp.get("file") for dp in project.items("DP") if dp["id"] in legacy}
+
+
+def _add_test_note(project: Project) -> None:
+    """Put the note below the first heading of each page of a test project that lacks it. Saved history stays."""
+    if not _is_test_project(project):
+        return
+    cycle, keep = project.current_cycle(), _pages_to_keep(project)
+    for path in sorted(project.root.rglob("*.md")):
+        rel = path.relative_to(project.root).as_posix()
+        top, _, rest = rel.partition("/")
+        if (rel in keep or path.is_symlink() or top.startswith((".", "01-"))
+                or top in (REVIEWS_DIR, "11-Cycle-History") and not rest.startswith(f"{cycle}/")
+                or top == "09-Meeting-Packs" and f"-{cycle}-" not in rest.partition("/")[0]
+                or rest.startswith(f"{cycle}/reviews/")):
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if TEST_RECORD_BANNER in text:
+            continue
+        line = "\r\n" if "\r\n" in text else "\n"
+        heading = re.search(r"^#{1,6} [^\r\n]*(?:\r?\n)*", text, re.M)
+        before, after = (text[:heading.end()].rstrip("\r\n") + line * 2, text[heading.end():]) if heading else ("", text)
+        _write_bytes(path, f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}".encode("utf-8"))
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -7019,7 +7064,7 @@ def _label(item: dict) -> str:
 def render_delta(record: Project, work: Project, cycle: str) -> str:
     """delta.md: what changed in each register compared with the record (§6.1)."""
     lines = [f"# Delta – {cycle}", "", f"Registers in the working copy compared with the record "
-             f"({today()}).", ""]
+             f"({today()}).", "", *_banner(work.require_manifest())]
     changed_any = False
     for rel in REGISTERS:
         if rel == CYCLE_LOG:
@@ -7945,6 +7990,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
         entry = work.cycle_record(cycle)
         if entry["commit"]["status"] != "pending" or any(a["checkpoint"] == "CP8" for a in entry["approvals"]):
             raise WorkbenchError("never transfer publication or confirmation state")
+        _add_test_note(work)
         original = _snapshot(work, cycle)
         _preflight(record, work, cycle)
         with _staging_folder(destination.parent) as temp:
@@ -9322,6 +9368,7 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         if not work.exists(ICON_VERSION) or work.path(ICON_VERSION).read_text(encoding="utf-8") != icon_text:
             write_text(work.path(ICON_VERSION), icon_text)
         render_all(work)
+        _add_test_note(work)
         check = validate_tree(work)
         if not check["ok"]:
             raise WorkbenchError("schema validation failed: nothing was written to the record (§23)", EXIT_FAIL,
@@ -9549,6 +9596,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         missing = [r for r in given if r != BRIEF and not _current_page(project, r) and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
+    _add_test_note(project)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
@@ -9643,6 +9691,7 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
     skill = envelope.get("skill") if envelope.get("skill") in SKILLS else "unknown"
     entry = project.cycle_record(cycle) or {}
     if skill == "arch-review" and envelope["status"] == "ok":
+        _add_test_note(project)
         receipt = _review_receipt(project, cycle, envelope)
         archive = _round_folder(project, cycle, receipt["iteration"])
         if entry["reviewIterations"] >= receipt["iteration"]:

@@ -20,7 +20,7 @@ Observed results go to the ledger history, not here.
 - [X] T008 Say in `add SRC` what a new source repeats, in `tools/workbench.py` as planned in design item 6 (AC-006). Verify: the text appears only for a cycle with a review.
 - [X] T009 Replace an unchanged older copy in `save` in `tools/workbench.py` as planned in design item 7 (AC-007). Verify: a changed copy and one of another cycle stay.
 - [X] T010 Report what `cycle discard` did in `tools/workbench.py` as planned in design item 8 (AC-008). Verify: every result in the plan has a case, and only the person's own lock is released.
-- [ ] T011 Add the test note to every page in `tools/workbench.py` as planned in design item 9 (AC-009). Verify: every page of a finished test cycle has it once, a real project has none, and the review reports no change.
+- [X] T011 Add the test note to every page in `tools/workbench.py` as planned in design item 9 (AC-009). Verify: every page of a finished test cycle has it once, a real project has none, and the review reports no change.
 
 ## Phase 3: Texts
 

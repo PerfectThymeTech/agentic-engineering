@@ -172,7 +172,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertNotEqual(first, second)
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, second), text)
-        self.assertEqual((self.project.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
+        self.assertTrue((self.project.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
 
     def test_a_closed_window_at_the_question_continues_with_the_same_block(self):
         for reply, code in (("yes", 0), ("no", wb.EXIT_ONBOARDING)):
@@ -209,7 +209,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         expected = self.prepared(draft)
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, expected), text)
-        self.assertEqual((self.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
+        self.assertTrue((self.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
         self.assertNotIn("Nothing was saved", text)
 
     def test_a_changed_copy_of_an_older_upload_stops_with_the_command_that_removes_it(self):

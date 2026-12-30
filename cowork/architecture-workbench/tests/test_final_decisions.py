@@ -318,6 +318,13 @@ class TestProjects(FactCase):
         gate = wb.demo_gate(self.work, self.work.item(demo), "prototype")
         self.assertTrue(gate["allowed"], gate)
 
+    def test_the_test_note_leaves_approved_pages_alone(self):
+        with mock.patch.object(wb, "_add_test_note"):  # Approved with an earlier version.
+            self.test_a_spike_and_a_demo_are_approved()
+        plan, storyboard = (next(self.work.root.rglob(name)) for name in ("spike-plan.md", "storyboard.md"))
+        wb._add_test_note(self.fresh())
+        self.assertEqual((plan.read_text("utf-8"), storyboard.read_text("utf-8")), ("# plan\n", "Scene 1"))
+
     def test_a_rule_is_selected_with_a_scripted_card(self):
         dp = self.point(("Keep it", "Delete it", "Archive it"), kind="rule")
         point = self.work.item(dp)
@@ -1067,6 +1074,8 @@ class SameTextEverywhere(TextCase):
         manifest = self.work.require_manifest()
         manifest["project"]["testRecord"] = False
         self.work.save_manifest(manifest)
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, self.brief().replace(wb.TEST_RECORD_BANNER, ""))
         for rel, text in self.generated().items():
             with self.subTest(rel):
                 self.assertNotIn("Test record", text)
