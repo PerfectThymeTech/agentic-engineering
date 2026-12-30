@@ -111,20 +111,21 @@ expected outcome. Do not invent a command or waive other checks.
    - `purpose`: `initial` for the first comparison, `final` for a pending
      final pass (`next=final` or `next=restart` in the last pass record,
      even across pauses), otherwise `intermediate`. Initial and final are
-     full. Rebuild the final inventory independently of predicted impact.
+     full. Rebuild the final `sources` independently of predicted impact.
    - `snapshot`: `feature`, authenticated `approval`, `head`, `base`, actual
      `tree` including local differences, and `inputs` with `spec`, `plan`,
-     `tasks`, `constitution`, `implementation`, `tests`, `config`. Use full
-     lowercase Git IDs or SHA-256 content digests, including exact versions
-     of inputs affecting checks. Stop if the tested state cannot be identified.
+     `tasks` and `constitution`. Use full lowercase Git IDs or SHA-256 content
+     digests. Stop if the tested state cannot be identified.
    - `sources`: independently enumerate unique key arrays for `requirements`
      (FR-001), `acceptance` (US1/AC1), `success` (SC-001), `plan` (plan:slug),
      `tasks` (T001; all original and corrective tasks regardless of checkbox),
      `constitution` (constitution:test-first; applicable principles), and `tests`
      (test:slug). `checks` lists every applicable test and linter by unique
-     name. `inventory` maps each source key to arrays of `inputs` (nonempty
-     references), `dependents` (consumer keys), and `checks` (related names,
-     nonempty for tests). Include indirect uses and regression tests.
+     name. Include indirect uses and regression tests.
+   - Only for intermediate passes: `inventory` maps each source key to arrays of
+     `inputs` (nonempty references), `dependents` (consumer keys), and `checks`
+     (related names, nonempty for tests). The snapshot's `inputs` also have
+     `implementation`, `tests` and `config`.
    - For intermediate passes, reconstruct `history` from the last verified
      full baseline through pass `<n>` minus one, in order. Check the last
      ordinal against the ledger and verify the versioned evidence. Each entry has
@@ -139,9 +140,9 @@ expected outcome. Do not invent a command or waive other checks.
      Only use `bounded` with demonstrated reach, including every shared use.
      Optional `bookkeeping` explains proven non-behavioral changes such as
      ledger progress alone. Never exempt a path by name; for mixed edits
-     include every substantive change and check drift first. Missing or stale
-     history (omit it), broad or uncertain impact (`scope: broad` or
-     `uncertain`), incomplete mappings or no work to focus on require full.
+     include every substantive change and check drift first. With missing or
+     stale history, broad or uncertain impact, incomplete mappings or no work to
+     focus on, leave out `inventory`, `history` and `impact`: the pass is full.
 
    **Compare.** Run core steps 4–5 on the returned `selected` keys only,
    once per key. Verify coverage includes open gaps, changed obligations,
@@ -179,25 +180,24 @@ expected outcome. Do not invent a command or waive other checks.
    covers yourself. Run the remaining checks yourself, freshly. A failed check is
    a gap; missing evidence alone is not a defect.
 
-   **Assess.** Send `operation: assess`, `selection` (the select **request**),
-   `ordinal` (`<n>`), `current` (remeasured snapshot), actual `checked` keys,
-   `open_tasks` (all unchecked IDs), and:
+   **Assess.** Remeasure the snapshot. Send `operation: assess`, `selection` (the
+   select **request**), `ordinal` (`<n>`), `open_tasks` (all unchecked IDs), the
+   fields below, and only if they differ: `current` (the remeasured snapshot) and
+   `checked` (the keys that you compared, if not all selected ones).
 
    - `gaps`: records with `source`, stable unmet `outcome`, core `severity`,
      safe `evidence` reference and Boolean `in_scope`. `matches`: one record
      per gap with the same `source` and `outcome` and candidate `tasks` IDs.
      Compare original and follow-up tasks by outcome, not wording or finding
      label. Only an independently confirmed new gap gets an empty array.
-   - `applicable`: every check name mapped to expected `environment` (`local`,
-     `restored`, `pr_head`, `merge` or `queue`), `run` and latest `attempt`
-     (positive integers for remote, both null otherwise). Verify independently
-     of `results`, which maps observed names to those actual fields plus
-     `ordinal`, tested `snapshot`, `scope` (`focused` or `full`), `reference`
-     and `outcome` (`success`, `failure`, `skipped`, `cancelled`, `pending`
-     or `unavailable`). A check of the pull request that counts as proof
-     (above) is `merge` and `success`, or `pending` with its exact name. Only
-     then `run` and `attempt` are null, in both `applicable` and `results`.
-     Never promote narrower, stale or superseded evidence.
+   - `applicable`: only checks that aren't `local`, by name, with the expected
+     `environment` (`restored`, `pr_head`, `merge` or `queue`) and, if remote,
+     `run` and latest `attempt`. A check of the pull request that counts as
+     proof (above) is `merge`. Leave out `run` and `attempt` if it's `pending`.
+   - `results`: every observed check name with its `outcome` (`success`, `failure`,
+     `skipped`, `cancelled`, `pending` or `unavailable`). Never promote narrower,
+     stale or superseded evidence: name what differs from this pass or from
+     `applicable` (`ordinal`, `snapshot`, `scope: focused`, `environment`, `run`, `attempt`).
 3. **Report and record once per completed comparison.** Start the report
    with a **Pass summary** even when clean: ordinal, type and reason, compared
    revisions and inputs, freshly checked versus omitted keys and coverage
@@ -219,18 +219,12 @@ expected outcome. Do not invent a command or waive other checks.
      above, can finish.
      Reassess scope against the final diff as above, even without a restart.
      For every track use `gates.py log` with one argument: `final-reassessment`
-     followed by a space and JSON `{"type":"full","changes":"<actual comparison and evidence reference>","request":<this pass's assess request>}`.
-     Copy `request` unchanged: the exact `operation: assess` input sent to
-     `convergence.py`. Commit the code first so the snapshot's `tree` is
-     `head`'s tree. The logger and later checks recompute the assessment and
-     reject it unless it is an eligible full pass with complete coverage, no
-     repairs and every check `success` or such a `pending`, for this feature, the active
-     approval, the next pass number, the current spec, plan, tasks and
-     constitution digests, every task and every defined FR and SC key, and a
-     `head` in this history whose code is the code checked now. Afterwards, only
-     the design and the history must still match, not later code. The logger
-     then binds the approval, pass and checked code snapshot. Never record
-     this for a focused or incomplete pass. Then run
+     followed by a space and JSON `{"type":"full","changes":"<actual comparison, and the evidence of the checks once>","request":<this pass's assess request>}`.
+     Copy `request` unchanged. Commit the code first so the snapshot's `tree` is
+     `head`'s tree. The logger recomputes the assessment and accepts only an
+     eligible full pass of this feature, approval, design and code that covers
+     every task, FR and SC key. Later checks still compare the design, but not
+     the code. Then run
      `gates.py check --through completion`. Missing, stale or
      mismatched evidence blocks convergence; route it to `collect_evidence`.
      If all checks pass, proceed:
