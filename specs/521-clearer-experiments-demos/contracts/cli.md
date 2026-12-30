@@ -18,7 +18,7 @@ next cycle (`cycle start --enable demo`)."
 ## Answer from a request
 
 ```text
-question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request
+question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human
 ```
 
 Works for the variants `spike` and `demo` with choice 2, 3 or 4. Every other approval still needs its card.

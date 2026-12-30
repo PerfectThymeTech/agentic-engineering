@@ -46,6 +46,10 @@
       "$ref": "common.schema.json#/$defs/evidenceId"
     },
     "trigger": { "type": ["string", "null"] },
+    "enabled": {
+      "description": "What the start of this cycle switched on for the project; startedBy and startedAt say who and when.",
+      "type": "array", "items": { "type": "string", "enum": ["spike", "demo"] }, "uniqueItems": true
+    },
     "inputs": {
       "type": "object",
       "properties": {

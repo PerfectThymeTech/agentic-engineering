@@ -409,7 +409,7 @@ class OptInGates(ProjectCase):
             "dataPolicy": "synthetic-only", "plan": "07-Technical-Spikes/SPK-001-x/spike-plan.md"})["id"]
         gate = wb.spike_gate(self.reload(), spike)
         self.assertFalse(gate["allowed"])
-        self.assertTrue(any("disabled" in r for r in gate["reasons"]))
+        self.assertTrue(any("experiments are off" in r for r in gate["reasons"]))
         self.enable("spike")
         wb.write_text(self.project.path("07-Technical-Spikes/SPK-001-x/spike-plan.md"), "# plan\n")
         work = self.start_cycle()
@@ -491,7 +491,7 @@ class OptInGates(ProjectCase):
         disclosures.write_bytes(original + b"material edit")
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
         disclosures.write_bytes(original)
-        self.project.item(asked)["askedBecause"] = wb.FROM_REQUEST
+        self.project.item(asked)["askedBecause"] = "proposed by the assistant"
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
 
     def test_ct09_lint_flags_demo_assets_without_opt_in(self):
