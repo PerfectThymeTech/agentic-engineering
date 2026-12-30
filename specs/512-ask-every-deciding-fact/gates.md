@@ -1,0 +1,49 @@
+---
+feature: 512-ask-every-deciding-fact
+issue: 512
+awaiting: agent
+clarify: passed
+clarify_rounds: 0
+plan: done
+tasks: done
+analyze: pending
+analyze_passes: 3
+accepted_risks: 0
+approval: pending
+approved_by:
+implement: pending
+converge: pending
+converge_passes: 0
+converge_gap_passes: 0
+updated: 2026-12-30
+---
+
+# Gate ledger: 512-ask-every-deciding-fact
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Mark a gate as passed only
+after its requirements are met. *Who decided* in `REVIEW.md` says what counts
+as a person's answer or approval.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-30 — design drafted from issue #512, the log and the archives of the eighth live run and the coordinating session's guidance of 2026-12-30. Cause: without a recorded decision the helper knows no deciding fact; Q-007 of claims-check was marked for the customer and linked to nothing, and the question about the steps didn't exist
+- 2026-12-30 — clarify passed without a question: a scan of scope, data, interaction, edge cases and wording found nothing that issue #512 doesn't settle
+- 2026-12-30 — analyze pass 1 with an independent read-only check against the code: 9 findings (7 HIGH, 2 MEDIUM), each with one recommended fix that is in the design
+- 2026-12-30 — analyze pass 2, independent and on the corrected design: 2 findings (HIGH), both fixed in the design
+- 2026-12-30 — analyze pass 3 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
