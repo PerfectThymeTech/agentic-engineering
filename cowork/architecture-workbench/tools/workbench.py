@@ -2118,7 +2118,8 @@ def round_summary(project: Project, access: str) -> dict:
                                      "Continue": f"Up to {budget['cap']} more questions for you."}}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
-            "proposals": proposals, "leadGaps": lead, "customerGaps": customers, "decision": decision,
+            "proposals": proposals, "leadGaps": lead, "customerGaps": customers,
+            "undecided": undecided_text(project), "decision": decision,
             "saveStatus": f"pending: {saved}"}
 
 
@@ -2141,7 +2142,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
-        if reason and question["id"] not in budget["deciding"]:
+        # A pending card stays in the list, so that it can be shown again.
+        if reason and question["id"] not in budget["deciding"] and question["status"] not in ("asked", "explained"):
             allowed = allowed_level(project, question.get("topic", ""), sparse)
             filtered.append({"id": question["id"], "depthLevel": question.get("depthLevel"),
                              "allowed": level_str(allowed) if allowed is not None else "topic closed",

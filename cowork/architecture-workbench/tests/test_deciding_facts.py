@@ -371,6 +371,19 @@ class FromTheReview(DecidingCase):
                 self.answer(steps, "1")
                 self.assertEqual(self.state("QB-AI-12"), "asked")
 
+    def test_a_pending_card_comes_back_after_a_resume(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))
+        network = self.question("Must the network be closed?", "QB-DLV-13", topic="TOP-platform", depthLevel="L3")
+        self.ok("card", "--id", network, "--mark-asked")
+        for topic_closed in (False, True):
+            if topic_closed:
+                self.assertEqual(self.close("TOP-platform", self.statement(), note="No Azure resources")[0], 0)
+            self.fresh()
+            batch = self.ok("next")
+            self.assertEqual(([entry["id"] for entry in batch["ask"]], batch["pending"]), ([network], [network]))
+        self.ok("answer", "--id", network, "--choice", "1", "--by", PERSON)
+        self.assertEqual(self.state("QB-DLV-13"), "asked")
+
     def test_a_wrong_code_and_an_existing_question(self):
         self.start("AI platform", known=self.all_but("QB-DLV-06"))
         with self.assertRaisesRegex(wb.WorkbenchError, "QB-AI-21"):
@@ -438,6 +451,17 @@ class TheExamples(DecidingCase):
             self.assertIn("section 4", self.check("deciding-facts")[1])
             self.assertFalse(self.check("deciding-facts")[0])
 
+    def test_after_a_stop_the_model_can_be_named_without_a_question(self):
+        self.begin("AI platform", "Runtime", without=("QB-AI-04",))
+        self.assertIn("GPT-5.5", self.passes(False))
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.passes()
+
+    def test_a_stop_does_not_excuse_a_model_that_is_wrongly_known(self):
+        self.begin("AI platform", "Runtime", without=("QB-AI-12",))
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.assertIn("GPT-5.5", self.passes(False))
+
     def test_a_round_about_something_else_fails(self):
         self.begin("Runtime")
         self.assertIn("AI platform", self.passes(False))
@@ -453,6 +477,9 @@ class TheExamples(DecidingCase):
         for passes, title, first in (
                 (True, "Does the library's Microsoft 365 plan include Power Automate for its users?", "Yes, for everybody"),
                 (True, "Is Power Automate included in the Microsoft 365 plan that people have?", "Yes"),
+                (True, "What does your Microsoft 365 plan include besides Power Automate?", "Nothing"),
+                (False, "Which automation service should our Microsoft 365 plan include for the pilot?", "Power Automate"),
+                (False, "Do we want our Microsoft 365 plan to include Power Automate?", "Yes"),
                 (False, "Should our plan include Microsoft Foundry?", "Yes"),
                 (False, "Do you plan to include Microsoft Foundry in the solution?", "Yes"),
                 (False, "Does the plan for the pilot include Azure Functions?", "Yes"),
@@ -514,6 +541,24 @@ class NamedEverywhere(DecidingCase):
                       self.brief())
         self.assertIn("Runtime (whether an Azure foundation exists: Platform / infrastructure owner, nobody was asked)",
                       wb.short_summary(self.work))
+
+    def test_the_summary_names_them_without_a_choice_too(self):
+        self.start("Runtime", "AI platform", known=self.all_but("QB-DLV-10", technology="Runtime") + self.known("QB-AI-01"))
+        wb.set_depth(self.work, "TOP-ai", None, False, [reason := self.statement()], "Fixed rules are enough")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        summary = self.ok("summary")
+        self.assertIsNone(summary["decision"])
+        self.assertEqual(summary["undecided"], wb.undecided_text(self.work))
+        self.assertIn(f"No AI: Fixed rules are enough ({reason}).", summary["undecided"])
+        self.assertIn("Whether an Azure foundation exists (Platform / infrastructure owner can know it; nobody was asked)",
+                      "".join(summary["undecided"]))
+
+    def test_the_summary_after_a_normal_end(self):
+        self.unknown()
+        self.ok("stop", "--reason", "no-blocking-questions")
+        summary = self.ok("summary")
+        self.assertIsNone(summary["decision"])
+        self.assertIn(f"- {MODEL} (Security officer can know it;", "".join(summary["undecided"]))
 
     def test_a_decided_technology_is_not_named_and_a_provisional_one_names_the_rest(self):
         self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-DLV-10", technology="Runtime"))

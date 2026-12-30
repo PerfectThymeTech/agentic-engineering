@@ -35,7 +35,8 @@ AI_DECISION = re.compile(r"\b(?:AI|agent|model) (?:platform|service|model)\b", r
 NO_AI = re.compile(r"\b(?:no|without) AI\b|fixed rules", re.I)
 # A question may name a product to ask what people have or what is prescribed.
 FACT_QUESTION = re.compile(r"licen[cs]e|prescribed|approved list|already (?:have|use)|use today|"
-                           r"\b365 plans?\b[^?]*\binclude\b|\bincluded in\b[^?]*\b365 plans?\b", re.I)
+                           r"^(?:what )?(?:do|does|is|are)\b[^?]*(?:\b365 plans?\b[^?]*(?<!to )\binclude\b|"
+                           r"\bincluded in\b[^?]*\b365 plans?\b)", re.I)
 
 
 def load_workbench():
@@ -259,12 +260,14 @@ def _deciding_facts_result(check: dict, project, cycle: str) -> tuple[bool, str]
     topic = project.depth_map().get("TOP-ai") or {}
     if "AI platform" in check["value"] and topic.get("applies") is False and not (wb._no_ai(project) and topic.get("basis")):
         wrong.append("no AI, without a reason and its source")
-    if (entry.get("clarification") or {}).get("stopReason") != "person-stopped":
+    named = "\n\n".join(wb.undecided_text(project))
+    stopped = (entry.get("clarification") or {}).get("stopReason") == "person-stopped"
+    if not stopped:
         wrong += [f"{code} ({name}): {fact['state']}" for name, facts in wb._fact_states(project, entry).items()
                   for code, fact in facts.items() if name in check["value"] and fact["state"] in ("open", "no question")]
     for name, words in check.get("waitsFor", {}).items():
-        if not _is_known(project, words) and not any(
-                q.get("decides") and re.search(check["conditionMatches"][name], q["title"], re.I) for q in project.items("Q")):
+        texts = [q["title"] for q in project.items("Q") if q.get("decides")] + (named.splitlines() if stopped else [])
+        if not _is_known(project, words) and not any(re.search(check["conditionMatches"][name], t, re.I) for t in texts):
             wrong.append(f"no deciding question asks for the expected fact ({words})")
     brief = project.path(wb.BRIEF).read_text(encoding="utf-8") if project.exists(wb.BRIEF) else ""
     section = re.search(rf"(?ms)^## 4\. {re.escape(wb.BRIEF_SECTIONS[3])}[ \t]*\n(.*?)(?=^## |\Z)", brief)
