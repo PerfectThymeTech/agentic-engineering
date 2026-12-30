@@ -7,7 +7,7 @@ Each task is one commit with its test written first. The commands are in
 
 ## Phase 1: User Story 3 - A person sees what is missing (P1)
 
-- [ ] T001 [US3] Add `infra/check_stage.py` with its tests in `infra/test_scripts.py`, and run
+- [X] T001 [US3] Add `infra/check_stage.py` with its tests in `infra/test_scripts.py`, and run
   them in `infra/check.sh` (FR-009, FR-012).
   Check: with recorded answers of `az`, a complete stage gives exit code 0. Each missing point
   gives one sentence with its Azure term and another exit code. The stand-in refuses every
