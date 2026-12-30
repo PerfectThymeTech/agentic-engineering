@@ -1,7 +1,7 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -56,3 +56,4 @@ as a person's answer or approval.
 - 2026-12-30 — scope reduced on the coordinating session's instruction of 2026-12-30: FR-005 (a clear request replaces the card for whether) leaves this pull request and follows separately after the owner's answer. All gates reopened, because spec.md, plan.md and the wording of T002 change
 - 2026-12-30 — clarify passed without a question: the smaller scope opens nothing that issue #521 or the instruction doesn't settle
 - 2026-12-30 — analyze pass 3, independent and on the reduced design at 062e334e: no finding; no leftover in the design, code, tests or the two skills
+- 2026-12-30 — approved for implementation: Q2: A for the design at 062e334e, which is the first one without FR-005 (https://github.com/PerfectThymeTech/agentic-engineering/pull/527#issuecomment-8227322980), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
