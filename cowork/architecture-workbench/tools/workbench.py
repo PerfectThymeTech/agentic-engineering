@@ -3405,13 +3405,21 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
             raise WorkbenchError("use adr accept to bind CP5 to the named decision")
         entry["subjectDigest"] = _adr_digest(project, adr)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
-        _add_test_note(project)
+        item = project.item(refs[0])
+        media = None
         if checkpoint == "CP7b":
-            demo = project.item(refs[0])
-            if not demo_gate(project, demo, "prototype")["allowed"]:
+            if not demo_gate(project, item, "prototype")["allowed"]:
                 raise WorkbenchError("CP7b requires a valid storyboard approval and opt-in")
-            entry["approvedMedia"] = _media_manifest(project, demo, staged=True)
-        entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
+            media = _media_manifest(project, item, staged=True)
+            entry["approvedMedia"] = media
+        entry["subjectDigest"] = _subject_digest(project, checkpoint, item, media=media)
+        if _is_test_project(project):
+            _add_test_note(project)
+            # Bind the final Markdown bytes without hashing the assets again.
+            if media is not None:
+                folder = project.path(media["paths"][0]).parent.parent
+                media["disclosures"] = _digest(folder / "disclosures.md")
+            entry["subjectDigest"] = _subject_digest(project, checkpoint, item, media=media)
     record.setdefault("approvals", []).append(entry)
     if checkpoint == "CP6":
         _check_cp6(project, record)
@@ -3671,7 +3679,6 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     path = project.path(adr["file"])
     if not path.is_file() or not re.fullmatch(rf"05-Decisions/{adr_id}-[a-z0-9-]+\.md", adr["file"]):
         raise WorkbenchError("CP5 requires the actual proposed ADR file at its own ID")
-    _add_test_note(project)
     document = _adr_status(path.read_bytes(), "proposed", "accepted")
     document = re.sub(rb"(?m)^- \*\*Accepted by:\*\*[^\r\n]*",
                       lambda _: f"- **Accepted by:** {by}, {stamp[:10]} (CP5)".encode(), document)
@@ -3683,6 +3690,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         replacement = _adr_status(previous.read_bytes(), "accepted", f"superseded by {adr_id}")
         _write_bytes(previous, replacement)
     _write_bytes(path, document)
+    _add_test_note(project)
     adr["status"] = "accepted"
     adr["acceptedBy"] = {"by": by, "at": stamp, "cycle": cycle}
     adr["deciders"] = sorted(set(adr.get("deciders", [])) | {by})
@@ -4787,7 +4795,7 @@ OPTIONAL_DECISIONS = {"CP4": ("plan and timebox approved", "plan approved"),
                       "CP7a": ("storyboard approved",), "CP7b": ("final media approved", "media approved")}
 
 
-def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
+def _subject_digest(project: Project, checkpoint: str, item: dict, *, media: dict | None = None) -> str:
     if checkpoint == "CP4":
         fields = ("id", "question", "gateQuestion", "timeboxHours", "environment", "dataPolicy", "plan",
                   "decisionPoints", "adrs")
@@ -4802,7 +4810,7 @@ def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
     subject["content"] = _digest(path)
     if checkpoint == "CP7b":
         subject["prototypeLink"] = item.get("prototypeLink")
-        subject["assets"] = _media_manifest(project, item)
+        subject["assets"] = media if media is not None else _media_manifest(project, item)
     return hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()
 
 
