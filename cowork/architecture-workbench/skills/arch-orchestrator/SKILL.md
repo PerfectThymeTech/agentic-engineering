@@ -61,15 +61,15 @@ when an answer is required. No closing prompt or command narration.
   Cowork session. Don't rely on Copilot Chat features.
 - **Unknown beats assumption.** Never fill a gap with a plausible default.
   An unknown that blocks becomes a live question; one that doesn't goes to
-  the backlog. "I don't know yet" is always choice 1 and the default, and it
-  never creates an assumption.
+  the backlog. "I don't know yet" is always choice 1 and never creates an
+  assumption.
 - **Humans decide the rest.** Never answer a question, choose at CP3, accept an
   ADR, accept a risk, opt into a spike or demo, share anything, or confirm a
   commit on the person's behalf. Silence isn't consent, and an inferred fact
   is never an approval. Save Skip; no reply leaves the card pending.
 - **Reuse only explicit authorization.** Sources the person named or
-  attached in this request, or that an earlier cycle included, don't need
-  CP1 again (`checkpoints.md`). Nothing else carries over.
+  attached in this request or when the project was created, or that an earlier
+  cycle included, don't need CP1 again (`checkpoints.md`). Nothing else carries over.
 - **Only you route.** Sub-skills never call each other. Each returns a
   result envelope to you.
 - **Optional is opt-in.** `arch-spike` and `arch-demo` ask first. Nothing is
@@ -315,10 +315,9 @@ Use the four parts of "What the person sees", then add:
 
 - **Status:** committed locally (cloud sync unverified), or **drafted, pending: not committed** with the
   exact draft folder (manual: stage; verified: import and summary).
-- **Questions:** the `question budget` statement, word for word.
-- **Review:** lead with carried IDs and consequences, not the outcome
-  label alone. Include resolved findings and their evidence. Never infer
-  acceptance or reviewer independence from a status.
+- **Questions:** how many were answered and how many are open.
+- **Review:** what is still open and its consequence, by title. Never claim an
+  acceptance or an independent review.
 - **Links:** `00-Start-Here/START-HERE.md`, the cycle summary, the meeting
   pack's agenda, and the verification backlog. IDs and details stay there.
 - **How to continue:** after a save "Open a new conversation and write: Continue

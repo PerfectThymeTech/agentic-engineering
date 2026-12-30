@@ -246,7 +246,8 @@ sync and check the shared version online or in a fresh session.
 
 When Cowork can't write the project folder directly, it uploads the files of a
 new project, a draft or a finished cycle. The last question before the upload
-names the target folder. Then Cowork asks for all files in one prompt. That
+names the target folder with its short name; the message above it has the full
+address. Then Cowork asks for all files in one prompt. That
 prompt shows only file names, not the folder. With more than 50 files there is
 one prompt for each 50, one after the other, and that question names the number.
 Files that you left out also need another prompt.

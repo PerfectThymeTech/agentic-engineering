@@ -152,7 +152,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
-   question), `whyItMatters`, `whatWeKnow` (with EVD IDs), `blocks`
+   question), `whyItMatters`, `whatWeKnow` (who said it and when; the EVD IDs go in `currentEvidence`), `blocks`
    (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
    `decides`, `audience`, `customerAnswerable` (false for technical guidance),
    `verifyWith` (stakeholder role and target meeting, or TBD for the

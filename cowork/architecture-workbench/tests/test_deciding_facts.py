@@ -344,9 +344,10 @@ class FromTheReview(DecidingCase):
             self.answer(self.lead(f"What about part {number}?"))
         self.lead("Is there a fixed date?")
         card = wb.round_summary(self.work, "unverified")["decision"]
-        for text in (card["question"], wb.short_summary(self.work)):
+        for text in (card["message"], wb.short_summary(self.work)):
             self.assertIn("Runtime is provisional", text)
-        self.assertIn(f"- Runtime (whether the network must be closed: Security officer, {network})", card["details"])
+        self.assertIn("1 provisional decision", card["question"])
+        self.assertIn("- Runtime (whether the network must be closed: Security officer)", card["details"])
         self.assertEqual(card["details"].count("the network"), 1)
         self.assertNotIn("Also open", "".join(wb.undecided_text(self.work)), "its own block has it")
 
@@ -528,18 +529,19 @@ class NamedEverywhere(DecidingCase):
         self.assertIn(block, self.brief())
         self.assertIn(block, self.option_text())
         card = wb.upload_card(self.work, "Documents/x")
-        for text in (card["card"]["question"], wb.short_summary(self.work)):
+        for text in (card["card"]["message"], wb.short_summary(self.work)):
             self.assertIn("Open: AI platform isn't decided yet;", text)
-        self.assertIn("Not decided yet:\n- AI platform (how predictable the steps are: Technical lead, "
-                      f"{steps}; which AI model, region and network are approved: Security officer, {model})", card["details"])
-        self.assertEqual(card["details"].count(model), 1, "nothing twice")
+        self.assertIn("1 undecided technology", card["card"]["question"])
+        self.assertIn("Not decided yet:\n- AI platform (how predictable the steps are: Technical lead; "
+                      "which AI model, region and network are approved: Security officer)", card["details"])
+        self.assertNotIn(MODEL, card["details"], "nothing twice")
         for number in range(3):
             self.answer(self.lead(f"What about part {number}?"))
         self.lead("Is there a fixed date?")
         decision = wb.round_summary(self.work, "unverified")["decision"]
-        self.assertIn("AI platform isn't decided yet", decision["question"])
-        self.assertIn(f"approved: Security officer, {model})", decision["details"])
-        self.assertEqual(decision["details"].count(model), 1)
+        self.assertIn("AI platform isn't decided yet", decision["message"])
+        self.assertIn("approved: Security officer)", decision["details"])
+        self.assertNotIn(MODEL, decision["details"])
 
     def test_after_a_stop_the_facts_without_a_question_are_named_too(self):
         self.start("Runtime", known=self.all_but("QB-DLV-10", technology="Runtime"))
@@ -555,8 +557,9 @@ class NamedEverywhere(DecidingCase):
         self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
         summary = self.ok("summary")
         self.assertIsNone(summary["decision"])
-        self.assertEqual(summary["undecided"], wb.undecided_text(self.work))
-        self.assertIn(f"No AI: Fixed rules are enough ({reason}).", summary["undecided"])
+        self.assertEqual(summary["undecided"], wb.undecided_text(self.work, own_block=False))
+        self.assertIn("No AI: Fixed rules are enough.", summary["undecided"])
+        self.assertIn(f"No AI: Fixed rules are enough ({reason}).", wb.undecided_text(self.work))
         self.assertIn("Whether an Azure foundation exists (Platform / infrastructure owner can know it; nobody was asked)",
                       "".join(summary["undecided"]))
 
@@ -565,7 +568,7 @@ class NamedEverywhere(DecidingCase):
         self.ok("stop", "--reason", "no-blocking-questions")
         summary = self.ok("summary")
         self.assertIsNone(summary["decision"])
-        self.assertIn(f"- {MODEL} (Security officer can know it;", "".join(summary["undecided"]))
+        self.assertIn(f"- {MODEL} (Security officer can know it)", "".join(summary["undecided"]))
 
     def test_the_summary_names_what_a_provisional_technology_waits_for(self):
         self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))
@@ -575,7 +578,7 @@ class NamedEverywhere(DecidingCase):
         self.answer(network, "1")
         self.ok("stop", "--reason", "no-blocking-questions")
         self.assertEqual(self.ok("summary")["undecided"], [
-            f"Not decided yet: Runtime\n\nMissing:\n- Must the network be closed? (Security officer can know it; {network})"])
+            "Not decided yet: Runtime\n\nMissing:\n- Must the network be closed? (Security officer can know it)"])
         self.assertEqual(wb.undecided_text(self.work), [], "the brief has it in the block of the decision")
 
     def test_a_decided_technology_is_not_named_and_a_provisional_one_names_the_rest(self):
@@ -621,9 +624,9 @@ class NamedEverywhere(DecidingCase):
                                     "--basis", fixed, "--note", note)
             self.assertEqual(code, 0, result)
             self.fresh()
-            line = f"No AI: {note.rstrip('.')} ({fixed})."
-            for text in (self.brief(), self.option_text(), wb.open_points(self.work)):
-                self.assertEqual(text.count(line), 1)
+            line = f"No AI: {note.rstrip('.')}"
+            for text, end in ((self.brief(), f" ({fixed})."), (self.option_text(), f" ({fixed})."), (wb.open_points(self.work), ".")):
+                self.assertEqual(text.count(line + end), 1)
                 self.assertNotIn("Not decided yet", text)
 
     def test_text_of_a_person_stays_once(self):

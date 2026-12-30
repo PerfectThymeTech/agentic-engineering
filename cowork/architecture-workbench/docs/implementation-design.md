@@ -54,7 +54,10 @@ precedence over older text about CP3, facts and test projects below.
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
   what is still missing for the conversation, the cards, the summary and section 4
   of the brief.
-- **Two lines and a list.** `short_summary` gives the card and the terminal the same
+- **Two sentences, two lines and a list.** The question of the card before an upload
+  and of the one for Stop or Continue has at most two sentences and only numbers, because
+  Cowork drops its line breaks. `message` stands directly above the card, with the
+  names, the full folder and the hints (#547). `short_summary` gives this message and the terminal the same
   two lines: what the cycle brings and what is open. `open_points` is the complete
   list. The terminal shows it before the save, and the conversation after "Not now".
   An answer to typed text ends the turn, because Cowork folds text before a card (#514).
@@ -1647,7 +1650,7 @@ Rules:
 **Native single-select request (v3.1).** The person asked for interactive choices, asked one by one. Every question and every approval (an information question, a checkpoint CP1–CP8, an onboarding question, a follow-up) is one native structured single-select request. In Cowork that's the `ask_user` tool; the person answers with the arrow keys, **Space**, **Submit**, or **Skip** ([Use Cowork: answer questions from Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork)). The rules live in `skills/_shared/interaction-standard.md`, which is packaged into every skill:
 
 - **One pending question.** Send one request, then stop and wait. Never put several questions in one request, never send requests in parallel, and never ask while another question is pending. Several questions are asked one by one, the most important first.
-- **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification (default)", (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
+- **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification", with "(default)" only on a question about facts, (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
 - **Nothing is preselected.** "Default" means what Skip and no reply do. For an information question, that's choice 1: marked for verification, nothing assumed. For a gate, nothing is approved and the gate stays pending. Skip is never an approval.
 - **Explain keeps the question.** After choice 5 the skill records its plain-language explanation (`question answer --choice 5 --text "<explanation>"`; refused without it), then sends the returned request: the same question and `header`, now with the explanation, and the same options in the same order (CT-04).
 - **Explicit fallback, nothing lost.** If the question UI isn't available, the skill says so in one line, shows the short text card with all six numbered choices (`question card --format text`, §13.3), and waits. It never drops a choice, never continues past a gate, and never claims choices are clickable when they aren't.
@@ -1706,7 +1709,7 @@ Rules added in v3.1 (ask only what blocks):
 
 ### 13.3 Question card rendering template
 
-`workbench.py question card --id Q-### --format <format>` renders a registered question in one of three forms (v3.1). Positions and the default never vary.
+`workbench.py question card --id Q-### --format <format>` renders a registered question in one of three forms (v3.1). Positions never vary. Choice 1 is the default of a question about facts; an approval has none.
 
 | Format | Used for |
 |---|---|
@@ -1714,7 +1717,7 @@ Rules added in v3.1 (ask only what blocks):
 | `text` | The explicit fallback when the question UI isn't available: six numbered choices |
 | `markdown` (default) | A readable card for documents; never the way to ask in Cowork |
 
-**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the live test of 2026-12-27 the dialog showed only `question` and the options. So `question` holds the full question, never a label such as "Reliability", then one line per point that has content: explanation, why it matters, what we know and public sources. `header` holds the question alone:
+**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the live test of 2026-12-27 the dialog showed only `question` and the options. So `question` holds the full question, never a label such as "Reliability", then one line per point that has content: explanation, why it matters, what we know and public sources (title and site; `sourceText` has the full addresses for the message above the card). `header` holds the question alone:
 
 ```json
 { "tool": "ask_user", "questionId": "Q-017",

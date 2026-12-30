@@ -100,7 +100,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
    | Choice | Effect |
    | --- | --- |
-   | 1 I don't know yet (default) | Stays `proposed`; listed for the next decision review |
+   | 1 I don't know yet | Stays `proposed`; listed for the next decision review |
    | 2 Accept, with my name as decider | `workbench.py adr accept --root <work> --id ADR-### --by "<name>"` |
    | 3 Keep proposed until the next decision review | Stays `proposed` |
    | 4 Reject | Status `rejected` (see step 5) |
