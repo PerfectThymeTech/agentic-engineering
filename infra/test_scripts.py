@@ -53,6 +53,7 @@ class CheckStageTest(unittest.TestCase):
         self.assertIn("ok       Storage public network access: allowed by default", output)
         self.assertIn("whether GitHub reaches the storage", output)
         self.assertIn("compare its condition with the guide", output)
+        self.assertIn("whether the identity may use the network, its DNS zones and its route table", output)
         self.assertNotIn("GitHub's machines can reach it", output)
 
     def test_storage_public_network_access(self) -> None:

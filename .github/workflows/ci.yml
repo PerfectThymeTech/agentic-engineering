@@ -26,6 +26,8 @@ concurrency:
 jobs:
   harness:
     name: Harness checks
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -152,7 +154,7 @@ jobs:
           fail-on-severity: high
           fail-on-scopes: runtime, development, unknown
 
-  # Decides whether the jobs below have to run. A pull request doesn't need them
+  # Decides whether `harness` and `project` have to run. A pull request doesn't need them
   # if only files under specs/ differ from its base, or from its newest commit
   # with a green CI run that included `Project checks`. The merge queue doesn't
   # if a CI run of the pull request has tested the same code, and a push to the
@@ -225,7 +227,8 @@ jobs:
             exit 1
           )
           # Only the queue's own runs carry its branch name, also after the branch is gone. In a green run there, a
-          # skipped `Project checks` means that the pull request's run has tested the code.
+          # skipped `Project checks` means that the pull request's run has tested the code. `Harness checks` skips
+          # on the same condition, and only a run that is green as a whole counts, so the proof covers both.
           passed_in_queue() (
             set -o pipefail # a failed request never counts as passed
             commit="repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}"
