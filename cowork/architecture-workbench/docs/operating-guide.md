@@ -621,7 +621,8 @@ shows the decision, why, the deciding facts and what would change it.
   the brief. When the last fact arrives, the Workbench decides again.
 - **Check before acceptance** lists what doesn't change the decision but should
   be clear before you accept its record. The record can't be accepted while a
-  question there is open.
+  question there is open. A check on a line of its own goes away once its
+  questions are answered.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and
