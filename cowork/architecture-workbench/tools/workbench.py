@@ -2099,7 +2099,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     questions = project.items("Q")
     customer = [q for q in questions if not checkpoint_card(q)]
     asked = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") != FROM_REQUEST]
-    from_request = [q for q in questions if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
+    from_request = [q for q in customer if q.get("askedInCycle") == cycle and q.get("askedBecause") == FROM_REQUEST]
     repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
@@ -2135,8 +2135,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         live.extend(list(dict.fromkeys([*ready, *(q["id"] for q in queued)]))[:remaining])
     meeting = [q for q in outstanding if q["id"] not in live and not _lead_question(q)]
     not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
-    checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle
-                   and q not in from_request]
+    checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
         "deciding": deciding,
@@ -2757,11 +2756,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         raise WorkbenchError(f"{question_id} is already {question['status']}; reopen it before answering again")
     if not evidence and not is_named_person(by) and choice not in (None, 1, 5):
         raise WorkbenchError("a named person answers the question")
-    # Who clearly asks for an experiment or a demo has said whether there is one. Its plan or storyboard needs a card.
-    requested = (question.get("variant") in OPTIONAL_WORK and question.get("purpose") != "CP3"
-                 and choice in (2, 3, 4) and not transferred
-                 and question.get("status") not in ("asked", "explained"))
-    if checkpoint_card(question) and from_request and not requested:
+    if checkpoint_card(question) and from_request:
         raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
     if question.get("variant") == "finding-disposition":
         if response_source not in ("human", "scripted"):
@@ -5078,7 +5073,7 @@ def _opted_in(project: Project, item: dict, question: dict | None, variant: str,
     if (not question or question.get("status") != "answered" or question.get("variant") != variant
             or not answered(project, question["id"])):
         return False
-    if (question.get("askedBecause") not in (f"checkpoint ({variant})", FROM_REQUEST) or not question.get("askedInCycle")
+    if (question.get("askedBecause") != f"checkpoint ({variant})" or not question.get("askedInCycle")
             or question["answer"]["pos"] not in positions or question.get("ref") not in (None, item.get("id"))):
         return False
     if variant == "demo":

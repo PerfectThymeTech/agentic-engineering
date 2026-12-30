@@ -9,7 +9,6 @@ import re
 import shlex
 import shutil
 import unittest
-from unittest import mock
 
 import golden
 import test_direct_upload as uploads
@@ -176,93 +175,17 @@ class SavedWithTheCycle(uploads.UploadCase):
                      "--user", PERSON, ok=False)
 
 
-class AskedInTheRequest(ProjectCase):
-    """Who clearly asks for an experiment or a demo has answered the question whether there is one."""
+class TheDemoCard(ProjectCase):
+    """One choice for prototype and video, with the code that saved projects have."""
 
     def setUp(self):
         super().setUp()
         wb.start_cycle(self.project, wb.Project(self.tmp / "work"), PERSON, None, False, False, False, BOTH)
-        self.fresh()
-
-    def fresh(self):
         self.work = wb.Project(self.tmp / "work")
-        return self.work
 
     def question(self, variant, **extra):
-        place = {"topic": "TOP-business", "depthLevel": "L0", "customerAnswerable": False} if variant == "spike" else {}
         return wb.add_item_with_rules(self.work, "Q", {"variant": variant, "title": f"Which {variant}?",
-                                                       "whyItMatters": "Test.", **place, **extra})["id"]
-
-    def answer(self, question, choice=3, *flags, source="human", refused=None):
-        code, result = self.cli("question", "answer", "--root", str(self.work.root), "--id", question, "--choice",
-                                str(choice), "--by", PERSON, "--from-request", "--response-source", source, *flags)
-        self.assertEqual(code == 0, refused is None, result)
-        self.assertRegex(str(result), refused or "answered")
-        self.fresh()
-
-    def approve(self, checkpoint, ref, field, decision, **changes):
-        entry = wb.record_approval(self.work, checkpoint, wb.TEST_AGENT, decision, [ref])
-        self.work.item(ref).update({field: {k: entry[k] for k in ("by", "at", "cycle")}, **changes})
-        self.work.save_register(wb.PREFIX_REGISTER[wb.prefix_of(ref)])
-        self.fresh()
-
-    def test_the_first_card_is_the_approval_of_the_plan(self):
-        asked = self.question("spike")
-        self.answer(asked)
-        question = self.work.item(asked)
-        self.assertEqual((question["status"], question["answer"]["by"], question["askedBecause"]),
-                         ("answered", wb.TEST_AGENT, wb.FROM_REQUEST))
-        plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
-        wb.write_text(self.work.path(plan), "# plan\n")
-        spike = wb.add_item_with_rules(self.work, "SPK", {
-            "question": "Can X do Y?", "gateQuestion": asked, "timeboxHours": 1, "environment": "cowork",
-            "dataPolicy": "synthetic-only", "plan": plan})["id"]
-        reasons = " ".join(wb.spike_gate(self.work, spike)["reasons"])
-        self.assertIn("CP4", reasons)
-        self.assertNotIn("hasn't chosen", reasons)
-        self.approve("CP4", spike, "approval", "plan approved", status="approved")
-        self.assertEqual(wb.spike_gate(self.work, spike)["reasons"], [])
-
-        asked = self.question("demo")
-        self.answer(asked)
-        demo = wb.add_item_with_rules(self.work, "DEM", {
-            "type": "recorded-prototype", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
-                "question": asked, "by": wb.TEST_AGENT, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
-        wb.write_text(self.work.path(f"10-Demonstrations/{demo}-x/storyboard.md"), "Scene 1")
-        self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "prototype")["allowed"])
-        self.approve("CP7a", demo, "storyboardApproval", "storyboard approved", status="storyboard-approved")
-        self.assertEqual(wb.demo_gate(self.work, self.work.item(demo), "prototype")["reasons"], [])
-        budget = wb.question_budget(self.work)
-        self.assertEqual([budget[k] for k in ("asked", "checkpointPrompts", "answeredFromRequest", "pendingGates")],
-                         [0, 0, 2, []])
-        check = wb.validate_tree(self.work)
-        self.assertTrue(check["ok"], check["problems"])
-
-    def test_only_a_clear_answer_of_a_person_counts(self):
-        for variant in BOTH:
-            asked = self.question(variant)
-            for choice, words in ((1, ()), (5, ("--text", "Why")), (6, ("--text", "Maybe", "--classification", "direct"))):
-                with self.subTest(variant, choice=choice):
-                    self.answer(asked, choice, *words, refused="prompted answer")
-            self.answer(asked, 3, source="delegated", refused="need a human response")
-            with self.assertRaisesRegex(wb.WorkbenchError, "prompted answer"):
-                wb.apply_answer(self.work, asked, 3, None, PERSON, from_request=True,
-                                transferred={"respondedAt": wb.iso(wb.now_utc()), "transfer": "T"})
-            wb.mark_asked(self.fresh(), asked)
-            self.answer(asked, 3, refused="prompted answer")
-            wb.apply_answer(self.fresh(), asked, 1, None, PERSON)
-            self.assertNotEqual(self.fresh().item(asked)["status"], "answered")
-
-    def test_other_approvals_need_their_card(self):
-        source = self.work.items("SRC")[0]["id"]
-        self.answer(self.question("source-inclusion", ref=source), 2, refused="prompted answer")
-        for variant in BOTH:
-            asked = self.question(variant)
-            self.work.item(asked)["purpose"] = "CP3"
-            self.work.save_register(wb.PREFIX_REGISTER["Q"])
-            with self.subTest(variant), mock.patch.object(wb, "_check_choices"), self.assertRaisesRegex(
-                    wb.WorkbenchError, "prompted answer"):
-                wb.apply_answer(self.fresh(), asked, 3, None, PERSON, from_request=True)
+                                                       "whyItMatters": "Test.", **extra})["id"]
 
     def test_prototype_and_video_are_one_choice(self):
         asked = self.question("demo")
@@ -276,7 +199,7 @@ class AskedInTheRequest(ProjectCase):
         asked = self.question("demo", forward=[{"label": label} for label in old])
         wb.mark_asked(self.work, asked)
         wb.apply_answer(self.work, asked, 3, None, PERSON)
-        self.assertEqual(self.fresh().item(asked)["options"][2]["label"], old[1])
+        self.assertEqual(wb.Project(self.work.root).item(asked)["options"][2]["label"], old[1])
         self.assertTrue(wb.answered(self.work, asked))
         self.assertTrue(wb.validate_tree(self.work)["ok"])
 

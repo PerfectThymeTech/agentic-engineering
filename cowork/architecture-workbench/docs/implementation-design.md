@@ -1792,8 +1792,6 @@ Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
 
 The checkpoint variants (source inclusion for CP1, finding disposition for CP6, and the demo question) default to the reserved topic `TOP-process` (§12.1): always L0, `customerAnswerable: false`, role "Project owner". They never reach the customer question sheet or the verification backlog. An unanswered one ("I don't know yet") changes nothing and stays under "What is open" in `current-status.md`. Deferral is not a variant: it follows choice 1 of any question (§13.1).
 
-A person's clear request for an experiment or a demo is the answer to these two questions (`question answer --from-request`). Every other checkpoint needs its card.
-
 ### 13.7 Presentation standard
 
 Added in v3.1. The person asked for displayed text that's visually appealing: icons, tables, bullet points, numbered lists, and images where they help. The rules live in `skills/_shared/interaction-standard.md` (§13.1) and apply to every skill, at a checkpoint, a blocking question, and the end of a cycle.

@@ -1,6 +1,6 @@
 ---
 name: arch-spike
-description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled when a person asks for an experiment or agrees to one. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
+description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled and explicit opt-in. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
 compatibility: Microsoft 365 Copilot Cowork, which also runs small experiments itself. Others run through Copilot Code, a repository with GitHub Copilot, or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -25,9 +25,8 @@ You never start one on your own.
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
-  `capabilities.spike.enabled` is true in the manifest; a person asked for
-  the experiment or chose choice 3 in the spike question; a named
-  person approved the plan and timebox (CP4); and
+  `capabilities.spike.enabled` is true in the manifest; a person chose
+  choice 3 in the spike question; a named person approved the plan and timebox (CP4); and
   `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
@@ -80,13 +79,10 @@ The spike flow of §17.1:
    If the uncertainty doesn't affect a decision, record a
    low risk and stop.
 2. **Spike question.** Are spikes off? They can be switched on only at the
-   start of a cycle (`--enable spike`): say so, record no request and go on
-   without one. Otherwise create the spike question (`question add`
-   with `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
-   A person who clearly asked for an experiment has answered it. Never ask
-   again whether they want one; your own idea isn't a request. Record
-   `workbench.py question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human`
-   and go on with step 3. Otherwise `arch-clarify` asks it:
+   start of a cycle (`--enable spike`): say so and go on without one.
+   Otherwise create the spike question (`question add` with
+   `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
+   `arch-clarify` asks it:
 
    | Choice | Effect |
    | --- | --- |

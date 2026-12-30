@@ -24,10 +24,10 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Only on request** (CT-09). No demo assets unless `capabilities.demo.enabled`
-  is true **and** a person asked for a demo or chose choice 2, 3, or 4 in the
-  demo question this cycle. `add --prefix DEM` refuses otherwise. Demos can be
+  is true **and** a person chose choice 2, 3, or 4 in the demo question this
+  cycle. `add --prefix DEM` refuses otherwise. Demos can be
   switched on only at the start of a cycle (`--enable demo`). If they're off
-  now, say so and record no request.
+  now, say so and go on without one.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -100,12 +100,8 @@ one that exists.
 
 ## Procedure
 
-1. **Demo question.** Create it (`question add` with `"variant": "demo"`). A
-   person who clearly asked for a demo has answered it. Never ask again
-   whether they want one; your own idea isn't a request. Record the choice
-   that fits:
-   `workbench.py question answer --root <work> --id Q-### --choice <2|3|4> --by "<name>" --from-request --response-source human`.
-   Otherwise `arch-clarify` asks it. Choice 1 (the default) means no demo.
+1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
+   `arch-clarify` asks it. Choice 1 (the default) means no demo.
 2. **Register.** On choice 2, 3, or 4:
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,

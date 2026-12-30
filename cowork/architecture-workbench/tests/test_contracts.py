@@ -491,7 +491,7 @@ class OptInGates(ProjectCase):
         disclosures.write_bytes(original + b"material edit")
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
         disclosures.write_bytes(original)
-        self.project.item(asked)["askedBecause"] = "proposed by the assistant"
+        self.project.item(asked)["askedBecause"] = wb.FROM_REQUEST
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
 
     def test_ct09_lint_flags_demo_assets_without_opt_in(self):
