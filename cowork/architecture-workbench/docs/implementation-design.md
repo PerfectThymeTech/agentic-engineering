@@ -2794,7 +2794,7 @@ metadata:
 
 ```markdown
 # Review – Cycle {C###} – {date}
-**Outcome:** {outcome} · **Iteration:** {n}
+**Outcome:** {outcome} · **Iteration:** {n}/{limit}
 **Summary:** {x} blocking · {y} major · {z} minor · {w} observations
 
 ## Blocking findings
