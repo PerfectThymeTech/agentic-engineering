@@ -6882,7 +6882,8 @@ def _unmarked_test_pages(project: Project, cycle: str) -> Iterator[tuple[Path, s
     for path in sorted(project.root.rglob("*.md")):
         rel = path.relative_to(project.root).as_posix()
         top, _, rest = rel.partition("/")
-        if (rel in keep or path.is_symlink() or top.startswith((".", "01-"))
+        if (rel in keep or path.is_symlink() or top.startswith(".")
+                or rel.startswith((SOURCE_FILES + "/", "01-Evidence/snapshots/"))
                 or top in (REVIEWS_DIR, "11-Cycle-History") and not rest.startswith(f"{cycle}/")
                 or top == "09-Meeting-Packs" and f"-{cycle}-" not in rest.partition("/")[0]
                 or rest.startswith(f"{cycle}/reviews/")):
