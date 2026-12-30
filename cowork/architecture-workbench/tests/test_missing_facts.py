@@ -352,6 +352,25 @@ class AskedInTheRound(MissingCase):
                 self.assertNotIn("nobody was asked", self.ready())
         self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p or "live reason" in p], [])
 
+    def test_a_no_round_card_for_a_lapsed_deciding_fact_needs_no_blocking_link(self):
+        self.answer(self.fact(self.dp, "What is the starting budget?"))
+        question, evidence = self.question(blocks=[], audience="technical-lead"), self.statement("Model A is approved.")
+        self.assertEqual(self.from_file(question, evidence)[0], 0)
+        self.assertEqual(self.decide(self.dp, 0, REASON, "--fact", question)[0], 0)
+        self.change(evidence, freshness="possibly-stale")
+
+        self.assertIn(question, self.ready())
+        batch = self.ok("next")
+        self.assertEqual([entry["id"] for entry in batch["ask"]], [question])
+        self.assertNotIn(question, [entry["id"] for entry in batch["forMeeting"]])
+        self.assertNotEqual(self.helper("stop", "--reason", "no-blocking-questions")[0], 0)
+        self.ok("card", "--id", question, "--mark-asked")
+        self.assertEqual(self.work.item(question)["askedBecause"], batch["ask"][0]["blockingReason"])
+        self.ok("answer", "--id", question, "--choice", "2", "--by", PERSON, "--response-source", "human")
+        self.assertFalse(self.decided(self.dp)["provisional"])
+        self.assertTrue(wb.live_reason_valid(self.work, self.work.item(question)))
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p or "live reason" in p], [])
+
     def test_what_changes_nothing_stays_on_the_meeting_sheet(self):
         question = self.question()
         self.rounds()

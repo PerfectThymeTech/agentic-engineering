@@ -84,6 +84,7 @@ STOP_REASONS = ("no-blocking-questions", "person-stopped", "cap-reached")
 FROM_REQUEST = "answered in the person's request"
 PERSON_REQUESTED = "the person asked to go through open questions"
 TECHNICAL_ROUND = "technical lead discovery round"
+DECIDING_QUESTION = "needed for a provisional technology decision"
 SPARSE_EVIDENCE_PER_TOPIC = 3
 MAX_WRITE_ATTEMPTS = 3
 SUGGEST_UNKNOWN_AFTER_EXPLAINS = 2
@@ -1806,6 +1807,11 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
     return None
 
 
+def _no_round_deciding(budget: dict, ref: str) -> bool:
+    return ("round" not in budget and bool(budget["asked"]) and ref in budget["deciding"]
+            and ref in budget["liveBlockers"])
+
+
 def _lead_question(question: dict) -> bool:
     return question.get("audience") == "technical-lead" and not checkpoint_card(question)
 
@@ -1985,7 +1991,7 @@ def round_summary(project: Project, access: str) -> dict:
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
     """Return one eligible lead card, or use legacy blocking rules for unmarked
-    interviews. Explicit customer questions always stay on the meeting sheet."""
+    interviews. Deciding questions can be asked even if it's too late to start a round."""
     cycle = project.current_cycle()
     mode = select_mode(project)
     sparse = bool(mode.get("sparse"))
@@ -2012,7 +2018,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     ranked.sort(key=lambda pair: (pair[1]["id"] not in budget["deciding"], -pair[0]["score"], id_number(pair[1]["id"])))
     entries = []
     for score, question in ranked:
-        why = blocking_reason(project, question, mode["mode"])
+        why = (DECIDING_QUESTION if _no_round_deciding(budget, question["id"])
+               else blocking_reason(project, question, mode["mode"]))
         entries.append({"id": question["id"], "title": question.get("title"), "topic": question.get("topic"),
                         "depthLevel": question.get("depthLevel"), "priority": score, "blocking": bool(why),
                         "blockingReason": why,
@@ -2023,8 +2030,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        # Without a round these questions wait for `question start`, unless something was already asked and it's too late.
-        live = [e for e in entries if budget["asked"] and e["id"] in budget["deciding"]
+        live = [e for e in entries if _no_round_deciding(budget, e["id"])
                 or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
@@ -2097,7 +2103,9 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
                  else "complete" if not eligible else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
     elif stop.get("stopReason") != "person-stopped":
-        live.extend(q["id"] for q in queued[:remaining])
+        # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
+        ready = deciding if asked else []
+        live.extend(list(dict.fromkeys([*ready, *(q["id"] for q in queued)]))[:remaining])
     meeting = [q for q in outstanding if q["id"] not in live and not _lead_question(q)]
     not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
     checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
@@ -2105,7 +2113,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
         "deciding": deciding,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
-        "unresolvedBlockers": [q["id"] for q in blockers],
+        "unresolvedBlockers": list(dict.fromkeys([*deciding, *(q["id"] for q in blockers)])),
         "pendingGates": [q["id"] for q in _pending_gates(project)],
         "answered": sum(q.get("status") == "answered" and answered(project, q["id"]) for q in asked),
         "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
@@ -2265,9 +2273,11 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")
             why = TECHNICAL_ROUND
             question["technicalRound"] = budget["round"]
-        elif _lead_question(question) and not (budget["asked"] and question_id in budget["deciding"]):
+        elif _no_round_deciding(budget, question_id):
+            why = DECIDING_QUESTION
+        elif _lead_question(question):
             raise WorkbenchError("start technical rounds before asking the lead")
-        elif question.get("audience") == "customer" and not (budget["asked"] and question_id in budget["deciding"]):
+        elif question.get("audience") == "customer":
             raise WorkbenchError("customer requirements belong on the meeting sheet, not in the lead interview")
         else:
             why = blocking_reason(project, question)
@@ -5544,6 +5554,10 @@ def live_reason_valid(project: Project, q: dict) -> bool:
     reason = q.get("askedBecause") or ""
     if reason == TECHNICAL_ROUND:
         return bool(q.get("technicalRound"))
+    if reason == DECIDING_QUESTION:
+        # The decision may no longer need the fact after the card is answered and the option is selected again.
+        return any(h.get("cycle") == q.get("askedInCycle") and h.get("change") == f"asked ({reason})"
+                   for h in q.get("history", []))
     if reason == PERSON_REQUESTED:
         return True
     if reason == FROM_REQUEST:
@@ -6441,6 +6455,7 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                     or stop and entry["clarification"].get("askedAtStop") != budget["asked"]):
                 problems.append(f"{open_cycle}: inconsistent technical round counts or decision")
         elif any(_lead_question(q) and q.get("askedInCycle") == open_cycle and q.get("askedBecause") != FROM_REQUEST
+                 and q.get("askedBecause") != DECIDING_QUESTION
                  and not (q.get("askedBecause") or "").startswith("blocks ") for q in project.items("Q")):
             problems.append(f"{open_cycle}: missing technical round history")
         elif budget["cap"] is not None and budget["asked"] > budget["cap"]:
