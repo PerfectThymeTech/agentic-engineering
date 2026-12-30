@@ -8,6 +8,11 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- *Spec Kit sync* records the right hash of a skill that it has just changed, so
+  `specify integration status` no longer reports the skill as modified (#544).
+
 ## [2.10.0] - 2026-12-30
 
 The gate ledger is readable again: the record that converge leaves in it is about a tenth of
