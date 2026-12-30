@@ -6864,9 +6864,13 @@ def _pages_to_keep(project: Project) -> set[str]:
 
 def _add_test_note(project: Project) -> None:
     """Put the note below the first heading of each page of a test project that lacks it. Saved history stays."""
-    if not _is_test_project(project):
-        return
-    cycle, keep = project.current_cycle(), _pages_to_keep(project)
+    if _is_test_project(project):
+        for path, text in _unmarked_test_pages(project, project.current_cycle()):
+            _write_test_note(path, text)
+
+
+def _unmarked_test_pages(project: Project, cycle: str) -> Iterator[tuple[Path, str]]:
+    keep = _pages_to_keep(project)
     for path in sorted(project.root.rglob("*.md")):
         rel = path.relative_to(project.root).as_posix()
         top, _, rest = rel.partition("/")
@@ -6879,12 +6883,15 @@ def _add_test_note(project: Project) -> None:
             text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             continue
-        if TEST_RECORD_BANNER in text:
-            continue
-        line = "\r\n" if "\r\n" in text else "\n"
-        heading = re.search(r"^#{1,6} [^\r\n]*(?:\r?\n)*", text, re.M)
-        before, after = (text[:heading.end()].rstrip("\r\n") + line * 2, text[heading.end():]) if heading else ("", text)
-        _write_bytes(path, f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}".encode("utf-8"))
+        if TEST_RECORD_BANNER not in text:
+            yield path, text
+
+
+def _write_test_note(path: Path, text: str) -> None:
+    line = "\r\n" if "\r\n" in text else "\n"
+    heading = re.search(r"^#{1,6} [^\r\n]*(?:\r?\n)*", text, re.M)
+    before, after = (text[:heading.end()].rstrip("\r\n") + line * 2, text[heading.end():]) if heading else ("", text)
+    _write_bytes(path, f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}".encode("utf-8"))
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -11416,6 +11423,28 @@ def _confirm_access(root: Path, by: str, out: Path, what: str = "command") -> di
     return {"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."}
 
 
+def _prepare_test_upload(project: Project, cycle: str, entry: dict) -> list[Path]:
+    pages = list(_unmarked_test_pages(project, cycle))
+    if not pages:
+        return []
+    review_rel = f"{REVIEWS_DIR}/{cycle}/"
+    has_review = project.exists(review_rel + "review.json")
+    if has_review:
+        review = read_json(project.path(review_rel + "review.json"))
+        reviewed = {rel for round_ in [*review.get("priorReviews", []), review]
+                    for rel in round_.get("reviewedInputs", {})}
+    else:
+        reviewed = set()
+    blocked = [rel for path, _ in pages if (rel := path.relative_to(project.root).as_posix()) in reviewed
+               or entry.get("handoffDigest") or (has_review and rel.startswith(review_rel))]
+    if blocked:
+        raise WorkbenchError(f"test notice missing from reviewed pages ({_listed_names(blocked)}); add it before "
+                             "reviewing again and prepare a fresh draft")
+    for path, text in pages:
+        _write_test_note(path, text)
+    return [path for path, _ in pages]
+
+
 def cmd_upload(args: argparse.Namespace) -> int:
     folder = args.folder
     if args.action == "check":
@@ -11434,6 +11463,10 @@ def cmd_upload(args: argparse.Namespace) -> int:
     test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
     user = TEST_AGENT if test and args.user else args.user
     digests = _upload_digests(folder)
+    if test:
+        project = Project(folder / "Architecture" if cycle == "C000" else folder)
+        for path in _prepare_test_upload(project, cycle, entry):
+            digests[path.relative_to(folder).as_posix()] = _digest(path)
     commands = {}
     if args.pc_path is not None:
         path = _pc_path(args.pc_path)

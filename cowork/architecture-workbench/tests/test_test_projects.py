@@ -196,6 +196,26 @@ class TestNote(CycleCase):
         self.assertEqual(text.count(wb.TEST_RECORD_BANNER), 1, text)
         self.assertLess(text.index(wb.TEST_RECORD_BANNER), text.index("Review the scope."))
 
+    def test_upload_prepare_marks_unreviewed_pages_and_preserves_review_proof(self):
+        draft = self.manual_draft()
+        prepare = ("upload", "prepare", "--folder", str(draft))
+        note = draft / "11-Cycle-History/C001/remarks.md"
+        wb.write_text(note, "# Remarks\n\nNotes for handoff.\n")
+        source = draft / self.COPY
+        wb.write_text(source, "# Original source\n")
+        self.command(*prepare)
+        self.assertEqual(note.read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
+        self.assertEqual(source.read_text("utf-8"), "# Original source\n")
+        rel = note.relative_to(draft).as_posix()
+        self.assertEqual(wb.read_json(draft / wb.TRANSFER_LIST)["files"][rel], wb._digest(note))
+        report = draft / wb.REVIEWS_DIR / "C001" / "review.json"
+        reviewed = next(draft / rel for rel in wb.read_json(report)["reviewedInputs"]
+                        if rel.endswith(".md") and not rel.startswith("01-") and (draft / rel).is_file())
+        unmarked = reviewed.read_text("utf-8").replace(wb.TEST_RECORD_BANNER + "\n\n", "")
+        wb.write_text(reviewed, unmarked)
+        self.assertIn("review", self.refused(*prepare)["error"])
+        self.assertEqual(reviewed.read_text("utf-8"), unmarked)
+
 
 if __name__ == "__main__":
     unittest.main()
