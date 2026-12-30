@@ -1,11 +1,13 @@
 # Run with each file in infra/stages: the first test checks that file, the others
 # check one wrong setting each and use their own values.
 mock_provider "azurerm" {
-  mock_data "azurerm_client_config" {
-    defaults = { subscription_id = "00000000-0000-0000-0000-000000000000" }
-  }
+  source          = "./tests/mocks"
+  override_during = plan
 }
-mock_provider "azapi" {}
+mock_provider "azapi" {
+  source          = "./tests/mocks"
+  override_during = plan
+}
 
 run "stage_file_is_valid" {
   command = plan

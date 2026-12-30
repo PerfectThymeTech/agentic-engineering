@@ -18,6 +18,10 @@ locals {
     if copy == "app"
   }
 
+  new_private_endpoints_subnet_id = (
+    contains(keys(local.new_subnets), "private-endpoints") ? azapi_resource.subnet["private-endpoints"].id : var.network.subnets.private_endpoints
+  )
+
   # Private endpoints get their addresses from these zones. In a given network,
   # they belong to the platform team.
   new_dns_zones = var.network.mode != "create" || var.network.subnets.private_endpoints == null ? {} : merge(

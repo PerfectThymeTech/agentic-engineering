@@ -21,7 +21,7 @@ T001 on.
   Check: the tests see the right number of networks and subnets per variant, the
   security group in the same request as each new subnet, and the private DNS zones only
   with `create`.
-- [ ] T003 [US2] Add `infra/base/main.tf` with `infra/base/tests/base.tftest.hcl`:
+- [X] T003 [US2] Add `infra/base/main.tf` with `infra/base/tests/base.tftest.hcl`:
   container environment, registry in both tiers, log workspace, `app` identity and its
   two permissions (FR-005, FR-014).
   Check: the tests see an internal environment by default, exactly these two

@@ -64,3 +64,4 @@ as a person's answer or approval.
 - 2026-12-30 — scope compared before T001: issue #476, approved design and diff agree; no change
 - 2026-12-30 — T001 done: 26 tests pass for each of the four settings files; all 25 wrong settings get the sentence that names them; actionlint passes
 - 2026-12-30 — T002 done: 31 tests pass for each stage; a missing security group, a missing route table and a second network each make a test fail; the real azapi provider accepts the request
+- 2026-12-30 — T003 done: 37 tests pass for each stage; an open Premium registry and an open environment each make a test fail

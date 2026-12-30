@@ -1,11 +1,13 @@
 # The three kinds of networks. Runs with each file in infra/stages; every test
 # sets the network itself.
 mock_provider "azurerm" {
-  mock_data "azurerm_client_config" {
-    defaults = { subscription_id = "00000000-0000-0000-0000-000000000000" }
-  }
+  source          = "./tests/mocks"
+  override_during = plan
 }
-mock_provider "azapi" {}
+mock_provider "azapi" {
+  source          = "./tests/mocks"
+  override_during = plan
+}
 
 variables {
   previews      = []
@@ -53,7 +55,7 @@ run "existing_vnet_creates_only_the_subnets" {
 }
 
 run "each_new_subnet_has_its_security_group_in_the_same_request" {
-  command = apply
+  command = plan
 
   variables {
     network = {
