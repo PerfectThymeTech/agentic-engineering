@@ -1464,13 +1464,13 @@ class AuthorGateTest(unittest.TestCase):
                 self.assertEqual(author_gate.main(), 0)
             return output_path.read_text(encoding="utf-8"), calls
 
-    def pull(self, branch="copilot/count", body="", closes=("octo/repo", 7)):
-        return {"url": "https://github.com/octo/repo/pull/9", "headRefName": branch, "body": body,
+    def pull(self, branch="copilot/count", body="", closes=("octo/repo", 7), fork=False):
+        return {"url": "https://github.com/octo/repo/pull/9", "headRefName": branch, "body": body, "isCrossRepository": fork,
                 "closingIssuesReferences": [{"url": "https://github.com/{}/issues/{}".format(*closes)}] if closes else []}
 
     def test_copilot_is_taken_off_the_issue_so_that_a_new_assignment_starts_a_session(self):
         """#507: assigning Copilot again changed nothing, and the intake still announced a start."""
-        for pulls in ([], [self.pull(branch="someone/count")], [self.pull(closes=("octo/other", 7))],
+        for pulls in ([], [self.pull(fork=True)], [self.pull(branch="someone/count")], [self.pull(closes=("octo/other", 7))],
                       [self.pull(closes=("octo/repo", 17))], [self.pull(body="Refs #70", closes=None)]):
             with self.subTest(pulls=pulls):
                 output, calls = self.restart(pulls, left=["someone"])

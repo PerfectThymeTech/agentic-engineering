@@ -123,8 +123,10 @@ def plan_comments(number: int, label: str, comments: list[dict], locked_here: bo
 
 def plan_restart(repo: str, number: int, label: str, pulls: list[dict]) -> tuple[bool, str, list[list[str]]]:
     """Decide from the open pull requests whether Copilot may start on the issue. Pure: no I/O."""
-    # The author can be the person who assigned Copilot, so its branch tells.
-    pull = next((pull["url"] for pull in pulls if pull["headRefName"].startswith("copilot/") and (
+    # The author can be the person who assigned Copilot, so its branch in this repository tells. In a fork, anyone can
+    # choose that name.
+    own = [pull for pull in pulls if pull["headRefName"].startswith("copilot/") and not pull["isCrossRepository"]]
+    pull = next((pull["url"] for pull in own if (
         any(issue["url"].endswith(f"/{repo}/issues/{number}") for issue in pull["closingIssuesReferences"])
         or re.search(rf"(?m)^Refs #{number}\b", pull["body"] or ""))), "")
     if not pull:
@@ -155,7 +157,7 @@ def fetch_comments(repo: str, number: int) -> list[dict]:
 
 def fetch_pulls(repo: str) -> list[dict]:
     out = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "1000", "--json",
-                          "url,headRefName,body,closingIssuesReferences"],
+                          "url,headRefName,isCrossRepository,body,closingIssuesReferences"],
                          check=True, capture_output=True, text=True, encoding="utf-8").stdout
     return json.loads(out)
 
