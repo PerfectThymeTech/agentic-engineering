@@ -79,7 +79,8 @@ The spike flow of §17.1:
    If the uncertainty doesn't affect a decision, record a
    low risk and stop.
 2. **Spike question.** Are spikes off? They can be switched on only at the
-   start of a cycle (`--enable spike`): say so and go on without one.
+   start of a cycle (`--enable spike`): say so, record the uncertainty as a
+   risk (`add --prefix RSK`), keep the decision conditional, and go on.
    Otherwise create the spike question (`question add` with
    `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
    `arch-clarify` asks it:
