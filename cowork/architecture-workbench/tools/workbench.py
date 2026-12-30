@@ -2006,7 +2006,8 @@ def _decision_state(project: Project, dp: dict, *, brief: bool = False) -> str:
     state = ("provisional" if is_provisional(project, dp) else "in force" if dp["status"] == "decided"
              else "not accepted yet")
     if replacement:
-        state += f"; proposed instead: {shown(project.item(replacement['option'])['name'])}"
+        label = "provisional replacement" if brief and is_provisional(project, dp, pending=True) else "proposed instead"
+        state += f"; {label}: {shown(project.item(replacement['option'])['name'])}"
     return f"{shown(dp['title'])}: {shown(project.item(choice['option'])['name'])} ({'; '.join(filter(None, [state, ref]))})"
 
 

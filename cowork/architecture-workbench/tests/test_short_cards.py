@@ -10,7 +10,7 @@ from support import wb
 from test_direct_upload import UploadCase
 from test_missing_facts import MissingCase
 from test_readable_pages import PageCase, TARGET, points
-from test_technology_decisions import PERSON
+from test_technology_decisions import PERSON, SUCCESSOR_REASON
 
 
 class CardCase(PageCase, MissingCase):
@@ -151,6 +151,13 @@ class New(CardCase):
         self.assertEqual(self.new(), "no answer, source or decision.")
         wb.accept_adr(self.work, adr, PERSON)
         self.assertEqual(self.new(), "Runtime: Power Automate (in force).")
+
+    def test_a_provisional_replacement_does_not_displace_the_accepted_choice(self):
+        dp = self.point()
+        self.decided(dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.waiting(self.unlinked(), dp=dp, rec=1, reason=SUCCESSOR_REASON)
+        self.assertEqual(self.new(), "Runtime: Power Automate (in force; provisional replacement: Azure Logic Apps).")
 
     def test_long_names_and_many_decisions(self):
         for number in range(4):
