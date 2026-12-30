@@ -109,6 +109,27 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.8.0 to the next release
+
+**The merge queue can skip `Harness checks`, too.** If you adapted
+`.github/workflows/ci.yml`, add the same two lines to the job `harness` that
+`Project checks` has in the template:
+
+```yaml
+  harness:
+    name: Harness checks
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+```
+
+Take exactly this condition: the check is required, so it has to run whenever
+*Changed files* fails or is skipped. Your job *Changed files* and the last two steps of
+`Project checks` stay as they are since 2.7.0. Without the two lines, `Harness checks`
+always runs, as before.
+
+**If you adapted `sdd-dashboard.md` or `sdd-review-triage.md`,** take over the changes
+and run `gh aw compile`.
+
 ### 2.7.0 to 2.8.0
 
 A minor release. Agents merge the default branch only when there is a reason, so they

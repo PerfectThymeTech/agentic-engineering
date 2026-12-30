@@ -516,9 +516,9 @@ jobs:
                   elif job["conclusion"] in ("success", "failure", "timed_out", "cancelled", "skipped",
                                              "neutral", "action_required", "stale", "startup_failure"):
                       row["result"] = job["conclusion"]
-                      # CI skips the project checks when an earlier green commit covers them (docs/setup.md).
+                      # CI skips both checks when an earlier green commit covers them (docs/setup.md).
                       # Another skipped job, or one in a cancelled or failed run, proves nothing.
-                      if job["conclusion"] == "skipped" and (row["name"] != "Project checks"
+                      if job["conclusion"] == "skipped" and (row["name"] == "SDD gates"
                                                              or run.get("conclusion") != "success"):
                           row["result"] = "unavailable"
               return rows
