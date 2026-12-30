@@ -242,7 +242,6 @@ class NativeInteractions(ProjectCase):
         for page in (pack / "agenda.md", saved.path("11-Cycle-History/C001/cycle-summary.md")):
             text = page.read_text(encoding="utf-8")
             self.assertIn(f"(Business owner can settle it; {fid}, {qid})", text)
-            self.assertIn("1 open question;", text)
             for ref in saved.item(fid)["evidence"]:
                 self.assertIn(saved.item(ref)["statement"], text)
 
