@@ -7820,8 +7820,28 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
+    """Delete the working copy and release the person's own lock, also if there is no copy at this place."""
     with _local_writer(record):
-        return _discard_cycle(record, work, user)
+        result = _discard_cycle(record, work, user)
+        lock = lock_status(record)
+        if not result["discarded"] and lock["heldBy"] == user and not lock["flag"]:
+            _release_lock(record, user)
+            result["lockReleased"] = True
+        cycle = result["discarded"]
+        copy = "the working copy was removed" if cycle else "there was no working copy at this place"
+        if result["lockReleased"]:
+            text = "the lock was released"
+            if not cycle:
+                text += (f". A copy of {lock['cycle']} in another folder can still be resumed, and takes the lock again")
+        elif not lock["heldBy"]:
+            text = "nobody holds the lock"
+        elif lock["flag"]:
+            text = f"the lock stays, because saving {lock['cycle']} was interrupted while it wrote the project"
+        elif lock["heldBy"] != user:
+            text = f"the lock stays, because {lock['heldBy']} holds it for {lock['cycle']}"
+        else:
+            text = f"the lock stays, because it belongs to another working copy of {lock['cycle']}"
+        return {**result, "note": f"{copy}; {text}"}
 
 
 def _discard_cycle(record: Project, work: Project, user: str) -> dict:
@@ -7846,7 +7866,7 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
             and record.require_manifest()["state"]["lock"].get("workId") == work_id):
         _release_lock(record, user)
         released = True
-    return {"discarded": pending, "lockReleased": released, "note": "the working copy was removed"}
+    return {"discarded": pending, "lockReleased": released}
 
 
 def _digest(path: Path) -> str:
