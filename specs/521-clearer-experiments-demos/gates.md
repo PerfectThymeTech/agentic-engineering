@@ -1,0 +1,48 @@
+---
+feature: 521-clearer-experiments-demos
+issue: 521
+awaiting: agent
+clarify: passed
+clarify_rounds: 0
+plan: done
+tasks: done
+analyze: pending
+analyze_passes: 0
+accepted_risks: 0
+approval: pending
+approved_by:
+implement: pending
+converge: pending
+converge_passes: 0
+converge_gap_passes: 0
+updated: 2026-12-30
+---
+
+# Gate ledger: 521-clearer-experiments-demos
+
+This file records the human-gated loops for this feature. Agents update the
+front matter with `.specify/extensions/agentic/scripts/python/gates.py`, and
+the `SDD gates` CI check reads it before merge. Mark a gate as passed only
+after its requirements are met. *Who decided* in `REVIEW.md` says what counts
+as a person's answer or approval.
+
+| Key | Meaning |
+| --- | --- |
+| `awaiting` | Who must act next: `human` (open questions), `agent`, or `none` |
+| `clarify` | `passed` only when a fresh clarify scan finds **no** remaining questions |
+| `analyze` | `passed` only when a fresh analyze pass reports **no** unresolved findings |
+| `accepted_risks` | LOW/MEDIUM analyze findings that the human explicitly accepted (listed below) |
+| `approval` | The human approved the plan and tasks for implementation |
+| `converge` | `/speckit-converge` reported `Converged` |
+| `converge_gap_passes` | Nonconverging passes since the last explicit answer to the converge gate, across sessions |
+
+## Accepted risks
+
+<!-- One bullet per accepted finding: `- <ID> (<SEVERITY>) <summary> — accepted by @user on YYYY-MM-DD: <reason>` -->
+
+## History
+
+- 2026-12-30 — design drafted from issue #521, the live-test report r8 and the guidance of the coordinating session of 2026-12-30
+- 2026-12-30 — clarify passed without a question: a scan of scope, data, interaction, edge cases and wording found nothing that issue #521 doesn't settle
+- 2026-12-30 — analyze pass 1, independent and read-only against the code: 2 findings (1 HIGH, 1 MEDIUM). HIGH: an entry edited in after the start would switch a capability on within a cycle; fixed in the design with the list in the marker. MEDIUM: answers from a request were counted as shown cards; fixed in design item 2 and T002
+- 2026-12-30 — analyze pass 2, independent and on the corrected design: no finding. Every FR and SC has a task; no conflict with the constitution
