@@ -120,7 +120,9 @@ project with its facts as answers and as a note, seeded and thin.
 contradict each other, cited sources and plain words. `test_missing_facts.py`
 covers which facts keep a decision provisional, that somebody is asked for them,
 the text of a decision and the card for a resolved finding. `test_deciding_facts.py`
-covers that every fact that decides is known, asked or named before a round ends. In a real run
+covers that every fact that decides is known, asked or named before a round ends.
+`test_short_cards.py` covers the two short cards, the complete list of open points
+and the sentence for the next conversation. In a real run
 answer only from the notes and `facts.md`, and never name a technology.
 
 `expected.json` says when a decision has to be final. In `claims-check` the

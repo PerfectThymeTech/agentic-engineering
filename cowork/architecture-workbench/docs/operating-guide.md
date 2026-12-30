@@ -278,7 +278,8 @@ the helper is.
   the final readiness. The project is saved only after that succeeds.
 - **Draft or finished cycle:** the files go to `Architecture-drafts\<cycle>` next
   to `Architecture`. For a verified handoff, the block imports the cycle, shows
-  a short summary and asks you to confirm the save. Only your Yes saves it. The
+  what it brings and every open point, and asks you to confirm the save. Only your
+  Yes saves it. The
   single commands are under
   [One reviewed transfer](#one-reviewed-transfer-one-local-commit). For an
   unverified draft without a helper receipt, it only runs `cycle stage`; then
@@ -288,8 +289,12 @@ the helper is.
   prints the command that discards it.
 
 Everybody with access to the project can read the uploaded files, and Cowork
-can't delete them. After the save you can delete `Architecture-drafts\<cycle>`,
-or `transfer-files.json` and `sources.json` of a new project.
+can't delete them. After the save the block names what you can delete:
+`Architecture-drafts\<cycle>`, or `transfer-files.json` and `sources.json` of a new
+project.
+
+**The next cycle needs a new conversation.** The old one keeps the copies of the files
+that it read before the save. The block and Cowork give you the sentence for it.
 
 ## Start a project
 
@@ -625,7 +630,8 @@ shows the decision, why, the deciding facts and what would change it.
   leaves it with that role. If little is known in a first conversation, it is only a direction in
   the brief. When the last fact arrives, the Workbench decides again.
 - **Not decided yet** names each fact that is still missing and who can know it. You
-  see it in the brief, in the summary and on the last card, also after a Stop.
+  see it in the brief, in the list of open points and before the save, also after a
+  Stop. The cards name only the technology.
 - **Check before acceptance** lists what doesn't change the decision but should
   be clear before you accept its record. The record can't be accepted while a
   question there is open. A check on a line of its own goes away once its
@@ -692,6 +698,10 @@ dialog, asked alone; each message starts with a one-line status, then what's
 known (with sources), what it means, what happens next, and the decision
 you're asked for, if any. IDs and logs stay in the record.
 
+You can type a question or a wish into the card for Stop or Continue and into the
+card before an upload. You get the answer as a message of its own; write "go on"
+for the card.
+
 Technical rounds start with `question start --root WORK --decision "AI platform"
 --known QB-USR-01=EVD-004` (five questions by default, `--round-size` 5–10):
 once `--decision` per technology that the round is about, or `none`, and once
@@ -700,7 +710,8 @@ are asked first, then the other useful gaps, one card each. You can
 stop early between cards. With further eligible questions, `question summary
 --root WORK` shows destination, current access, each finding with its
 respondent, date, response type and status, proposals still to confirm and
-remaining gaps, then Stop or Continue. Pass `--access` from the current destination
+remaining gaps, then Stop or Continue. The card says how many questions wait and
+what comes next. Pass `--access` from the current destination
 check or leave it unverified. Only a named `question continue --root WORK
 --by "Lead Name"` starts the next round. `question stop --root WORK --reason
 person-stopped --by "Lead Name"` ends the interview, not the project. Resume
@@ -725,7 +736,7 @@ that card without spending another slot or starting a new round.
 | Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; answer yes if a blocking one is resolved |
 | Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, try the prototype, then approve the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
-| Upload | Contradictions between your sources first, open questions with who can answer them, decisions, the next meeting and the target folder | Upload, or not now |
+| Upload | What this cycle brings, what is open in one line and the target folder. "Not now" shows every open point with who can settle it; the PC shows the same list before the save | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
 Switch spikes or demos on before a cycle starts: set `capabilities.spike.enabled`

@@ -54,6 +54,10 @@ precedence over older text about CP3, facts and test projects below.
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
   what is still missing for the conversation, the cards, the summary and section 4
   of the brief.
+- **Two lines and a list.** `short_summary` gives the card and the terminal the same
+  two lines: what the cycle brings and what is open. `open_points` is the complete
+  list. The terminal shows it before the save, and the conversation after "Not now".
+  An answer to typed text ends the turn, because Cowork folds text before a card (#514).
 - **Asked in the round.** A question about such a fact, or one that a provisional
   decision waits for, comes first in `question next`, whatever its depth and audience. A round that
   ended by itself goes on for it. `_preflight` refuses the last review and a save

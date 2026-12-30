@@ -1,8 +1,7 @@
 # Interaction standard (every skill, design v3.1)
 
-This file is copied into every workbench skill when it's packaged or
-installed. It says how you ask and how you present. The skill's own rules
-say *what* to ask; this file says *how*.
+The skill's own rules say *what* to ask; this file says *how*, and how you
+present.
 
 Run the work, not an audit. Use the record, current sources and prior
 answers first. Open with the selected destination and current access, then
@@ -39,9 +38,7 @@ response stays an open gap until a person confirms it.
 
 Only if `decision` is present, use one native process control with
 **Stop** and **Continue**, no default. Send its `question`, `header`,
-`message` and `descriptions` unchanged: the question names the open points
-and the save status. Do not pad it with six
-choices.
+`message` and `descriptions` unchanged. Do not pad it with six choices.
 If unavailable, ask for the word Stop or Continue. Skip, cancellation,
 silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,
@@ -52,6 +49,11 @@ confirmation for a synced folder has exactly **Yes** and **No**, and the card
 before an upload **Upload** and **Not now** (`commit-modes.md`, *Open the exact
 folder first* and *Upload the files*). Anything but an explicit Yes or Upload
 changes and uploads nothing.
+
+**Text typed into one of these three cards** is a question or a wish, never the
+choice. Text before a card is folded away, so answer it, or say what you don't
+do and why, as the last message of your turn, without a card. End with: Write
+"go on" for the card. Then build the card again from the current state.
 
 ## Ask with a native single-select question, one at a time
 
@@ -150,9 +152,7 @@ Cowork skills request it with the `ask_user` tool.
   choices (`question card --format text`), and wait. Don't drop a choice,
   don't continue past a gate, and don't say choices are clickable when they
   aren't.
-- **No assumed limit.** Cowork's documentation doesn't state a maximum number
-  of choices; in one tenant check, 5, 6, and 12 named options all rendered,
-  which shows no maximum. Registered cards always offer five options plus free
+- **No assumed limit.** Registered cards always offer five options plus free
   text (or six numbered choices in the fallback); don't apply limits from
   other products.
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
+import golden
 from support import wb
+from test_direct_upload import UploadCase
 from test_missing_facts import MissingCase
 from test_readable_pages import PageCase, TARGET, points
 from test_technology_decisions import PERSON
@@ -269,6 +271,49 @@ class RoundEnd(CardCase):
                 self.work.save_manifest(manifest)
                 text = wb.round_summary(self.work, "unverified")["decision"]["question"]
                 self.assertTrue(dict(points(text))["Target"].startswith(expected), text)
+
+
+class NextConversation(UploadCase):
+    """The sentence that a person copies after a save."""
+
+    def expected(self):
+        slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
+        return f"Continue architecture design for {slug}."
+
+    def test_the_handoff_returns_it(self):
+        self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
+
+    def test_the_preparation_of_a_draft_returns_it(self):
+        result = self.command("upload", "prepare", "--folder", str(self.manual_draft()))
+        self.assertEqual(result["continueWith"], self.expected())
+
+
+class SkillTexts(unittest.TestCase):
+    """What the skills say about cards, typed text and the next conversation."""
+
+    ROOT = golden.WORKBENCH_ROOT / "skills"
+
+    def words(self, name):
+        return " ".join((self.ROOT / name).read_text("utf-8").split())
+
+    def test_an_answer_ends_the_turn_and_the_card_comes_back(self):
+        rule = self.words("_shared/interaction-standard.md").split("**Text typed into one of these three cards**")[1]
+        for part in ("never the choice", "last message of your turn, without a card", 'Write "go on"', "from the current state"):
+            self.assertIn(part, rule[:600])
+
+    def test_the_upload_step(self):
+        step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
+        for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
+                     '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
+            self.assertIn(part, step)
+        self.assertNotRegex(step, "names contradictions, open questions and decisions")
+
+    def test_every_closing_message_names_the_new_conversation(self):
+        for name in ("arch-orchestrator/SKILL.md", "arch-onboarding/SKILL.md"):
+            self.assertIn('"Open a new conversation and write: ', self.words(name), name)
+
+    def test_a_cycle_starts_with_a_sentence(self):
+        self.assertIn("Before the first command, say in one sentence", self.words("arch-orchestrator/SKILL.md"))
 
 
 if __name__ == "__main__":

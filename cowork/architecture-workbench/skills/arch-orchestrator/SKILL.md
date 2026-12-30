@@ -41,6 +41,9 @@ There is no separate audit or checklist mode. Work through the cycle:
 
 ## What the person sees
 
+Before the first command, say in one sentence what you read and check now and
+that the first question can take some minutes.
+
 Use `interaction-standard.md`: destination and access first, **✅ what we know**
 (facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
 decision** only if needed, followed by one native single-select question
@@ -55,8 +58,7 @@ when an answer is required. No closing prompt or command narration.
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Cowork only.** Every choice, checkpoint, and output happens in this
-  Cowork session. Don't rely on Copilot Chat features: treat anything only
-  Chat offers as unavailable.
+  Cowork session. Don't rely on Copilot Chat features.
 - **Unknown beats assumption.** Never fill a gap with a plausible default.
   An unknown that blocks becomes a live question; one that doesn't goes to
   the backlog. "I don't know yet" is always choice 1 and the default, and it
@@ -301,7 +303,6 @@ ID, the mode, and what you want from it.
 | Schema validation fails | Don't write; show the error; offer to regenerate |
 | A sub-skill returns `failed` | Stop that branch, record it, offer retry or skip |
 | The person leaves mid-cycle | Nothing is committed; the next start offers resume or discard |
-| A discard in Cowork | Cowork can't delete files: list the working copy's files for the person to delete |
 | Cowork can't write the record or run the helper | Draft mode: stop at CP8; the PC imports and commits |
 | The record moved on since the draft's base cycle | The import refuses (exit 3); start a new draft |
 | No diagram renderer | Store sources only (`renderStatus: source-only`, `diagrams sync`); a warning in the envelope and the summary, not an error or a finding |
@@ -320,5 +321,5 @@ Use the four parts of "What the person sees", then add:
   acceptance or reviewer independence from a status.
 - **Links:** `00-Start-Here/START-HERE.md`, the cycle summary, the meeting
   pack's agenda, and the verification backlog. IDs and details stay there.
-- **How to continue:** "Continue architecture design for <project>", in
-  Cowork or in any session that has these skills.
+- **How to continue:** "Open a new conversation and write: Continue
+  architecture design for <project>."

@@ -208,6 +208,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Enter "Test agent" in a test project also for owners, deciders and statements
   that somebody typed. Every page has the test note exactly once.
 - Give the meeting folder its new name when the date or title changes.
+- Shorten the card before an upload and the card for Stop or Continue to five lines
+  (#514): what the cycle brings, what is open, how many questions wait, what comes
+  next and the target. The complete list of open points is in `details`, comes after
+  "Not now", and stands in the terminal before the save.
+- Answer text that somebody types into one of these cards in a visible message.
+- Name the sentence for a new conversation after every save (`continueWith`), and
+  leave out the terminal's warnings about a missing image.
 
 ### Workbench 1.3.1 candidate
 
