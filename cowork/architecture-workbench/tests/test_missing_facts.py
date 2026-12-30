@@ -241,6 +241,29 @@ class AskedInTheRound(MissingCase):
         self.ok("stop", "--reason", "no-blocking-questions")
         self.assertNotIn("nobody was asked", self.ready())
 
+    def test_a_question_handed_to_somebody_else_is_not_asked_again(self):
+        asked = self.question(audience="technical-lead")
+        self.rounds()
+        self.provisional(asked)
+        self.answer(asked, "1")
+        other = self.question("Which model may we use?")
+        wb.link_follow_up(self.work, asked, other)
+        self.assertEqual(self.missing(self.dp), [other])
+        self.assertEqual(self.next(), [])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_the_missing_part_of_an_answer_is_asked(self):
+        asked = self.question()
+        self.rounds()
+        self.provisional(asked)
+        self.ok("card", "--id", asked, "--mark-asked")
+        self.ok("answer", "--id", asked, "--choice", "6", "--text", "Model A, region open", "--classification", "partial",
+                "--by", PERSON, "--response-source", "human")
+        rest = self.question("For which region is it approved?")
+        self.ok("follow-up", "--id", asked, "--follow-up", rest)
+        self.assertEqual(self.next(), [rest])
+
     def test_an_answer_that_no_longer_counts_may_be_asked_again(self):
         question, evidence = self.question(), self.statement("Model A is approved.")
         self.rounds()

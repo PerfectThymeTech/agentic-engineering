@@ -1162,6 +1162,13 @@ def _decide_again(project: Project) -> list[str]:
             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection"))) and not missing_facts(project, dp)]
 
 
+def _was_asked(project: Project, ref: str) -> bool:
+    """Whether a person saw this question, or didn't know the one that was handed to somebody else as this one."""
+    return bool((project.item(ref) or {}).get("askedInCycle")) or any(
+        q.get("supersededBy") and q.get("askedInCycle") and q["status"] in ("unknown-verify", "deferred")
+        and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
+
+
 def _deciding_questions(project: Project, entry: dict) -> list[str]:
     """Questions that a provisional decision waits for and that can still be asked in this cycle. Only the person's Stop,
     or the used-up limit of a first conversation, ends this."""
@@ -1173,8 +1180,8 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and (q["status"] == "open" or _lapsed(project, q))
-            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)]
+            and (_lapsed(project, q) and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+                 or q["status"] == "open" and not _was_asked(project, ref))]
 
 
 def _fact_texts(project: Project, dp: dict) -> list[dict]:
