@@ -5,7 +5,7 @@
      "by ADR-###" after it. AI-generated ADRs start as proposed; only a named decider accepts (CP5). -->
 
 - **Status:** {proposed}
-- **Date:** {yyyy-mm-dd} · **Cycle:** {C###}
+- **Date:** {yyyy-mm-dd}
 - **Deciders:** {names} · **Consulted:** {names} · **Informed:** {names}
 - **Accepted by:** {leave empty; the helper fills it}
 - **Decision point:** {DP-###} · **Confidence:** {low | medium | high}
@@ -30,6 +30,7 @@
 
 ## Conditions and open items
 - Depends on {Q-### (status)}
+- Check before acceptance: {one check}
 - Assumptions {ASM-###}
 
 ## Validation

@@ -63,6 +63,15 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   one line with a check value to copy back. The same block picks up an
   interrupted run. It waits out a short OneDrive lock, and says that it can't
   finish a save only when an announced write is really open.
+- Keep the pages in line with the answers. An answered check leaves the
+  decision page, the brief and the agenda, a check in a decision record appears
+  there too, and the review gets a list of checks and sentences that a later
+  answer or decision may have overtaken.
+- Say more plainly where a decision stands: the status page no longer says
+  "Nothing waits for a decision" before the decisions are accepted and lists the
+  technologies without one. A deciding fact quotes the statement instead of
+  "Source A is correct". The agenda and the slides leave out the counts and
+  the state of the review.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

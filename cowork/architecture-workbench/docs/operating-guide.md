@@ -635,7 +635,11 @@ shows the decision, why, the deciding facts and what would change it.
 - **Check before acceptance** lists what doesn't change the decision but should
   be clear before you accept its record. The record can't be accepted while a
   question there is open. A check on a line of its own goes away once its
-  questions are answered.
+  questions are answered, or once a linked question about the same evidence is
+  answered or open there. A line `- Check before acceptance: ...` in the record
+  is listed, too. `review checks` lists under `compare` the checks that stay
+  although a related answer arrived, and sentences in the brief that still say
+  "not decided yet"; the reviewer reads and decides.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and

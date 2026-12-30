@@ -85,7 +85,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    equal the register status (`lint` checks it). Put every fact that must
    be confirmed before acceptance in `ADR.conditions` as a Q-### and add
    the ADR-### to that question's `blocks`. Do this even for conditions
-   discovered during review. A warning in an agenda is not a dependency.
+   discovered during review.
 3. **CP5: acceptance.** First verify the ADR's `decisionPoint` and
    `chosenOption` match the final decision of the Workbench or a named CP3
    selection, with no missing, skipped or
