@@ -111,6 +111,25 @@ Upgrading across several releases? Follow every section from your version on.
 
 ### 2.6.1 to the next release
 
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template),
+including **Spec Kit sync** if you don't take over the generated files.
+
+**Converge no longer waits for CI, if you name the check.** In
+`.github/copilot-instructions.md`, add this line under *This project's working
+rules*, with the check that runs all your tests:
+"Full suite: the check `Project checks`." It needs exactly these words, without bold
+text, on a line or list item of its own. Without it, nothing changes. If the section
+says what to run while CI isn't finished, remove that part.
+
+Converge reads the required checks from `tooling/repo/rulesets/main.json`, not from
+GitHub. It only defers the full suite if the file is an active branch ruleset scoped
+to `~DEFAULT_BRANCH` with no exclusions and the required check is not pinned to a
+GitHub App. Otherwise, run the suite as before.
+[Compare both once](setup.md#compare-required-ruleset-checks): the merge really
+has to wait for that check.
+
+**If you adapted `REVIEW.md`:** take over the last point under *SDD pull requests*.
+
 **The merge queue skips tests that the pull request's CI has just run.** If you
 adapted `.github/workflows/ci.yml`, take over two things from the template:
 
