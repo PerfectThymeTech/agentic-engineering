@@ -718,6 +718,12 @@ that card without spending another slot or starting a new round.
 | Upload | Contradictions between your sources first, open questions with who can answer them, decisions, the next meeting and the target folder | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
+Switch spikes or demos on before a cycle starts: set `capabilities.spike.enabled`
+or `capabilities.demo.enabled` to `true` in `00-Start-Here/project-manifest.json`
+in the project folder. A cycle that is already open can't use the change, and
+its save stops. Save or discard that cycle first, then change the setting and
+start a new one.
+
 "I don't know yet" never becomes an assumption. The verification backlog
 keeps the owner. Only customer questions go on the meeting sheet. If
 someone takes a question on, defer it to them with a date.

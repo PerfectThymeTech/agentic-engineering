@@ -237,10 +237,10 @@ explicit continuation (cumulative count, name, actual zoned time).
 
 ## Special variants
 
-For other skills and checkpoints, create the question with its variant and
-the entity it concerns (`"variant": "conflict", "ref": "CFL-001"`); `question
-add` fills the fixed positions 2–4. See `question-contract.md` for what each
-choice does.
+For other skills and checkpoints, create the question with its variant and,
+except for a spike or demo, the entity it concerns
+(`"variant": "conflict", "ref": "CFL-001"`); `question add` fills the fixed
+positions 2–4. See `question-contract.md` for what each choice does.
 
 | Variant | Positions 2–4 | Used by |
 | --- | --- | --- |

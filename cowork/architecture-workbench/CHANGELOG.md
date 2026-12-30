@@ -123,6 +123,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Approve the official Microsoft documentation once per project
   (`approve --checkpoint CP1 --official-docs`).
 - Name a checkpoint on the status page only while it waits.
+- Correct the steps for spikes and demos, which ended at a closed gate. The
+  question gets no `ref`, the plan and the storyboard no longer ask for an entry
+  after their approval, and spikes and demos are switched on before a cycle.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so
