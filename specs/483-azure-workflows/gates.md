@@ -1,13 +1,13 @@
 ---
 feature: 483-azure-workflows
 issue: 483
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -49,3 +49,5 @@ as a person's answer or approval.
 - 2026-12-30 — agent decision Q6 (F1, MEDIUM): the round looks again whether the pull request is open, and ends without a report — nobody reads a report there
 - 2026-12-30 — agent decision Q7 (F2, MEDIUM): only the environment that a run needs must exist; all that exist must accept only main — int comes first in the order of the guide
 - 2026-12-30 — F3, F4 and F5 corrected as wording
+- 2026-12-30 — analyze pass 2 at 4b2c52373c933da59806021a6d953f2c649bff7e: 0 findings; all 13 requirements have a task, ten scenarios
+- 2026-12-30 — analyze passed after 2 pass(es) at 4b2c52373c933da59806021a6d953f2c649bff7e; waiting for approval
