@@ -2180,7 +2180,7 @@ def round_summary(project: Project, access: str) -> dict:
     saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        waiting, limit = budget["waiting"], budget["cap"]
+        waiting, limit = _waiting_questions(project, budget), budget["cap"]
         number = (f"{limit} of {len(waiting)} questions" if len(waiting) > limit
                   else _count(waiting, "question", "questions"))
         if manifest["project"].get("testRecord"):
@@ -2289,6 +2289,20 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
 
 
+def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
+    """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
+    return [q["id"] for q in _open_information(project) if _lead_question(q)
+            and (q["status"] == "open" or _lapsed(project, q))
+            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+            and not depth_check(project, q, sparse)]
+
+
+def _waiting_questions(project: Project, budget: dict) -> list[str]:
+    """What the lead can still be asked in this cycle, each question or missing fact once."""
+    return [] if _last_review_done(project) else list(dict.fromkeys([
+        *budget["deciding"], *budget["factsWithoutQuestion"], *_lead_questions_left(project, budget["cycle"], budget["sparse"])]))
+
+
 def question_budget(project: Project, cycle: str | None = None, *, entry: dict | None = None) -> dict:
     """What was actually asked live this cycle, as opposed to generated (design
     v3.1): customer questions asked in Cowork, their outcome, explanation
@@ -2324,16 +2338,10 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         # As long as something that decides is open, nothing else uses up a question.
-        others = [
-            q["id"] for q in outstanding if _lead_question(q)
-            and (q["status"] == "open" or _lapsed(project, q))
-            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-            and not depth_check(project, q, sparse)]
-        eligible = deciding or ([] if unasked else others)
+        eligible = deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
                  else "complete" if not (eligible or unasked) else "decision" if not remaining else "active")
-        extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible,
-                 "waiting": [] if _last_review_done(project) else list(dict.fromkeys([*deciding, *unasked, *others]))}
+        extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
     elif stop.get("stopReason") != "person-stopped":
         # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
         ready = deciding if asked else []

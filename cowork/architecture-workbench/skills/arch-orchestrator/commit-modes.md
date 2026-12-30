@@ -172,8 +172,9 @@ project follow `arch-onboarding`, steps 4 to 9.
    `question summary --root <work> --upload-to "<full target folder>"`
    unchanged. Without the helper, write yourself what is new, what is open and
    the target. For a new project, ask with `fileCount` and the folder. Upload only
-   after **Upload**. On **Not now** show `details` as the last message of your turn,
-   without a card, and say how to go on ("Write go on").
+   after **Upload**. On **Not now** show `details` or, without the helper, every open
+   point of the registers with who can settle it, as the last message of your turn,
+   without a card. End with "Write go on".
 4. **Upload** as `next` in the last result says: directly, once per file, all
    in one step, never from a script. If `next` names several steps, finish each
    before the next.

@@ -69,8 +69,8 @@ Cowork skills request it with the `ask_user` tool.
   requests in parallel, and never ask a question while another is pending.
   If several questions are needed, ask them one by one, the most important
   first.
-- **Not a Markdown list.** Don't write the choices as a list in your message
-  and hope the person types a number. The choices go in the question request.
+- **Not a Markdown list.** The choices go in the question request, not in your
+  message.
 - **Request shape.** Use the fields your `ask_user` tool actually exposes. The
   dialog shows only `question` and the options, so everything the person needs to
   choose goes in `question`:

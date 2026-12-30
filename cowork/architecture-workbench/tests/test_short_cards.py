@@ -281,7 +281,9 @@ class RoundEnd(CardCase):
             f"{code}={self.statement()}" for code in ("QB-DLV-06", "QB-INT-11")]))
         self.question("Is there a fixed date?", "Technical lead", "technical-lead")
         with mock.patch.object(wb, "SPARSE_MAX_QUESTIONS", 8):
-            self.assertEqual(len(wb.question_budget(self.work)["waiting"]), 3, entry["id"])
+            budget = wb.question_budget(self.work)
+            self.assertEqual(len(wb._waiting_questions(self.work, budget)), 3, entry["id"])
+            self.assertNotIn("waiting", budget, "only the card needs it")
 
     def test_after_the_last_review_no_question_can_come(self):
         self.round(6)
@@ -351,7 +353,8 @@ class SkillTexts(unittest.TestCase):
     def test_the_upload_step(self):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
         for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
-                     'say how to go on ("Write go on")', "what is new, what is open and the target",
+                     'End with "Write go on"', "what is new, what is open and the target",
+                     "without the helper, every open point of the registers with who can settle it",
                      '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
