@@ -137,18 +137,18 @@ expected outcome. Do not invent a command or waive other checks.
    `SDD gates` is no such check. If it was skipped because only `specs/` changed since
    the last green commit, record `success` with the `run` and `attempt` of that one.
 
-   If it's queued or running, or doesn't exist yet, it counts as `pending`, because
-   the merge waits for it. Don't wait for it or push only to start it: code and
-   ledger go out in one push. Only `pending` needs all of this in the tested commit:
-   - *This project's working rules* in `.github/copilot-instructions.md` name it as
-     `Full suite: the check` followed by the check name in backticks, on its own
-     line or list item.
-   - `tooling/repo/rulesets/main.json` requires it in the active branch ruleset
-     scoped to `~DEFAULT_BRANCH` with no exclusions, not pinned to a GitHub App.
-   - The pull request targets the default branch, and no job of the run has failed.
-     If it targets another branch, push the code and wait for the check instead.
+   If the full-suite check is queued or running, or doesn't exist yet:
+   - For a pull request targeting another branch, push the code and wait for
+     the check.
+   - For a pull request targeting the default branch, record `pending` without
+     waiting or pushing just to start it (code and ledger go out in one push),
+     but only if no job of the run has failed and the tested commit shows both:
+     - *This project's working rules* in `.github/copilot-instructions.md` name it as
+       `Full suite: the check` with the name in backticks, on its own line or list item.
+     - `tooling/repo/rulesets/main.json` requires it in the active branch ruleset
+       scoped to `~DEFAULT_BRANCH` with no exclusions and no GitHub App pin.
 
-   If something else is missing, run what it covers yourself. Run the remaining
+   If proof is otherwise missing, run what the check covers yourself. Run the remaining
    checks yourself, freshly. A failed check is a gap; missing evidence alone is
    not a defect.
 
