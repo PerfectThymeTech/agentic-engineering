@@ -75,7 +75,7 @@ T001 on.
   *Unreleased* in `CHANGELOG.md` (FR-012, FR-011).
   Check by hand: without `infra/`, `docs/azure.md` and `azure-check.yml`, the tests in
   `tooling/tests` still pass. `azure-check.yml` is the only new workflow and starts only
-  for `infra/**` and itself. This pull request can't show the missing run, because GitHub
+  for `infra/**`, not for a change to itself. This pull request can't show the missing run, because GitHub
   compares all its files; name the first one after the merge as the proof in the pull
   request.
 

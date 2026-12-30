@@ -51,7 +51,7 @@ The example is `int` with a network from the platform team:
 | `previews` | One entry per preview place, with its resource group and its subnet | Empty if it is missing. Only in `int`. Each subnet at least `/27` |
 | `network.mode` | `existing-vnet`, `existing-subnets` or `create` | `existing-vnet` if it is missing |
 | `network.vnet_id` | The given network | Only with `existing-vnet` |
-| `network.address_space` | Range of the new network | Only with `create` |
+| `network.address_space` | Range of the new network, with all subnets inside | Only with `create` |
 | `network.subnets.containers` | Address range, or ID with `existing-subnets` | Always needed. At least `/27`. No subnet is used twice, and no two ranges overlap, also with those of `previews` |
 | `network.subnets.private_endpoints` | Same | At least `/28`. Needed for `prd`, for previews and with `Premium`; otherwise optional. With `existing-subnets`, several stages may share one |
 | `network.route_table_id` | Route table that the platform team requires | Optional |

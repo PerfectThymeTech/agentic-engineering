@@ -36,3 +36,11 @@ with it. The [clarifications](spec.md#clarifications) have the summary.
 
 **Answer:** [Approved on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8208992958)
 with the exact wording. Plan and tasks stay approved. It does not cover the merge.
+
+## Q18: T009
+
+**Question:** May the check of T009 say that the workflow starts only for `infra/**`, not
+for a change to itself?
+
+**Answer:** [Approved on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8210670255).
+It does not cover the merge.
