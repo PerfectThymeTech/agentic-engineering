@@ -419,14 +419,15 @@ class SpecOnlyChangesTests(unittest.TestCase):
     def test_dependent_jobs_run_when_the_decision_is_missing(self):
         self.assertIn("\n    if: github.event_name != 'workflow_dispatch'\n", self.job)
         jobs = re.findall(r"^  [\w-]+:\n(?:    .*\n|\n)+", CI.split("\njobs:\n", 1)[1], re.M)
-        # A job that always runs may use the decision in its steps, for example to collect the results.
-        users = [job for job in jobs if "needs.changes." in job and "\n    if: ${{ always() }}\n" not in job
-                 and "\n    if: always()\n" not in job]
+        users = [job for job in jobs if "needs.changes." in job]
         self.assertTrue(users, "no job uses the decision")
         for job in users:
             with self.subTest(job.splitlines()[0].strip()):
                 condition = re.search(r"^    if: (.*)$", job, re.M)
                 self.assertIsNotNone(condition)
+                # An always-running job may use the decision in its steps to collect results.
+                if condition.group(1) in ("always()", "${{ always() }}"):
+                    continue
                 self.assertRegex(condition.group(1), r"!cancelled\(\)|always\(\)")
                 self.assertIn("needs.changes.outputs.code != 'false'", condition.group(1))
 
