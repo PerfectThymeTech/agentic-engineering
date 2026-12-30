@@ -11,8 +11,8 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-30
@@ -59,3 +59,4 @@ as a person's answer or approval.
 - 2026-12-30 — T007: all skill texts have 506,265 characters (506,274 before), arch-orchestrator/SKILL.md 19,351; lint-artifacts --skills and package-skills --layout both --check-only report no problem. While reading arch-clarify one more case came up: a question handed to somebody else after 'I don't know yet' would have been put to the same person again; fixed with a test that failed first. test_final_decisions (88), test_technology_decisions (74) and test_live_run_findings (27) pass
 - 2026-12-30 — T008: design, operating guide, test README and changelog describe the new rules; no current text demands the exact phrase or calls a linked question a missing fact
 - 2026-12-30 — independent review of T001 to T008 found 11 defects, all reproduced; fixed with tests that failed first. The most important ones: lists near a direction were deleted, a skipped card about a resolved finding couldn't be reopened, something said in the request counted as asking the question, a finished check stayed on the page, and an old objection named another technology than the decision above it. Questions for a role are asked in rounds only, as before; the check before a save says how to start one
+- 2026-12-30 — T009: the base has no new commit and #472 isn't merged yet. On c3b18841 all 853 tests in 18 files pass (1 skipped), each file as its own process, at most four at once with low priority; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only report no problem
