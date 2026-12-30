@@ -21,11 +21,12 @@ them just as easily (design §19).
   Skip is no answer, never an approval. Messages are short and structured:
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
-- **Only on request** (CT-09). No demo assets unless demos are switched on
-  **and** a person chose choice 2, 3, or 4 in the demo question this cycle.
-  `add --prefix DEM` refuses otherwise. If they're on neither in the manifest
-  nor in the cycle's `enabled`, say so and go on without one: only the start of
-  a cycle can switch them on (`--enable demo`).
+- **Only on request** (CT-09). No demo assets unless demos are on in the
+  helper's working manifest **and** a person chose choice 2, 3, or 4 in the
+  demo question this cycle. If demos are on neither in the manifest nor in the
+  cycle's `enabled`, say so and go on without one: only the start of a cycle can
+  switch them on (`--enable demo`). A draft's `enabled` schedules the setting,
+  not the demo.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -104,7 +105,8 @@ one that exists.
 2. **Register.** On choice 2, 3, or 4:
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
-   `by` from the answer, `at`, `cycle`), and `dataPolicy`.
+   `by` from the answer, `at`, `cycle`), and `dataPolicy`. Without the helper,
+   leave the demo requested and stop here; resume in a later cycle with the helper.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Set `status: storyboard-draft`.
 4. **CP7a.** Show the scenes as a short table directly above the card: who

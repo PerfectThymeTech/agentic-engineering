@@ -23,8 +23,9 @@ evidence instead of hope (design §17).
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
-  spikes are switched on; a person chose choice 3 in the spike question; a
-  named person approved the plan and timebox (CP4); and
+  spikes are switched on in the helper's working manifest; a person chose
+  choice 3 in the spike question; a named person approved the plan and timebox
+  (CP4); and
   `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
@@ -79,9 +80,10 @@ The spike flow of §17.1:
 2. **Spike question.** Are spikes on neither in the manifest nor in the cycle's
    `enabled`? Only the start of a cycle can switch them on (`--enable spike`):
    say so, record the uncertainty as a risk (`add --prefix RSK`), keep the
-   decision conditional, and go on.
-   Otherwise create the spike question (`question add` with
-   `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
+   decision conditional, and go on. Without the helper, leave the spike proposed
+   and stop here; a draft's `enabled` schedules the setting, not the experiment.
+   Otherwise create the spike question only if spikes are on in the working
+   manifest (`question add` with `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
    `arch-clarify` asks it:
 
    | Choice | Effect |

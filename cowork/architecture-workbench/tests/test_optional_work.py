@@ -259,6 +259,18 @@ class TheDemoCard(ProjectCase):
         self.assertTrue(wb.validate_tree(self.work)["ok"])
 
 
+class DraftSkillContracts(unittest.TestCase):
+    def test_draft_work_stops_before_approval(self):
+        for skill, start, end, pending in (
+                ("arch-spike", "2. **Spike question.**", "Otherwise create the spike question", "leave the spike proposed"),
+                ("arch-demo", "2. **Register.**", "3. **Storyboard.**", "leave the demo requested")):
+            with self.subTest(skill):
+                text = " ".join((golden.WORKBENCH_ROOT / f"skills/{skill}/SKILL.md").read_text("utf-8").split())
+                branch = text.split(start, 1)[1].split(end, 1)[0]
+                self.assertIn(f"Without the helper, {pending}", branch)
+                self.assertIn("stop here", branch)
+
+
 class TheVideo(unittest.TestCase):
     """The first video of a live run was a black picture without a voice, and its card came before the new file (#548)."""
 
