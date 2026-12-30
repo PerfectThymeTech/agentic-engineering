@@ -109,6 +109,18 @@ class New(CardCase):
         self.change(spike, status="cancelled")
         self.assertEqual(self.new(), "no answer, source or decision.")
 
+    def test_what_was_switched_on_for_the_project(self):
+        entry = self.work.cycle_record("C001")
+        for names, line, listed in ((["spike"], "experiments are switched on for this project.", "- experiments"),
+                                    (["spike", "demo"], "experiments and demos are switched on for this project.", "- experiments\n- demos")):
+            self.work.save_cycle_record({**entry, "enabled": names})
+            card = wb.upload_card(self.work, TARGET)
+            self.assertEqual(self.new(), line)
+            self.assertIn(f"New: {line}", card["card"]["question"])
+            self.assertIn(f"Switched on for this project:\n{listed}\n\n", card["details"] + "\n\n")
+        self.say(self.question("Who runs it?"))
+        self.assertEqual(self.new(), f"{line} 1 answer.")
+
     def test_a_handed_over_question_counts_once(self):
         skipped, asked = self.question("Who runs it?", "Technical lead", "technical-lead"), self.question("Who will run it?")
         root, evidence = str(self.work.root), self.statement("The board runs it.")

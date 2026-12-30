@@ -68,7 +68,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
@@ -216,6 +216,7 @@ TEST_AGENT = "Test agent"
 PERSON_KEYS = ("by", "owner", "acceptedBy", "recordedBy", "requestedBy", "dispositionBy", "cleanupBy", "startedBy",
                "lockHolder", "heldBy", "primaryOwner", "secondaryOwner", "deciders", "reviewers", "speakerOrAuthor")
 CONTENT_CHOICES = (2, 3, 4, 6)
+OPTIONAL_WORK = {"spike": "experiments", "demo": "demos"}
 PROCESS_VARIANTS = ("source-inclusion", "finding-disposition", "demo")
 PROCESS_ROLE = "Project owner"
 
@@ -236,8 +237,8 @@ VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
               ("run-spike", "Run a short technical spike"),
               ("already-known", "I already know the answer and will provide details")),
     "demo": (("diagram-walkthrough", "Diagram walkthrough"),
-             ("simulated-prototype", "Simulated experience prototype"),
-             ("working-demo", "Working technical demo + recording plan")),
+             ("simulated-prototype", "Clickable prototype and video"),
+             ("working-demo", "Working technical demo")),
     "conflict": (("source-a", "Source A is correct"),
                  ("source-b", "Source B is correct"),
                  ("both-partially", "Both partially – needs reformulation")),
@@ -259,8 +260,9 @@ OFFICIAL_CHOICES = (
 FREE_TEXT_CLASSES = ("direct", "partial", "new-information", "assumption", "out-of-scope")
 CONSEQUENCES = {
     "source-inclusion": ("Use every listed source.", "Use only the sources you name.", "Leave all new sources out."),
-    "demo": ("Explain the design without building it.", "Draft a simulated journey for approval.",
-             "Plan a working prototype; recording still needs approval."),
+    "demo": ("Explain the design without building it.",
+             "Approve the scenes, try the prototype, then get a video of it. You can stop before the video.",
+             "Plan a demo with running code for approval."),
     "spike": ("Keep feasibility open as a risk.", "Draft a timeboxed plan for approval.", "Record your evidence."),
     "finding-disposition": ("Route the fix and re-review.", "Record the risk and mitigation under your name.",
                             "Keep an owner and due date for follow-up."),
@@ -2048,7 +2050,8 @@ def _new_line(project: Project) -> str:
     decisions = [_decision_state(project, dp, brief=True) for dp in project.items("DP")
                  if dp.get("selection") and (changed(dp) or dp["id"] in records)]
     topic = project.depth_map().get("TOP-ai") or {}
-    parts = [", ".join(counts), "The solution uses no AI" if topic.get("applies") is False
+    enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(cycle) or {})]
+    parts = [f"{_names(enabled)} are switched on for this project" if enabled else "", ", ".join(counts), "The solution uses no AI" if topic.get("applies") is False
              and topic.get("updatedCycle") == cycle else "",
              "; ".join(decisions[:CARD_NAMES]) + (f"; and {len(decisions) - CARD_NAMES} more"
                                                   if len(decisions) > CARD_NAMES else "")]
@@ -2113,7 +2116,9 @@ def open_points(project: Project) -> str:
 
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
-    lists = (("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts]),
+    enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
+    lists = (("Switched on for this project", enabled),
+             ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts]),
              ("Not decided yet", undecided),
              ("Still open", [f"{q['title']} ({who(q)}; {q['id']})" for q in questions]),
              ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
@@ -5368,6 +5373,24 @@ def _opted_in(project: Project, item: dict, question: dict | None, variant: str,
             and all(other["id"] == item.get("id") for other in others))
 
 
+def _switched_off(name: str) -> str:
+    return (f"{OPTIONAL_WORK[name]} are off in this project. They can be switched on at the start of the next cycle "
+            f"(`cycle start --enable {name}`)")
+
+
+def _enabled(entry: dict) -> list[str]:
+    """What the start of this cycle switched on. A draft can be written by hand, so its entry is checked here."""
+    names = entry.get("enabled", [])
+    if not isinstance(names, list) or any(names.count(name) != 1 or name not in list(OPTIONAL_WORK) for name in names):
+        raise WorkbenchError("`enabled` in cycle.json is a list of spike and demo, each at most once")
+    return names
+
+
+def _switch_on(manifest: dict, names: list[str]) -> None:
+    for name in names:
+        manifest["capabilities"][name]["enabled"] = True
+
+
 def spike_gate(project: Project, spike_id: str, *, completed: bool = False) -> dict:
     """CT-08: a spike runs only with spikes enabled, choice 3 of the spike
     question, and an approved plan and timebox (CP4)."""
@@ -5378,8 +5401,7 @@ def spike_gate(project: Project, spike_id: str, *, completed: bool = False) -> d
     reasons = []
     capability = manifest["capabilities"]["spike"]
     if not capability.get("enabled"):
-        reasons.append("spikes are disabled in the manifest (capabilities.spike.enabled = false); ask the owner "
-                       "to enable them or choose another answer")
+        reasons.append(_switched_off("spike"))
     question = project.item(spike.get("gateQuestion") or "")
     if not _opted_in(project, spike, question, "spike", (3,)):
         reasons.append("the person hasn't chosen 'Run a short technical spike' (choice 3 of the spike question)")
@@ -5412,7 +5434,7 @@ def demo_gate(project: Project, demo: dict, stage: str) -> dict:
     manifest = project.require_manifest()
     reasons = []
     if not manifest["capabilities"]["demo"].get("enabled"):
-        reasons.append("demos are disabled in the manifest (capabilities.demo.enabled = false)")
+        reasons.append(_switched_off("demo"))
     request = demo.get("requestedBy") or {}
     question = project.item(request.get("question", ""))
     if not _opted_in(project, demo, question, "demo", (2, 3, 4)):
@@ -8848,7 +8870,11 @@ def _published_result(cycle: str) -> dict:
 
 @_serialized
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
-                resume: bool, discard: bool) -> dict:
+                resume: bool, discard: bool, enable: Sequence[str] = ()) -> dict:
+    later = ("a cycle is open. Experiments and demos can be switched on only at the start: save or discard this cycle, "
+             "then start the next one with " + " ".join(f"--enable {name}" for name in enable))
+    if resume and enable:
+        raise WorkbenchError(later, EXIT_USAGE)
     _check_work_location(record, work)
     record_manifest = _ready(record)
     _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
@@ -8881,7 +8907,8 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
             return {"cycle": pending, "resumed": True, "work": str(work.root), **_resume_state(work, entry, status)}
         if not discard:
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
-                                 "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
+                                 "(--resume) or discard it (--discard)" + (f"; {later}" if enable else ""),
+                                 EXIT_UNCOMMITTED, {"cycle": pending})
         _discard_cycle(record, work, user)
     _require_removable(record, work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
@@ -8902,11 +8929,30 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
         "buildId": build["buildId"], "baseDigest": _base_digest(record),
         "legacyRecommendations": _legacy_recommendations(record),
         "commit": {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}}
+    switched_on = _newly_enabled(record_manifest, enable)
+    if switched_on:
+        record_entry["enabled"] = switched_on
     with _stage(record, work, user, take_over, cycle) as staged:
         record_entry["baseFilesDigest"] = read_json(staged.root / WORK_MARKER)["baseFilesDigest"]
         staged.save_cycle_record(record_entry)
+        _carry_enabled(staged, record_entry)
     return {"cycle": cycle, "resumed": False, "work": str(work.root), "record": str(record.root),
-            "baselineChecks": baseline, **mode}
+            "baselineChecks": baseline, **mode, **({"switchedOn": switched_on} if enable else {})}
+
+
+def _newly_enabled(manifest: dict, enable: Sequence[str]) -> list[str]:
+    return [name for name in OPTIONAL_WORK if name in enable and not manifest["capabilities"][name].get("enabled")]
+
+
+def _carry_enabled(work: Project, entry: dict) -> None:
+    """The manifest isn't part of a draft, so the cycle carries what its start switched on. The marker keeps the
+    list too: nothing can be added later in the cycle."""
+    enabled = _enabled(entry)
+    if enabled:
+        manifest = work.require_manifest()
+        _switch_on(manifest, enabled)
+        work.save_manifest(manifest)
+        write_json(work.root / WORK_MARKER, {**read_json(work.root / WORK_MARKER), "enabled": enabled})
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
@@ -9529,7 +9575,13 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["drafted"] = {"in": "cowork", "from": _upload_id(draft, entry)}
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
+    if switched_on := _newly_enabled(record_manifest, _enabled(entry)):
+        entry["enabled"] = switched_on
+    else:
+        entry.pop("enabled", None)
     work.save_cycle_record(entry)
+    _carry_enabled(work, entry)
+    manifest = work.require_manifest()
     _take_over_meeting(work, manifest)
     pc_path = _real_pc_path(record.root)
     if pc_path and manifest["locations"].get("localPath") != pc_path:
@@ -9965,10 +10017,16 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
             or work.open_cycle() != cycle or not is_named_person(entry["startedBy"])):
         raise WorkbenchError("cycle base moved, invalid starter, or working cycle not pending", EXIT_LOCKED)
+    enabled, fixed = _enabled(entry), copy.deepcopy(base)
+    _switch_on(fixed, enabled)
+    # A private copy without a marker can be reviewed, but not saved.
+    if (work.exists(WORK_MARKER) and enabled != read_json(work.root / WORK_MARKER).get("enabled", [])
+            or any(manifest["capabilities"][k] != fixed["capabilities"][k] for k in OPTIONAL_WORK)):
+        raise WorkbenchError("the settings for experiments and demos can't change within a cycle; switch them on at the "
+                             "start of the next cycle (`cycle start --enable demo`)")
     if (manifest["project"].get("testRecord") != base["project"].get("testRecord")
-            or manifest["governance"] != base["governance"] or any(manifest["capabilities"][k] != base["capabilities"][k]
-                                                           for k in ("spike", "demo"))):
-        raise WorkbenchError("change test status, source or optional permissions on the idle record, not inside a cycle")
+            or manifest["governance"] != base["governance"]):
+        raise WorkbenchError("change test status or source permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
     _check_timeline(record, work, entry, before_review=stage_only or before_review)
@@ -10270,6 +10328,8 @@ def _summarize_cycle(record: Project, work: Project) -> dict:
             "nextMode": select_mode(work)["mode"], "warnings": checked["warnings"], **checked["review"],
             "confirm": "Show this summary to the person (CP8), including every finding resolved by re-review. "
                        "Commit only after they confirm."}
+    if record_entry.get("enabled"):
+        summary["switchedOn"] = record_entry["enabled"]
     if record_entry.get("provisionalEvidence"):
         summary["provisionalEvidence"] = record_entry["provisionalEvidence"]
     marker["shownSnapshot"] = _snapshot(work, cycle)
@@ -12347,6 +12407,8 @@ def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(args.record, args.mapping_evidence)
     if args.before_review and args.action != "preflight":
         raise WorkbenchError("--before-review is only for cycle preflight", EXIT_USAGE)
+    if args.enable and args.action != "start":
+        raise WorkbenchError("--enable is only for cycle start", EXIT_USAGE)
     if args.action == "reconcile":
         if not args.backup or args.draft_only or args.take_over or args.discard or args.resume or args.confirmed_by:
             raise WorkbenchError("reconcile requires --backup and --user; it does not confirm a save", EXIT_USAGE)
@@ -12371,6 +12433,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
               "baseFilesDigest": _fingerprint(_local_files(record)),
               "baselineChecks": sorted(_baseline_checks(record)),
               "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
+              **({"enabled": _newly_enabled(manifest, args.enable)} if args.enable else {}),
               "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})
         return EXIT_OK
     if args.action == "preflight":
@@ -12387,7 +12450,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             raise WorkbenchError("handoff needs --work and a new --draft; no lock changes or confirmation", EXIT_USAGE)
         emit(prepare_handoff(record, work, Path(args.draft), args.user))
     elif args.action == "start":
-        emit(start_cycle(record, work, args.user, args.trigger, args.take_over, args.resume, args.discard))
+        emit(start_cycle(record, work, args.user, args.trigger, args.take_over, args.resume, args.discard, args.enable))
     elif args.action == "status":
         pending = _pending_cycle(work)
         current = record.require_manifest()["state"]["currentCycle"]
@@ -13292,6 +13355,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--draft", help="import: the folder where Cowork drafted the cycle (D2)")
     p.add_argument("--user", default="")
     p.add_argument("--trigger")
+    p.add_argument("--enable", action="append", choices=list(OPTIONAL_WORK), default=[],
+                   help="start: switch experiments (spike) or demos (demo) on for the project; repeatable")
     p.add_argument("--take-over", action="store_true")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--discard", action="store_true")

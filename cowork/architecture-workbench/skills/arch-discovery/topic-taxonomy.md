@@ -24,7 +24,7 @@ in the depth map: it holds the checkpoint questions (CP1 source inclusion,
 CP6 finding disposition, the demo question) for the project owner. Always
 L0, no depth level, never counted in the mode, maturity, the sparse-mode
 question cap, the verification backlog, or the customer question sheet
-(design v3, gap 33). `workbench.py depth` refuses it.
+(design v3, gap 33). `depth` refuses it.
 
 The question-bank files are in `arch-clarify`. The design's eleven bank files
 cover fourteen topics: `TOP-scope` shares the business file, `TOP-performance`
@@ -52,7 +52,7 @@ flowchart LR
   topic allows L0). In sparse context the cap is L1. An L3 question must
   also block a decision point, and an L4 question needs maturity M3 or above
   (the "allowed when" column, enforced since design v3).
-  `workbench.py assess` reports the level cap per topic, and the helper never
+  `assess` reports the level cap per topic, and the helper never
   renders a question it doesn't allow (CT-07).
 - **Non-functional expectations** (a core topic in §9.3) map to
   `TOP-reliability` and `TOP-performance`.

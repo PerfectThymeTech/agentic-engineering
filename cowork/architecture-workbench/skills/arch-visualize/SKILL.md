@@ -26,7 +26,7 @@ when a diagram needs something the registers don't have, you report the gap.
   in the artifacts.
 - **Legend, status, ID, cycle.** Every diagram source names its `DIA-###`
   and cycle, contains a legend, and tags every element with exactly one
-  status (`legend-and-status-styles.md`). `workbench.py lint` checks this.
+  status (`legend-and-status-styles.md`). `lint` checks this.
 - **Status comes from evidence.** `confirmed`: confirmed evidence or an
   accepted ADR. `proposed`: recommended, not decided. `assumed`: rests on an
   assumption (name the ASM-###). `unresolved`: depends on an open question
@@ -87,7 +87,7 @@ and runtime sections of the brief (5–8).
 The pipeline of §15.6:
 
 1. **Model.** Make sure every element you'll draw is a component in
-   `components.json` (`workbench.py add --prefix COMP`: `name`, `kind`,
+   `components.json` (`add --prefix COMP`: `name`, `kind`,
    `technology`, `product`, `layer`, `status`, and its `drivers`, `qas`,
    `adrs`, `assumption`, or `openQuestion`) and every interaction is a flow
    in `flows.json` (`add --prefix FLW`: numbered `steps` with `from`, `to`,

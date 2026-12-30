@@ -409,7 +409,7 @@ class OptInGates(ProjectCase):
             "dataPolicy": "synthetic-only", "plan": "07-Technical-Spikes/SPK-001-x/spike-plan.md"})["id"]
         gate = wb.spike_gate(self.reload(), spike)
         self.assertFalse(gate["allowed"])
-        self.assertTrue(any("disabled" in r for r in gate["reasons"]))
+        self.assertTrue(any("experiments are off" in r for r in gate["reasons"]))
         self.enable("spike")
         wb.write_text(self.project.path("07-Technical-Spikes/SPK-001-x/spike-plan.md"), "# plan\n")
         work = self.start_cycle()

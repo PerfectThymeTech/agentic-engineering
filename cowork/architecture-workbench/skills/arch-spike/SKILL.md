@@ -26,8 +26,7 @@ You never start one on your own.
   in the artifacts.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
   `capabilities.spike.enabled` is true in the manifest; a person chose
-  choice 3, "Run a short technical spike", in the spike question; a named
-  person approved the plan and timebox (CP4); and
+  choice 3 in the spike question; a named person approved the plan and timebox (CP4); and
   `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
@@ -79,9 +78,12 @@ The spike flow of §17.1:
    substitute a spike for customer requirements or a settings check.
    If the uncertainty doesn't affect a decision, record a
    low risk and stop.
-2. **Spike question.** Create the spike question (`workbench.py question add`
-   with `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
-   `arch-clarify` asks it. What each choice does:
+2. **Spike question.** Are spikes off in the manifest and the cycle's `enabled`? They can be switched on only at the
+   start of a cycle (`--enable spike`): say so, record the uncertainty as a
+   risk (`add --prefix RSK`), keep the decision conditional, and go on.
+   Otherwise create the spike question (`question add` with
+   `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
+   `arch-clarify` asks it:
 
    | Choice | Effect |
    | --- | --- |
@@ -89,13 +91,8 @@ The spike flow of §17.1:
    | 2 Proceed without spike, document uncertainty | Add a risk (`add --prefix RSK`) and an assumption (`add --prefix ASM`, `origin: user-option`, linked to the question); the ADR stays conditional |
    | 3 Run a short technical spike | Continue with step 3 |
    | 4 I already know the answer and will provide details | Capture the person's evidence (a `user` source, confidence per source) through `arch-context` |
-   | 5 Explain why a spike helps | Explain the uncertainty, what a spike would prove, its cost, and the alternative; ask again |
-   | 6 Free text | Record it and classify it |
 
-3. **Capability check.** If spikes are disabled, ask for another answer in
-   this cycle. The owner can set `capabilities.spike.enabled` only while no
-   cycle is open; the next cycle asks the spike question again.
-4. **Plan.** Register the spike:
+3. **Plan.** Register the spike:
    `workbench.py add --root <work> --prefix SPK --file -` with `question`
    (the falsifiable question), `gateQuestion` (the spike question's Q-###),
    `decisionPoints`, `adrs`, `timeboxHours`, `environment` (`cowork`,
@@ -105,37 +102,34 @@ The spike flow of §17.1:
    `07-Technical-Spikes/SPK-###-<slug>/spike-plan.md` from
    `templates/spike-plan.template.md`: success and failure criteria,
    timebox, environment, data, access, non-goals, cleanup.
-5. **CP4.** Show the plan; ask a named person to approve it and the timebox
+4. **CP4.** Show the plan as a table of four rows directly above the card:
+   the question, when it fails, how and how long, what it can't show. The
+   card repeats the question and the limits in one sentence, because Cowork can
+   fold away the text above it. Ask a named person to approve it and the timebox
    (approve · revise · cancel). On approval:
    `workbench.py approve --root <work> --checkpoint CP4 --by "<name>" --decision "plan and timebox approved" --ref SPK-###`.
    Copy its `by`, `at`, `cycle` into `approval`; set `status: approved`.
-6. **Gate.** `workbench.py gate spike --root <work> --id SPK-###`. Run only
-   when it returns `allowed: true`. The orchestrator's envelope check refuses
-   spike results written before the gate opens.
-7. **Run** the plan (`coding-capability-interface.md`) and set `status:
+5. **Gate.** `workbench.py gate spike --root <work> --id SPK-###`. Run only
+   when it returns `allowed: true`.
+6. **Run** the plan (`coding-capability-interface.md`) and set `status:
    running`. Save script and output in `evidence/`. Stop at the timebox.
-8. **Result.** Write `spike-result.md` from
+7. **Result.** Write `spike-result.md` from
    `templates/spike-result.template.md` with the outcome: `confirmed`,
    `refuted`, `partially-confirmed`, or `inconclusive` (timebox reached),
    and the architecture implication. Set `status: closed`, `outcome`,
-   `result`, and `implication`.
-9. **Update.** Return state changes so the orchestrator updates the decision
+   `result`, and `implication`. Tell the person at once, in three lines: the
+   **result**, what it **doesn't prove**, and what **changes in the design**.
+8. **Update.** Return state changes so the orchestrator updates the decision
    point, the ADR's conditions and validation, and the risks (for example a
    confirmed spike validates an assumption; a refuted one reopens the
    decision point).
-10. **Teardown** by the cleanup date, and confirm it in the result.
-
-## User interactions
-
-The spike question (through `arch-clarify`) and CP4, the plan and timebox
-approval. Reviewing the result with the person is part of step 8.
+9. **Teardown** by the cleanup date, and confirm it in the result.
 
 ## Fallbacks
 
 | Assumption | If it's not available |
 | --- | --- |
 | A8 no environment can run it | Write the plan for a developer (`manual`); the spike stays `approved` until someone runs it |
-| A4 SharePoint writes | Draft mode: write the plan and result files into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 

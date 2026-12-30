@@ -1,8 +1,8 @@
 # Finding types and routes
 
 Every finding has exactly one type. The type decides the route: use the route
-in this table as `suggestedRoute`, never another (design §18.4). `workbench.py
-add --prefix F` rejects a route that doesn't match the type, and the
+in this table as `suggestedRoute`, never another (design §18.4). `add --prefix F`
+rejects a route that doesn't match the type, and the
 orchestrator's envelope check does too (CT-11).
 
 | Type | Example | Route (`suggestedRoute`) | Typical resolution |

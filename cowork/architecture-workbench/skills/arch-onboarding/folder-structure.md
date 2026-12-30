@@ -1,7 +1,7 @@
 # Project folder structure
 
 One folder per project in a **group-owned** library (the Team site of the
-engagement). `workbench.py init` creates this tree; never use personal
+engagement). `init` creates this tree; never use personal
 OneDrive as the record of a real project (design §6). A test record
 (`init --test-record`) may live there.
 
@@ -97,7 +97,7 @@ Next to the record, two folders may appear, and neither is part of it:
 scenario · `TOP` topic · `Q` question · `ASM` assumption · `RSK` risk · `ACT`
 next action · `DP` decision point · `OPT` option · `ADR` decision · `DIA`
 diagram · `COMP` component · `FLW` flow · `SPK` spike · `F` finding · `DEM`
-demo · `C` cycle. Get the next free ID with `workbench.py next-id <PREFIX>`.
+demo · `C` cycle. Get the next free ID with `workbench.py next-id --root <work> <PREFIX>`.
 
 ## Permissions (§6.4)
 

@@ -161,7 +161,7 @@ default owner or `delegated`.
 | ageInCycles | Cycles open (cap 3) | `createdCycle` |
 | depthAboveAllowed | 1 if deeper than allowed (such questions are filtered anyway) | `depthLevel` |
 
-`workbench.py question next` computes it; ties go to the lower ID.
+`question next` computes it; ties go to the lower ID.
 
 ## Contract tests
 

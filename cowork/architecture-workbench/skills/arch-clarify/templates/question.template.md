@@ -1,6 +1,6 @@
 # Question card
 
-The card a person sees (design §13.3). `workbench.py question card` renders it
+The card a person sees (design §13.3). `question card` renders it
 from `questions.json`; never re-order or drop a choice.
 
 ```markdown

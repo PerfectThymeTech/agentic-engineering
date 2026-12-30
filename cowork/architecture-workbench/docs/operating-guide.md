@@ -737,20 +737,22 @@ that card without spending another slot or starting a new round.
 | Questions (CP2) | One question about your needs at a time, five named choices plus free text | Answer, ask for an explanation or Skip; stop or explicitly continue between rounds |
 | Technology | The decision, why, the deciding facts and what would change it; "Provisional" while a fact of its own is missing | Nothing; object if you disagree |
 | Rules and risks (CP3) | Three options per decision point, criteria first, a conditional recommendation | Select one, or leave it open |
-| Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
+| Spike (CP4) | If you ask for an experiment, or feasibility stays uncertain | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
 | ADRs (CP5) | ADRs as `proposed` | A decider accepts, keeps proposed, or rejects |
 | Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; answer yes if a blocking one is resolved |
-| Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, try the prototype, then approve the final media |
+| Demo (CP7) | Only if you ask for one | Approve the storyboard, try the prototype, then approve the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
 | Upload | What this cycle brings, what is open in one line and the target folder. "Not now" shows every open point with who can settle it; the PC shows the same list before the save | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
-Switch spikes or demos on before a cycle starts: set `capabilities.spike.enabled`
-or `capabilities.demo.enabled` to `true` in `00-Start-Here/project-manifest.json`
-in the project folder. A cycle that is already open can't use the change, and
-its save stops. Save or discard that cycle first, then change the setting and
-start a new one.
+**Experiments and demos.** Say what you want, for example "Test whether only one
+person gets confirmed, and make a video of it." If they are off in this project,
+Cowork asks once whether to switch them on. That works only at the start of a
+cycle (`cycle start --enable spike --enable demo`), and the save stores it in the
+project. In an open cycle nothing changes: save or discard it, then ask again.
+To switch them off, set `capabilities.spike.enabled` or `capabilities.demo.enabled`
+to `false` in `00-Start-Here/project-manifest.json` while no cycle is open.
 
 "I don't know yet" never becomes an assumption. The verification backlog
 keeps the owner. Only customer questions go on the meeting sheet. If

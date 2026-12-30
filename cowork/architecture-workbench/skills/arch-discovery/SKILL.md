@@ -87,7 +87,7 @@ or a target just to make the brief look complete.
    Never lower a level silently; if conflicting evidence reopens a topic,
    note it and let `arch-clarify` ask.
 3. **Drivers.** Turn requirement, constraint, and goal statements into
-   drivers (`workbench.py add --prefix DRV`): `type` (business-goal,
+   drivers (`add --prefix DRV`): `type` (business-goal,
    constraint, principle, quality), `statement`, `priority`, `topics`, and
    `sourceRefs` with the evidence IDs. Use `must` only when the source says
    it's mandatory. If the priority isn't stated, use `should`, set
