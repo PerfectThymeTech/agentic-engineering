@@ -87,7 +87,7 @@ and runtime sections of the brief (5–8).
 The pipeline of §15.6:
 
 1. **Model.** Make sure every element you'll draw is a component in
-   `components.json` (`workbench.py add --prefix COMP`: `name`, `kind`,
+   `components.json` (`add --prefix COMP`: `name`, `kind`,
    `technology`, `product`, `layer`, `status`, and its `drivers`, `qas`,
    `adrs`, `assumption`, or `openQuestion`) and every interaction is a flow
    in `flows.json` (`add --prefix FLW`: numbered `steps` with `from`, `to`,

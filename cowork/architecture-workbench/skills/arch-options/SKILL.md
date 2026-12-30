@@ -114,7 +114,7 @@ traceability links (`DRV → DP` as `depends-on`).
    withhold an unconditional recommendation. Order conditional branches
    explicitly; describe any overlap, precedence and fallback without asserting that an
    unverified condition is true.
-7. **Register the decision point**: `workbench.py add --prefix DP` with
+7. **Register the decision point**: `add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three objects of step 3), `facts` for a technology, `blockedBy`,
    `drivers`, `recommendation` (`{option, conditional, conditions, routes}`,

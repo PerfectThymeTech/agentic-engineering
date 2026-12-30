@@ -138,6 +138,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   two text slides. The complete disclosures stay as text next to the media.
   The prototype is saved with the video, and a small experiment script with its
   evidence. An experiment can name `cowork` as its environment.
+- Ask less for experiments and demos. A clear request is the answer to "whether",
+  so the next card is the approval of the plan or storyboard, and "clickable
+  prototype and video" is one choice. `cycle start --enable spike` or `demo`
+  switches them on for the project; the save stores it, also after an upload.
+  Every command that a skill writes out can be run as it stands.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so
