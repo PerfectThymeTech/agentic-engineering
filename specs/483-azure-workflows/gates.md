@@ -1,7 +1,7 @@
 ---
 feature: 483-azure-workflows
 issue: 483
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -51,3 +51,5 @@ as a person's answer or approval.
 - 2026-12-30 — F3, F4 and F5 corrected as wording
 - 2026-12-30 — analyze pass 2 at 4b2c52373c933da59806021a6d953f2c649bff7e: 0 findings; all 13 requirements have a task, ten scenarios
 - 2026-12-30 — analyze passed after 2 pass(es) at 4b2c52373c933da59806021a6d953f2c649bff7e; waiting for approval
+- 2026-12-30 — approved for implementation by @marvinbuss: design 4b2c52373c933da59806021a6d953f2c649bff7e with the two additions named there, integrated at 230092b7f09cda33bfa211aae38e53ee5189a885: https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212223524; decided by the coordinating agent under the user's standing approval of 2026-12-26
+- 2026-12-30 — scope compared before T001: issue #483, approved design and diff agree; no change
