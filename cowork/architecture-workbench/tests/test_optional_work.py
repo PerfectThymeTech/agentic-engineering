@@ -67,10 +67,12 @@ class SwitchedOn(ProjectCase):
 
     def test_nothing_is_switched_on_in_an_open_cycle(self):
         self.assertEqual(self.start()[0], 0)
-        code, result = self.start("--resume", "--enable", "demo")
-        self.assertNotEqual(code, 0)
-        self.assertIn("--enable demo", str(result))
-        self.assertEqual(self.on(self.work), [])
+        for flags in (("--resume",), ()):
+            code, result = self.start(*flags, "--enable", "demo")
+            with self.subTest(flags):
+                self.assertEqual(code, wb.EXIT_USAGE if flags else wb.EXIT_UNCOMMITTED, result)
+                self.assertIn("then start the next one with --enable demo", str(result))
+                self.assertEqual(self.on(self.work), [])
         backup = self.tmp / "backup"
         for in_cycle, in_manifest in ((True, True), (True, False), (False, True)):
             with self.subTest(cycle=in_cycle, manifest=in_manifest):

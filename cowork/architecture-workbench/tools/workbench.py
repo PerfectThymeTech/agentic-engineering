@@ -8586,10 +8586,10 @@ def _published_result(cycle: str) -> dict:
 @_serialized
 def start_cycle(record: Project, work: Project, user: str, trigger: str | None, take_over: bool,
                 resume: bool, discard: bool, enable: Sequence[str] = ()) -> dict:
+    later = ("a cycle is open. Experiments and demos can be switched on only at the start: save or discard this cycle, "
+             "then start the next one with " + " ".join(f"--enable {name}" for name in enable))
     if resume and enable:
-        raise WorkbenchError("a cycle is open. Experiments and demos can be switched on only at the start: save or "
-                             "discard this cycle, then start the next one with "
-                             + " ".join(f"--enable {name}" for name in enable), EXIT_USAGE)
+        raise WorkbenchError(later, EXIT_USAGE)
     _check_work_location(record, work)
     record_manifest = _ready(record)
     _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
@@ -8622,7 +8622,8 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
             return {"cycle": pending, "resumed": True, "work": str(work.root), **_resume_state(work, entry, status)}
         if not discard:
             raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: resume it "
-                                 "(--resume) or discard it (--discard)", EXIT_UNCOMMITTED, {"cycle": pending})
+                                 "(--resume) or discard it (--discard)" + (f"; {later}" if enable else ""),
+                                 EXIT_UNCOMMITTED, {"cycle": pending})
         _discard_cycle(record, work, user)
     _require_removable(record, work)
     numbers = [cycle_number(c) for c in record.cycle_dirs()] + [cycle_number(record_manifest["state"]["currentCycle"])]
