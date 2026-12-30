@@ -11,8 +11,8 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-30
@@ -61,3 +61,4 @@ as a person's answer or approval.
 - 2026-12-30 — correction: the changes in arch-orchestrator, arch-clarify, arch-discovery and interaction-standard.md were committed by mistake with the approval question in d72e1ab8, shortly before the answer Q2: A. Their content is unchanged since then and is part of the approved design (plan item 3); nothing else was implemented in between
 - 2026-12-30 — last independent check of the diff: 2 findings (MEDIUM), both in the texts and fixed. The hard rule of the orchestrator demanded the choice before the skill that now asks for it runs; and with experiments off, a material uncertainty is recorded as a risk again
 - 2026-12-30 — Copilot review, first batch: 4 comments, 3 fixed. An enabled entry for something that was already on is dropped at the import, with a test; the diagram in design section 17.1 follows the new order; the description names the smaller scope. question-contract.md stays, because it lists the stored codes, which don't change
+- 2026-12-30 — T004 done: base c5ec3523 is taken in; the later ba6ea1ce only adds documentation and has no conflict. Full local run at ef8bfb82: 962 tests in 21 modules passed, 1 skipped; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exit with 0. The walk from quickstart.md with the final code ends in a saved cycle
