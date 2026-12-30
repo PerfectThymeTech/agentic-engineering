@@ -37,6 +37,9 @@ and how to upgrade a repository created from the template.
 - The [Azure guide](docs/azure.md) names two more rights to ask the platform team for, says
   how agents get Terraform, and what to do if your CI workflow isn't called `CI`. The check of
   a stage says that it can't see the rights on the network (#501).
+- Reviews no longer report a required check that is queued, running or failed as a finding,
+  because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
+  about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
 
 ## [2.8.0] - 2026-12-30
 
