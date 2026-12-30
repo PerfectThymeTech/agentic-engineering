@@ -93,16 +93,15 @@ The pipeline of §19.1:
 2. **Register.** On choice 2, 3, or 4:
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
-   `by`, `at`, `cycle`), and `dataPolicy`. The helper runs the request gate.
+   `by` from the answer, `at`, `cycle`), and `dataPolicy`.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`: scenes with the screen, the user's
    action, the system's response, whether each step is simulated or
    implemented, and the data used. Set `status: storyboard-draft`.
-4. **CP7a.** Ask the person to approve the storyboard (approve · revise ·
-   stop). On approval: set `storyboardApproval` and `status:
-   storyboard-approved`, and record `workbench.py approve --checkpoint CP7a
-   --by "<name>" --decision "storyboard approved" --ref DEM-###`. Revise and
-   ask again until approved or stopped.
+4. **CP7a.** Ask for storyboard approval (approve · revise · stop). On approval,
+   record `workbench.py approve --checkpoint CP7a --by "<name>" --decision
+   "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
+   `storyboardApproval` and set `status: storyboard-approved`.
 5. **Prototype.** Check `gate demo --stage prototype`. Build through the
    coding capability; write `prototype-link.md` (never the code itself).
    A diagram walkthrough needs no prototype: use the rendered diagrams.
@@ -116,9 +115,9 @@ The pipeline of §19.1:
    Use distinct filenames, no subfolders. Set `status: recorded`.
 8. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`) and show
    them in the media itself.
-9. **CP7b.** Ask the person to approve the final media (approve · revise ·
-   stop). On approval: set `finalApproval` and `status: final-approved`,
-   record `approve --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`,
+9. **CP7b.** Ask for final media approval (approve · revise · stop). On approval,
+   record `approve --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
+   Copy its `by`, `at`, `cycle` into `finalApproval`; set `status: final-approved`,
    check `gate demo --stage publish`, and only then copy the identical
    approved media into `media/`. Recheck that gate before any publication.
    CP7b covers the complete file list, exact bytes, disclosures, storyboard

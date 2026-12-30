@@ -29,7 +29,7 @@ earlier:
 | `gates.md` and `questions.md` | `project-manifest.json`, the registers, and the six-choice question cards |
 | Clarify loop until a fresh scan finds nothing | Clarification in batches of three, broad before deep |
 | Analyze loop and approval | Options (CP3) and ADR acceptance (CP5) |
-| Spec-conformance reviewer and review triage (round limit 3) | `arch-review` and the orchestrator's routing (3 iterations per cycle) |
+| Spec-conformance reviewer and review triage (round limit 3) | `arch-review` and the orchestrator's routing (3 reviews after the newest approved source) |
 | Idea assessment: cited claims, `ASSUMPTION` tags | Evidence ledger with confidence; inferences are low-confidence opinions |
 
 ## From Design to Prove (open item O10)

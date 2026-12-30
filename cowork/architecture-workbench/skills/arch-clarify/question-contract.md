@@ -74,10 +74,10 @@ contract tests CT-01 to CT-07 check it.
 | Skip (no choice) or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
 | 1, but somebody else can know it | unchanged | The question for that person replaces it. The old one leaves the backlog and the blockers; its history stays | `question follow-up --id Q --follow-up Q-new` |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
-| 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated|scripted>` |
+| 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated>` |
 | 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation (§8.11: asked → explained → asked). Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |
-| 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class> --response-source <human|delegated|scripted>` |
-| Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request --response-source <human|delegated|scripted>` |
+| 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class> --response-source <human|delegated>` |
+| Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request --response-source <human|delegated>` |
 
 `user-stated` is allowed on `answer.confidence` only. Evidence derived from an
 answer starts at `medium` until a source confirms it (§11.2).
@@ -88,8 +88,6 @@ Choices 2, 3, 4 and 6 always say who gave the answer. Skip and Explain don't
 need it.
 
 - `human`: the named person gave this answer.
-- `scripted`: a test agent answers, in a test project only. It counts like a
-  person there and is stored as "Test agent".
 - `delegated`: a named person asked you to choose for them. `--by` is that
   person. This is a **proposal**: the question stays `unknown-verify`, and
   nothing is created, closed or unblocked. Show it under its own label. When a

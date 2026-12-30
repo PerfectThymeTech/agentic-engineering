@@ -16,14 +16,17 @@ import golden
 import test_live_run_findings as live
 from support import ProjectCase, deliver_review, load_tool, tree, wb
 
-PERSON = "Marvin Buss"
+PERSON = "Vera Lang"
 QUOTED = "Ann O'Neil"
 BASE = golden.WORKBENCH_ROOT
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
 LIST = "transfer-files.json"
 NOTES = "01-Evidence/sources/notes.md"
-UPLOAD = ("Call the OneDrive upload tool directly, once per file, with all N calls in parallel in one single step. "
-          "Don't call it from a script, and don't create folders first: the upload creates them.")
+UPLOAD = "as `next` in the last result says: directly, once per file, all in one step, never from a script."
+
+RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
+        "Don't call it from a script: a script needs one prompt per file. "
+        "Don't create folders first: the upload creates them.")
 
 
 def files_of(folder):
@@ -52,7 +55,8 @@ class UploadCase(live.LiveRunCase):
 
     def reviewed_work(self, user=PERSON):
         work = wb.Project(self.tmp / "cowork")
-        wb.start_cycle(wb.Project(self.copy_tree("private-base")), work, user, None, False, False, False)
+        self.command("cycle", "start", "--record", str(self.copy_tree("private-base")), "--work", str(work.root),
+                     "--user", user)
         work = wb.Project(work.root)
         self.write_pages(work)
         deliver_review(work)
@@ -103,6 +107,19 @@ class ListOfFiles(UploadCase):
         second = self.command("upload", "prepare", "--folder", str(draft))
         self.assertEqual(second["fileCount"], first["fileCount"] + 1)
         self.assertEqual(set(wb.read_json(draft / LIST)["files"]), set(files_of(draft)) - {LIST})
+
+    # AC-004 of #472
+    def test_the_result_before_an_upload_says_how_to_upload_with_one_prompt(self):
+        _, handoff = self.handoff()
+        self.tmp = self.tmp / "second"
+        prepare = ("upload", "prepare", "--folder", str(self.manual_draft()))
+        with_path = ("--pc-path", "D:\\Work\\Example", "--user", PERSON)
+        for result in (handoff, self.command(*prepare), self.command(*prepare, *with_path)):
+            with self.subTest(commands=bool(result["pcCommands"])):
+                rule, _, rest = result["next"].partition(" Then ")
+                self.assertEqual(rule, RULE.format(result["fileCount"]))
+                self.assertIn("compare the names", rest)
+                self.assertIn("give pcCommands unchanged" if result["pcCommands"] else "--pc-path", rest)
 
     def test_another_folder_is_refused_and_stays_unchanged(self):
         other = self.tmp / "other"
@@ -375,6 +392,7 @@ class ProjectUpload(NewProjectCase):
         result = self.command("upload", "prepare", "--folder", str(folder))
         self.assertEqual(result["pcCommands"], {})
         self.assertIn("--pc-path", result["next"])
+        self.assertIn(RULE.format(result["fileCount"]), result["next"])
 
 
 @unittest.skipUnless(os.name == "nt", "a PC path is stored only on Windows")
@@ -439,9 +457,9 @@ class ConfirmAccess(NewProjectCase):
         self.addCleanup(patcher.stop)
         return record
 
-    def accepted(self, record, **flags):
+    def accepted(self, record, user=PERSON, **flags):
         project = wb.Project(record, self.out)
-        return wb._mapping_access(project, project.require_manifest(), user=PERSON, write=True, **flags)
+        return wb._mapping_access(project, project.require_manifest(), user=user, write=True, **flags)
 
     def test_yes_for_a_shared_project_passes_the_existing_check(self):
         record = self.shared()
@@ -464,7 +482,7 @@ class ConfirmAccess(NewProjectCase):
         code, result = self.confirm(record, "y")
         self.assertEqual(code, 0, result)
         self.assertEqual(len(self.asked), 1)
-        self.assertEqual(self.accepted(record), "test")
+        self.assertEqual(self.accepted(record, wb.TEST_AGENT), "test")
         self.assertFalse({"method", "access", "sharepointRoot"} & set(wb.read_json(self.out)))
 
     def test_anything_but_yes_writes_nothing(self):
@@ -537,7 +555,7 @@ class PrintedCommands(CommandsCase):
     # AC-001
     def test_a_reviewed_cycle_gets_one_block(self):
         self.known_path()
-        _, result = self.handoff(QUOTED)
+        result = wb.prepare_handoff(self.project, self.reviewed_work(), self.tmp / "out" / "handoff", QUOTED)
         block = self.assert_complete(result["pcCommands"], cycle="C001")
         self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
         self.assertIn("'Ann O''Neil'", block)

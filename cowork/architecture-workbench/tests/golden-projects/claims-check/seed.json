@@ -6,10 +6,10 @@
     "initiative": "Checking damage claims",
     "classification": "Internal",
     "engagementType": "MVP",
-    "primaryOwner": "Marvin Buss",
+    "primaryOwner": "Vera Lang",
     "secondaryOwner": "Ines Moreau",
     "deciders": [
-      "Marvin Buss"
+      "Vera Lang"
     ],
     "workspace": "Proseware Insurance – Architecture",
     "nextMeetingDate": "2027-01-12",
@@ -44,7 +44,7 @@
         "SRC-001": {
           "status": "included",
           "includedBy": {
-            "by": "Marvin Buss",
+            "by": "Vera Lang",
             "at": "2026-12-11T09:00:00Z"
           },
           "lastProcessedCycle": "C000"

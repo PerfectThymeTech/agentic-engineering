@@ -580,8 +580,8 @@ reviewer. A score or a generated link is not evidence.
 
 **Review before repair.** On follow-up, read `baselineChecks` at cycle
 start. If present and nonempty, review the untouched working copy before
-discovery or fixes. Log that first review and its receipt. This is round
-one of three. Never add a finding retrospectively to the first report.
+discovery or fixes. Log that first review and its receipt. It counts like
+every other review. Never add a finding retrospectively to the first report.
 
 **Review corrections across revisions.** The orchestrator records each
 review envelope before settlement. Keep every archived outcome and readable
@@ -722,7 +722,7 @@ keeps the owner. Only customer questions go on the meeting sheet. If
 someone takes a question on, defer it to them with a date.
 
 **Who answered.** Every content answer is recorded with
-`--response-source human`, `delegated` or `scripted`. If you say "you
+`--response-source human` or `delegated`. If you say "you
 choose", the choice is `delegated`: a proposal under your name. It leaves the
 question open and creates nothing until a person confirms it with
 `question answer --from-request --response-source human`. A fact from a file is
@@ -730,10 +730,11 @@ recorded with `question answer --id Q-002 --choice 2 --evidence EVD-026`; it
 counts until the statement is outdated or contradicted, and then you can be
 asked.
 
-**Test projects.** In a test record a test agent can answer and approve
-everything with `--response-source scripted`. It is stored as "Test agent",
-and every page says that it is a test. A real project
-refuses such answers and, before each save, such a name. Answers from older versions have no type; they
+**Test projects.** In a test record the helper writes "Test agent" wherever
+somebody starts, answers, approves or confirms, whatever name it gets. People
+in the notes, owners and deciders keep their names. Every page says that it is
+a test. Pages whose exact text was approved earlier stay unchanged. A real
+project refuses a test agent's answers and, before each save, its name. Answers from older versions have no type; they
 still count and show "response source unknown".
 
 Checkpoint questions (which sources to include, a blocking finding's
@@ -797,9 +798,11 @@ An unchanged 1.2.0 proposal or old `otherwise` recommendation can stay in
 the record during unrelated work. Before deciding again, capture actual
 routes and regenerate the assessment section; never infer the missing
 branches. A pending replacement is not the effective decision until CP5.
-After the third review, named CP6 actions appear separately from the
+After the last review, named CP6 actions appear separately from the
 reviewer's outcome. Restore reviewed inputs if they changed, or preserve
-the edits and explicitly restart; never manufacture a fourth iteration.
+the edits and explicitly restart; never add a review by hand. A new source,
+for example a note, that you approve after the last review allows up to three
+more in the same cycle. Its answers and approvals stay.
 Don't backfill an approval or review fingerprint. For a partial write keep
 both the work folder and its private `wb-publish-*` sibling. Retry with
 the original confirmer only. Before publication a failure leaves the saved
@@ -821,7 +824,7 @@ depending on how many questions you answer live.
 | Situation | What to do |
 | --- | --- |
 | "Someone holds the lock" | Ask them, or wait; after 8 hours you can take it over after confirming |
-| "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). In Cowork, delete the working files it lists by hand: Cowork can't delete files |
+| "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). `cycle discard` names what it removed, releases your own lock and says so if there was nothing to discard. In Cowork, delete the working files it lists by hand: Cowork can't delete files |
 | "Partial commit" | Retry only the same snapshot, working folder and confirmer. The same block from Cowork does this and says if it can't. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
 | A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
 | The skills can't write SharePoint or run the helper | Without a verified handoff, use private PC staging and fresh review; never infer approval from a draft |

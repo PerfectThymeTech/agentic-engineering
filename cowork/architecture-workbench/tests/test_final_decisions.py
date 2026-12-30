@@ -297,7 +297,14 @@ class TestProjects(FactCase):
             for name in ("spike", "demo"):
                 manifest["capabilities"][name]["enabled"] = True
             work.save_manifest(manifest)
-        now = {"by": "Test agent", "at": wb.iso(wb.now_utc()), "cycle": "C001"}
+        supplied = "Kim Berg"
+
+        def approve(checkpoint, decision, ref, field):
+            code, result = self.cli("approve", "--root", str(self.work.root), "--checkpoint", checkpoint,
+                                    "--by", supplied, "--decision", decision, "--ref", ref)
+            self.assertEqual(code, 0, result)
+            self.assertEqual(self.fresh().item(ref)[field]["by"], self.agent)
+
         asked = self.ask({"variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?",
                           "whyItMatters": "Test."}, 3)["id"]
         plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
@@ -305,18 +312,43 @@ class TestProjects(FactCase):
         spike = wb.add_item_with_rules(self.work, "SPK", {
             "question": "Can X do Y?", "gateQuestion": asked, "timeboxHours": 4, "environment": "repo",
             "dataPolicy": "synthetic-only", "plan": plan})["id"]
-        self.change(spike, status="approved", approval=now)
-        wb.record_approval(self.work, "CP4", "Test agent", "plan approved", [spike])
+        approve("CP4", "plan approved", spike, "approval")
+        self.change(spike, status="approved")
         self.assertTrue(wb.spike_gate(self.fresh(), spike)["allowed"], wb.spike_gate(self.work, spike))
-        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3, "Test agent")["id"]
+        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3, supplied)["id"]
         demo = wb.add_item_with_rules(self.work, "DEM", {
             "type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only",
-            "requestedBy": {"question": asked, **now}})["id"]
-        wb.write_text(self.work.path(f"10-Demonstrations/{demo}-journey/storyboard.md"), "Scene 1")
-        self.change(demo, status="storyboard-approved", storyboardApproval=now)
-        wb.record_approval(self.work, "CP7a", "Test agent", "storyboard approved", [demo])
+            "requestedBy": {"question": asked, "by": supplied, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        folder = self.work.path(f"10-Demonstrations/{demo}-journey")
+        wb.write_text(folder / "storyboard.md", "Scene 1")
+        story = folder / "storyboard.md"
+        with self.assertRaisesRegex(wb.WorkbenchError, "valid storyboard approval"):
+            wb.record_approval(self.work, "CP7b", self.agent, "final media approved", [demo])
+        self.assertEqual(story.read_text("utf-8"), "Scene 1")
+        approve("CP7a", "storyboard approved", demo, "storyboardApproval")
+        self.change(demo, status="storyboard-approved")
         gate = wb.demo_gate(self.work, self.work.item(demo), "prototype")
         self.assertTrue(gate["allowed"], gate)
+        wb.write_text(folder / "disclosures.md", "".join(f"## {text}\n" for text in wb.DEMO_DISCLOSURES))
+        disclosures = folder / "disclosures.md"
+        unmarked = disclosures.read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "distinct file paths"):
+            wb.record_approval(self.work, "CP7b", self.agent, "final media approved", [demo])
+        self.assertEqual(disclosures.read_bytes(), unmarked)
+        wb.write_text(self.work.root / ".workbench-preview" / demo / "demo.txt", "Approved synthetic media")
+        asset = folder / "media/demo.txt"
+        self.change(demo, status="recorded", media=[asset.relative_to(self.work.root).as_posix()])
+        approve("CP7b", "final media approved", demo, "finalApproval")
+        self.change(demo, status="final-approved")
+        gate = wb.demo_gate(self.work, self.work.item(demo), "publish")
+        self.assertTrue(gate["allowed"], gate)
+
+    def test_the_test_note_leaves_approved_pages_alone(self):
+        with mock.patch.object(wb, "_add_test_note"):  # Approved with an earlier version.
+            self.test_a_spike_and_a_demo_are_approved()
+        plan, storyboard = (next(self.work.root.rglob(name)) for name in ("spike-plan.md", "storyboard.md"))
+        wb._add_test_note(self.fresh())
+        self.assertEqual((plan.read_text("utf-8"), storyboard.read_text("utf-8")), ("# plan\n", "Scene 1"))
 
     def test_a_rule_is_selected_with_a_scripted_card(self):
         dp = self.point(("Keep it", "Delete it", "Archive it"), kind="rule")
@@ -384,6 +416,7 @@ class RealProject(FactCase):
 
     def setUp(self):
         super(DecisionCase, self).setUp()
+        self.project.save_cycle_record({**self.project.cycle_record("C000"), "startedBy": PERSON})
         manifest = self.project.require_manifest()
         identity = manifest["project"]["recordId"]
         manifest["project"]["testRecord"] = False
@@ -1074,6 +1107,8 @@ class SameTextEverywhere(TextCase):
         manifest = self.work.require_manifest()
         manifest["project"]["testRecord"] = False
         self.work.save_manifest(manifest)
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, self.brief().replace(wb.TEST_RECORD_BANNER, ""))
         for rel, text in self.generated().items():
             with self.subTest(rel):
                 self.assertNotIn("Test record", text)
@@ -1144,10 +1179,10 @@ class OfficialDocumentation(EarlyCase):
     def test_one_approval_covers_two_pages_in_two_cycles(self):
         self.assertEqual(self.approve()[0], 0)
         approvals = [a for a in self.work.cycle_record("C001")["approvals"] if a.get("scope") == "official-docs"]
-        self.assertEqual([(a["by"], a["refs"]) for a in approvals], [(PERSON, [])])
+        self.assertEqual([(a["by"], a["refs"]) for a in approvals], [(wb.TEST_AGENT, [])])
         first = self.page(self.pages[0], "Limits of automated flows")
         self.assertEqual((first["status"], first["includedBy"]["by"], first["includedBy"]["cycle"]),
-                         ("included", PERSON, "C001"))
+                         ("included", wb.TEST_AGENT, "C001"))
         self.read(first)
         supply_views(self.work)
         self.assess()
@@ -1258,7 +1293,8 @@ class OfficialDocumentation(EarlyCase):
         for decision, flags in (("include", ("--ref", source)), ("maybe", ()), ("include", ("--basis", "prior-decision"))):
             with self.subTest(decision=decision, flags=flags):
                 self.assertNotEqual(self.approve(decision, *flags)[0], 0)
-        self.assertNotEqual(self.approve(by="agent")[0], 0)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.record_approval(self.work, "CP1", "agent", "include", [], scope=wb.OFFICIAL_DOCS)
         self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP2", "--official-docs",
                                      "--decision", "include", "--by", PERSON)[0], 0)
         self.assertNotEqual(self.cli("approve", "--root", str(self.work.root), "--checkpoint", "CP1",
@@ -1279,7 +1315,7 @@ class SkillTexts(unittest.TestCase):
 
     def test_each_rule_has_one_place(self):
         for rule, place in {
-                r"use \"Test agent\" wherever a name is needed": "arch-orchestrator/checkpoints.md",
+                r"records every reply as \"Test agent\"": "arch-orchestrator/checkpoints.md",
                 r"\*\*What counts as a fact\.\*\*": "_shared/technology-decisions.md",
                 r"condition only if an answer leads to another option": "_shared/technology-decisions.md",
                 r"Deciding facts: - \{": "_shared/technology-decisions.md",
@@ -1636,7 +1672,7 @@ class DiscoveryRoute(ExampleCase):
                     {5: self.decide_step, 6: self.record_step, 7: self.review_step}[step]()
                 saved = wb.Project(self.root)
                 self.assertEqual([(dp["status"], dp["early"]) for dp in saved.items("DP")], [("decided", True)])
-                self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [PERSON])
+                self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [wb.TEST_AGENT])
                 self.assertTrue(self.shown.startswith("Decision: "), self.shown)
                 self.assertIn(self.shown, saved.path(wb.BRIEF).read_text("utf-8"))
 

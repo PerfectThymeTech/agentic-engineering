@@ -1,6 +1,6 @@
 Transcript – Woodgrove servicing agent, workshop 2
 Date: 2026-11-19 · Source: Microsoft Teams meeting transcript (excerpt)
-Attendees: Lena Hoffmann (Head of Servicing), Tomasz Nowak (Service owner), Raj Patel (Customer architect), Mia Chen (Identity lead), Karin Berg (CISO), Marvin Buss
+Attendees: Lena Hoffmann (Head of Servicing), Tomasz Nowak (Service owner), Raj Patel (Customer architect), Mia Chen (Identity lead), Karin Berg (CISO), Vera Lang
 
 [00:03:20] Karin Berg (CISO): Customer data must stay in EU regions. We use the
 EU Data Boundary.

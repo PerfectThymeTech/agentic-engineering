@@ -39,7 +39,7 @@ class SixChoiceContract(ProjectCase):
 
     def test_ct02_no_choice_means_unknown_verify(self):
         qid = self.add_question()
-        result = wb.apply_answer(self.project, qid, None, None, "Marvin Buss")
+        result = wb.apply_answer(self.project, qid, None, None, "Vera Lang")
         question = self.reload().item(qid)
         self.assertEqual((result["status"], question["answer"]["pos"]), ("unknown-verify", 1))
         self.assertIn("better to verify than to assume", result["message"])
@@ -68,8 +68,8 @@ class SixChoiceContract(ProjectCase):
     def test_ct04_explain_keeps_the_same_question_and_choices(self):
         qid = self.add_question()
         before = copy.deepcopy(self.project.item(qid)["options"])
-        first = wb.apply_answer(self.project, qid, 5, "It decides the channel.", "Marvin Buss")
-        second = wb.apply_answer(self.reload(), qid, 5, "For example, Teams.", "Marvin Buss")
+        first = wb.apply_answer(self.project, qid, 5, "It decides the channel.", "Vera Lang")
+        second = wb.apply_answer(self.reload(), qid, 5, "For example, Teams.", "Vera Lang")
         question = self.reload().item(qid)
         self.assertEqual((question["id"], question["options"]), (qid, before))
         self.assertEqual((question["status"], question["explainCount"]), ("asked", 2))
@@ -78,17 +78,17 @@ class SixChoiceContract(ProjectCase):
         self.assertEqual(first["card"]["questionId"], qid)
         self.assertNotIn("suggestUnknown", first)
         self.assertTrue(second["suggestUnknown"])
-        self.assertEqual(wb.apply_answer(self.reload(), qid, 3, None, "Marvin Buss")["status"], "answered")
+        self.assertEqual(wb.apply_answer(self.reload(), qid, 3, None, "Vera Lang")["status"], "answered")
 
     def test_deferral_follows_unknown_and_is_never_a_seventh_choice(self):
         qid = self.add_question()
         with self.assertRaises(wb.WorkbenchError):
-            wb.defer_question(self.project, qid, "Tom Becker", "C003", "Marvin Buss")
-        wb.apply_answer(self.project, qid, 1, None, "Marvin Buss")
+            wb.defer_question(self.project, qid, "Tom Becker", "C003", "Vera Lang")
+        wb.apply_answer(self.project, qid, 1, None, "Vera Lang")
         with self.assertRaises(wb.WorkbenchError):
-            wb.defer_question(self.reload(), qid, "Copilot", "C003", "Marvin Buss")
+            wb.defer_question(self.reload(), qid, "Copilot", "C003", "Vera Lang")
         code, result = self.cli("question", "defer", "--root", str(self.root), "--id", qid, "--owner", "Tom Becker",
-                                "--until", "C003", "--by", "Marvin Buss")
+                                "--until", "C003", "--by", "Vera Lang")
         self.assertEqual((code, result["status"]), (0, "deferred"))
         question = self.reload().item(qid)
         self.assertEqual(question["deferral"], {"owner": "Tom Becker", "until": "C003"})
@@ -102,7 +102,7 @@ class SixChoiceContract(ProjectCase):
 
     def test_ct06_unknown_never_creates_an_assumption(self):
         qid = self.add_question()
-        wb.apply_answer(self.project, qid, 1, None, "Marvin Buss")
+        wb.apply_answer(self.project, qid, 1, None, "Vera Lang")
         self.assertEqual(self.reload().items("ASM"), [])
         with self.assertRaises(wb.WorkbenchError):
             wb.add_item_with_rules(self.project, "ASM", {"statement": "x", "origin": "user-option",
@@ -111,7 +111,7 @@ class SixChoiceContract(ProjectCase):
 
     def test_ct06_lint_catches_an_assumption_written_around_the_helper(self):
         qid = self.add_question()
-        wb.apply_answer(self.project, qid, None, None, "Marvin Buss")
+        wb.apply_answer(self.project, qid, None, None, "Vera Lang")
         wb._add_item(self.reload(), "ASM", {"statement": "x", "origin": "user-option", "validationQuestion": qid,
                                             "impactIfWrong": "low", "status": "unvalidated"})
         problems = wb.lint_tree(self.reload())["problems"]
@@ -119,10 +119,10 @@ class SixChoiceContract(ProjectCase):
 
     def test_ct06_free_text_assumption_only_when_the_person_chooses(self):
         kept = self.add_question()
-        wb.apply_answer(self.project, kept, 6, "I think they're all licensed", "Marvin Buss", "assumption")
+        wb.apply_answer(self.project, kept, 6, "I think they're all licensed", "Vera Lang", "assumption")
         self.assertEqual(self.reload().items("ASM"), [])
         recorded = self.add_question()
-        result = wb.apply_answer(self.project, recorded, 6, "I think they're all licensed", "Marvin Buss",
+        result = wb.apply_answer(self.project, recorded, 6, "I think they're all licensed", "Vera Lang",
                                  "assumption", record_assumption=True, impact="high")
         assumption = self.reload().item(result["created"][0])
         self.assertEqual((assumption["origin"], assumption["validationQuestion"]), ("user-free-text", recorded))
@@ -292,7 +292,7 @@ class NativeInteractions(ProjectCase):
         self.assertNotEqual(self.cli(*args)[0], 0)
         saved = wb.Project(self.work.root)
         self.assertEqual(len(saved.item(qid)["answerEvents"]), 1)
-        self.assertIsNone(saved.item(qid)["answer"]["by"])
+        self.assertEqual(saved.item(qid)["answer"]["by"], wb.TEST_AGENT)
         saved.item(qid)["status"] = "open"
         saved.save_register(wb.PREFIX_REGISTER["Q"])
         self.assertTrue(any("Skip" in p for p in wb.lint_tree(saved)["problems"]))
@@ -373,7 +373,7 @@ class ProcessCheckpoints(ProjectCase):
         self.assertEqual((question["topic"], question["depthLevel"], question["customerAnswerable"],
                           question["verifyWith"]["stakeholderRole"]), (wb.PROCESS_TOPIC, "L0", False, wb.PROCESS_ROLE))
         self.assertNotIn(qid, [q["id"] for q in wb.next_batch(self.project, 10)["batch"]])
-        result = wb.apply_answer(self.project, qid, None, None, "Marvin Buss")
+        result = wb.apply_answer(self.project, qid, None, None, "Vera Lang")
         self.assertIn("checkpoint stays pending", result["message"])
         self.assertNotIn(qid, wb.render_backlog(self.reload()))
         status = wb.render_current_status(self.project)
@@ -397,7 +397,7 @@ class OptInGates(ProjectCase):
         qid = wb.add_item_with_rules(self.project, "Q", {"variant": variant, "topic": "TOP-ai", "depthLevel": "L0",
                                                          "title": f"{variant}?", "whyItMatters": "x"})["id"]
         wb.mark_asked(self.reload(), qid)
-        wb.apply_answer(self.reload(), qid, choice, None, "Marvin Buss")
+        wb.apply_answer(self.reload(), qid, choice, None, "Vera Lang")
         return qid
 
     def test_ct08_a_spike_runs_only_after_choice_three_and_an_approved_plan(self):
@@ -414,19 +414,19 @@ class OptInGates(ProjectCase):
         wb.write_text(self.project.path("07-Technical-Spikes/SPK-001-x/spike-plan.md"), "# plan\n")
         work = self.start_cycle()
         item = work.item(spike)
-        item["approval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
+        item["approval"] = {"by": "Vera Lang", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
         work.save_register(wb.PREFIX_REGISTER["SPK"])
         self.assertFalse(wb.spike_gate(work, spike)["allowed"], "CP4 must be recorded in a cycle")
         envelope = {"skill": "arch-spike", "version": "1.0.0", "cycle": "C001", "status": "ok", "summary": "x",
                     "writes": [{"path": "07-Technical-Spikes/SPK-001-x/spike-result.md", "op": "create"}],
                     "stateChanges": [], "routes": [], "userPrompts": [], "errors": []}
         self.assertFalse(wb.check_envelope(work, envelope)["ok"])
-        wb.record_approval(work, "CP4", "Marvin Buss", "declined", [spike])
+        wb.record_approval(work, "CP4", "Vera Lang", "declined", [spike])
         self.assertFalse(wb.spike_gate(work, spike)["allowed"])
         item["status"] = "approved"
         work.save_register(wb.PREFIX_REGISTER["SPK"])
         self.assertFalse(wb.spike_gate(work, spike)["allowed"])
-        wb.record_approval(work, "CP4", "Marvin Buss", "plan approved", [spike])
+        wb.record_approval(work, "CP4", "Vera Lang", "plan approved", [spike])
         self.assertTrue(wb.spike_gate(wb.Project(work.root), spike)["allowed"])
         self.assertTrue(wb.check_envelope(wb.Project(work.root), envelope)["ok"])
         wb.write_text(work.path(item["plan"]), "changed plan")
@@ -439,12 +439,12 @@ class OptInGates(ProjectCase):
                 question = self.variant_question("spike", choice)
                 spike = wb.add_item_with_rules(self.reload(), "SPK", {
                     "question": "q", "gateQuestion": question, "timeboxHours": 4, "dataPolicy": "synthetic-only",
-                    "approval": {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z"}})["id"]
+                    "approval": {"by": "Vera Lang", "at": "2026-12-10T10:00:00Z"}})["id"]
                 self.assertFalse(wb.spike_gate(self.reload(), spike)["allowed"])
 
     def test_ct09_no_demo_unless_requested_and_enabled(self):
         request = lambda q: {"type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only",  # noqa: E731
-                             "requestedBy": {"question": q, "by": "Marvin Buss", "at": "2026-12-10T10:00:00Z",
+                             "requestedBy": {"question": q, "by": "Vera Lang", "at": "2026-12-10T10:00:00Z",
                                              "cycle": "C000"}}
         asked = self.variant_question("demo", 3)
         with self.assertRaises(wb.WorkbenchError):
@@ -459,12 +459,12 @@ class OptInGates(ProjectCase):
         self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
         folder = self.project.path(f"10-Demonstrations/{demo}-journey")
         wb.write_text(folder / "storyboard.md", "Scene 1")
-        item["storyboardApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
+        item["storyboardApproval"] = {"by": "Vera Lang", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
         item["status"] = "storyboard-approved"
         self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
-        wb.record_approval(self.project, "CP7a", "Marvin Buss", "storyboard approved", [demo])
+        wb.record_approval(self.project, "CP7a", "Vera Lang", "storyboard approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "prototype")["allowed"])
-        item["finalApproval"] = {"by": "Marvin Buss", "at": "2026-12-10T11:00:00Z", "cycle": "C001"}
+        item["finalApproval"] = {"by": "Vera Lang", "at": "2026-12-10T11:00:00Z", "cycle": "C001"}
         item["status"] = "final-approved"
         publish = wb.demo_gate(self.project, item, "publish")
         self.assertFalse(publish["allowed"])
@@ -472,12 +472,12 @@ class OptInGates(ProjectCase):
         wb.write_text(folder / "disclosures.md", "".join(f"## {d}\n" for d in wb.DEMO_DISCLOSURES))
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
         with self.assertRaises(wb.WorkbenchError):
-            wb.record_approval(self.project, "CP7b", "Marvin Buss", "final media approved", [demo])
+            wb.record_approval(self.project, "CP7b", "Vera Lang", "final media approved", [demo])
         preview = self.project.root / ".workbench-preview" / demo / "illustration.txt"
         wb.write_text(preview, "only the reviewed bytes")
         artifact = folder / "media" / preview.name
         item["media"] = [artifact.relative_to(self.project.root).as_posix()]
-        wb.record_approval(self.project, "CP7b", "Marvin Buss", "final media approved", [demo])
+        wb.record_approval(self.project, "CP7b", "Vera Lang", "final media approved", [demo])
         self.assertTrue(wb.demo_gate(self.project, item, "publish")["allowed"])
         wb.write_text(artifact, "replacement")
         self.assertFalse(wb.demo_gate(self.project, item, "publish")["allowed"])
@@ -722,7 +722,7 @@ class CommitGate(ProjectCase):
             order.append(target.relative_to(self.root).as_posix())
             wb._write_bytes(target, data)
 
-        result = wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss", writer)
+        result = wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang", writer)
         self.assertEqual(result["status"], "committed")
         self.assertEqual(order[-1], wb.MANIFEST)
         self.assertEqual(result["order"], order)
@@ -744,7 +744,7 @@ class CommitGate(ProjectCase):
             wb._write_bytes(target, data)
 
         with self.assertRaises(wb.WorkbenchError) as ctx:
-            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss", failing)
+            wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang", failing)
         self.assertEqual(ctx.exception.code, wb.EXIT_PARTIAL)
         record = self.reload().require_manifest()
         self.assertEqual(record["state"]["currentCycle"], "C000", "the manifest marks the commit; it wasn't written")
@@ -752,7 +752,7 @@ class CommitGate(ProjectCase):
         self.assertEqual(wb.Project(work.root).cycle_record("C001")["commit"]["status"], "partial")
         self.assertIsNotNone(record["state"]["lock"]["progress"]["inFlight"])
         with self.assertRaisesRegex(wb.WorkbenchError, "reconcile"):
-            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+            wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         self.assertEqual(self.reload().require_manifest()["state"]["currentCycle"], "C000")
 
     def test_ct12_invalid_state_is_never_written(self):
@@ -763,7 +763,7 @@ class CommitGate(ProjectCase):
         bad.save_register(wb.PREFIX_REGISTER["EVD"])
         before = self.project.path(wb.PREFIX_REGISTER["EVD"]).read_text(encoding="utf-8")
         with self.assertRaises(wb.WorkbenchError):
-            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+            wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         self.assertEqual(self.project.path(wb.PREFIX_REGISTER["EVD"]).read_text(encoding="utf-8"), before)
 
     def test_ct12_a_named_person_confirms_the_commit(self):
@@ -777,7 +777,7 @@ class CommitGate(ProjectCase):
         manifest["capabilities"]["iconPackageVersion"] = "2026-11"
         work.save_manifest(manifest)
         review_and_pack(work)
-        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         self.assertTrue(self.project.path(wb.ICON_VERSION).read_text(encoding="utf-8").startswith("2026-11\n"))
 
     def draft(self, base="C000", cycle="C001", **cycle_fields) -> Path:
@@ -787,7 +787,7 @@ class CommitGate(ProjectCase):
         entry = {**wb._identity(self.project.require_manifest()), "sparse": True,
                  **wb.build_info(), "baseDigest": wb._base_digest(self.project),
                  "baseFilesDigest": wb._fingerprint(wb._local_files(self.project)),
-                 "id": cycle, "baseCycle": base, "startedAt": wb.iso(wb.now_utc()), "startedBy": "Marvin Buss",
+                 "id": cycle, "baseCycle": base, "startedAt": wb.iso(wb.now_utc()), "startedBy": "Vera Lang",
                  "mode": "discovery", "skillsRun": [], "approvals": [], "reviewIterations": 0,
                  "commit": {"status": "pending", "writtenFiles": 0, "errors": []}, **cycle_fields}
         wb.write_json(draft / f"11-Cycle-History/{cycle}/cycle.json", entry)
@@ -809,25 +809,25 @@ class CommitGate(ProjectCase):
         draft = self.draft()
         work = self.tmp / "work"
         code, result = self.cli("cycle", "import", "--record", str(self.root), "--draft", str(draft),
-                                "--work", str(work), "--user", "Marvin Buss")
+                                "--work", str(work), "--user", "Vera Lang")
         self.assertEqual(code, 0, result)
         self.assertEqual(result["cycle"], "C001")
         self.assertIn(wb.PREFIX_REGISTER["Q"], result["imported"])
         self.assertTrue({wb.MANIFEST, ".hidden/notes.md", "Unrelated/notes.md"} <= set(result["skipped"]))
         self.assertFalse((work / "Unrelated").exists())
-        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], "Marvin Buss")
+        self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], wb.TEST_AGENT)
         entry = wb.Project(work).cycle_record("C001")
         self.assertEqual((entry["lockHolder"], entry["baseCycle"], entry["commit"]["status"]),
-                         ("Marvin Buss", "C000", "pending"))
+                         (wb.TEST_AGENT, "C000", "pending"))
         self.assertIn("confirm", wb.summarize_cycle(self.project, wb.Project(work)))
-        committed = wb.commit_cycle(self.project, wb.Project(work), "Marvin Buss")
+        committed = wb.commit_cycle(self.project, wb.Project(work), "Vera Lang")
         self.assertEqual(committed["status"], "committed")
         record = self.reload()
         self.assertEqual(record.require_manifest()["state"]["currentCycle"], "C001")
         self.assertNotEqual(record.require_manifest()["project"]["name"], "Changed in the draft")
         self.assertTrue(any(q["title"] == "Who uses it?" for q in record.items("Q")))
         with self.assertRaisesRegex(wb.WorkbenchError, "already in the record"):
-            wb.import_draft(record, draft, wb.Project(self.tmp / "work2"), "Marvin Buss")
+            wb.import_draft(record, draft, wb.Project(self.tmp / "work2"), "Vera Lang")
 
     def test_d2_import_refuses_a_moved_record_a_held_lock_and_a_missing_base(self):
         draft = self.draft(base="C000")
@@ -835,22 +835,22 @@ class CommitGate(ProjectCase):
         manifest["state"]["currentCycle"] = "C001"
         self.project.save_manifest(manifest)
         with self.assertRaises(wb.WorkbenchError) as moved:
-            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Vera Lang")
         self.assertEqual(moved.exception.code, wb.EXIT_LOCKED)
         manifest["state"]["currentCycle"] = "C000"
         self.project.save_manifest(manifest)
         wb.acquire_lock(self.reload(), "Ana Lopez")
         with self.assertRaises(wb.WorkbenchError) as locked:
-            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Vera Lang")
         self.assertEqual(locked.exception.code, wb.EXIT_LOCKED)
         wb.release_lock(self.reload(), "Ana Lopez")
         entry = wb.read_json(draft / "11-Cycle-History/C001/cycle.json")
         del entry["baseCycle"]
         wb.write_json(draft / "11-Cycle-History/C001/cycle.json", entry)
         with self.assertRaises(wb.WorkbenchError):
-            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Marvin Buss")
+            wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Vera Lang")
         with self.assertRaises(wb.WorkbenchError):
-            wb.import_draft(self.reload(), draft, wb.Project(draft / "nested-work"), "Marvin Buss")
+            wb.import_draft(self.reload(), draft, wb.Project(draft / "nested-work"), "Vera Lang")
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
 
     def test_d2_import_finds_the_draft_in_a_cowork_task_output_folder(self):
@@ -862,7 +862,7 @@ class CommitGate(ProjectCase):
         for given in (output, output.parent, target.parent, target):
             with self.subTest(draft=given.name):
                 self.assertEqual(wb.resolve_draft(self.reload(), given), target)
-        result = wb.import_draft(self.reload(), output, wb.Project(self.tmp / "work"), "Marvin Buss")
+        result = wb.import_draft(self.reload(), output, wb.Project(self.tmp / "work"), "Vera Lang")
         self.assertEqual((result["draft"], result["cycle"]), (str(target), "C001"))
         self.assertIn("pending: not committed", result["status"])
         code, status = self.cli("cycle", "status", "--record", str(self.root), "--work", str(self.tmp / "work"))
@@ -897,7 +897,7 @@ class ExecutionFirst(ProjectCase):
         batch = wb.next_batch(work)
         self.assertEqual(batch["ask"], [])
         self.assertIn("Nothing blocks the next step", batch["next"])
-        budget = wb.stop_clarification(work, "no-blocking-questions", "Marvin Buss")
+        budget = wb.stop_clarification(work, "no-blocking-questions", "Vera Lang")
         self.assertEqual((budget["asked"], budget["stopReason"]), (0, "no-blocking-questions"))
         self.assertEqual(wb.Project(work.root).cycle_record("C001")["clarification"]["stopReason"],
                          "no-blocking-questions")
@@ -914,11 +914,11 @@ class ExecutionFirst(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "doesn't block"):
             wb.mark_asked(work, later)
         with self.assertRaisesRegex(wb.WorkbenchError, "blocking questions are still open"):
-            wb.stop_clarification(work, "no-blocking-questions", "Marvin Buss")
+            wb.stop_clarification(work, "no-blocking-questions", "Vera Lang")
         self.assertEqual(wb.mark_asked(work, blocking)["askedBecause"], "blocks DP-001")
         with self.assertRaises(wb.WorkbenchError):
             wb.mark_asked(work, later, person_requested=True)
-        wb.apply_answer(work, blocking, 1, None, "Marvin Buss")
+        wb.apply_answer(work, blocking, 1, None, "Vera Lang")
         self.assertEqual(wb.mark_asked(wb.Project(work.root), later, person_requested=True)["askedBecause"],
                          wb.PERSON_REQUESTED)
 
@@ -960,12 +960,12 @@ class ExecutionFirst(ProjectCase):
         checkpoint = wb.add_item_with_rules(work, "Q", {"variant": "source-inclusion", "title": "Include SRC-005?",
                                                         "whyItMatters": "New source."})["id"]
         wb.mark_asked(wb.Project(work.root), checkpoint)
-        wb.apply_answer(wb.Project(work.root), checkpoint, None, None, "Marvin Buss")
+        wb.apply_answer(wb.Project(work.root), checkpoint, None, None, "Vera Lang")
         wb.mark_asked(wb.Project(work.root), asked)
-        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Marvin Buss")
-        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Marvin Buss")
-        wb.apply_answer(wb.Project(work.root), asked, 2, None, "Marvin Buss")
-        wb.apply_answer(wb.Project(work.root), told, 6, "About 50k for the pilot", "Marvin Buss", "direct",
+        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Vera Lang")
+        wb.apply_answer(wb.Project(work.root), asked, 5, "How long it may be down.", "Vera Lang")
+        wb.apply_answer(wb.Project(work.root), asked, 2, None, "Vera Lang")
+        wb.apply_answer(wb.Project(work.root), told, 6, "About 50k for the pilot", "Vera Lang", "direct",
                         from_request=True)
         budget = wb.question_budget(wb.Project(work.root))
         self.assertEqual({k: budget[k] for k in ("asked", "answered", "explainRepeats", "checkpointPrompts",
@@ -978,10 +978,10 @@ class ExecutionFirst(ProjectCase):
         root = golden.build("sparse-first-call", self.tmp / "sparse", "onboarded")
         record = wb.Project(root)
         work_root = self.tmp / "sparse-work"
-        wb.start_cycle(record, wb.Project(work_root), "Marvin Buss", "first call", False, False, False)
+        wb.start_cycle(record, wb.Project(work_root), "Vera Lang", "first call", False, False, False)
         work = wb.Project(work_root)
         with self.assertRaisesRegex(wb.WorkbenchError, "cap wasn't reached"):
-            wb.stop_clarification(work, "cap-reached", "Marvin Buss")
+            wb.stop_clarification(work, "cap-reached", "Vera Lang")
         wb.write_text(work.path("11-Cycle-History/C001/cycle-summary.md"),
                       "# Cycle C001\n\nThe majors route to arch-clarify, which was blocked by the 8-question "
                       "first-call limit; they stay open.\n")
@@ -1075,19 +1075,19 @@ class AuthorizationReuse(ProjectCase):
     def test_only_cp1_may_come_from_an_explicit_request_or_an_earlier_decision(self):
         work = self.start_cycle()
         with self.assertRaisesRegex(wb.WorkbenchError, "own words"):
-            wb.record_approval(work, "CP1", "Marvin Buss", "include", ["SRC-001"], "explicit-request")
-        entry = wb.record_approval(work, "CP1", "Marvin Buss", "include the two attached files", ["SRC-001"],
+            wb.record_approval(work, "CP1", "Vera Lang", "include", ["SRC-001"], "explicit-request")
+        entry = wb.record_approval(work, "CP1", "Vera Lang", "include the two attached files", ["SRC-001"],
                                    "explicit-request", "Use the email and the invite I attached.")
         self.assertEqual((entry["basis"], entry["quote"]), ("explicit-request", "Use the email and the invite I attached."))
         for checkpoint in ("CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8"):
             with self.subTest(checkpoint=checkpoint), self.assertRaisesRegex(wb.WorkbenchError, "when asked"):
-                wb.record_approval(work, checkpoint, "Marvin Buss", "yes", [], "explicit-request", "Accept it all.")
-        self.assertTrue(wb.record_approval(work, "CP1", "Marvin Buss", "still included", ["SRC-001"],
+                wb.record_approval(work, checkpoint, "Vera Lang", "yes", [], "explicit-request", "Accept it all.")
+        self.assertTrue(wb.record_approval(work, "CP1", "Vera Lang", "still included", ["SRC-001"],
                                            "prior-decision"))
         work.item("SRC-002").update(status="proposed")
         work.save_register(wb.PREFIX_REGISTER["SRC"])
         with self.assertRaisesRegex(wb.WorkbenchError, "ask CP1"):
-            wb.record_approval(wb.Project(work.root), "CP1", "Marvin Buss", "x", ["SRC-002"], "prior-decision")
+            wb.record_approval(wb.Project(work.root), "CP1", "Vera Lang", "x", ["SRC-002"], "prior-decision")
 
 
 class NewJoinerAndCoworkOnly(ProjectCase):
@@ -1109,7 +1109,7 @@ class NewJoinerAndCoworkOnly(ProjectCase):
         self.assertNotIn("fallbackOptions", card)
         self.assertIn("6. Other", wb.render_card(self.project, self.project.item(qid), "text"))
         self.assertIn("no answer: choice 1", card["skip"])
-        wb.apply_answer(self.project, qid, 5, "It decides where people work.", "Marvin Buss")
+        wb.apply_answer(self.project, qid, 5, "It decides where people work.", "Vera Lang")
         again = wb.render_card(self.reload(), self.project.item(qid), "native")
         self.assertIn("Explanation: It decides where people work.", again["question"])
         self.assertEqual({**again, "question": card["question"]}, card,

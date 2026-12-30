@@ -58,8 +58,8 @@ precedence over older text about CP3, facts and test projects below.
   and the decision page show the same text. The helper also writes section 9.
   Older text in both sections stays below "Written earlier", except a direction
   marked "Provisional, no decision yet" once there is a choice.
-- **Test projects.** A test agent answers and approves like a person there and is
-  stored as "Test agent". A real project refuses that name before a save.
+- **Test projects.** The helper stores "Test agent" for everybody who starts,
+  answers, approves or confirms there. A real project refuses that name before a save.
 - **Documentation.** One CP1 approval with the scope `official-docs` covers
   learn.microsoft.com without its forum, support.microsoft.com and
   azure.microsoft.com for the whole project. It can be withdrawn.
@@ -140,7 +140,7 @@ v3.1 brings the design in line with the revised implementation (all twelve skill
 | R3 | **Ask only what blocks.** `question next` returns `ask` and `forMeeting`. `ask` holds the questions that block an open or proposed decision point, were raised by an open blocking finding, or resolve an open conflict that design work relies on (outside discovery), one at a time (default limit 1, never more than 3). `forMeeting` holds the rest, for the question sheet and the backlog. `question card --mark-asked` records `askedBecause` and refuses a non-blocking question unless the person asked (`--person-requested`). The sparse cap of 8 counts live questions. In a sparse first call usually nothing blocks: zero live questions, all to the first-call question sheet. The backlog lists every open customer question (not asked yet, to verify, or deferred) | Owner direction: "Questions should only be asked if context is missing" | §4.2, §4.3, §8.5, §8.11, §9.1, §9.2, §12.2, §12.3, §13.1, §13.2, §20.1, §26.1, §28.2, §28.7 |
 | R4 | **Source fidelity.** Evidence gets a verbatim `quote`. Statements keep the source's terms and attribution; a resolved referent is a separate inferred item (low confidence, verification question). Deterministic review check **EV-06** (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its quote, snapshot, or stored source doesn't contain; `add` warns at intake | C001: "what you need from us" became "what Microsoft needs" | §8.4, §11.4, §18.3, §26.2 |
 | R5 | **Renderer.** Envelopes get `warnings`. An `ok` envelope with `errors`, or with `renderer-unavailable` under errors, is a problem. `diagrams sync` records the rendered files or `renderStatus: source-only`. **PR-02** is deterministic and flags only a diagram neither rendered nor marked source-only; a source-only diagram is a warning, not a finding (v3's §23 row said `RECORD_INCOMPLETE`, minor) | C001: renderer-unavailable was reported as an error with status `ok` | §8.10, §15.6, §15.7, §18.3, §20.1, §23, §26.2 |
-| R6 | **Routine findings.** Routed findings are fixed from available evidence (`arch-clarify` writes the tracked question for the meeting, `arch-context` corrects a statement, `arch-meeting` adds the agenda item) and re-reviewed within the 3-iteration limit. A judgement finding is reported no longer detected only with what resolved it (`--no-longer-detected F-###=Q-###,EVD-###`, stored as the review's `resolutionRefs` and written to the finding's `dispositionRef` and note), never by hiding it or accepting a risk. The live-question cap never blocks a routed finding | C001: major findings were left "blocked" by the question cap | §8.8, §13.2, §18.7, §26.2, §28.3, §28.5 |
+| R6 | **Routine findings.** Routed findings are fixed from available evidence (`arch-clarify` writes the tracked question for the meeting, `arch-context` corrects a statement, `arch-meeting` adds the agenda item) and re-reviewed within the limit of reviews. A judgement finding is reported no longer detected only with what resolved it (`--no-longer-detected F-###=Q-###,EVD-###`, stored as the review's `resolutionRefs` and written to the finding's `dispositionRef` and note), never by hiding it or accepting a risk. The live-question cap never blocks a routed finding | C001: major findings were left "blocked" by the question cap | §8.8, §13.2, §18.7, §26.2, §28.3, §28.5 |
 | R7 | **Draft layout.** The real layout is `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts the cycle folder, the `Architecture-drafts` folder, or the task's `output` folder; it picks the record's next cycle and disambiguates by project slug. `cycle status`, `cycle import`, and `cycle summary` state explicitly that the cycle is pending, not committed. Draft mode is a persistence fallback, not an audit mode: all safe work completes through CP8 | C001: Cowork wrote the draft to its task output folder | §6.1, §21.2, §21.3, §23, §26.2 |
 | R8 | **Execution first, no audit mode** (P13). Use the known context (record, included sources, attached files, earlier decisions) before asking; never ask to restate it; progress automatically; stop only for a gate, a blocking question, or a failure. Summary format: status, ✅ known facts with sources, ➡️ what it means, ▶️ next, ❓ decision; IDs, logs, and ledgers stay in the artifacts | Owner direction: "never run things in audit mode … run on its own and solve it on its own if there is enough context" | §1.4, §4.3, §9.1, §9.2, §10.1, §11.4, §13.7, §21.3, §28.1, §28.4, §28.6 |
 | R9 | **Gates vs information questions; authorization reuse.** Approvals record `basis`: `asked` (default), `explicit-request` (the person's own words, `quote` required), or `prior-decision` (sources already included in an earlier cycle). Only CP1 may use the last two. CP2–CP8 (ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, the commit) are always asked; silence or an inference never approves. Relaxing that is the owner's decision (§27.2, O11) | Running on its own must not erode P4 (humans decide) | §4.2, §8.9, §9.4, §22, §27.2, §28.1, §28.6 |
@@ -1273,7 +1273,7 @@ flowchart TD
     OK -- Yes --> END([Cycle complete:<br/>summary + links])
 ```
 
-> **Loop guard:** the route-back edge from the reviewer is limited to **3 review iterations per cycle**. After that, remaining findings are carried into the next cycle and surfaced in the meeting pack.
+> **Loop guard:** the route-back edge from the reviewer is limited to **3 reviews after the newest approved source that isn't public documentation**. A new note continues the same cycle. At the limit, remaining findings are carried into the next cycle and surfaced in the meeting pack.
 
 > **v3:** After each review iteration, the orchestrator settles the findings the re-review no longer detects before it routes (§18.7). In draft mode (§21.3), the cycle stops at CP8 in Cowork; the import and the commit run on the person's PC.
 
@@ -1303,7 +1303,7 @@ stateDiagram-v2
     Spike --> Visualize
     Visualize --> Decide
     Decide --> Review
-    Review --> Route: findings to route and iterations < 3
+    Review --> Route: findings to route and iterations < limit
     Route --> Collect
     Route --> Clarify
     Route --> Options
@@ -2243,18 +2243,18 @@ Evaluated in this order; the first outcome whose condition holds wins (precedenc
 | `blocked-missing-evidence` | Cannot review due to missing artifacts (the manifest, or the questions, evidence, or topic depth map register) |
 | `discovery-incomplete` | Applicable core topics below L1 |
 | `offer-spike` | Blocking finding of type UNVERIFIED_FEASIBILITY |
-| `return-to-stage` | Routable blocking findings, or major findings while review iterations remain (iteration < 3) (with route list) |
+| `return-to-stage` | Routable blocking findings, or major findings while review iterations remain (fewer than 3 after the newest approved source, §18.7) (with route list) |
 | `ready-to-proceed-with-conditions` | M3 criteria met (computed maturity M3 or above), documented conditions |
 | `ready-for-decision-review` | Decision points have complete options and criteria |
 | `ready-for-customer-validation` | No blocking; majors are on agenda |
 
-At the third iteration, open majors no longer route back: they're carried forward and must be on the agenda (§18.7). Non-blocking findings in the iteration's `noLongerDetected` are left out of its outcome, counts, findings, and routes; the orchestrator settles them (§18.7). M4 needs this outcome as the latest one (§8.12), so the two definitions don't depend on each other.
+At the last iteration, open majors no longer route back: they're carried forward and must be on the agenda (§18.7). Non-blocking findings in the iteration's `noLongerDetected` are left out of its outcome, counts, findings, and routes; the orchestrator settles them (§18.7). M4 needs this outcome as the latest one (§8.12), so the two definitions don't depend on each other.
 
 ### 18.7 Loop control
 
 - Finding IDs persist across cycles (`firstSeen`, `lastSeen`).
 - Re-review only changed artifacts + unresolved findings (delta review).
-- Max **3** review→route iterations per cycle; remaining findings carried forward and surfaced.
+- Max **3** reviews after the newest approved source that isn't public documentation. The helper computes the limit from the approvals and review times; nothing is stored. Remaining findings carried forward and surfaced.
 - Reviewer MUST NOT edit artifacts, accept ADRs or change dispositions.
 - A finding reappearing after `resolved` is reopened with history, not duplicated: its disposition is `open` again, and the review lists it in `reopenedFindings`.
 
@@ -2268,7 +2268,7 @@ At the third iteration, open majors no longer route back: they're carried forwar
 
 **Routine findings are fixed, not parked (v3.1).** In C001, major findings were left "blocked" by the question cap. Now:
 
-- **Fixed from available evidence.** A routed major or minor finding is fixed at its stage from the evidence already there, without asking the person unless the fix needs a gate or a blocking answer. `arch-clarify` writes the tracked question for the meeting (with `raisedBy: F-###`, the role, and the meeting), `arch-context` corrects a statement against its source, and `arch-meeting` adds the agenda item. The re-review then runs within the 3-iteration limit.
+- **Fixed from available evidence.** A routed major or minor finding is fixed at its stage from the evidence already there, without asking the person unless the fix needs a gate or a blocking answer. `arch-clarify` writes the tracked question for the meeting (with `raisedBy: F-###`, the role, and the meeting), `arch-context` corrects a statement against its source, and `arch-meeting` adds the agenda item. The re-review then runs within the limit of reviews.
 - **The live-question cap never blocks a routed finding.** The cap counts questions asked live, not questions written (§13.2), so `arch-clarify` never returns `blocked` because of it.
 - **Resolved only with what resolved it.** A `checkId` is not evidence of deterministic origin. Keep earlier iterations in `priorReviews`. A deterministic finding must have been detected and must now clear on fresh checks. Exclude a new false positive separately with `review checks --write --exclude "CHECK:REF=reason"`. A judgement finding requires a later review and related, changed IDs (`--no-longer-detected F-###=Q-###,EVD-###`), verified against item fingerprints or a new question linked by `raisedBy`. `finding settle` and the commit preflight recheck the evidence. Blocking dispositions still require CP6.
 - **Never by hiding.** A finding is never closed by hiding it, rewording the check, or accepting a risk on the person's behalf. Accepting a risk is a person's decision (CP6, §9.4).
@@ -2575,7 +2575,7 @@ gantt
 | EPIC-06 Visualization | C4 | Context + container | Legend + statuses present |
 | | MS diagrams | Icons + labelled flows | Icon version recorded |
 | EPIC-07 Review | Checklist | Run §18.3 checks | Seeded issues detected |
-| | Loop control | Max 3 iterations | Test |
+| | Loop control | Max 3 reviews after the newest approved source | Test |
 | EPIC-08 Persistence | Commit | Protocol §21 | Manifest written last |
 | EPIC-09 Meeting | Pack | Agenda, question sheet, slide outline | Blocking items on agenda |
 | EPIC-10 Spike | Gate | Six-choice spike question | No run without approval |
@@ -2708,7 +2708,7 @@ metadata:
 - Acquire lock and create cycle (direct mode), or create the draft (draft mode); select mode (routing rules in modes.md).
 - Invoke sub-skills in order; never do their work yourself.
 - Enforce checkpoints CP1–CP8 (checkpoints.md); reuse only CP1, and only with an explicit basis.
-- Route reviewer findings (routing-table.md); max 3 review iterations; routine findings are fixed from available evidence.
+- Route reviewer findings (routing-table.md); max 3 reviews after the newest approved source; routine findings are fixed from available evidence.
 - After each review: settle findings no longer detected (`finding settle`); a person confirms blocking ones (CP6).
 - Commit cycle (manifest last, lock released in that write); report links. In draft mode, do all safe work, stop at CP8, and hand over the PC commands.
 
@@ -2804,7 +2804,7 @@ metadata:
 
 ```markdown
 # Review – Cycle {C###} – {date}
-**Outcome:** {outcome} · **Iteration:** {n}/3
+**Outcome:** {outcome} · **Iteration:** {n}/{limit}
 **Summary:** {x} blocking · {y} major · {z} minor · {w} observations
 
 ## Blocking findings

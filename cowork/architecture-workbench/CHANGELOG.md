@@ -116,9 +116,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the helper adds the deciding facts (`--fact`) and what is missing. The
   conversation, `option text`, the brief and the decision page show the same
   text. The helper writes sections 4 and 9 of the brief.
-- Let a test agent answer and approve in a test record (`--response-source
-  scripted`), always named "Test agent". Every generated page says that it is a
-  test, and a real project refuses that name before a save.
+- Name only the test agent in a test project. The helper writes "Test agent" for
+  everybody who starts, answers, approves or confirms, whatever name it gets.
+  Owners, deciders and people in the notes keep their names. Every page says
+  that it is a test, and a real project refuses that name before a save.
 - Approve the official Microsoft documentation once per project
   (`approve --checkpoint CP1 --official-docs`).
 - Name a checkpoint on the status page only while it waits.
@@ -153,6 +154,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Settle a finding of an earlier cycle that the checks no longer report. As
   before, finish a cycle with the package it was started with.
 - Keep the check of a long source location fast.
+- Tell Cowork right before each upload how to upload with one prompt: the result
+  of `upload prepare` and `cycle handoff` names the rule and the number of files.
+- Continue the same cycle after a new note. A source that a person approves after
+  the last review allows up to three more reviews; answers and approvals stay.
+  `add SRC` says what is repeated and which upload to delete first. On the PC, an
+  unchanged copy of an earlier upload is replaced.
+- Let `cycle discard` say what it removed, release the person's own lock, and say
+  so if there was nothing to discard.
 - Ask for what a decision waits for. The question comes first in the round,
   whoever can know the answer, and a round that ended by itself goes on for it.
   The check before the last review and before a save names one that nobody was

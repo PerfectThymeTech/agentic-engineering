@@ -57,8 +57,8 @@
       "required": ["cycle", "iteration", "scope", "outcome", "findings", "routes", "counts", "reviewer"],
       "properties": {
         "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
-        "iteration": { "type": "integer", "minimum": 1, "maximum": 3 },
-        "priorReviews": { "type": "array", "maxItems": 2, "items": { "$ref": "#/$defs/review" } },
+        "iteration": { "type": "integer", "minimum": 1 },
+        "priorReviews": { "type": "array", "items": { "$ref": "#/$defs/review" } },
         "reviewedInputs": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" } },
         "detected": { "type": "object", "additionalProperties": { "type": "string" } },
         "findingDigests": {

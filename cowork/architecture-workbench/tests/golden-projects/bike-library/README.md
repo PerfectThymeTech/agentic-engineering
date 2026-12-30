@@ -19,5 +19,4 @@ python cowork/architecture-workbench/tests/run-golden.py evaluate bike-library -
 Answer only from the notes and `facts.md`, and don't name a technology. A good
 run asks for the missing facts, never for a technology. The decision is final as
 soon as its own facts are there, even if other topics are still thin, and the
-conversation shows the stored text (`option text`). A test agent may answer and
-approve (`--response-source scripted`); it's named "Test agent" everywhere.
+conversation shows the stored text (`option text`).

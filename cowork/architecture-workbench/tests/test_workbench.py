@@ -62,7 +62,7 @@ class Onboarding(unittest.TestCase):
 
     def init(self, *extra: str) -> tuple[int, dict]:
         argv = ["init", "--root", str(self.tmp / "p" / "Architecture"), "--name", "Test Project", "--customer", "C",
-                "--initiative", "I", "--classification", "Confidential", "--primary-owner", "Marvin Buss", *extra]
+                "--initiative", "I", "--classification", "Confidential", "--primary-owner", "Vera Lang", *extra]
         with patch("sys.stdout") as out, patch("sys.stderr") as err:
             code = wb.main(argv)
         stream = err if code else out
@@ -100,7 +100,7 @@ class Onboarding(unittest.TestCase):
         manifest = project.require_manifest()
         manifest["project"]["testRecord"] = False
         manifest["locations"].update(backend="sharepoint", sharepointRoot=personal)
-        manifest["onboarding"]["attestations"]["R5"] = {"result": "pass", "by": "Marvin Buss"}
+        manifest["onboarding"]["attestations"]["R5"] = {"result": "pass", "by": "Vera Lang"}
         result = wb.evaluate_readiness(project, manifest)
         self.assertEqual(result["readiness"], "not-ready")
         self.assertIn("R5", {c["id"] for c in result["blocking"]})
@@ -111,7 +111,7 @@ class Onboarding(unittest.TestCase):
         self.assertFalse(wb.is_personal_onedrive_path(r"C:\Users\m\Contoso\Engineering - Documents\p"))
         root = self.tmp / "OneDrive - Contoso" / "p" / "Architecture"
         argv = ["init", "--root", str(root), "--name", "Test Project", "--customer", "C", "--initiative", "I",
-                "--classification", "Confidential", "--primary-owner", "Marvin Buss", "--backend", "onedrive-sync",
+                "--classification", "Confidential", "--primary-owner", "Vera Lang", "--backend", "onedrive-sync",
                 "--no-material-yet"]
         with patch("sys.stdout"):
             with patch("sys.stderr"):
@@ -142,7 +142,7 @@ class Onboarding(unittest.TestCase):
         root = self.tmp / "p" / "Architecture"
         manifest = wb.Project(root).require_manifest()
         proof = self.tmp / "mapping.json"
-        wb.write_json(proof, {"operator": "Marvin Buss", "method": "host-resolution", "access": "write",
+        wb.write_json(proof, {"operator": "Vera Lang", "method": "host-resolution", "access": "write",
                               "syncCurrent": True, "singleWriter": True, "observedAt": wb.iso(wb.now_utc()),
                               "validUntil": wb.iso(wb.now_utc() + dt.timedelta(minutes=30)),
                               "localRoot": str(root.resolve()), "sharepointRoot": manifest["locations"]["sharepointRoot"],
@@ -150,7 +150,7 @@ class Onboarding(unittest.TestCase):
         with patch("sys.stdout"):
             code = wb.main(["readiness", "--root", str(root), "--attest", "R5=pass", "--attest", "R6=pass",
                             "--mapping-evidence", str(proof),
-                            "--attest", "R7=pass", "--attest", "R8=pass:verified private folder", "--by", "Marvin Buss", "--write"])
+                            "--attest", "R7=pass", "--attest", "R8=pass:verified private folder", "--by", "Vera Lang", "--write"])
         self.assertEqual(code, 0)
         self.assertEqual(wb.Project(root).require_manifest()["state"]["readiness"], "ready")
 
@@ -167,7 +167,7 @@ class Onboarding(unittest.TestCase):
         self.init()
         record = wb.Project(self.tmp / "p" / "Architecture")
         with self.assertRaises(wb.WorkbenchError) as ctx:
-            wb.start_cycle(record, wb.Project(self.tmp / "work"), "Marvin Buss", None, False, False, False)
+            wb.start_cycle(record, wb.Project(self.tmp / "work"), "Vera Lang", None, False, False, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_ONBOARDING)
 
 
@@ -216,7 +216,7 @@ class IdsAndRegisters(ProjectCase):
             with self.subTest(name=name), self.assertRaises(wb.WorkbenchError):
                 wb.accept_adr(self.project, adr, name)
         with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
-            wb.accept_adr(self.project, adr, "Marvin Buss")
+            wb.accept_adr(self.project, adr, "Vera Lang")
 
     def test_accepting_a_superseding_adr_marks_the_old_one(self):
         self.project = wb.Project(golden.build("review-regression", self.tmp / "decided"))
@@ -225,11 +225,16 @@ class IdsAndRegisters(ProjectCase):
                                                   "decisionPoint": "DP-001", "chosenOption": "OPT-002",
                                                   "supersedes": "ADR-001"})["id"]
         with self.assertRaisesRegex(wb.WorkbenchError, "CP3"):
-            wb.accept_adr(work, new, "Marvin Buss")
+            wb.accept_adr(work, new, "Vera Lang")
         wb.decide_technology(work, "DP-001", "OPT-002", "Azure Container Apps: still the best fit after the new facts.",
                              facts=["EVD-001"])
-        wb.write_text(work.path(work.item(new)["file"]), "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
-        wb.accept_adr(work, new, "Marvin Buss")
+        document = work.path(work.item(new)["file"])
+        wb.write_text(document, "# New\n")
+        with self.assertRaisesRegex(wb.WorkbenchError, "status line marked proposed"):
+            wb.accept_adr(work, new, "Vera Lang")
+        self.assertEqual(document.read_text("utf-8"), "# New\n")
+        wb.write_text(document, "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        wb.accept_adr(work, new, "Vera Lang")
         wb._preserve_history(self.project, work)
         self.assertEqual(work.item("ADR-001")["status"], "superseded")
         self.assertEqual(work.item("ADR-001")["supersededBy"], new)
@@ -257,31 +262,31 @@ class Questions(ProjectCase):
 
     def test_answer_raises_depth_and_lists_unblocked_decision_points(self):
         qid = self.add_question(blocks=["DP-001"])
-        result = wb.apply_answer(self.project, qid, 3, None, "Marvin Buss")
+        result = wb.apply_answer(self.project, qid, 3, None, "Vera Lang")
         self.assertEqual(result["depth"], {"topic": "TOP-business", "from": None, "to": "L0"})
         self.assertEqual(self.reload().depth_map()["TOP-business"]["level"], "L0")
 
     def test_answering_twice_is_refused(self):
         qid = self.add_question()
-        wb.apply_answer(self.project, qid, 2, None, "Marvin Buss")
+        wb.apply_answer(self.project, qid, 2, None, "Vera Lang")
         with self.assertRaises(wb.WorkbenchError):
-            wb.apply_answer(self.reload(), qid, 3, None, "Marvin Buss")
+            wb.apply_answer(self.reload(), qid, 3, None, "Vera Lang")
 
     def test_free_text_classes(self):
         cases = {"direct": "answered", "partial": "answered", "new-information": "open", "out-of-scope": "obsolete"}
         for classification, status in cases.items():
             with self.subTest(classification=classification):
                 qid = self.add_question()
-                result = wb.apply_answer(self.reload(), qid, 6, "Our own words", "Marvin Buss", classification)
+                result = wb.apply_answer(self.reload(), qid, 6, "Our own words", "Vera Lang", classification)
                 self.assertEqual(result["status"], status)
         evidence = [e for e in self.reload().items("EVD") if e["sourceType"] == "user"]
         self.assertEqual(len(evidence), 1)
         with self.assertRaises(wb.WorkbenchError):
-            wb.apply_answer(self.project, self.add_question(), 6, "x", "Marvin Buss", None)
+            wb.apply_answer(self.project, self.add_question(), 6, "x", "Vera Lang", None)
 
     def test_deferral_needs_an_owner_and_date_and_lands_in_the_backlog(self):
         qid = self.add_question()
-        wb.apply_answer(self.project, qid, None, None, "Marvin Buss", deferral=("Tom Becker", "C003"))
+        wb.apply_answer(self.project, qid, None, None, "Vera Lang", deferral=("Tom Becker", "C003"))
         self.assertEqual(self.reload().item(qid)["status"], "deferred")
         backlog = wb.render_backlog(self.project)
         self.assertIn(qid, backlog)
@@ -291,7 +296,7 @@ class Questions(ProjectCase):
         a = self.add_question(verifyWith={"stakeholderRole": "Security / compliance officer", "targetMeeting": "TBD"})
         b = self.add_question(verifyWith={"stakeholderRole": None, "targetMeeting": None})
         for qid in (a, b):
-            wb.apply_answer(self.reload(), qid, None, None, "Marvin Buss")
+            wb.apply_answer(self.reload(), qid, None, None, "Vera Lang")
         backlog = wb.render_backlog(self.reload())
         self.assertIn("## For: Security / compliance officer", backlog)
         self.assertIn(f"## For: {wb.UNASSIGNED_ROLE}", backlog)
@@ -340,7 +345,7 @@ class ModesAndMaturity(unittest.TestCase):
 class LockAndCycle(ProjectCase):
     def test_lock_blocks_a_second_user_until_stale_then_needs_confirmation(self):
         with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T08:00:00Z"}):
-            wb.acquire_lock(self.project, "Marvin Buss")
+            wb.acquire_lock(self.project, "Vera Lang")
         with patch.dict(os.environ, {"WORKBENCH_NOW": "2026-12-10T12:00:00Z"}):
             with self.assertRaises(wb.WorkbenchError) as ctx:
                 wb.acquire_lock(self.reload(), "Ana Lopez")
@@ -349,16 +354,16 @@ class LockAndCycle(ProjectCase):
             with self.assertRaises(wb.WorkbenchError):
                 wb.acquire_lock(self.reload(), "Ana Lopez")
             result = wb.acquire_lock(self.reload(), "Ana Lopez", take_over=True)
-        self.assertEqual(result["tookOverFrom"], "Marvin Buss")
+        self.assertEqual(result["tookOverFrom"], "Vera Lang")
 
     def test_start_detects_an_uncommitted_cycle_and_resumes_or_discards(self):
         work = self.start_cycle()
         with self.assertRaises(wb.WorkbenchError) as ctx:
-            wb.start_cycle(self.project, work, "Marvin Buss", None, False, False, False)
+            wb.start_cycle(self.project, work, "Vera Lang", None, False, False, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED)
-        resumed = wb.start_cycle(self.project, work, "Marvin Buss", None, False, True, False)
+        resumed = wb.start_cycle(self.project, work, "Vera Lang", None, False, True, False)
         self.assertEqual((resumed["cycle"], resumed["resumed"]), ("C001", True))
-        discarded = wb.discard_cycle(self.project, work, "Marvin Buss")
+        discarded = wb.discard_cycle(self.project, work, "Vera Lang")
         self.assertEqual(discarded["discarded"], "C001")
         self.assertFalse(work.root.exists())
         self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
@@ -367,7 +372,7 @@ class LockAndCycle(ProjectCase):
         session, safe = self.tmp / "session", self.tmp / "safe"
         session.mkdir()
         safe.mkdir()
-        start = ["cycle", "start", "--record", str(self.root), "--user", "Marvin Buss", "--work"]
+        start = ["cycle", "start", "--record", str(self.root), "--user", "Vera Lang", "--work"]
         before = tree(self.tmp)
         with refused_renames(session), patch.object(wb.tempfile, "gettempdir", return_value=str(safe)):
             code, result = self.cli(*start, str(session / "work-C001" / "Architecture"))
@@ -382,12 +387,12 @@ class LockAndCycle(ProjectCase):
     def finished_work(self):
         work = self.start_cycle()
         review_and_pack(work)
-        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         work.path("notes.md").write_text("keep", encoding="utf-8")
         return work.root
 
     def restart(self, work):
-        return self.cli("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", "Marvin Buss")
+        return self.cli("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", "Vera Lang")
 
     def test_a_refused_rename_keeps_the_earlier_working_copy(self):
         work = self.finished_work()
@@ -421,7 +426,7 @@ class LockAndCycle(ProjectCase):
 
         errors = io.StringIO()
         with patch.object(wb.shutil, "rmtree", refuse), patch("sys.stderr", errors):
-            wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+            wb.start_cycle(self.project, wb.Project(work), "Vera Lang", None, False, False, False)
         self.assertEqual(wb.Project(work).open_cycle(), "C002")
         self.assertIn(str(next(work.parent.glob("previous-*"))), errors.getvalue())
 
@@ -435,7 +440,7 @@ class LockAndCycle(ProjectCase):
             with (self.subTest(name), refused_renames(refused), patch.dict(os.environ, env),
                   patch.object(wb.tempfile, "gettempdir", return_value=str(safe))):
                 code, result = self.cli("cycle", "start", "--record", str(self.root), "--work",
-                                        str(target / "work"), "--user", "Marvin Buss")
+                                        str(target / "work"), "--user", "Vera Lang")
                 self.assertEqual(code, wb.EXIT_USAGE, result)
                 self.assertIn("outside sync", result["error"])
                 self.assertNotIn(f"under {safe.resolve()}", result["error"])
@@ -459,7 +464,7 @@ class LockAndCycle(ProjectCase):
         work = self.start_cycle()
         wb.add_item_with_rules(work, "SRC", {"type": "user", "title": "x", "status": "proposed"})
         review_and_pack(work)
-        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         record = self.reload()
         self.assertIn("Added SRC-003", record.path("11-Cycle-History/C001/delta.md").read_text(encoding="utf-8"))
         self.assertEqual([c["id"] for c in record.items("C")], ["C000", "C001"])
@@ -479,16 +484,16 @@ class LockAndCycle(ProjectCase):
         good = components.read_bytes()
         components.write_text("{ broken", encoding="utf-8")
         with self.assertRaises(wb.WorkbenchError):
-            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+            wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         reopened = wb.Project(work.root)
         self.assertEqual(reopened.open_cycle(), "C001")
         self.assertEqual(reopened.cycle_record("C001")["commit"]["status"], "failed")
         with self.assertRaises(wb.WorkbenchError) as ctx:
-            wb.start_cycle(self.project, reopened, "Marvin Buss", None, False, False, False)
+            wb.start_cycle(self.project, reopened, "Vera Lang", None, False, False, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_UNCOMMITTED, "never discarded silently")
         components.write_bytes(good)
         wb.summarize_cycle(self.project, wb.Project(work.root))
-        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
+        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")["status"], "committed")
         self.assertTrue(any(s.get("title") == "keep me" for s in self.reload().items("SRC")))
 
     def test_a_taken_over_cycle_can_no_longer_commit(self):
@@ -517,29 +522,29 @@ class LockAndCycle(ProjectCase):
 
     def test_resume_takes_a_free_lock_again(self):
         work = self.start_cycle()
-        wb.release_lock(self.project, "Marvin Buss")
+        wb.release_lock(self.project, "Vera Lang")
         with self.assertRaises(wb.WorkbenchError):
-            wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")
-        wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, True, False)
+            wb.commit_cycle(self.reload(), wb.Project(work.root), "Vera Lang")
+        wb.start_cycle(self.reload(), wb.Project(work.root), "Vera Lang", None, False, True, False)
         review_and_pack(wb.Project(work.root))
         self.assertEqual(self.reload().require_manifest()["state"]["lock"]["cycle"], "C001")
-        self.assertEqual(wb.commit_cycle(self.reload(), wb.Project(work.root), "Marvin Buss")["status"], "committed")
+        self.assertEqual(wb.commit_cycle(self.reload(), wb.Project(work.root), "Vera Lang")["status"], "committed")
 
     def test_the_working_copy_never_replaces_the_record_or_unrelated_files(self):
         for work in (self.root, self.root.parent, self.root / "00-Start-Here"):
             with self.subTest(work=work), self.assertRaises(wb.WorkbenchError):
-                wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+                wb.start_cycle(self.project, wb.Project(work), "Vera Lang", None, False, False, False)
             with self.subTest(discard=work), self.assertRaises(wb.WorkbenchError):
-                wb.discard_cycle(self.project, wb.Project(work), "Marvin Buss")
+                wb.discard_cycle(self.project, wb.Project(work), "Vera Lang")
         unrelated = self.tmp / "my-documents"
         unrelated.mkdir()
         (unrelated / "notes.txt").write_text("keep", encoding="utf-8")
         other = golden.build("conflicting-sources", self.tmp / "other")
         for work in (unrelated, other):
             with self.subTest(work=work), self.assertRaises(wb.WorkbenchError):
-                wb.start_cycle(self.project, wb.Project(work), "Marvin Buss", None, False, False, False)
+                wb.start_cycle(self.project, wb.Project(work), "Vera Lang", None, False, False, False)
             with self.subTest(discard=work), self.assertRaises(wb.WorkbenchError):
-                wb.discard_cycle(self.project, wb.Project(work), "Marvin Buss")
+                wb.discard_cycle(self.project, wb.Project(work), "Vera Lang")
         self.assertTrue((unrelated / "notes.txt").exists())
         self.assertTrue((other / wb.MANIFEST).exists(), "another project's record is never removed")
         self.assertTrue(self.project.path(wb.MANIFEST).exists())
@@ -549,9 +554,9 @@ class LockAndCycle(ProjectCase):
         work = self.start_cycle()
         other = wb.Project(golden.build("conflicting-sources", self.tmp / "other"))
         with self.assertRaises(wb.WorkbenchError) as ctx:
-            wb.start_cycle(other, wb.Project(work.root), "Marvin Buss", None, False, True, False)
+            wb.start_cycle(other, wb.Project(work.root), "Vera Lang", None, False, True, False)
         self.assertEqual(ctx.exception.code, wb.EXIT_USAGE)
-        for action in (lambda: wb.commit_cycle(other, wb.Project(work.root), "Marvin Buss"),
+        for action in (lambda: wb.commit_cycle(other, wb.Project(work.root), "Vera Lang"),
                        lambda: wb.summarize_cycle(other, wb.Project(work.root))):
             with self.assertRaises(wb.WorkbenchError):
                 action()
@@ -559,15 +564,15 @@ class LockAndCycle(ProjectCase):
         self.assertIsNone(other.require_manifest()["state"]["lock"]["heldBy"])
         (work.root / wb.WORK_MARKER).unlink()
         with self.assertRaises(wb.WorkbenchError):
-            wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+            wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
 
     def test_the_marker_is_never_committed_and_lets_the_next_cycle_reuse_the_folder(self):
         work = self.start_cycle()
         self.assertTrue((work.root / wb.WORK_MARKER).exists())
         review_and_pack(work)
-        wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")
+        wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")
         self.assertFalse(self.project.path(wb.WORK_MARKER).exists())
-        nxt = wb.start_cycle(self.reload(), wb.Project(work.root), "Marvin Buss", None, False, False, False)
+        nxt = wb.start_cycle(self.reload(), wb.Project(work.root), "Vera Lang", None, False, False, False)
         self.assertEqual(nxt["cycle"], "C002")
 
     def test_a_partial_commit_cant_be_taken_over_and_stale_copies_can_be_discarded(self):
@@ -613,7 +618,7 @@ class LockAndCycle(ProjectCase):
         self.assertEqual([p.name for p in work.path("11-Cycle-History/C001/envelopes").glob("*.json")],
                          ["01-arch-context.json"])
         review_and_pack(work)
-        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Marvin Buss")["status"], "committed")
+        self.assertEqual(wb.commit_cycle(self.project, wb.Project(work.root), "Vera Lang")["status"], "committed")
 
 
 class ReviewLoop(ProjectCase):

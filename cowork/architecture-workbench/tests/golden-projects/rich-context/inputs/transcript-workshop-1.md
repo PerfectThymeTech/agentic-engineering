@@ -1,6 +1,6 @@
 Transcript – Woodgrove servicing agent, workshop 1
 Date: 2026-11-05 · Source: Microsoft Teams meeting transcript (excerpt)
-Attendees: Lena Hoffmann (Head of Servicing), Raj Patel (Customer architect), Mia Chen (Identity lead), Marvin Buss
+Attendees: Lena Hoffmann (Head of Servicing), Raj Patel (Customer architect), Mia Chen (Identity lead), Vera Lang
 
 [00:04:12] Lena Hoffmann (Head of Servicing): Our agents live in Teams all day.
 Customers never use this assistant; it's for the agents.

@@ -1,6 +1,6 @@
 # Review – Cycle {C###} – {date}
 
-**Outcome:** {outcome} · **Iteration:** {n}/3 · **Scope:** {delta | full | affected | requested}
+**Outcome:** {outcome} · **Iteration:** {n}/{limit} · **Scope:** {delta | full | affected | requested}
 **Summary:** {x} blocking · {y} major · {z} minor · {w} observations
 
 > Read-only review by `arch-review` {version}. Independent context:
@@ -47,7 +47,7 @@ confirms each blocking one (CP6). The reviewer resolves none of them.
 
 ## Carried forward
 
-Remaining after the third iteration of this cycle; they go into the next
+Remaining after this cycle's last review; they go into the next
 meeting pack.
 
 - {F-###} ({severity}): {description}

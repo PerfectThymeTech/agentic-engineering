@@ -120,7 +120,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual((self.state()["currentCycle"], self.state()["lock"]["heldBy"]), ("C001", None))
         self.assertEqual(len(self.prompts), 1, "a local test project is only asked for the final confirmation")
         name = self.project.require_manifest()["project"]["name"]
-        self.assertIn(f"Save C001 in {name} as {PERSON}?", self.prompts[0])
+        self.assertIn(f"Save C001 in {name} as {wb.TEST_AGENT}?", self.prompts[0])
         self.assertLess(text.index("last-save.json"), text.index(self.prompts[0]))
         self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
 
@@ -172,7 +172,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertNotEqual(first, second)
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, second), text)
-        self.assertEqual((self.project.root / REMARKS).read_text(encoding="utf-8"), "Corrected notes\n")
+        self.assertTrue((self.project.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
 
     def test_a_closed_window_at_the_question_continues_with_the_same_block(self):
         for reply, code in (("yes", 0), ("no", wb.EXIT_ONBOARDING)):
@@ -181,7 +181,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.uploaded()
                 self.assertEqual(self.run_save()[0], wb.EXIT_ONBOARDING)
                 self.assertTrue(self.work.is_dir())
-                self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+                self.assertEqual(self.state()["lock"]["heldBy"], wb.TEST_AGENT)
                 result, text = self.run_save(reply)
                 self.assertEqual(result, code, text)
                 self.assertRegex(text, r"\d+ project files? change")
@@ -195,16 +195,60 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         code, text = self.run_save("no")
         self.assertEqual(code, wb.EXIT_ONBOARDING, text)
         self.assertEqual((self.work / REMARKS).read_text(encoding="utf-8"), "The person's own note\n")
-        self.assertEqual(self.state()["lock"]["heldBy"], PERSON)
+        self.assertEqual(self.state()["lock"]["heldBy"], wb.TEST_AGENT)
         code, result = self.single(*self.printed_discard(text))
         self.assertEqual(code, 0, result)
         self.assertFalse(self.work.exists())
         self.assertEqual(self.state()["lock"]["heldBy"], None)
 
-    def test_a_working_copy_of_another_upload_stops_with_the_command_that_removes_it(self):
+    def test_an_unchanged_copy_of_an_older_upload_is_replaced(self):
         draft = self.manual_draft()
         self.prepared(draft)
         self.run_save()
+        (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
+        expected = self.prepared(draft)
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertTrue((self.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
+        self.assertNotIn("Nothing was saved", text)
+
+    def test_an_isolated_copy_of_an_older_upload_is_replaced_only_if_untouched(self):
+        original = self.manual_draft(buildId=None)
+        entry_path = original / "11-Cycle-History/C001/cycle.json"
+        original_entry = wb.read_json(entry_path)
+        for changed in (False, True):
+            with self.subTest(changed=changed):
+                wb.write_json(entry_path, original_entry)
+                self.prepared(original)
+                code, text = self.run_save()
+                self.assertNotEqual(code, 0)
+                self.assertIn("ready for an independent review", text)
+                self.assertIsNone(self.state()["lock"]["heldBy"])
+                if changed:
+                    wb.write_text(self.work / REMARKS, "Kept on this PC\n")
+                wb.write_json(entry_path, {**original_entry, "buildId": wb.build_info()["buildId"]})
+                self.prepared(original)
+                if not changed:
+                    wb.acquire_lock(self.reload(), "Vera Lang")
+                    code, text = self.run_save("yes")
+                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
+                    self.assertEqual(self.state()["lock"]["heldBy"], "Vera Lang")
+                    self.assertTrue(self.work.exists())
+                    wb.release_lock(self.reload(), "Vera Lang")
+                code, text = self.run_save("yes" if changed else "no")
+                if changed:
+                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
+                    self.assertEqual((self.work / REMARKS).read_text("utf-8"), "Kept on this PC\n")
+                else:
+                    self.assertEqual(code, wb.EXIT_ONBOARDING, text)
+                    self.assertIn("unchanged private copy of the earlier one was deleted", text)
+                    self.assertFalse(self.work.exists())
+
+    def test_a_changed_copy_of_an_older_upload_stops_with_the_command_that_removes_it(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.run_save()
+        (self.work / REMARKS).write_text("Written on this computer\n", encoding="utf-8")
         (draft / REMARKS).write_text("Corrected notes\n", encoding="utf-8")
         expected = self.prepared(draft)
         code, text = self.run_save("yes")
@@ -213,6 +257,53 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual(self.single(*self.printed_discard(text))[0], 0)
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_a_refused_replacement_preserves_the_older_copy_and_lock(self):
+        draft = self.manual_draft()
+        entry_path = draft / "11-Cycle-History/C001/cycle.json"
+        original = wb.read_json(entry_path)
+        for isolated in (True, False):
+            with self.subTest(isolated=isolated):
+                old = dict(original)
+                if isolated:
+                    old.pop("buildId")
+                wb.write_json(entry_path, old)
+                self.prepared(draft)
+                self.run_save()
+                self.assertEqual(self.state()["lock"]["heldBy"], None if isolated else wb.TEST_AGENT)
+                before, lock = tree(self.work), self.state()["lock"]
+                for replacement, error in (({**original, "recordId": "a" * 32}, "recordId mismatch"),
+                                           ({**original, "handoffDigest": "b" * 64}, "reviewed handoff changed")):
+                    wb.write_json(entry_path, replacement)
+                    self.prepared(draft)
+                    code, text = self.run_save("yes")
+                    self.assertNotEqual(code, 0, text)
+                    self.assertIn(error, text)
+                    self.assertEqual(tree(self.work), before)
+                    self.assertEqual(self.state()["lock"], lock)
+                wb.discard_cycle(self.reload(), wb.Project(self.work), wb.TEST_AGENT)
+
+    def test_an_unreviewed_replacement_releases_the_old_lock_only_when_published(self):
+        draft = self.manual_draft()
+        self.prepared(draft)
+        self.run_save()
+        before, lock = tree(self.work), self.state()["lock"]
+        self.assertEqual(lock["heldBy"], wb.TEST_AGENT)
+        entry_path = draft / "11-Cycle-History/C001/cycle.json"
+        entry = wb.read_json(entry_path)
+        entry.pop("buildId")
+        wb.write_json(entry_path, entry)
+        wb.write_text(draft / REMARKS, "A newer note\n")
+        self.prepared(draft)
+        with mock.patch.object(wb, "_replace_folder", side_effect=wb.WorkbenchError("cannot publish working copy")):
+            _, text = self.run_save()
+        self.assertIn("cannot publish working copy", text)
+        self.assertEqual(tree(self.work), before)
+        self.assertEqual(self.state()["lock"], lock)
+        _, text = self.run_save()
+        self.assertIn("ready for an independent review", text)
+        self.assertIn("A newer note", (self.work / REMARKS).read_text("utf-8"))
+        self.assertIsNone(self.state()["lock"]["heldBy"])
 
     def test_without_a_terminal_nothing_is_imported(self):
         self.uploaded()
@@ -350,10 +441,10 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 code, text = self.run_save("yes")
                 self.assertEqual((code, self.line(text)), (0, expected), text)
 
-    def stopped(self, **changes):
+    def stopped(self, holder=wb.TEST_AGENT, **changes):
         """What a run leaves behind when the computer stops between the lock and the working copy."""
         manifest = self.project.require_manifest()
-        manifest["state"]["lock"] = {"heldBy": PERSON, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None,
+        manifest["state"]["lock"] = {"heldBy": holder, "since": wb.iso(wb.now_utc()), "cycle": "C001", "flag": None,
                                      "workId": "a" * 32}
         self.project.save_manifest(manifest)
         marker = {"record": str(self.project.root.resolve()), "recordId": manifest["project"]["recordId"],
@@ -394,11 +485,11 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
 
     def test_the_lock_of_another_person_is_refused(self):
         self.uploaded()
-        self.stopped()
+        self.stopped("Ann O'Neil")
         before = tree(self.project.root)
-        code, text = self.run_save("yes", by="Ann O'Neil")
+        code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
-        self.assertIn(PERSON, text)
+        self.assertIn("Ann O'Neil", text)
         self.assertEqual(tree(self.project.root), before)
 
     def test_an_unchanged_copy_stays_if_it_lost_its_lock(self):
@@ -422,6 +513,60 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.assertNotEqual(code, wb.EXIT_OK, text)
                 self.assertTrue(self.work.is_dir(), text)
                 self.assertEqual(self.state()["lock"], lock)
+
+    def discard(self, by=PERSON):
+        code, result = self.single("cycle", "discard", "--record", str(self.project.root), "--work", str(self.work),
+                                   "--user", by)
+        self.assertEqual(code, 0, result)
+        return result
+
+    def test_discard_says_what_it_removed_and_released(self):
+        self.uploaded()
+        self.run_save()
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), ("C001", True))
+        self.assertIn("working copy was removed", result["note"])
+        self.assertIn("lock was released", result["note"])
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), (None, False))
+        self.assertIn("no working copy", result["note"])
+        self.assertIn("nobody holds the lock", result["note"])
+
+    def test_discard_releases_the_own_lock_without_a_copy(self):
+        self.stopped()
+        result = self.discard()
+        self.assertEqual((result["discarded"], result["lockReleased"]), (None, True))
+        self.assertIsNone(self.state()["lock"]["heldBy"])
+        for part in ("no working copy", "lock was released", "another folder"):
+            self.assertIn(part, result["note"])
+
+    def test_discard_leaves_the_lock_of_another_person(self):
+        self.uploaded()
+        self.run_save()
+        project = self.reload()
+        manifest = project.require_manifest()
+        lock = manifest["state"]["lock"]
+        lock.update(heldBy="Ann Example", workId="b" * 32)
+        project.save_manifest(manifest)
+        for discarded, words in (("C001", "working copy was removed"), (None, "no working copy")):
+            with self.subTest(discarded=discarded):
+                result = self.discard()
+                self.assertEqual((result["discarded"], result["lockReleased"]), (discarded, False))
+                self.assertIn(words, result["note"])
+                self.assertIn("Ann Example", result["note"])
+                self.assertEqual(self.state()["lock"], lock)
+
+    def test_discard_leaves_the_lock_of_an_interrupted_write(self):
+        self.stopped()
+        project = self.reload()
+        manifest = project.require_manifest()
+        manifest["state"]["lock"]["flag"] = "partial-commit"
+        project.save_manifest(manifest)
+        before = tree(self.root)
+        code, result = self.single("cycle", "discard", "--record", str(self.root), "--work", str(self.work),
+                                   "--user", PERSON)
+        self.assertEqual(code, wb.EXIT_LOCKED, result)
+        self.assertEqual(tree(self.root), before)
 
     def failing_write(self, arrives=True):
         """The first file is written, but the run fails before it notes that. Or the write itself fails."""
@@ -478,7 +623,8 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                     code, text = self.run_save(replace_upload)
                 self.assert_saved_without_matching_upload(code, text, self.target())
                 self.assertEqual(self.state()["currentCycle"], "C001")
-                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"), "Too late\n")
+                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"),
+                                 f"{wb.TEST_RECORD_BANNER}\n\nToo late\n")
 
     def test_retry_rejects_an_inventory_not_bound_to_the_saved_handoff(self):
         for already_saved, complete_list in ((False, False), (True, False), (True, True)):

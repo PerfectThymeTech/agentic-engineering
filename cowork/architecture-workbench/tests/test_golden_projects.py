@@ -131,7 +131,7 @@ class SimulatedSparseRun(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.record = wb.Project(golden.build("sparse-first-call", self.tmp, "onboarded"))
         self.work = wb.Project(self.tmp / "work")
-        wb.start_cycle(self.record, self.work, "Marvin Buss", "first call", False, False, False)
+        wb.start_cycle(self.record, self.work, "Vera Lang", "first call", False, False, False)
         self.work = wb.Project(self.work.root)
 
     def tearDown(self):
@@ -139,9 +139,9 @@ class SimulatedSparseRun(unittest.TestCase):
 
     def run_cycle(self) -> None:
         work = self.work
-        wb.record_approval(work, "CP1", "Marvin Buss", "include all proposed", ["SRC-001", "SRC-002"])
+        wb.record_approval(work, "CP1", "Vera Lang", "include all proposed", ["SRC-001", "SRC-002"])
         for source in work.items("SRC"):
-            source.update(status="included", includedBy={"by": "Marvin Buss", "at": wb.iso(wb.now_utc()),
+            source.update(status="included", includedBy={"by": "Vera Lang", "at": wb.iso(wb.now_utc()),
                                                         "cycle": work.current_cycle()})
         work.save_register(wb.PREFIX_REGISTER["SRC"])
         seeded = golden.read("sparse-first-call", "seed.json")["stages"]["seeded"]["items"]["EVD"]
@@ -189,7 +189,7 @@ class SimulatedSparseRun(unittest.TestCase):
         wb.render_all(work)
         deliver_review(work)
         wb.summarize_cycle(self.record, work)
-        wb.commit_cycle(self.record, wb.Project(work.root), "Marvin Buss")
+        wb.commit_cycle(self.record, wb.Project(work.root), "Vera Lang")
 
     def test_a_good_first_call_run_passes_every_after_cycle_check(self):
         self.run_cycle()
@@ -202,7 +202,7 @@ class SimulatedSparseRun(unittest.TestCase):
         pack), so none is asked in Cowork; all go to the question sheet and the backlog."""
         work = self.work
         for source in work.items("SRC"):
-            source.update(status="included", includedBy={"by": "Marvin Buss", "at": "2026-12-11T09:00:00Z"})
+            source.update(status="included", includedBy={"by": "Vera Lang", "at": "2026-12-11T09:00:00Z"})
         work.save_register(wb.PREFIX_REGISTER["SRC"])
         ids = [wb.add_item_with_rules(work, "Q", {
             "topic": topic, "depthLevel": "L0", "title": f"Does {topic} apply?", "whyItMatters": "Scope.",
@@ -214,8 +214,8 @@ class SimulatedSparseRun(unittest.TestCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "doesn't block"):
             wb.mark_asked(wb.Project(work.root), ids[0])
         with self.assertRaisesRegex(wb.WorkbenchError, "cap wasn't reached"):
-            wb.stop_clarification(wb.Project(work.root), "cap-reached", "Marvin Buss")
-        budget = wb.stop_clarification(wb.Project(work.root), "no-blocking-questions", "Marvin Buss")
+            wb.stop_clarification(wb.Project(work.root), "cap-reached", "Vera Lang")
+        budget = wb.stop_clarification(wb.Project(work.root), "no-blocking-questions", "Vera Lang")
         self.assertEqual(budget["statement"], "0 of 8 first-call questions asked live; nothing else blocks the next "
                                               "step. 3 more questions go to the meeting's question sheet.")
         wb.render_all(wb.Project(work.root))

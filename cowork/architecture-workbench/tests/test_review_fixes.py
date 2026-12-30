@@ -1,5 +1,7 @@
 """Regression controls for the independent 1.2.0 review. Synthetic records only."""
 
+import datetime as dt
+import itertools
 import shutil
 import tempfile
 import unittest
@@ -28,7 +30,7 @@ def decision(work):
                                                 "options": options, "blockedBy": [], "status": "open"})["id"]
 
 
-class RecordBoundary(ProjectCase):
+class RecordBoundaryCase(ProjectCase):
     def draft(self):
         work = self.start_cycle(PERSON)
         review_and_pack(work)
@@ -41,6 +43,8 @@ class RecordBoundary(ProjectCase):
         return self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft.root),
                         "--user", PERSON, "--work", str(self.tmp / "pc"), *flags)
 
+
+class RecordBoundary(RecordBoundaryCase):
     def test_preflight_checks_exact_draft_without_publishing_or_locking(self):
         draft = self.draft()
         before = {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in self.tmp.rglob("*") if p.is_file()}
@@ -54,7 +58,7 @@ class RecordBoundary(ProjectCase):
         self.assertEqual(code, 0, actual)
         self.assertEqual(actual["reviewStatus"], result["reviewStatus"])
         self.assertEqual(actual["draftDigest"], result["draftDigest"])
-        self.assertEqual(wb.lock_status(self.project)["heldBy"], PERSON)
+        self.assertEqual(wb.lock_status(self.project)["heldBy"], wb.TEST_AGENT)
         self.assertEqual(wb.Project(self.tmp / "pc").open_cycle(), "C001")
 
     def test_manual_stage_is_not_a_verified_handoff(self):
@@ -430,6 +434,120 @@ class RecordBoundary(ProjectCase):
         with self.assertRaises(FileExistsError):
             golden.build(self.golden_name, self.tmp)
         self.assertEqual(note.read_text("utf-8"), "preserve")
+
+
+class NewSource(RecordBoundaryCase):
+    """A source that a person approved after a review allows three more reviews of the same cycle."""
+
+    def setUp(self):
+        super().setUp()
+        start, seconds = wb.now_utc(), itertools.count()  # Times are stored in seconds.
+        clock = patch.object(wb, "now_utc", side_effect=lambda: start + dt.timedelta(seconds=next(seconds)))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.work = self.start_cycle(PERSON)
+        self.answered, self.late = question(self.work), question(self.work, title="Who operates it?")
+        wb.mark_asked(self.work, self.answered, person_requested=True)
+        wb.apply_answer(self.work, self.answered, 2, None, PERSON)
+
+    def reviews(self, count):
+        for _ in range(count):
+            result = review(self.work)
+        return result["iteration"], result["limit"]
+
+    def assert_no_further_review(self):
+        with self.assertRaisesRegex(wb.WorkbenchError, "already used"):
+            wb.write_review(self.work, "full", None, wb.VERSION)
+
+    def add_source(self, kind="workspace", location="01-Evidence/sources/new.md"):
+        path = self.tmp / "source.json"
+        if kind == "workspace":
+            wb.write_text(self.work.path(location), "# New information\n")
+        wb.write_json(path, {"type": kind, "title": "New information", "location": location, "status": "proposed"})
+        code, result = self.cli("add", "--root", str(self.work.root), "--prefix", "SRC", "--file", str(path))
+        self.assertEqual(code, 0, result)
+        self.work = wb.Project(self.work.root)
+        return result
+
+    def approve(self, ref):
+        wb.record_approval(self.work, "CP1", PERSON, "include", [ref])
+        self.work.item(ref).update(status="included", includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()),
+                                                                  "cycle": "C001"})
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+
+    def counts(self):
+        budget = wb.question_budget(self.work)
+        return self.work.item(self.answered)["answer"], {key: budget[key] for key in budget if "sked" in key}
+
+    def test_a_new_source_allows_three_more_reviews_of_the_same_cycle(self):
+        self.reviews(3)
+        self.assert_no_further_review()
+        before, approvals = self.counts(), self.work.cycle_record("C001")["approvals"]
+        self.approve(self.add_source()["id"])
+        self.assertEqual(self.reviews(1), (4, 6))
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(self.work.cycle_record("C001")["approvals"][:len(approvals)], approvals)
+        self.reviews(2)
+        self.assert_no_further_review()
+
+    def test_the_cycle_can_be_handed_over_and_saved_after_the_fourth_review(self):
+        self.reviews(3)
+        self.approve(self.add_source()["id"])
+        review_and_pack(self.work)
+        draft = self.tmp / "output" / self.root.parent.name / wb.DRAFTS_DIR / "C001"
+        shutil.copytree(self.work.root, draft)
+        wb.discard_cycle(self.project, self.work, PERSON)
+        code, result = self.transfer("import", wb.Project(draft))
+        self.assertEqual(code, 0, result)
+        work = wb.Project(self.tmp / "pc")
+        self.assertEqual(wb.review_iterations(work), 4)
+        wb.summarize_cycle(self.project, work)
+        wb.commit_cycle(self.project, work, wb.lock_status(self.project)["heldBy"])
+        self.assertEqual(wb.lint_tree(self.reload())["problems"], [])
+        self.assertEqual(self.project.cycle_record("C001")["reviewIterations"], 4)
+
+    def test_withdrawing_the_source_can_still_be_reviewed(self):
+        self.reviews(3)
+        ref = self.add_source()["id"]
+        self.approve(ref)
+        self.reviews(1)
+        self.work.item(ref)["status"] = "excluded"
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        self.reviews(1)
+
+    def test_nothing_else_allows_a_further_review(self):
+        self.reviews(3)
+        ref = self.add_source()["id"]
+        source = self.work.item(ref)
+        source["includedBy"] = {"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"}
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        for status, decision in (("proposed", None), ("excluded", "exclude"), ("included", "include")):
+            with self.subTest(status=status):
+                source["status"] = status
+                if decision:
+                    wb.record_approval(self.work, "CP1", "Vera Lang" if decision == "include" else PERSON,
+                                       decision, [ref])
+                    source["includedBy"]["at"] = wb.iso(wb.now_utc())
+                self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+                self.assert_no_further_review()
+        wb.apply_answer(self.work, self.late, 2, None, PERSON)
+        self.assert_no_further_review()
+        self.approve(self.add_source("web-public", "https://learn.microsoft.com/azure/")["id"])
+        self.assert_no_further_review()
+
+    def test_only_a_reviewed_cycle_says_what_a_new_source_repeats(self):
+        self.assertNotIn("next", self.add_source())
+        self.reviews(1)
+        text = self.add_source()["next"]
+        for part in ("C001 goes on with its answers and approvals", "review is repeated",
+                     f"{wb.DRAFTS_DIR}/C001", "upload"):
+            with self.subTest(part):
+                self.assertIn(part, text)
+        self.assertIn("before recording CP1", text)
+        wb.record_approval(self.work, "CP1", PERSON, "include", [], scope=wb.OFFICIAL_DOCS)
+        page = self.add_source("web-public", "https://learn.microsoft.com/azure/")
+        self.assertEqual(self.work.item(page["id"])["status"], "included")
+        self.assertNotIn("next", page)
 
 
 class DecisionBoundary(ProjectCase):

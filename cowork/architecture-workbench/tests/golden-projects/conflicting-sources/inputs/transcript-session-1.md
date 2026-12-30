@@ -1,6 +1,6 @@
 Transcript – Fabrikam Insurance claims assistant, working session 1
 Date: 2026-11-12 · Source: Microsoft Teams meeting transcript (excerpt)
-Attendees: Jonas Weber (CIO, Fabrikam Insurance), Priya Nair (Head of Claims), Marvin Buss
+Attendees: Jonas Weber (CIO, Fabrikam Insurance), Priya Nair (Head of Claims), Vera Lang
 
 [00:03:10] Jonas Weber (CIO): The goal is simple: claims handlers should get a
 first assessment of a claim in minutes, not days.

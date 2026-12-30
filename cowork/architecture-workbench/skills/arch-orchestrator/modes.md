@@ -14,8 +14,8 @@ Record the checks, routes, report and receipt before applying any fixes.
 Use the original base for `review outcome --write --record <base>` if
 the working marker is unavailable. Never repair silently, backdate a
 finding, or use an exclusion to conceal a repair. Re-review corrections
-and run `finding settle` before handoff. This uses the normal three-round
-budget, not a preliminary fourth review. With no helper, preserve the
+and run `finding settle` before handoff. It counts as a normal
+review, not as an extra one. With no helper, preserve the
 original for an unverified baseline review and do not claim transfer.
 
 ## Mode selection (evaluated in order; the first match wins)

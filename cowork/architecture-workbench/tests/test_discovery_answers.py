@@ -23,7 +23,7 @@ WORKBENCH = TOOLS.parent
 class DiscoveryCase(ProjectCase):
     """A synthetic test record with one open private working copy."""
 
-    lead = "Test Architect"
+    lead = wb.TEST_AGENT
 
     def setUp(self):
         super().setUp()
@@ -70,7 +70,7 @@ class ResponseTypes(DiscoveryCase):
         self.assertEqual(self.snapshot(), before)
         self.answer(qid, "5", None, "--text", "It decides how systems connect.")
         self.answer(qid, "2", "human")
-        self.assertEqual(self.project.item(qid)["answerEvents"][-1]["responseSource"], "human")
+        self.assertEqual(self.project.item(qid)["answerEvents"][-1]["responseSource"], "scripted")
         self.assertTrue(wb.lint_tree(self.project)["ok"], wb.lint_tree(self.project)["problems"])
 
     def test_skip_needs_no_response_type(self):
@@ -122,18 +122,19 @@ class ResponseTypes(DiscoveryCase):
         self.ask(qid)
         self.answer(qid, "3", "delegated")
         self.assertEqual(self.question("next")["ask"], [])
-        other = "Casey Example"
-        self.answer(qid, "3", "human", "--from-request", by=other)
+        self.answer(qid, "3", "human", "--from-request")
         saved = self.project.item(qid)
-        self.assertEqual((saved["status"], saved["answer"]["by"]), ("answered", other))
-        self.assertEqual([e["responseSource"] for e in saved["answerEvents"]], ["delegated", "human"])
+        self.assertEqual((saved["status"], saved["answer"]["by"]), ("answered", self.lead))
+        self.assertEqual([e["responseSource"] for e in saved["answerEvents"]], ["delegated", "scripted"])
         self.assertIsNone(wb.proposal(saved))
         self.assertTrue(wb.answered(self.project, qid))
         self.assertTrue(wb.lint_tree(self.project)["ok"], wb.lint_tree(self.project)["problems"])
 
     def test_a_proposal_needs_a_named_person(self):
         qid, = self.technical()
-        self.answer(qid, "2", "delegated", "--from-request", by="user", ok=False)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.apply_answer(self.project, qid, 2, None, "user", from_request=True, response_source="delegated")
+        self.reload()
         self.assertEqual(self.project.item(qid)["status"], "open")
 
     def test_gates_never_accept_a_delegated_response(self):
@@ -222,7 +223,7 @@ class BriefAnswers(DiscoveryCase):
         first = self.project.item(qids[0])
         entry = answers.split(f"- {qids[0]}:")[1].split("\n- ")[0]
         for part in (first["title"], first["answer"]["text"], self.lead, first["answer"]["at"][:10],
-                     "asked", "human response", "complete"):
+                     "asked", "scripted response", "complete"):
             self.assertIn(part, entry)
         self.assertIn("partial", answers.split(f"- {qids[7]}:")[1])
         proposals = self.section(text, "Proposals awaiting a person's confirmation")
@@ -248,8 +249,8 @@ class BriefAnswers(DiscoveryCase):
         self.project.save_register(wb.PREFIX_REGISTER["Q"])
         self.reload()
         text = self.section(self.brief(), "Answers from this project")
-        self.assertIn("volunteered, human response", text.split(f"- {volunteered}:")[1].split("\n- ")[0])
-        self.assertIn("asked, human response", text.split(f"- {confirmed}:")[1].split("\n- ")[0])
+        self.assertIn("volunteered, scripted response", text.split(f"- {volunteered}:")[1].split("\n- ")[0])
+        self.assertIn("asked, scripted response", text.split(f"- {confirmed}:")[1].split("\n- ")[0])
         self.assertIn("asked, response source unknown", text.split(f"- {older}:")[1].split("\n- ")[0])
 
     def test_only_technical_answers_appear(self):
@@ -303,7 +304,7 @@ class BriefAnswers(DiscoveryCase):
             saved = self.project.item(qid)
             self.assertEqual({k: finding[k] for k in ("question", "answer", "by", "at", "responseSource")}, {
                 "question": saved["title"], "answer": saved["answer"]["text"], "by": saved["answer"]["by"],
-                "at": saved["answer"]["at"], "responseSource": "scripted" if qid == qids[5] else "human"})
+                "at": saved["answer"]["at"], "responseSource": "scripted"})
         self.assertEqual((findings[qids[7]]["status"], findings[qids[0]]["status"]), ("partial", "complete"))
         proposals = {p["id"]: p["responseSource"] for p in first["proposals"] + second["proposals"]}
         self.assertEqual(proposals, {qids[2]: "delegated"})
@@ -711,7 +712,7 @@ class DestinationCheck(ProjectCase):
 class StartConfirmation(ProjectCase):
     """One Yes or No answer about sync and other writers, only in a synced folder."""
 
-    lead = "Test Architect"
+    lead = wb.TEST_AGENT
 
     def setUp(self):
         super().setUp()
@@ -924,7 +925,7 @@ class StartConfirmation(ProjectCase):
 class TransferCase(ProjectCase):
     """A discovery held in a chat that could only read the record."""
 
-    lead = "Test Architect"
+    lead = wb.TEST_AGENT
     page = "https://learn.microsoft.com/en-us/graph/json-batching"
     limits = "https://learn.microsoft.com/en-us/graph/throttling"
     at = "2026-01-15T09:30:00+01:00"
@@ -1029,8 +1030,8 @@ class TransferPack(TransferCase):
                           ("Clients wait for the Retry-After time.", "Throttling guidance")])
         self.assertEqual([(a["question"], a["answer"], a["by"], a["at"], a["responseSource"], a["status"])
                           for a in shown["answers"]],
-                         [("How do services exchange work?", "Queues", self.lead, self.at, "human", "complete"),
-                          ("How many calls arrive per second?", "About 40 at month end.", self.lead, self.at, "human",
+                         [("How do services exchange work?", "Queues", self.lead, self.at, "scripted", "complete"),
+                          ("How many calls arrive per second?", "About 40 at month end.", self.lead, self.at, "scripted",
                            "partial")])
         self.assertEqual([(p["question"], p["answer"], p["responseSource"], p["status"]) for p in shown["proposals"]],
                          [("How are failures retried?", "Events", "delegated", "open")])
@@ -1038,7 +1039,7 @@ class TransferPack(TransferCase):
         text = shown["summaryText"]
         for part in ("Combine requests with JSON batching", self.page, "Throttling guidance", self.limits,
                      "One batch supports 20 requests.", "Clients wait for the Retry-After time.", "Queues",
-                     "About 40 at month end.", "Events", self.lead, "human", "delegated", "partial",
+                     "About 40 at month end.", "Events", self.lead, "scripted", "delegated", "partial",
                      "How large is one request?", "Skipped in the chat."):
             self.assertIn(part, text)
         self.assertEqual(shown["confirmation"]["choices"], ["Yes", "No"])
@@ -1131,7 +1132,7 @@ class TransferPack(TransferCase):
 
     def test_an_answer_the_record_already_has_is_refused(self):
         said = {"choice": 6, "text": "Calls double at month end.", "classification": "new-information",
-                "responseSource": "human"}
+                "responseSource": "scripted"}
         for index, transferred in enumerate((None, {"respondedAt": self.at, "transfer": "0" * 32})):
             with self.subTest(transferred=transferred):
                 items = self.items()
@@ -1139,12 +1140,11 @@ class TransferPack(TransferCase):
                 answer.update(said)
                 with mock.patch.object(wb, "iso", return_value=self.at if transferred is None else wb.iso(wb.now_utc())):
                     wb.apply_answer(self.record, answer["question"], 6, said["text"], self.lead, "new-information",
-                                    from_request=True, response_source="human", transferred=transferred)
+                                    from_request=True, response_source="scripted", transferred=transferred)
                 self.reload()
                 self.assertEqual(self.record.item(answer["question"])["status"], "open")
                 self.refused(items, f"{answer['question']}.*already")
-                for values in ({"text": "Calls triple."}, {"by": "Second Operator"},
-                               {"at": "2026-01-15T10:45:00+01:00"}):
+                for values in ({"text": "Calls triple."}, {"at": "2026-01-15T10:45:00+01:00"}):
                     items["answers"][index] = {**answer, **values}
                     self.pack(items)
                     self.out.unlink()
@@ -1201,7 +1201,7 @@ class TransferPack(TransferCase):
 
 
 class TransferApply(TransferCase):
-    confirmer = "Second Operator"
+    confirmer = wb.TEST_AGENT
 
     def ready(self, items=None):
         """Pack against the idle record, then start a cycle from the same base."""
@@ -1256,9 +1256,9 @@ class TransferApply(TransferCase):
         answers = {a["question"]: a for a in wb.current_answers(self.work)}
         self.assertEqual({q: (a["answer"], a["by"], a["at"], a["source"], a["responseSource"], a["status"])
                           for q, a in answers.items()}, {
-            "How do services exchange work?": ("Queues", self.lead, self.at, "transferred", "human", "complete"),
+            "How do services exchange work?": ("Queues", self.lead, self.at, "transferred", "scripted", "complete"),
             "How many calls arrive per second?":
-                ("About 40 at month end.", self.lead, self.at, "transferred", "human", "partial")})
+                ("About 40 at month end.", self.lead, self.at, "transferred", "scripted", "partial")})
         event = self.work.item(self.known)["answerEvents"][-1]
         self.assertEqual((event["respondedAt"], event["transfer"]), (self.at, saved["id"]))
         self.assertNotEqual(event["at"], self.at)
@@ -1332,7 +1332,10 @@ class TransferApply(TransferCase):
     def test_unconfirmed_or_misdirected_sets_change_nothing(self):
         self.ready()
         self.rejected("digest", digest="0" * 64)
-        self.rejected("person", by="user")
+        before = self.files()
+        with self.assertRaisesRegex(wb.WorkbenchError, "person"):
+            wb.apply_transfer(self.work, json.loads(self.out.read_text("utf-8")), self.digest, "user")
+        self.assertEqual(self.files(), before)
         self.rejected("working copy", root=self.root)
         good, digest = self.out.read_text("utf-8"), self.digest
         self.out.write_text(good.replace("About 40", "About 90"), "utf-8")
@@ -1524,7 +1527,8 @@ class PackagedJourney(TransferCase):
 
         # An interrupted save finishes for the same person only, with one approval.
         test_research_saves.crash_commit(self, helper.Project(self.root), helper.Project(work), self.lead, "after-write")
-        self.assertIn("confirmer", str(self.cycle("commit", work, "--confirmed-by", self.second, ok=False)))
+        with self.assertRaisesRegex(helper.WorkbenchError, "confirmer"):
+            helper.commit_cycle(helper.Project(self.root), helper.Project(work), self.second)
         self.assertEqual(self.cycle("commit", work, "--confirmed-by", self.lead)["order"][-1], wb.MANIFEST)
         record = helper.Project(self.root)
         entry = record.cycle_record(cycle)
@@ -1534,8 +1538,8 @@ class PackagedJourney(TransferCase):
         # A second participant sees every answer and is asked only what is open.
         answers = helper.current_answers(record)
         self.assertEqual({(a["question"], a["by"], a["responseSource"]) for a in answers},
-                         {("How do services exchange work?", self.lead, "human"),
-                          ("How many calls arrive per second?", self.lead, "human")})
+                         {("How do services exchange work?", self.lead, "scripted"),
+                          ("How many calls arrive per second?", self.lead, "scripted")})
         self.assertEqual([p["id"] for p in helper.current_proposals(record)], [self.proposed])
         again = folder / "again"
         self.cycle("start", again, "--user", self.second, "--trigger", "test")

@@ -3171,6 +3171,13 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
+    if _is_test_project(project):
+        item = {**item, **{key: {**item[key], "by": TEST_AGENT} for key in ("includedBy", "approval")
+                           if isinstance(item.get(key), dict)}}
+        if prefix == "DEM" and isinstance(request := item.get("requestedBy"), dict):
+            question = project.item(request.get("question") or "") or {}
+            if (question.get("answer") or {}).get("by") == TEST_AGENT:
+                item["requestedBy"] = {**request, "by": TEST_AGENT}
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
         item = dict(item)
@@ -3551,12 +3558,21 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
             raise WorkbenchError("use adr accept to bind CP5 to the named decision")
         entry["subjectDigest"] = _adr_digest(project, adr)
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
+        item = project.item(refs[0])
+        media = None
         if checkpoint == "CP7b":
-            demo = project.item(refs[0])
-            if not demo_gate(project, demo, "prototype")["allowed"]:
+            if not demo_gate(project, item, "prototype")["allowed"]:
                 raise WorkbenchError("CP7b requires a valid storyboard approval and opt-in")
-            entry["approvedMedia"] = _media_manifest(project, demo, staged=True)
-        entry["subjectDigest"] = _subject_digest(project, checkpoint, project.item(refs[0]))
+            media = _media_manifest(project, item, staged=True)
+            entry["approvedMedia"] = media
+        entry["subjectDigest"] = _subject_digest(project, checkpoint, item, media=media)
+        if _is_test_project(project):
+            _add_test_note(project)
+            # Bind the final Markdown bytes without hashing the assets again.
+            if media is not None:
+                folder = project.path(media["paths"][0]).parent.parent
+                media["disclosures"] = _digest(folder / "disclosures.md")
+            entry["subjectDigest"] = _subject_digest(project, checkpoint, item, media=media)
     record.setdefault("approvals", []).append(entry)
     if checkpoint == "CP6":
         _check_cp6(project, record)
@@ -3829,6 +3845,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         replacement = _adr_status(previous.read_bytes(), "accepted", f"superseded by {adr_id}")
         _write_bytes(previous, replacement)
     _write_bytes(path, document)
+    _add_test_note(project)
     adr["status"] = "accepted"
     adr["acceptedBy"] = {"by": by, "at": stamp, "cycle": cycle}
     adr["deciders"] = sorted(set(adr.get("deciders", [])) | {by})
@@ -3877,13 +3894,51 @@ def review_iterations(project: Project) -> int:
     return int(_review_for_preparation(project, project.current_cycle()).get("iteration", 0))
 
 
+def review_limit(project: Project) -> int:
+    """Three reviews after the newest source that a person approved. Public documentation doesn't count.
+    A source that is withdrawn later still counts, so that its withdrawal can be reviewed."""
+    cycle = project.current_cycle()
+    latest = _review_for_preparation(project, cycle)
+    if not latest:
+        return MAX_REVIEW_ITERATIONS
+    now = now_utc()
+    approvals = (project.cycle_record(cycle) or {}).get("approvals", [])
+    newest = max((at for source in project.items("SRC")
+                  if (at := _review_source_time(source, cycle, approvals, now)) is not None), default=None)
+    if newest is None:
+        return MAX_REVIEW_ITERATIONS
+    return MAX_REVIEW_ITERATIONS + sum(parse_ts(review["reviewedAt"]) < newest
+                                       for review in [*latest.get("priorReviews", []), latest]
+                                       if _format_ok(review.get("reviewedAt") or "", "date-time"))
+
+
+def _review_source_time(source: dict, cycle: str, approvals: list[dict], now: _dt.datetime) -> _dt.datetime | None:
+    status, included = source.get("status"), source.get("includedBy") or {}
+    if (source.get("type") == "web-public" or status not in ("included", "excluded")
+            or included.get("cycle") != cycle or not is_named_person(included.get("by"))
+            or not isinstance(at := included.get("at"), str) or not _format_ok(at, "date-time")
+            or not re.search(r"(Z|[+-]\d\d:\d\d)$", at) or (stamp := parse_ts(at)) > now):
+        return None
+    entries = [a for a in approvals if a.get("checkpoint") == "CP1" and source["id"] in a.get("refs", [])]
+    # A withdrawal supersedes the permission to read, not the fact that the source was approved.
+    if status == "included":
+        entries = entries[-1:]
+    if any(a.get("by") == included["by"]
+           and (a.get("basis", "asked") == "asked" or (a.get("basis") == "explicit-request"
+                                                       and (a.get("quote") or "").strip()))
+           and _includes(a.get("decision", "")) and isinstance(at := a.get("at"), str) and _format_ok(at, "date-time")
+           and parse_ts(at) <= stamp for a in entries):
+        return stamp
+    return None
+
+
 def route_plan(project: Project, exclude: set[str] | frozenset = frozenset()) -> dict:
     """Which open findings go back to which stage this iteration, or are carried
-    forward once the cycle has used its three review iterations (§18.7).
+    forward once the cycle has used its review iterations (§18.7).
     `exclude` holds findings being settled as no longer detected."""
     cycle = project.current_cycle()
     iterations = review_iterations(project)
-    limit = iterations >= MAX_REVIEW_ITERATIONS
+    limit = iterations >= review_limit(project)
     routes, informational = [], []
     for finding in open_findings(project):
         if finding["id"] in exclude:
@@ -4695,7 +4750,7 @@ def review_outcome(project: Project, iteration: int | None = None, exclude: set[
         return {"outcome": "discovery-incomplete", "reason": f"core topics below L1: {', '.join(below)}"}
     blocking = open_findings(project, ("blocking",))
     majors = [f for f in open_findings(project, ("major",)) if f["id"] not in exclude]
-    if blocking or (majors and iteration < MAX_REVIEW_ITERATIONS):
+    if blocking or (majors and iteration < review_limit(project)):
         routes = route_plan(project, exclude)["routes"]
         return {"outcome": "return-to-stage", "reason": "routable blocking or major findings", "routes": routes}
     if MATURITY.index(compute_maturity(project)["maturity"]) >= 3:
@@ -4757,7 +4812,7 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or event.get("responseSource") not in ("human", "scripted")
             or event.get("cardDigest") != _card_digest(card) or card.get("pendingCard") != event["cardDigest"]
             or not isinstance(event.get("at"), str) or not _format_ok(event["at"], "date-time")
-            or type(iteration) is not int or not 1 <= iteration <= MAX_REVIEW_ITERATIONS):
+            or type(iteration) is not int or iteration < 1):
         raise WorkbenchError(f"CP6 {fid}: missing or mismatched prompted answer")
     if event["responseSource"] == "scripted" and not _is_test_project(project):
         raise WorkbenchError(f"CP6 {fid}: scripted response outside a test record")
@@ -4918,7 +4973,7 @@ OPTIONAL_DECISIONS = {"CP4": ("plan and timebox approved", "plan approved"),
                       "CP7a": ("storyboard approved",), "CP7b": ("final media approved", "media approved")}
 
 
-def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
+def _subject_digest(project: Project, checkpoint: str, item: dict, *, media: dict | None = None) -> str:
     if checkpoint == "CP4":
         fields = ("id", "question", "gateQuestion", "timeboxHours", "environment", "dataPolicy", "plan",
                   "decisionPoints", "adrs")
@@ -4933,7 +4988,7 @@ def _subject_digest(project: Project, checkpoint: str, item: dict) -> str:
     subject["content"] = _digest(path)
     if checkpoint == "CP7b":
         subject["prototypeLink"] = item.get("prototypeLink")
-        subject["assets"] = _media_manifest(project, item)
+        subject["assets"] = media if media is not None else _media_manifest(project, item)
     return hashlib.sha256(json.dumps(subject, sort_keys=True).encode()).hexdigest()
 
 
@@ -6007,7 +6062,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
     outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
-                     f"({reviewed.get('iteration', 0)}/3). Reviewer independence: unverified.")
+                     f"({reviewed.get('iteration', 0)}/{review_limit(project)}). Reviewer independence: unverified.")
     scripts = _check_cp6(project, entry)
     if scripts:
         review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
@@ -6062,8 +6117,8 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 
 
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
-    if rel == BRIEF:
-        # The managed section now carries the notice that onboarding put under the title.
+    if TEST_RECORD_BANNER in state:
+        # The managed section now carries the notice that stood under the title.
         original = re.sub(rf"(\r?\n){re.escape(TEST_RECORD_BANNER)}\r?\n\r?\n", r"\1", original, count=1)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
@@ -6231,7 +6286,7 @@ def render_handoff(project: Project) -> dict:
             text = text.replace("**Status:** not started · reduced arc42 outline",
                                 "**Status:** draft · reduced arc42 outline", 1)
         if text != original:
-            if review_iterations(project) >= MAX_REVIEW_ITERATIONS and rel.startswith(("00-", "03-", "05-")):
+            if review_iterations(project) >= review_limit(project) and rel.startswith(("00-", "03-", "05-")):
                 raise WorkbenchError(f"{rel}: review limit reached; preserve the draft and start a fresh cycle")
             updates[rel] = text
     if created:
@@ -6935,7 +6990,8 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     manifest["state"]["readiness"] = readiness["readiness"]
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
     manifest["onboarding"]["evaluatedAt"] = stamp
-    c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp, "startedBy": args.primary_owner,
+    c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp,
+            "startedBy": TEST_AGENT if test_record else args.primary_owner,
             "mode": "onboarding", "trigger": "project onboarding", "inputs": {"newSources": [], "openFindings": []},
             "skillsRun": [{"skill": "arch-onboarding", "version": manifest["skillVersions"].get(
                 "arch-onboarding", VERSION), "result": "ok"}],
@@ -6960,6 +7016,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                "add measurable scenarios here.\n")
     write_text(project.path(ICON_VERSION), icon_version_text(None))
     render_all(project)
+    _add_test_note(project)
     return {"root": str(root), "project": manifest["project"]["id"], "readiness": readiness}
 
 
@@ -7008,6 +7065,56 @@ TEST_RECORD_BANNER = ("> **Test record:** not a system of record. Use it for tes
 
 def _banner(manifest: dict) -> list[str]:
     return [TEST_RECORD_BANNER, ""] if manifest.get("project", {}).get("testRecord") else []
+
+
+def _pages_to_keep(project: Project) -> set[str]:
+    """Copies of sources, and pages whose exact content a person approved. A change would undo the approval."""
+    keep = {source["location"].replace("\\", "/") for source in project.items("SRC")
+            if is_project_path(source.get("location"))}
+    keep.update(adr.get("file") for adr in project.items("ADR") if adr.get("status") != "proposed")
+    for cycle in project.cycle_dirs():
+        for approval in (project.cycle_record(cycle) or {}).get("approvals", []):
+            for item in filter(None, map(project.item, approval["refs"] if approval.get("subjectDigest") else [])):
+                if approval["checkpoint"] == "CP4":
+                    keep.add(item.get("plan"))
+                elif approval["checkpoint"] in ("CP7a", "CP7b") and (folder := _demo_dir(project, item["id"])):
+                    names = ("storyboard.md", "disclosures.md")[:1 if approval["checkpoint"] == "CP7a" else 2]
+                    keep.update((folder / name).relative_to(project.root).as_posix() for name in names)
+    legacy = (project.cycle_record(project.current_cycle()) or {}).get("legacyRecommendations", {})
+    return keep | {dp.get("file") for dp in project.items("DP") if dp["id"] in legacy}
+
+
+def _add_test_note(project: Project) -> None:
+    """Put the note below the first heading of each page of a test project that lacks it. Saved history stays."""
+    if _is_test_project(project):
+        for path, text in _unmarked_test_pages(project, project.current_cycle()):
+            _write_test_note(path, text)
+
+
+def _unmarked_test_pages(project: Project, cycle: str) -> Iterator[tuple[Path, str]]:
+    keep = _pages_to_keep(project)
+    for path in sorted(project.root.rglob("*.md")):
+        rel = path.relative_to(project.root).as_posix()
+        top, _, rest = rel.partition("/")
+        if (rel in keep or path.is_symlink() or top.startswith(".")
+                or rel.startswith((SOURCE_FILES + "/", "01-Evidence/snapshots/"))
+                or top in (REVIEWS_DIR, "11-Cycle-History") and not rest.startswith(f"{cycle}/")
+                or top == "09-Meeting-Packs" and f"-{cycle}-" not in rest.partition("/")[0]
+                or rest.startswith(f"{cycle}/reviews/")):
+            continue
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if TEST_RECORD_BANNER not in text:
+            yield path, text
+
+
+def _write_test_note(path: Path, text: str) -> None:
+    line = "\r\n" if "\r\n" in text else "\n"
+    heading = re.search(r"^#{1,6} [^\r\n]*(?:\r?\n)*", text, re.M)
+    before, after = (text[:heading.end()].rstrip("\r\n") + line * 2, text[heading.end():]) if heading else ("", text)
+    _write_bytes(path, f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}".encode("utf-8"))
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -7212,7 +7319,7 @@ def _label(item: dict) -> str:
 def render_delta(record: Project, work: Project, cycle: str) -> str:
     """delta.md: what changed in each register compared with the record (§6.1)."""
     lines = [f"# Delta – {cycle}", "", f"Registers in the working copy compared with the record "
-             f"({today()}).", ""]
+             f"({today()}).", "", *_banner(work.require_manifest())]
     changed_any = False
     for rel in REGISTERS:
         if rel == CYCLE_LOG:
@@ -7352,7 +7459,8 @@ def acquire_lock(record: Project, user: str, take_over: bool = False, cycle: str
         return _acquire_lock(record, user, take_over, cycle, work_id)
 
 
-def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None, work_id: str | None) -> dict:
+def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None, work_id: str | None, *,
+                  replace_lock: str | None = None) -> dict:
     if not is_named_person(user):
         raise WorkbenchError("the lock is held by a named person", EXIT_USAGE)
     manifest = record.require_manifest()
@@ -7365,7 +7473,8 @@ def _acquire_lock(record: Project, user: str, take_over: bool, cycle: str | None
         raise WorkbenchError("a cycle was partly written: retry `cycle commit` in the original working copy, "
                              "or restore the complete base before an owner releases the lock", EXIT_LOCKED, status)
     if holder == user and status["cycle"] and (not work_id or previous.get("workId") != work_id):
-        raise WorkbenchError("resume or discard the original working copy first", EXIT_LOCKED, status)
+        if not replace_lock or previous.get("workId") != replace_lock or status["cycle"] != cycle or status["flag"]:
+            raise WorkbenchError("resume or discard the original working copy first", EXIT_LOCKED, status)
     if holder and holder != user:
         if not status["stale"]:
             raise WorkbenchError(f"{holder} holds the lock since {status['since']} (cycle {status['cycle']}). "
@@ -7790,10 +7899,15 @@ def _interrupted_run(record: Project, work: Project, user: str, cycle: str) -> s
 
 @contextmanager
 def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
-           preview: bool = False, draft: Path | None = None):
+           preview: bool = False, draft: Path | None = None, replace_work_id: str | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
     manifest = record.require_manifest()
+    lock = manifest["state"]["lock"]
+    replace_lock = replace_work_id if lock.get("workId") == replace_work_id else None
+    if replace_work_id and lock["heldBy"] and (not replace_lock or lock["heldBy"] != user
+                                              or lock["cycle"] != cycle or lock["flag"]):
+        raise WorkbenchError("the working copy's lock changed before staging the replacement", EXIT_LOCKED)
     work_id = (None if isolated or preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
@@ -7801,8 +7915,8 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
         staged = Project(Path(temp) / "tree")
         if not isolated and not preview:
             write_json(Path(temp) / WORK_MARKER, _run_identity(record, work, cycle, work_id))
-            _acquire_lock(record, user, take_over, cycle, work_id)
-        published = False
+            _acquire_lock(record, user, take_over, cycle, work_id, replace_lock=replace_lock)
+        published = released = False
         try:
             shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
             write_json(staged.root / WORK_MARKER, {"record": str(record.root.resolve()), **_identity(manifest),
@@ -7813,14 +7927,24 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
             if preview:
                 return
             _require_removable(record, work)
+            if replace_work_id:
+                marker = read_json(work.root / WORK_MARKER)
+                if marker.get("workId") != replace_work_id or marker.get("uploadSnapshot") != _snapshot(work, cycle):
+                    raise WorkbenchError("the older working copy changed while staging and was kept", EXIT_UNCOMMITTED)
+            if isolated and replace_lock:
+                if record.require_manifest()["state"]["lock"] != manifest["state"]["lock"]:
+                    raise WorkbenchError("the working copy's lock changed while staging the replacement", EXIT_LOCKED)
+                _release_lock(record, user)
+                released = True
             previous = work.root.with_name(f"previous-{work_id[:8]}")
             _replace_folder(staged.root, work.root, previous)
             published = True
             _delete_previous(previous)
         finally:
-            if not published and not isolated and not preview:
+            if not published and (released or not isolated and not preview):
                 current = record.require_manifest()
-                if current["state"]["lock"].get("workId") == work_id:
+                lock = current["state"]["lock"]
+                if (released and not lock.get("heldBy") and not lock.get("workId")) or lock.get("workId") == work_id:
                     current["state"]["lock"] = manifest["state"]["lock"]
                     record.save_manifest(current)
 
@@ -8012,8 +8136,28 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
+    """Delete the working copy and release the person's own lock, also if there is no copy at this place."""
     with _local_writer(record):
-        return _discard_cycle(record, work, user)
+        result = _discard_cycle(record, work, user)
+        lock = lock_status(record)
+        if not result["discarded"] and lock["heldBy"] == user and not lock["flag"]:
+            _release_lock(record, user)
+            result["lockReleased"] = True
+        cycle = result["discarded"]
+        copy = "the working copy was removed" if cycle else "there was no working copy at this place"
+        if result["lockReleased"]:
+            text = "the lock was released"
+            if not cycle:
+                text += (f". A copy of {lock['cycle']} in another folder can still be resumed, and takes the lock again")
+        elif not lock["heldBy"]:
+            text = "nobody holds the lock"
+        elif lock["flag"]:
+            text = f"the lock stays, because saving {lock['cycle']} was interrupted while it wrote the project"
+        elif lock["heldBy"] != user:
+            text = f"the lock stays, because {lock['heldBy']} holds it for {lock['cycle']}"
+        else:
+            text = f"the lock stays, because it belongs to another working copy of {lock['cycle']}"
+        return {**result, "note": f"{copy}; {text}"}
 
 
 def _discard_cycle(record: Project, work: Project, user: str) -> dict:
@@ -8038,7 +8182,7 @@ def _discard_cycle(record: Project, work: Project, user: str) -> dict:
             and record.require_manifest()["state"]["lock"].get("workId") == work_id):
         _release_lock(record, user)
         released = True
-    return {"discarded": pending, "lockReleased": released, "note": "the working copy was removed"}
+    return {"discarded": pending, "lockReleased": released}
 
 
 def _digest(path: Path) -> str:
@@ -8076,8 +8220,21 @@ TRANSFER_LIST = "transfer-files.json"
 UNPRINTABLE_RE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder is there, then run upload prepare on this "
                "folder with --pc-path and --user.")
+UPLOAD_RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
+               "Don't call it from a script: a script needs one prompt per file. Don't create folders first: the upload "
+               "creates them.")
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
+
+
+def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
+    """What Cowork reads right before the upload; a rule read earlier gets lost in a long conversation."""
+    rule = UPLOAD_RULE.format(count)
+    if commands:
+        return f"{rule} Then compare the names and give pcCommands unchanged."
+    # The manifest of a new project stores the path, so it has to be known before the upload.
+    return f"{ASK_PC_PATH} {rule} Then compare the names." if new_project else \
+        f"{rule} Then compare the names. {ASK_PC_PATH}"
 
 
 def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
@@ -8104,6 +8261,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
         entry = work.cycle_record(cycle)
         if entry["commit"]["status"] != "pending" or any(a["checkpoint"] == "CP8" for a in entry["approvals"]):
             raise WorkbenchError("never transfer publication or confirmation state")
+        _add_test_note(work)
         original = _snapshot(work, cycle)
         _preflight(record, work, cycle)
         with _staging_folder(destination.parent) as temp:
@@ -8141,8 +8299,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
             "status": "reviewed private handoff, pending: not committed",
-            "next": "Upload this folder once, compare the names, then give pcCommands unchanged."
-                    + ("" if commands else f" {ASK_PC_PATH}")}
+            "next": _next_upload(len(files), commands)}
 
 
 def _pc_path(value: str) -> str:
@@ -8375,6 +8532,13 @@ def resolve_draft(record: Project, path: Path) -> Path:
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
                  *, isolated: bool = False, preview: bool = False, before_review: bool = False) -> dict:
+    return _import_draft(record, draft, work, user, take_over, isolated=isolated, preview=preview,
+                         before_review=before_review)
+
+
+def _import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False, *,
+                  isolated: bool = False, preview: bool = False, before_review: bool = False,
+                  replace_work_id: str | None = None) -> dict:
     """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
     Python, so it drafted the cycle in its output folder (synced by OneDrive).
     On the PC this turns the draft into a working copy of the record, after the
@@ -8385,7 +8549,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if (before_review and not preview) or (preview and isolated):
         raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
-    if (draft / TRANSFER_LIST).is_file():
+    uploaded = (draft / TRANSFER_LIST).is_file()
+    if uploaded:
         _require_upload(draft)
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
@@ -8393,7 +8558,8 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user) or not _work_is_free(work)):
+    if (isolated or preview) and (take_over or not is_named_person(user)
+                                  or not (replace_work_id or _work_is_free(work))):
         raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
@@ -8434,7 +8600,7 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if cycle != expected:
         raise WorkbenchError(f"the draft's cycle is {cycle}, but the record's next cycle is {expected}", EXIT_USAGE)
     pending = _pending_cycle(work)
-    if pending:
+    if pending and not replace_work_id:
         raise WorkbenchError(f"cycle {pending} in {work.root.as_posix()} isn't committed: commit or discard it first",
                              EXIT_UNCOMMITTED, {"cycle": pending})
     errors = schemas().validate(entry, "cycle")
@@ -8448,7 +8614,10 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
         _compatible_build(entry)
     elif entry.get("skillVersions") and entry["skillVersions"] != skill_versions():
         raise WorkbenchError("incompatible skill versions in manual draft")
-    if (isolated or preview) and (lock_status(record)["heldBy"] or record.open_cycle()):
+    lock = record_manifest["state"]["lock"]
+    replace_lock = replace_work_id if (lock.get("workId") == replace_work_id and lock["heldBy"] == user
+                                      and lock["cycle"] == cycle and not lock["flag"]) else None
+    if (isolated or preview) and ((lock["heldBy"] and not replace_lock) or record.open_cycle()):
         raise WorkbenchError("record is busy; do not stage, preflight or take over", EXIT_LOCKED)
     if entry.get("baseDigest") and entry["baseDigest"] != _base_digest(record):
         raise WorkbenchError("draft base manifest or registers changed; start from the current record", EXIT_LOCKED)
@@ -8459,11 +8628,15 @@ def import_draft(record: Project, draft: Path, work: Project, user: str, take_ov
     if not isolated and not entry.get("baseFilesDigest"):
         raise WorkbenchError("verified transfer needs the original baseFilesDigest; use private stage for manual "
                              "drafts")
-    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft) as staged:
+    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft,
+                replace_work_id=replace_work_id) as staged:
         result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
-        if not isolated and not preview:
+        if not preview and (not isolated or uploaded):
             marker = read_json(staged.root / WORK_MARKER)
-            write_json(staged.root / WORK_MARKER, {**marker, "uploadSnapshot": _snapshot(staged, cycle)})
+            marker["uploadSnapshot"] = _snapshot(staged, cycle)
+            if isolated:
+                marker["uploadStagedBy"] = user
+            write_json(staged.root / WORK_MARKER, marker)
     if preview:
         if "imported" in result:
             result["checkedFiles"] = result.pop("imported")
@@ -8535,7 +8708,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         marker = read_json(work.root / WORK_MARKER)
         review = _review_for_preparation(work, cycle)
         marker["reviewFloor"] = review.get("iteration", 0)
-        if marker["reviewFloor"] >= MAX_REVIEW_ITERATIONS:
+        if marker["reviewFloor"] >= review_limit(work):
             raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
         if before_review:
             history = _verify_rounds(work, review, preparing=True) if marker["reviewFloor"] else []
@@ -8659,7 +8832,9 @@ def review_changes(work: Project) -> list[str]:
 def _check_review_delivery(cycle: str, envelope: dict, review: dict, text: str) -> None:
     rel = f"{REVIEWS_DIR}/{cycle}"
     named = review["findings"] + review.get("noLongerDetected", []) + review.get("rechecked", [])
-    if (cycle not in text or review["outcome"] not in text or f"{review['iteration']}/3" not in text
+    if (cycle not in text or review["outcome"] not in text
+            # A source approved after this review raises the limit, but the report keeps the old one.
+            or not re.search(rf"(?<!\d){review['iteration']}/\d", text)
             or any(fid not in text for fid in named)):
         raise WorkbenchError("review report does not describe the current cycle, iteration, outcome and findings")
     paths = {w["path"] for w in envelope["writes"]}
@@ -8684,7 +8859,7 @@ def _review_receipt(work: Project, cycle: str, envelope: dict) -> dict:
 def _check_review_inputs(work: Project, review: dict) -> None:
     changes = review_changes(work)
     if changes or not review.get("reviewedInputs"):
-        if review["iteration"] >= MAX_REVIEW_ITERATIONS:
+        if review["iteration"] >= review_limit(work):
             raise WorkbenchError("review limit reached: preserve a separate copy of material edits, restore the "
                                  "reviewed inputs or explicitly discard uncommitted work and start a fresh cycle; "
                                  "never reset the review counter", EXIT_FAIL, changes)
@@ -9121,7 +9296,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if stage_only:
         return lint
     pack = latest_meeting_pack(work)
-    if before_review and not pack and review_iterations(work) < MAX_REVIEW_ITERATIONS - 1:
+    if before_review and not pack and review_iterations(work) < review_limit(work) - 1:
         return lint
     review = {} if before_review else _review_snapshot(work, cycle)
     review["scriptedRoutes"] = scripted
@@ -9485,6 +9660,7 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         if not work.exists(ICON_VERSION) or work.path(ICON_VERSION).read_text(encoding="utf-8") != icon_text:
             write_text(work.path(ICON_VERSION), icon_text)
         render_all(work)
+        _add_test_note(work)
         check = validate_tree(work)
         if not check["ok"]:
             raise WorkbenchError("schema validation failed: nothing was written to the record (§23)", EXIT_FAIL,
@@ -9673,7 +9849,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
                  no_longer_detected: list[str] | None = None, *, rechecked: list[str] | None = None,
                  base: Project | None = None) -> dict:
     """Write 08-Reviews/{cycle}/review.json for the next review iteration (at
-    most three per cycle, §18.7). `noLongerDetected` lists the open findings the
+    most three after the newest source, §18.7). `noLongerDetected` lists the open findings the
     re-review no longer raises: the deterministic ones the helper finds, plus the
     judgement findings the reviewer names. The reviewer doesn't resolve them; the
     orchestrator settles them afterwards (`finding settle`). The outcome and the
@@ -9681,8 +9857,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     cycle = project.current_cycle()
     old = _review_for_preparation(project, cycle)
     previous = int(old.get("iteration", 0))
-    if previous >= MAX_REVIEW_ITERATIONS:
-        raise WorkbenchError(f"{cycle} already used {MAX_REVIEW_ITERATIONS} review iterations: carry the remaining "
+    most = review_limit(project)
+    if previous >= most:
+        raise WorkbenchError(f"{cycle} already used {most} review iterations: carry the remaining "
                              "findings forward and surface them in the meeting pack")
     if (_round_folder(project, cycle, previous + 1).exists()
             and not _can_retry_review(project, cycle, previous + 1)):
@@ -9711,6 +9888,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         missing = [r for r in given if r != BRIEF and not _current_page(project, r) and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
+    _add_test_note(project)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
@@ -9718,7 +9896,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         raise WorkbenchError("missing previous review; restore the history, never reset the round count")
     if previous:
         _verify_rounds(project, old, preparing=True)
-    if previous == MAX_REVIEW_ITERATIONS - 1:
+    if previous == most - 1:
         if base is None and marker.get("record"):
             base = Project(marker["record"])
         if not base:
@@ -9738,7 +9916,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     outcome = review_outcome(project, iteration, settling)
     findings = [f for f in open_findings(project) if f["id"] not in settling]
     counts = {s: sum(f.get("severity") == s for f in findings) for s in ("blocking", "major", "minor", "observation")}
-    limit = iteration >= MAX_REVIEW_ITERATIONS
+    limit = iteration >= most
     routable = [f for f in findings if f.get("severity") in ROUTABLE_SEVERITIES]
     hits = {_finding_key(f) for f in deterministic_checks(project)}
     excluded = path.with_name("exclusions.json")
@@ -9786,7 +9964,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         _check_resolution(project, record, fid, hits)
     _check_settlements(project, prior + [record], hits)
     write_json(path, record)
-    return {**record, "reason": outcome["reason"]}
+    return {**record, "limit": most, "reason": outcome["reason"]}
 
 
 def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
@@ -9805,6 +9983,7 @@ def record_envelope(project: Project, envelope: dict, check: dict) -> dict:
     skill = envelope.get("skill") if envelope.get("skill") in SKILLS else "unknown"
     entry = project.cycle_record(cycle) or {}
     if skill == "arch-review" and envelope["status"] == "ok":
+        _add_test_note(project)
         receipt = _review_receipt(project, cycle, envelope)
         archive = _round_folder(project, cycle, receipt["iteration"])
         if entry["reviewIterations"] >= receipt["iteration"]:
@@ -10048,6 +10227,13 @@ def cmd_add(args: argparse.Namespace) -> int:
     project.require_manifest()
     items = data if isinstance(data, list) else [data]
     results = _add_items(project, args.prefix, items)
+    if args.prefix == "SRC" and project.open_cycle() and review_iterations(project):
+        cycle = project.current_cycle()
+        text = (f"Say this before recording CP1: {cycle} goes on with its answers and approvals. The review is repeated, "
+                f"because it doesn't know this source. If the files were uploaded already, delete {DRAFTS_DIR}/{cycle} "
+                "first. Then prepare and upload them again.")
+        results = [{**item, "next": text} if project.item(item["id"])["type"] != "web-public" else item
+                   for item in results]
     emit(results if isinstance(data, list) else results[0])
     return EXIT_OK
 
@@ -10114,7 +10300,7 @@ def cmd_question(args: argparse.Namespace) -> int:
                           or args.defer_until):
         raise WorkbenchError("--evidence takes author and words from the statement: use it only with "
                              "`question answer --id --choice`", EXIT_USAGE)
-    args.by = args.by or "user"
+    args.by = args.by or (TEST_AGENT if _is_test_project(project) else "user")
     if args.action == "answer" and not args.skip and args.choice is None:
         if (args.text or "").strip().casefold() == "skip":
             args.skip, args.text = True, None
@@ -10303,8 +10489,26 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    emit(record_approval(_project(args), args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
-                         args.quote, scope=OFFICIAL_DOCS if args.official_docs else None))
+    project = _project(args)
+    entry = record_approval(project, args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
+                            args.quote, scope=OFFICIAL_DOCS if args.official_docs else None)
+    if _is_test_project(project):
+        stamp = {key: entry[key] for key in ("by", "at", "cycle")}
+        if args.checkpoint == "CP1" and args.basis != "prior-decision" and _includes(args.decision):
+            changed = False
+            for ref in entry["refs"]:
+                source = project.item(ref)
+                if not source.get("includedBy") or source["status"] == "proposed":
+                    source["includedBy"] = stamp
+                    changed = True
+            if changed:
+                project.save_register(PREFIX_REGISTER["SRC"])
+        elif args.decision.lower() in OPTIONAL_DECISIONS.get(args.checkpoint, ()):
+            field = {"CP4": "approval", "CP7a": "storyboardApproval", "CP7b": "finalApproval"}[args.checkpoint]
+            ref = entry["refs"][0]
+            project.item(ref)[field] = stamp
+            project.save_register(PREFIX_REGISTER[prefix_of(ref)])
+    emit(entry)
     return EXIT_OK
 
 
@@ -10961,6 +11165,9 @@ def pack_transfer(record: Project, items: object, out: Path) -> dict:
     if items["baseCycle"] != manifest["state"]["currentCycle"]:
         raise WorkbenchError(f"the items belong to cycle {items['baseCycle']}, but the record is at "
                              f"{manifest['state']['currentCycle']}; check them against the current record")
+    if _is_test_project(record):
+        items["answers"] = [{**a, "by": TEST_AGENT, "responseSource": "scripted" if a["responseSource"] == "human"
+                             else a["responseSource"]} for a in items["answers"]]
     _check_transfer_items(record, items)
     for item in items["answers"] + items["open"]:
         if item["question"].startswith("Q-"):
@@ -11470,6 +11677,28 @@ def _confirm_access(root: Path, by: str, out: Path, what: str = "command") -> di
     return {"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."}
 
 
+def _prepare_test_upload(project: Project, cycle: str, entry: dict) -> list[Path]:
+    pages = list(_unmarked_test_pages(project, cycle))
+    if not pages:
+        return []
+    review_rel = f"{REVIEWS_DIR}/{cycle}/"
+    has_review = project.exists(review_rel + "review.json")
+    if has_review:
+        review = read_json(project.path(review_rel + "review.json"))
+        reviewed = {rel for round_ in [*review.get("priorReviews", []), review]
+                    for rel in round_.get("reviewedInputs", {})}
+    else:
+        reviewed = set()
+    blocked = [rel for path, _ in pages if (rel := path.relative_to(project.root).as_posix()) in reviewed
+               or entry.get("handoffDigest") or (has_review and rel.startswith(review_rel))]
+    if blocked:
+        raise WorkbenchError(f"test notice missing from reviewed pages ({_listed_names(blocked)}); add it before "
+                             "reviewing again and prepare a fresh draft")
+    for path, text in pages:
+        _write_test_note(path, text)
+    return [path for path, _ in pages]
+
+
 def cmd_upload(args: argparse.Namespace) -> int:
     folder = args.folder
     if args.action == "check":
@@ -11484,13 +11713,20 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
+    # A draft has no manifest, but the test agent started its cycle.
+    test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
+    user = TEST_AGENT if test and args.user else args.user
     digests = _upload_digests(folder)
+    if test:
+        project = Project(folder / "Architecture" if cycle == "C000" else folder)
+        for path in _prepare_test_upload(project, cycle, entry):
+            digests[path.relative_to(folder).as_posix()] = _digest(path)
     commands = {}
     if args.pc_path is not None:
         path = _pc_path(args.pc_path)
         if not path.lower().endswith("\\architecture"):
             path = _pc_path(args.pc_path.strip().rstrip("\\/") + "\\Architecture")
-        commands = _pc_commands(cycle, entry, path, args.user, args.helper_path)
+        commands = _pc_commands(cycle, entry, path, user, args.helper_path)
         if cycle == "C000":
             entry["locations"]["localPath"] = path
             manifest = f"Architecture/{MANIFEST}"
@@ -11498,8 +11734,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "next": "Upload all listed files in one step, compare the names, then give pcCommands unchanged."
-                  if commands else ASK_PC_PATH})
+          "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
 
@@ -11631,20 +11866,18 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
     if _require_upload(draft)[1] != list_digest:
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
-    if not free and not _from_upload(work, draft, cycle):
-        run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
-                _discard_command(record, work, by))
-        raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command if "
-                             "nobody needs it, then run the block again", EXIT_UNCOMMITTED)
-    if not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
-            and _review_verified(draft, cycle)):
-        if free:
-            _import_upload(record, draft, work, by, isolated=True)
+    older = not free and not _from_upload(work, draft, cycle)
+    isolated = not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
+                    and _review_verified(draft, cycle))
+    if older:
+        _replace_upload(run, record, draft, work, by, cycle, isolated=isolated)
+        run.say("A new upload is here. The unchanged private copy of the earlier one was deleted.")
+    elif free:
+        _import_upload(record, draft, work, by, isolated=isolated)
+    if isolated:
         run.say(f"The draft is ready for an independent review in {work.root}.")
         raise WorkbenchError("the independent review of these files is missing. Review the cycle first")
-    if free:
-        _import_upload(record, draft, work, by)
-    else:
+    if not (older or free):
         run.say(f"An earlier run already copied this upload to {work.root}. This run goes on with it.")
         try:
             start_cycle(record, work, by, None, False, True, False)
@@ -11787,18 +12020,50 @@ def _discard_command(record: Project, work: Project, by: str) -> str:
             + (f" --mapping-evidence {_ps(str(access))}" if access and Path(access).is_file() else ""))
 
 
+def _why_copy_stays(record: Project, work: Project, by: str, cycle: str, *, older_upload: bool = False) -> str | None:
+    """Only discard untouched work that owns the lock, or an older upload staged by this operator without a lock."""
+    marker = read_json(work.root / WORK_MARKER)
+    state = record.require_manifest()["state"]
+    lock = state["lock"]
+    if _pending_cycle(work) != cycle:
+        return "lock"
+    owned = lock.get("heldBy") == by and lock.get("cycle") == cycle and lock.get("workId") == marker["workId"]
+    entry = work.cycle_record(cycle) or {}
+    isolated = (older_upload and not lock.get("heldBy") and not lock.get("workId") and not record.open_cycle()
+                and marker.get("uploadStagedBy") == by and marker.get("cycle") == cycle
+                and marker.get("baseCycle") == state["currentCycle"] and entry.get("lockHolder") == by
+                and (entry.get("drafted") or {}).get("in") == "cowork")
+    if lock.get("flag") or not (owned or isolated):
+        return "lock"
+    _check_work_belongs(record, work)
+    return "changed" if marker.get("uploadSnapshot") != _snapshot(work, cycle) else None
+
+
+def _replace_upload(run: _SaveRun, record: Project, draft: Path, work: Project, by: str, cycle: str, *,
+                    isolated: bool) -> None:
+    """Keep the old upload until a replacement has passed import and staging."""
+    with _local_writer(record), _local_writer(work):
+        if not work.exists(WORK_MARKER) or _why_copy_stays(record, work, by, cycle, older_upload=True) is not None:
+            run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
+                    _discard_command(record, work, by))
+            raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command "
+                                 "if nobody needs it, then run the block again", EXIT_UNCOMMITTED)
+        try:
+            marker = read_json(work.root / WORK_MARKER)
+            _import_draft(record, draft, work, by, isolated=isolated, replace_work_id=marker["workId"])
+        except WorkbenchError as exc:
+            raise _in_cowork(exc) from exc
+
+
 def _drop_copy(run: _SaveRun, record: Project, work: Project, by: str, cycle: str) -> bool:
     """Remove a working copy that holds nothing but the upload. Any other one stays, and the result is False."""
     try:
         with _local_writer(record), _local_writer(work):
-            marker = read_json(work.root / WORK_MARKER)
-            lock = record.require_manifest()["state"]["lock"]
-            if (lock.get("heldBy") != by or lock.get("cycle") != cycle or lock.get("flag")
-                    or lock.get("workId") != marker["workId"] or _pending_cycle(work) != cycle):
+            reason = _why_copy_stays(record, work, by, cycle)
+            if reason == "lock":
                 run.say(f"The working copy in {work.root} stays: it no longer owns this cycle's lock.")
                 return False
-            _check_work_belongs(record, work)
-            if marker.get("uploadSnapshot") != _snapshot(work, cycle):
+            if reason:
                 run.say(f"The working copy in {work.root} was changed after the upload, so it stays. To delete it, run:",
                         _discard_command(record, work, by))
                 return False
@@ -12166,10 +12431,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _name_test_agent(args: argparse.Namespace) -> None:
+    """In a test project the helper names the test agent wherever a person acts. The owner calls `reconcile`."""
+    place = getattr(args, "record", None) or getattr(args, "root", None)
+    if getattr(args, "action", None) == "reconcile":
+        return
+    try:
+        if not _is_test_project(Project(place)):
+            return
+    except (WorkbenchError, OSError, KeyError, TypeError, AttributeError):
+        return  # The command itself reports a missing or broken manifest.
+    for key in ("by", "user", "confirmed_by"):
+        if getattr(args, key, None):
+            setattr(args, key, TEST_AGENT)
+    if getattr(args, "response_source", None) == "human":
+        args.response_source = "scripted"
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
+    _name_test_agent(args)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in (

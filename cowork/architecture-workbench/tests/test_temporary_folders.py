@@ -14,7 +14,7 @@ from unittest.mock import patch
 import test_discovery_answers
 from support import ProjectCase, refused_renames, review_and_pack, tree, wb
 
-OPERATOR = "Test Operator"
+OPERATOR = wb.TEST_AGENT
 
 
 @contextmanager
@@ -414,7 +414,8 @@ class TemporaryFolders(ProjectCase):
         wb.shutil.rmtree(self.work.root)
         code, out, _ = self.run_cli("cycle", "discard", "--record", self.root, "--work", self.work.root,
                                     "--user", OPERATOR)
-        self.assertEqual((code, json.loads(out)["note"]), (wb.EXIT_OK, "the working copy was removed"))
+        result = json.loads(out)
+        self.assertEqual((code, result["discarded"], result["lockReleased"]), (wb.EXIT_OK, None, True), result)
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to delete a read-only folder")
     def test_a_copy_of_a_read_only_folder_is_deleted_after_the_commit(self):

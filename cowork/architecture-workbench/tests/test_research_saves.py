@@ -688,7 +688,7 @@ class Destinations(ProjectCase):
 
 
 class TechnicalRounds(ProjectCase):
-    lead = "Test Architect"
+    lead = wb.TEST_AGENT
 
     def setUp(self):
         super().setUp()
@@ -755,7 +755,8 @@ class TechnicalRounds(ProjectCase):
         self.command("answer", "--id", ids[5], "--choice", "2", "--by", self.lead,
                      "--response-source", "human", ok=False)
         self.command("start", ok=False)
-        self.command("continue", ok=False)
+        with self.assertRaises(wb.WorkbenchError):
+            wb.technical_round(wb.Project(self.root), "continue", "user", None)
         budget = self.command("continue", "--by", self.lead)
         self.assertEqual((budget["round"], budget["roundAsked"], budget["asked"]), (2, 0, 5))
         for qid in ids[5:10]:
@@ -914,7 +915,7 @@ class PublicResearch(ProjectCase):
         code, result = self.cli(*args, "JSON batching limits")
         self.assertEqual(code, 0, result)
         self.assertEqual(result["query"], "Microsoft Graph JSON batching limits")
-        for unsafe in ("Contoso Bank", "Contoso", "Marvin Buss", "https://private.example", "user@example.org",
+        for unsafe in ("Contoso Bank", "Contoso", "Vera Lang", "https://private.example", "user@example.org",
                        "JSON\nhidden", "secret=private", "C:\\Projects\\Private"):
             code, result = self.cli(*args, unsafe)
             self.assertNotEqual(code, 0)

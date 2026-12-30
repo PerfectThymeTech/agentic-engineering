@@ -117,8 +117,7 @@ Use the selected group-owned `Architecture/` folder as the record.
 Sub-skills work in a separate private working copy outside sync or the
 draft folder. Envelope paths are relative to the Architecture root.
 For `project.testRecord: true`, say "test record, not a system of record"
-in every summary; a test agent counts there (`checkpoints.md`). Personal
-OneDrive is for tests only.
+in every summary. Personal OneDrive is for tests only.
 
 ## Procedure
 
@@ -209,7 +208,7 @@ OneDrive is for tests only.
      behalf. For a **blocking** finding follow `routing-table.md`: bind
      `finding dispose` to the CP6 respondent, card and current review.
      Never default to the owner.
-   - `action: carry-forward`: the cycle used its 3 review iterations. Carry
+   - `action: carry-forward`: the cycle has no review left. Carry
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.
    - `action: proceed`: continue.

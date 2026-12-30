@@ -102,8 +102,8 @@ duplicate them as customer evidence.
    record stays self-contained.
    In cycles C002 and later, **delta mode**: propose only sources changed
    since their `lastProcessedCycle`, plus any the person asks for.
-2. **CP1: confirm the sources, only if needed.** Sources the person named or
-   attached in this request: include them and record
+2. **CP1: confirm sources only if needed.** For sources named or attached in
+   this request, show `add`'s `next` before recording (don't ask again):
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
    Sources included unchanged in the base record: `--basis prior-decision`.
    Register a revised original as a separate source; never replace the base
@@ -111,9 +111,9 @@ duplicate them as customer evidence.
    proposed source, ask the source-inclusion question (variant
    `source-inclusion`: include all proposed · include selected only · exclude
    all and continue with what I provide), once for all of them. It's a
-   checkpoint question: leave out `topic` and the helper files it under
-   `TOP-process`, L0, for the project owner, so it never reaches the customer
-   question sheet or the verification backlog. The card's question
+   checkpoint question for the project owner: leave out `topic`, so it never
+   reaches the customer question sheet or the backlog. If `add` returned
+   `next`, put that text on the card. The card's question
    names the title and address of every proposed public source; don't post
    them again. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with
@@ -121,10 +121,9 @@ duplicate them as customer evidence.
    changed source invalidates the card. Next, record
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
-   Then set its status and, for inclusion, `includedBy` with `by` (not
-   `name`), `at` (actual timestamp with zone) and `cycle`. Preserve prior
-   inclusions. Only now read newly authorized content, save snapshots and
-   create evidence with current timestamps and the pending cycle ID.
+   Then set its status; for inclusion, use the recorded `by` and `cycle` with the
+   inclusion time (with zone) in `includedBy`. Preserve prior inclusions. Only then
+   read, save snapshots and create evidence for this cycle with current timestamps.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.

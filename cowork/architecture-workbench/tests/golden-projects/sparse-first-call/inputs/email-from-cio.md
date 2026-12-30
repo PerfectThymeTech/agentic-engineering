@@ -1,9 +1,9 @@
 From: Elena Ruiz <elena.ruiz@contoso.example> (CIO, Contoso Bank)
-To: Marvin Buss
+To: Vera Lang
 Date: 2026-12-02
 Subject: Servicing assistant – first conversation
 
-Hi Marvin,
+Hi Vera,
 
 Thanks for the call last week. As discussed, we'd like to explore whether an
 AI assistant could help our servicing team handle customer requests faster.
