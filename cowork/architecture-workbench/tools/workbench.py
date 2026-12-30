@@ -3506,8 +3506,9 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
     if topic == PROCESS_TOPIC:
         raise WorkbenchError(f"{PROCESS_TOPIC} is reserved for checkpoint questions and has no depth level",
                              EXIT_USAGE)
-    if topic == "TOP-ai" and applies is False and not (note or "").strip():
-        raise WorkbenchError("say with --note why the solution uses no AI: the brief and the cards show it", EXIT_USAGE)
+    if topic == "TOP-ai" and applies is False and not ((note or "").strip() and basis):
+        raise WorkbenchError("say with --note why the solution uses no AI, and with --basis who or what says so: the brief "
+                             "and the cards show it", EXIT_USAGE)
     _check_depth_basis(project, basis)
     cycle = project.current_cycle()
     rel = PREFIX_REGISTER["TOP"]

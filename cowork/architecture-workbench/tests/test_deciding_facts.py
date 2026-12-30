@@ -322,12 +322,16 @@ class FromTheReview(DecidingCase):
         code, result = self.close("TOP-ai", evidence)
         self.assertNotEqual(code, 0)
         self.assertIn("--note", str(result))
+        code, result = self.close("TOP-ai", note="Fixed rules are enough")
+        self.assertNotEqual(code, 0, "no source")
+        self.assertIn("--basis", str(result))
         self.fresh()
         self.assertIsNot(self.work.depth_map()["TOP-ai"]["applies"], False)
-        self.change("TOP-ai", applies=False, level="L0", note="")
-        wb.render_handoff(self.work)
         check = {"check": "deciding-facts", "value": ["AI platform"]}
-        self.assertEqual(golden._check(check, self.work, "C001"), (False, "no AI, without a reason"))
+        for fields in ({"note": ""}, {"note": "Fixed rules are enough", "basis": []}):
+            self.change("TOP-ai", applies=False, level="L0", **fields)
+            wb.render_handoff(self.work)
+            self.assertEqual(golden._check(check, self.work, "C001"), (False, "no AI, without a reason and its source"))
 
     def test_the_cards_name_what_a_provisional_technology_waits_for(self):
         self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))

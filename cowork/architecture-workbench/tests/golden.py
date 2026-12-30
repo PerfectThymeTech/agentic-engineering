@@ -256,9 +256,9 @@ def _deciding_facts_result(check: dict, project, cycle: str) -> tuple[bool, str]
     about = (entry.get("technicalRounds") or {}).get("decisions") or []
     if other := [name for name in check["value"] if name not in about and not wb._settled(project, name)]:
         wrong.append(f"the round isn't about {', '.join(other)}")
-    if "AI platform" in check["value"] and not wb._no_ai(project) and (
-            project.depth_map().get("TOP-ai") or {}).get("applies") is False:
-        wrong.append("no AI, without a reason")
+    topic = project.depth_map().get("TOP-ai") or {}
+    if "AI platform" in check["value"] and topic.get("applies") is False and not (wb._no_ai(project) and topic.get("basis")):
+        wrong.append("no AI, without a reason and its source")
     if (entry.get("clarification") or {}).get("stopReason") != "person-stopped":
         wrong += [f"{code} ({name}): {fact['state']}" for name, facts in wb._fact_states(project, entry).items()
                   for code, fact in facts.items() if name in check["value"] and fact["state"] in ("open", "no question")]
