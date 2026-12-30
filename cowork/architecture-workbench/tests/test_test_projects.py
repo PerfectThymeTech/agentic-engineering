@@ -1,6 +1,8 @@
 """Test projects (issue #472): only the test agent acts in them, and every page says that it is a test."""
 import re
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import golden
 import test_direct_upload as uploads  # The modules only, so that their cases don't run twice.
@@ -19,6 +21,9 @@ def pages(root):
 class CycleCase(saves.SaveMixin, uploads.UploadCase):
     def real(self):
         """The same record as a real project, with the evidence that its commands need."""
+        for path in self.root.rglob("*.json"):
+            wb.write_text(path, path.read_text("utf-8").replace(wb.TEST_AGENT, ASKED))
+        self.reload()
         manifest = self.project.require_manifest()
         manifest["project"]["testRecord"] = False
         manifest["locations"].update(backend="onedrive-sync", sharepointRoot=research.FOLDER)
@@ -101,6 +106,16 @@ class Names(CycleCase):
         self.assertEqual({entry["startedBy"], *(a["by"] for a in entry["approvals"])}, {wb.TEST_AGENT})
         self.assertNotIn(ASKED, text)
 
+    def test_a_statement_typed_by_the_user_is_from_the_test_agent(self):
+        def typed(work):
+            return wb.Project(work.root).item(self.add(work, "EVD", {
+                "sourceId": source, "sourceType": "user", "sourceDate": "2026-12-01", "statement": "It is needed.",
+                "statementType": "fact", "topics": ["TOP-business"], "speakerOrAuthor": ASKED, "freshness": "current",
+                "confidence": "high"})["id"])["speakerOrAuthor"]
+        work = self.started()
+        source = next(item["id"] for item in work.items("SRC") if item["status"] == "included")
+        self.assertEqual(typed(work), wb.TEST_AGENT)
+
     # AC-002
     def test_a_real_project_keeps_every_name(self):
         work = self.started(*self.real())
@@ -108,6 +123,131 @@ class Names(CycleCase):
         self.assertEqual(self.ask(work, "With a name?", "--by", ASKED), (ASKED, "human"))
         entry = wb.Project(work.root).cycle_record("C001")
         self.assertEqual(entry["startedBy"], ASKED)
+
+
+class NamesOnPages(CycleCase):
+    """Issue #513: the pages of a live run named the signed-in person as the approver of a spike and a storyboard."""
+    ACCOUNT = "Robin Vale"  # Signed in, but nothing in the project mentions this person.
+
+    def project_with_gates(self, by):
+        """The project with an answered gate question and an approved storyboard."""
+        self.approve_storyboard(by)
+        gate = self.add_question()
+        register = self.project.register(wb.PREFIX_REGISTER["Q"])
+        next(q for q in register["items"] if q["id"] == gate).update(variant="spike", answer={"by": by, "choice": 3})
+        wb.write_json(self.root / wb.PREFIX_REGISTER["Q"], register)
+        self.set_kind(test=by == wb.TEST_AGENT)
+        return wb.Project(self.root), gate
+
+    def set_kind(self, test):
+        manifest = wb.read_json(self.root / wb.MANIFEST)
+        manifest["project"]["testRecord"] = test
+        wb.write_json(self.root / wb.MANIFEST, manifest)
+
+    def approve_storyboard(self, by):
+        entry = self.project.cycle_record("C000")
+        entry["approvals"].append({"checkpoint": "CP7a", "by": by, "at": wb.iso(wb.now_utc()), "refs": [],
+                                   "decision": "approved"})
+        self.project.save_cycle_record(entry)
+
+    def found(self, project, line, rel="10-Demonstrations/DEM-001-finder/storyboard.md"):
+        return wb._Names(project).problems(rel, f"# Page\n\n{line}\n")
+
+    def test_the_lines_of_the_live_run_are_wrong_in_both_kinds_of_project(self):
+        for by in (wb.TEST_AGENT, ASKED):
+            self.set_kind(test=True)
+            self.reload()
+            project, gate = self.project_with_gates(by)
+            for line in ("**Storyboard:** revision 2, approved by {} on 2026-12-30 (CP7a)",
+                         "The storyboard is approved by {} (CP7a).",
+                         "one standalone HTML file; requested by {} at CP7a)",
+                         "**Requested by:** {} (GATE, 2026-12-30)",
+                         '**Gate question:** GATE (choice 3, "Run a short technical spike", by {})',
+                         "stored in the project at {}'s request at CP7a so that others can open it",
+                         "Spike question GATE asked as a gate (no information round); {} chose 3, run a spike."):
+                with self.subTest(by=by, line=line):
+                    line = line.replace("GATE", gate)
+                    problems = self.found(project, line.format(self.ACCOUNT))
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertIn("storyboard.md line 3: names Robin Vale", problems[0])
+                    self.assertIn(by, problems[0])
+                    self.assertEqual(self.found(project, line.format(by)), [])
+
+    def test_ordinary_mentions_of_a_person_stay(self):
+        for by in (wb.TEST_AGENT, ASKED):
+            self.set_kind(test=True)
+            self.reload()
+            project, gate = self.project_with_gates(by)
+            for line in ("Prototype in the OneDrive of Robin Vale (Robin Vale's OneDrive, Documents/finder)",
+                         "Robin Vale runs the clinic and answers questions about it.",
+                         "**Sources:** interview with Robin Vale, 2026-12-01 (EVD-001)",
+                         "| Robin Vale | Stakeholder | Wants fewer calls |",
+                         "Spike Plan approved (CP7a)",
+                         "Ask Robin Vale to confirm the volumes",
+                         "Approved by the Data Protection Officer (CP7a)", "Approved by Azure Policy (CP7a)"):
+                with self.subTest(by=by, line=line):
+                    self.assertEqual(self.found(project, line), [])
+        for line in ("To be approved by Robin Vale (CP7a)", "Approval by Robin Vale is still pending (CP7a)",
+                     "Not yet approved by Robin Vale (CP7a)", "Changes are approved by Robin Vale (DEM-001)"):
+            with self.subTest(line):  # Still to come. In a test project nobody else will approve anything.
+                self.assertEqual(self.found(project, line), [])
+
+    def test_a_real_project_may_name_any_owner_and_a_test_project_only_known_people(self):
+        table = "| Action | Owner | Due |\n|---|---|---|\n| Delete the spike | {} | TBD |"
+        for line in (table, "**Owner:** {}"):
+            with self.subTest(line):
+                self.assertIn("nothing in this test project mentions", self.found(
+                    self.project, line.format(self.ACCOUNT))[0])
+                for name in (wb.TEST_AGENT, "Platform / infrastructure owner", "TBD"):
+                    self.assertEqual(self.found(self.project, line.format(name)), [])
+        self.set_kind(test=False)
+        project = wb.Project(self.root)
+        for line in (table, "**Owner:** {}"):
+            self.assertEqual(self.found(project, line.format(self.ACCOUNT)), [])
+        self.assertIn("this is a real project", self.found(project, "Approved by Test agent")[0])
+
+    def stopped(self, by):
+        self.approve_storyboard(by)
+        evidence = self.real() if by == ASKED else ()
+        work = self.started(*evidence)
+        page = self.write_pages(work) / "agenda.md"
+        wb.write_text(page, page.read_text("utf-8") + f"\nStoryboard approved by {self.ACCOUNT} (CP7a)\n")
+        before = pages(self.root)
+        for step in (lambda: deliver_review(work), lambda: wb._check_names(self.project, work)):
+            with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person") as failed:
+                step()
+            line = next(n for n, text in enumerate(page.read_text("utf-8").splitlines(), 1) if self.ACCOUNT in text)
+            self.assertEqual(failed.exception.details, [
+                f"{page.relative_to(work.root).as_posix()} line {line}: names Robin Vale for CP7a, but the record says {by}"])
+        wb.write_text(page, page.read_text("utf-8").replace(self.ACCOUNT, by))
+        deliver_review(work)
+        self.assertEqual(pages(self.root), before)
+        # Somebody changes the page after the review: the save stops, too.
+        wb.write_text(page, page.read_text("utf-8").replace(f"approved by {by}", f"approved by {self.ACCOUNT}"))
+        record = wb.Project(self.root, Path(evidence[1]) if evidence else None)
+        with mock.patch.object(wb, "review_changes", return_value=[]):
+            with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person"):
+                wb._preflight(record, work, "C001")
+
+    def test_a_step_result_with_a_wrong_name_is_not_stored(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        work, path = self.started(), self.tmp / "result.json"
+        for name in (self.ACCOUNT, wb.TEST_AGENT):
+            wb.write_json(path, {"skill": "arch-context", "version": wb.VERSION, "cycle": "C001", "status": "ok",
+                                 "summary": f"Storyboard approved by {name} (CP7a)", "writes": [], "stateChanges": [],
+                                 "routes": [], "userPrompts": [], "errors": []})
+            check = ("envelope", "check", "--root", str(work.root), str(path), "--record")
+            if name == self.ACCOUNT:
+                self.assertIn("names Robin Vale", str(self.refused(*check)))
+                self.assertFalse(work.path("11-Cycle-History/C001/envelopes").exists())
+            else:
+                self.command(*check)
+
+    def test_a_wrong_name_stops_the_review_and_the_save_of_a_test_project(self):
+        self.stopped(wb.TEST_AGENT)
+
+    def test_a_wrong_name_stops_the_review_and_the_save_of_a_real_project(self):
+        self.stopped(ASKED)
 
 
 class NewProject(uploads.NewProjectCase):
@@ -125,7 +265,8 @@ class NewProject(uploads.NewProjectCase):
             with self.subTest(name):
                 project = self.init(name, *place)
                 self.assertEqual(project.cycle_record("C000")["startedBy"], starter)
-                self.assertEqual(project.require_manifest()["people"]["primaryOwner"], OWNER)
+                people = project.require_manifest()["people"]
+                self.assertEqual((people["primaryOwner"], people["deciders"]), (starter, [starter]))
 
     # AC-009
     def test_every_page_of_a_new_test_project_has_the_note(self):
@@ -148,6 +289,22 @@ class InventedPeople(unittest.TestCase):
 
 class TestNote(CycleCase):
     COPY = "01-Evidence/snapshots/notes.md"
+    TYPED = "> **Test record:** not a system of record."
+
+    @staticmethod
+    def notes(text):
+        return len(re.findall(r"^> \*\*Test record:\*\*", text, re.M))
+
+    typed = False
+
+    def write_pages(self, work, *args, **kwargs):
+        """The skill typed its own note on the agenda, and the helper's note twice on the brief."""
+        pack = super().write_pages(work, *args, **kwargs)
+        if self.typed:
+            for path, note in (pack / "agenda.md", self.TYPED), (work.path(wb.BRIEF), wb.TEST_RECORD_BANNER):
+                heading, _, rest = path.read_text("utf-8").partition("\n")
+                wb.write_text(path, f"{heading}\n\n{note}\n\n{self.TYPED}\n{rest}")
+        return pack
 
     def finished(self):
         work, output = self.reviewed_work(ASKED), self.tmp / "out" / "handoff"
@@ -168,6 +325,7 @@ class TestNote(CycleCase):
             wb.write_text(self.root / name, before[name].replace(wb.TEST_RECORD_BANNER, "").rstrip() + "\n")
         wb.write_text(self.root / self.COPY, "# Notes\n\nA copy of a source.\n")
         before = pages(self.root)
+        self.typed = True
         for place, found in zip(("upload", "project"), self.finished()):
             with self.subTest(place):
                 kept = {*old, *(name for name in before if name.startswith(("01-Evidence/snapshots/",
@@ -175,8 +333,8 @@ class TestNote(CycleCase):
                 self.assertEqual({name: found[name] for name in kept & set(found)},
                                  {name: before[name] for name in kept & set(found)})
                 current = {name: text for name, text in found.items() if name not in kept}
-                self.assertEqual({name for name, text in current.items() if text.count(wb.TEST_RECORD_BANNER) != 1},
-                                 set())
+                self.assertEqual({name for name, text in current.items()
+                                  if self.notes(text) != 1 or wb.TEST_RECORD_BANNER not in text}, set())
 
     def test_a_real_project_has_no_note(self):
         work = self.started(*self.real())

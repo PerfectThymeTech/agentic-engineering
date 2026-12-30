@@ -187,6 +187,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Go on when an update left files behind that the package no longer has, as
   Cowork does. `build-info` names them (`additionalFiles`). A missing or changed
   file still stops the skill, and the message names it.
+- Compare the names on the pages with the record before each review and before a
+  save. A page that names somebody else as asking, choosing or approving stops
+  the step, in real projects too; the message names the file and the line.
+- Enter "Test agent" in a test project also for owners, deciders and statements
+  that somebody typed. Every page has the test note exactly once.
+- Give the meeting folder its new name when the date or title changes.
 
 ### Workbench 1.3.1 candidate
 

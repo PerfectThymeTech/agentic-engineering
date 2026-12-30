@@ -116,8 +116,8 @@ A chat that can only read the record hands its work over with `transfer`
 Use the selected group-owned `Architecture/` folder as the record.
 Sub-skills work in a separate private working copy outside sync or the
 draft folder. Envelope paths are relative to the Architecture root.
-For `project.testRecord: true`, say "test record, not a system of record"
-in every summary. Personal OneDrive is for tests only.
+For `project.testRecord: true`, say "test record" in every summary;
+the helper marks the pages. Personal OneDrive is for tests only.
 
 ## Procedure
 
@@ -313,8 +313,7 @@ ID, the mode, and what you want from it.
 Use the four parts of "What the person sees", then add:
 
 - **Status:** committed locally (cloud sync unverified), or **drafted, pending: not committed** with the
-  exact draft folder (manual: stage; verified: import and summary). Say "test
-  record" for a test record.
+  exact draft folder (manual: stage; verified: import and summary).
 - **Questions:** the `question budget` statement, word for word.
 - **Review:** lead with carried IDs and consequences, not the outcome
   label alone. Include resolved findings and their evidence. Never infer

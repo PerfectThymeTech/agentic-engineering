@@ -472,6 +472,7 @@ class RealProject(FactCase):
         manifest = self.project.require_manifest()
         identity = manifest["project"]["recordId"]
         manifest["project"]["testRecord"] = False
+        manifest["people"].update(primaryOwner=PERSON, secondaryOwner=PERSON, deciders=[PERSON], reviewers=[])
         manifest["locations"].update(backend="onedrive-sync", sharepointRoot=FOLDER)
         manifest["onboarding"]["attestations"].update(
             {key: {"by": PERSON, "result": "pass", "at": wb.iso(wb.now_utc()), "recordId": identity,
@@ -1367,7 +1368,7 @@ class SkillTexts(unittest.TestCase):
 
     def test_each_rule_has_one_place(self):
         for rule, place in {
-                r"records every reply as \"Test agent\"": "arch-orchestrator/checkpoints.md",
+                r"\"Test agent\" in a test project": "arch-orchestrator/checkpoints.md",
                 r"\*\*What counts as a fact\.\*\*": "_shared/technology-decisions.md",
                 r"condition only if an answer leads to another option": "_shared/technology-decisions.md",
                 r"Deciding facts: - \{": "_shared/technology-decisions.md",

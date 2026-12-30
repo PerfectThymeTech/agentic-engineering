@@ -303,6 +303,9 @@ class SharedVerification(ProjectCase):
 
     def setUp(self):
         super().setUp()
+        manifest = self.project.require_manifest()
+        manifest["people"]["primaryOwner"] = "Vera Lang"
+        self.project.save_manifest(manifest)
         self.backup = self.copy_tree("backup")
         self.work = self.start_cycle(self.operator)
         review_and_pack(self.work)
@@ -388,6 +391,17 @@ class SharedVerification(ProjectCase):
         self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C000")
         self.assertEqual(wb.start_cycle(self.project, wb.Project(self.tmp / "next"), "Second Operator",
                                         None, False, False, False)["cycle"], "C001")
+
+
+class RestoredTestProject(ProjectCase):
+    def test_anybody_named_can_finalize_it_because_the_test_agent_owns_it(self):
+        backup = self.copy_tree("backup")
+        work = self.start_cycle("First Operator")
+        review_and_pack(work)
+        crash_commit(self, self.project, work, "First Operator", "after-write")
+        shutil.copyfile(backup / wb.BRIEF, self.project.path(wb.BRIEF))
+        args = ["cycle", "reconcile", "--record", str(self.root), "--backup", str(backup), "--user"]
+        self.assertEqual(self.cli(*args, "Second Operator")[1]["status"], "base-restored")
 
 
 class ReviewedHandoff(ProjectCase):
@@ -915,6 +929,11 @@ class PublicResearch(ProjectCase):
         code, result = self.cli(*args, "JSON batching limits")
         self.assertEqual(code, 0, result)
         self.assertEqual(result["query"], "Microsoft Graph JSON batching limits")
+        self.assertEqual(self.project.require_manifest()["people"]["primaryOwner"], wb.TEST_AGENT)
+        self.assertEqual(self.cli(*args, "agent test limits")[0], 0)
+        manifest = self.project.require_manifest()
+        manifest["people"]["primaryOwner"] = "Vera Lang"
+        self.project.save_manifest(manifest)
         for unsafe in ("Contoso Bank", "Contoso", "Vera Lang", "https://private.example", "user@example.org",
                        "JSON\nhidden", "secret=private", "C:\\Projects\\Private"):
             code, result = self.cli(*args, unsafe)
