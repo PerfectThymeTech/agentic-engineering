@@ -247,8 +247,13 @@ sync and check the shared version online or in a fresh session.
 When Cowork can't write the project folder directly, it uploads the files of a
 new project, a draft or a finished cycle. The last question before the upload
 names the target folder. Then Cowork asks for all files in one prompt. That
-prompt shows only file names, not the folder. In exceptional cases one more
-prompt follows, for example for files that you left out.
+prompt shows only file names, not the folder. With more than 50 files there is
+one prompt for each 50, one after the other, and that question names the number.
+Files that you left out also need another prompt.
+
+If nothing happens for two minutes after you approved, press **Stop** and write
+"upload the missing files". Cowork then compares the folder and uploads only
+what is missing.
 
 An upload is a transfer, never a save. After it, Cowork compares the names,
 names missing files and gives you one block for PowerShell. The upload holds a

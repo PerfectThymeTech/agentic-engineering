@@ -384,12 +384,24 @@ def read_json(path: Path) -> object:
         raise WorkbenchError(f"{path.as_posix()}: invalid JSON ({exc})", EXIT_USAGE) from exc
 
 
+def _past_short_lock(rename) -> None:
+    """Repeat a rename that failed because Windows or OneDrive briefly held the file or folder open."""
+    for attempt in range(MAX_WRITE_ATTEMPTS):
+        try:
+            rename()
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.1 * (attempt + 1))
+
+
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp-workbench")
     with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    os.replace(tmp, path)
+    _past_short_lock(lambda: os.replace(tmp, path))
 
 
 def write_json(path: Path, data: object) -> None:
@@ -2044,7 +2056,16 @@ def upload_card(project: Project, folder: str) -> dict:
     if not folder.strip():
         raise WorkbenchError("--upload-to needs the full target folder", EXIT_USAGE)
     title = f"Should Cowork upload the files of cycle {cycle}?"
-    note = ("Cowork's own prompt shows only file names. The upload doesn't save anything in the project record yet.")
+    note = "Cowork's own prompt shows only file names. The upload doesn't save anything in the project record yet."
+    count = 0
+    if project.exists(WORK_MARKER):
+        count = read_json(project.path(WORK_MARKER)).get("uploadFiles", 0)
+    elif project.exists(TRANSFER_LIST):
+        count = len(read_json(project.path(TRANSFER_LIST))["files"]) + 1
+    if count > UPLOAD_MAX:
+        note += f" {count} files need {_upload_steps(count)} approvals, one after the other."
+    note += (" If nothing happens for two minutes after you approved, press Stop and write: "
+             "upload the missing files.")
     return {"card": {"question": "\n\n".join([title, short_summary(project),
                                               _labelled(("Target", folder), ("Good to know", note))]),
                      "header": title, "message": "Nothing is approved or saved by this choice.",
@@ -8037,22 +8058,16 @@ def _folder_that_renames(chosen: Path) -> Path | None:
 
 def _move_folder(source: Path, target: Path, chosen: Path, option: str, outcome: str) -> None:
     """Rename a finished folder, or explain which folder to choose instead of `chosen`."""
-    for attempt in range(MAX_WRITE_ATTEMPTS):
-        try:
-            source.rename(target)
-            return
-        except OSError as exc:
-            # Windows can briefly hold a newly copied directory open.
-            if os.name == "nt" and isinstance(exc, PermissionError) and attempt < MAX_WRITE_ATTEMPTS - 1:
-                time.sleep(0.1 * (attempt + 1))
-                continue
-            folder = _folder_that_renames(chosen)
-            where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
-                     "before it ends" if folder else
-                     "a new private local folder outside sync, on a drive that can rename folders")
-            raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
-                                 f"the record is unchanged. Repeat the command with {option} set to {where}",
-                                 EXIT_USAGE) from exc
+    try:
+        _past_short_lock(lambda: source.rename(target))
+    except OSError as exc:
+        folder = _folder_that_renames(chosen)
+        where = (f"a new folder under {folder}. Files there may not outlast this session, so save or hand off "
+                 "before it ends" if folder else
+                 "a new private local folder outside sync, on a drive that can rename folders")
+        raise WorkbenchError(f"could not rename a folder in {chosen.parent} ({exc.strerror or exc}): {outcome} and "
+                             f"the record is unchanged. Repeat the command with {option} set to {where}",
+                             EXIT_USAGE) from exc
 
 
 def _replace_folder(source: Path, target: Path, previous: Path) -> None:
@@ -8425,13 +8440,24 @@ ASK_PC_PATH = ("For the commands on the PC, ask where the synced project folder 
 UPLOAD_RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
                "Don't call it from a script: a script needs one prompt per file. Don't create folders first: the upload "
                "creates them.")
+UPLOAD_MAX = 50  # Of 82 uploads in one step 76 arrived; the prompt for the rest needed a reload. 62 worked.
 SYNC_HINT = ("wait until OneDrive has finished, then run it again. If files are missing in the browser too, "
              "upload them again")
+
+
+def _upload_steps(count: int) -> int:
+    return -(-count // UPLOAD_MAX)
 
 
 def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
     """What Cowork reads right before the upload; a rule read earlier gets lost in a long conversation."""
     rule = UPLOAD_RULE.format(count)
+    if count > UPLOAD_MAX:
+        steps = _upload_steps(count)
+        rule = (f"Upload the {count} files in {steps} steps, one after the other, with at most {UPLOAD_MAX} files each. "
+                + UPLOAD_RULE.format("its").replace("one single step", "that step"))
+        if new_project:
+            rule = f"Say on the card that the upload needs {steps} approvals. {rule}"
     if commands:
         return f"{rule} Then compare the names and give pcCommands unchanged."
     # The manifest of a new project stores the path, so it has to be known before the upload.
@@ -8442,6 +8468,31 @@ def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
 def _handoff_digest(entry: dict, files: dict[str, str]) -> str:
     cycle_path = f"11-Cycle-History/{entry['id']}/cycle.json"
     return _fingerprint({**files, cycle_path: {k: v for k, v in entry.items() if k != "handoffDigest"}})
+
+
+def _review_history(cycle: str) -> tuple[str, tuple[str, str]]:
+    """The one file that carries the results of all steps and review rounds in an upload, and their folders.
+
+    A long cycle has dozens of them. The PC needs each one to verify the reviews, but nobody reads them there."""
+    history = f"11-Cycle-History/{cycle}/"
+    return history + "review-history.json", (history + "envelopes/", history + "reviews/")
+
+
+def _unpack_history(draft: Path, cycle: str) -> dict[str, bytes]:
+    bundle, folders = _review_history(cycle)
+    path = draft / bundle
+    if not path.is_file():
+        return {}
+    try:
+        files = json.loads(path.read_bytes().decode("utf-8"))["files"]
+        valid = (len({mediated_path_key(rel) for rel in files}) == len(files)
+                 and all(rel.startswith(folders) and not (draft / rel).exists() for rel in files))
+        content = {rel: text.encode("utf-8") for rel, text in files.items()}
+    except (WorkbenchError, AttributeError, KeyError, TypeError, ValueError):
+        valid = False
+    if not valid:
+        raise WorkbenchError(f"{bundle} isn't valid; upload the complete folder again")
+    return content
 
 
 def prepare_handoff(record: Project, work: Project, destination: Path, user: str) -> dict:
@@ -8468,7 +8519,8 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
         _preflight(record, work, cycle)
         with _staging_folder(destination.parent) as temp:
             output = Project(Path(temp) / "handoff")
-            files = {}
+            files, packed = {}, {}
+            bundle, folders = _review_history(cycle)
             tops = {folder.split("/")[0] for folder in FOLDERS}
             for rel in changed_files(record, work):
                 parts = rel.split("/")
@@ -8481,8 +8533,15 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                 if path.stat().st_nlink != 1:
                     raise WorkbenchError("cannot hand off linked content")
                 content = path.read_bytes()
+                if rel.startswith(folders):
+                    with suppress(UnicodeDecodeError):
+                        packed[rel] = content.decode("utf-8")
+                        continue
                 files[rel] = hashlib.sha256(content).hexdigest()
                 _write_bytes(output.path(rel), content)
+            if packed:
+                write_json(output.path(bundle), {"files": packed})
+                files[bundle] = _digest(output.path(bundle))
             for key in ("lockHolder", "drafted", "checkedByBuild"):
                 entry.pop(key, None)
             entry["handoffDigest"] = _handoff_digest(entry, files)
@@ -8495,6 +8554,8 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
         raise WorkbenchError(f"could not prepare the private handoff: {exc}") from exc
+    with suppress(OSError):  # Only the upload question shows this number.
+        write_json(work.path(WORK_MARKER), {**read_json(work.path(WORK_MARKER)), "uploadFiles": len(files)})
     commands = {}
     with suppress(WorkbenchError):
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
@@ -8548,7 +8609,13 @@ def _review_verified(draft: Path, cycle: str) -> bool:
     with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError):
         review = read_json(draft / REVIEWS_DIR / cycle / "review.json")
         reviewed = review["reviewedInputs"]
-        return bool(_verify_rounds(Project(draft), review)) and all(
+        with _temporary_folder() as rounds:
+            for rel in (f"11-Cycle-History/{cycle}", f"{REVIEWS_DIR}/{cycle}"):
+                shutil.copytree(draft / rel, rounds / rel)
+            for rel, content in _unpack_history(draft, cycle).items():
+                _write_bytes(rounds / rel, content)
+            verified = bool(_verify_rounds(Project(rounds), review))
+        return verified and all(
             reviewed.get(rel) == digest for rel, digest in _design_files(draft).items()
             if rel not in (PREFIX_REGISTER["Q"], PREFIX_REGISTER["RSK"]))
     return False
@@ -8861,6 +8928,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
     imported, skipped, fingerprints = [], [], {}
+    bundle = _review_history(cycle)[0]
     for path in sorted(draft.rglob("*")):
         if not path.is_file():
             continue
@@ -8877,8 +8945,9 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
             continue
         content = path.read_bytes()
         fingerprints[rel] = hashlib.sha256(content).hexdigest()
-        _write_bytes(work.path(rel), content)
-        imported.append(rel)
+        for name, data in _unpack_history(draft, cycle).items() if rel == bundle else [(rel, content)]:
+            _write_bytes(work.path(name), data)
+            imported.append(name)
     manifest = work.require_manifest()
     if work.cycle_record(cycle) != entry:
         raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
@@ -9645,7 +9714,7 @@ def _write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp-workbench")
     tmp.write_bytes(data)
-    os.replace(tmp, target)
+    _past_short_lock(lambda: os.replace(tmp, target))
 
 
 def _durable_replace(target: Path, data: bytes) -> None:
@@ -9658,7 +9727,7 @@ def _durable_replace(target: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, target)
+        _past_short_lock(lambda: os.replace(tmp, target))
         if os.name != "nt":
             fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -12189,10 +12258,14 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
         run.say(str(exc))
         # Without details the write stopped before its first file.
         rel = exc.details["failed"][0]["path"] if exc.details else MANIFEST
-        staged = work.root.parent / str(record.require_manifest()["state"]["lock"].get("publication")) / rel
+        lock = record.require_manifest()["state"]["lock"]
+        staged = work.root.parent / str(lock.get("publication")) / rel
         target = record.path(rel)
-        # An announced write is never repeated, so another run only helps if the file arrived.
-        if rel != MANIFEST and staged.is_file() and not (target.is_file() and _digest(target) == _digest(staged)):
+        # A file error before a write was announced leaves nothing open. An announced write is never repeated,
+        # so another run only helps if the file arrived.
+        between = isinstance(exc.__cause__, OSError) and (lock.get("progress") or {}).get("inFlight") is None
+        if (rel != MANIFEST and not between and staged.is_file()
+                and not (target.is_file() and _digest(target) == _digest(staged))):
             raise WorkbenchError(f"{cycle} is only partly written, and the block can't finish it because of {rel}. Change "
                                  "nothing in the project and follow the recovery steps in the operating guide",
                                  EXIT_PARTIAL, exc.details) from exc

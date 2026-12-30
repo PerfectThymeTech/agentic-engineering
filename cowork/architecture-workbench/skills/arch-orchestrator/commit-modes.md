@@ -142,7 +142,7 @@ to the synced desktop route.
 
 Uploading files is never a save, even when each one matches and the manifest
 went last. It isn't an atomic replacement, an exclusive lock or one save of
-several files, and a single refused stale update doesn't make it one.
+several files.
 
 ### Upload the files
 
@@ -174,14 +174,14 @@ project follow `arch-onboarding`, steps 4 to 9.
    helper, write the same points yourself. For a new project, ask with
    `fileCount` and the folder. Upload only after **Upload**.
 4. **Upload** as `next` in the last result says: directly, once per file, all
-   in one step, never from a script. If the tool can't take all files in one
-   step, upload the rest the same way and say that one more prompt follows.
-5. **Compare.** Read the target folder and compare the names with `files`. If
-   some are missing, name them and offer only the missing files again, in one
-   step. Don't guess why they are missing. Never name a number of prompts,
-   neither before nor after. Name the full target folder again. If no upload is
-   possible, name the task output folder that holds the files: the person
-   copies them to the target folder.
+   in one step, never from a script. If `next` names several steps, finish each
+   before the next.
+5. **Compare.** Read the target folder and compare the names with `files`,
+   also after Stop or "upload the missing files". Name what is missing and
+   offer only the missing files again, at most 50 per step. Don't guess why they
+   are missing. Never name a number of prompts of your own. Name the full target
+   folder again. If no upload is possible, name the task output folder that
+   holds the files: the person copies them to the target folder.
 6. **Give the block.** Give the returned `pcCommands` unchanged: one block that
    the person pastes in PowerShell. Never write a command with a placeholder.
    For a reviewed cycle it shows the summary and asks for CP8. Show no card for
