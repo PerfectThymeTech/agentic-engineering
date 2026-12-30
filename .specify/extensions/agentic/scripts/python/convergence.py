@@ -344,7 +344,7 @@ def awaited_check(ruleset, instructions):
                "This project's working rules"]
     if len(working) != 1:
         return None
-    names = re.findall(r"(?m)(?:^|[ \t])Full suite: the check `([^`\r\n]+)`\.?[ \t]*$", working[0])
+    names = re.findall(r"(?m)^Full suite: the check `([^`\r\n]+)`\.?[ \t]*$", working[0])
     if len(names) != 1 or names[0] == "SDD gates":
         return None
     name = names[0]
@@ -354,11 +354,12 @@ def awaited_check(ruleset, instructions):
         if (policy["target"] != "branch" or policy["enforcement"] != "active"
                 or policy["conditions"] != target):
             return None
-        checks = {check["context"] for rule in policy["rules"] if rule["type"] == "required_status_checks"
-                  for check in rule["parameters"]["required_status_checks"]}
+        matching = [check for rule in policy["rules"] if rule["type"] == "required_status_checks"
+                    for check in rule["parameters"]["required_status_checks"] if check["context"] == name]
     except (ValueError, KeyError, TypeError):
         return None
-    return name if name in checks else None
+    # Pending evidence identifies the run and attempt, not the GitHub App.
+    return name if matching and not any("integration_id" in check for check in matching) else None
 
 
 def assess(request, awaited=None):
