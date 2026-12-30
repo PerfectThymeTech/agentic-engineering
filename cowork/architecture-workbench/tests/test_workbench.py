@@ -762,12 +762,15 @@ class Tools(unittest.TestCase):
                 **wb.build_info(), "additionalFiles": ["templates/question-sheet.template.md"]}))
             bundle = package / "scripts" / "schemas.bundle.json"
             original_bundle = bundle.read_text(encoding="utf-8")
-            docs = json.loads(original_bundle)
-            docs["common.schema.json"]["x-workbench-build"]["files"] = ["not a mapping"]
-            bundle.write_text(json.dumps(docs), encoding="utf-8")
-            code, output = build_info()
-            self.assertNotEqual(code, 0)
-            self.assertIn("package content or version mismatch", json.loads(output)["error"])
+            for field, invalid in (("files", ["not a mapping"]), ("version", "0.0.0"),
+                                   ("schemaDigest", "0" * 64)):
+                with self.subTest(field=field):
+                    docs = json.loads(original_bundle)
+                    docs["common.schema.json"]["x-workbench-build"][field] = invalid
+                    bundle.write_text(json.dumps(docs), encoding="utf-8")
+                    code, output = build_info()
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("package content or version mismatch", json.loads(output)["error"])
             bundle.write_text(original_bundle, encoding="utf-8")
             page = package / "templates" / "agenda.template.md"
             original = page.read_bytes()
