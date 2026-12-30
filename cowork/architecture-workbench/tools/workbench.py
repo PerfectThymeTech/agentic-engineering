@@ -5879,10 +5879,11 @@ def _with_decisions(project: Project, text: str) -> str:
 
 def _shown_work(project: Project, *, finished: bool = False) -> list[tuple[str, str, str, dict]]:
     """Each experiment and each demo: what it is, how far it is, its page links as label and path."""
-    spikes = {"proposed": "not approved yet", "approved": "approved, not run yet", "running": "running"}
+    spikes = {"proposed": "not approved yet", "approved": "approved, not run yet", "running": "running",
+              "cancelled": "cancelled"}
     demos = {"requested": "nothing to show yet", "storyboard-draft": "storyboard not approved yet",
              "storyboard-approved": "storyboard approved", "prototyping": "in progress",
-             "recorded": "recorded, not approved yet", "final-approved": "approved"}
+             "recorded": "recorded, not approved yet", "final-approved": "approved", "rejected": "rejected"}
     found = []
     for item in project.items("SPK"):
         state = (item.get("outcome") or "closed").replace("-", " ") if item["status"] == "closed" else spikes.get(item["status"])
@@ -6048,7 +6049,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     technology = is_technology_decision(project, dp)
     own = choice.get("by") == WORKBENCH
     provisional = is_provisional(project, dp)
-    state = "Provisional" if provisional else "In force" if dp["status"] == "decided" else "Decided"
+    state = "Provisional" if provisional else "In force" if dp["status"] == "decided" else "Not accepted yet"
 
     def chosen(selection):
         if selection["by"] != WORKBENCH:
@@ -6056,8 +6057,6 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         return f"{_plain(_choice(project, selection['option'])['label'])}, decided by the Workbench"
 
     selected = f"{state}: {chosen(choice)}" if choice else "Not decided yet" if technology else "Awaiting CP3"
-    if choice and dp["status"] != "decided" and not provisional:
-        selected += "; not accepted yet"
     lines = [f"- {label} | {selected}"]
     if own:
         lines += _decision_lines(decision_text(project, dp))

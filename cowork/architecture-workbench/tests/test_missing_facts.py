@@ -612,8 +612,9 @@ class StateOnThePages(MissingCase):
                          "Provisional, no decision yet: Azure SQL Database\n\nWhy: it is relational.\n\nMissing:\n\n"
                          "- how long bookings are kept\n- whether a foundation exists (Q-004)\n\nYou can object at any time."),
             "The team likes short lists."]))
-        self.decided(final)
-        self.decided(provisional)
+        waiting = self.point(title="Trigger")
+        for dp in (final, provisional, waiting):
+            self.decided(dp)
         wb.accept_adr(self.work, self.adr(final), PERSON)
         pack = wb.meeting_pack(self.work)
         for name in wb.HANDOFF_MEETING_PAGES:
@@ -627,9 +628,10 @@ class StateOnThePages(MissingCase):
                     "11-Cycle-History/C001/cycle-summary.md"):
             with self.subTest(rel):
                 text = self.work.path(rel).read_text("utf-8").partition(wb.HANDOFF_END)[0]
-                for name, state in ((final, "in force"), (provisional, "provisional")):
+                for name, state in ((final, "in force"), (provisional, "provisional"), (waiting, "not accepted yet")):
                     line = next(line for line in text.splitlines() if name in line and "Power Automate" in line)
                     self.assertIn(state, line.casefold())
+                    self.assertNotIn("Decided:", line)
                 line, = [line for line in text.splitlines() if "Azure SQL Database" in line]
                 self.assertIn(f"rovisional, no decision yet; waits for {waits}", line)
                 self.assertNotIn("Azure Functions:", text)

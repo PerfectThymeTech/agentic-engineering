@@ -1091,6 +1091,13 @@ class ShownWork(FactCase):
         line = next(x for x in wb.short_summary(self.work).splitlines() if "Tried and shown" in x)
         for part in (f"Can X do Y? (experiment; partially confirmed; {spike})", f"(demo; approved; {demo})"):
             self.assertIn(part, line)
+        self.change(spike, status="cancelled")
+        self.change(demo, status="rejected")
+        wb.render_all(self.work)
+        wb.render_handoff(self.work)
+        for state in ("cancelled", "rejected"):
+            self.assertIn(state, self.page(wb.CURRENT_STATUS))
+        self.assertNotIn(wb.SHOWN_WORK, self.page(wb.BRIEF))
 
     def risk(self, text, **fields):
         return wb.add_item_with_rules(self.work, "RSK", {"description": text, "likelihood": "medium", "impact": "high",
