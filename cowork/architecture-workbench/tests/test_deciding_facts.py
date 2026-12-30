@@ -269,6 +269,81 @@ class TheRound(DecidingCase):
         self.assertRegex(self.ok("next")["next"], "QB-DLV-10")
 
 
+class TheExamples(DecidingCase):
+    """An example project fails if a deciding fact is neither known, asked nor named."""
+
+    def check(self, kind, name="claims-check"):
+        checks = golden.read(name, "expected.json")["afterCycle"]
+        return golden._check(next(c for c in checks if c["check"] == kind), self.work, "C001")
+
+    def passes(self, passes=True, kind="deciding-facts", name="claims-check"):
+        wb.render_handoff(self.work)
+        ok, detail = self.check(kind, name)
+        self.assertEqual(ok, passes, detail)
+        return detail
+
+    def begin(self, *decisions, without=()):
+        """A round of claims-check in which the notes give everything else."""
+        codes = {code for name in decisions for code in wb.DECIDING_FACTS[name]}
+        self.start(*decisions, known=self.known(*sorted(codes - set(without))))
+
+    def test_the_live_run_fails_and_asking_passes(self):
+        self.passes(False)
+        self.begin("AI platform", "Runtime", without=("QB-AI-12",))
+        self.assertIn("QB-AI-12", self.passes(False))
+        steps = self.question("How predictable are the steps?", "QB-AI-12")
+        self.assertIn("QB-AI-12", self.passes(False))
+        self.answer(steps)
+        self.assertIn("GPT-5.5", self.passes(False), "the notes have the rule, not the name of the model")
+        model = self.question(MODEL)
+        self.assertIn("GPT-5.5", self.passes(False), "the live run: a question without what it decides")
+        self.change(model, decides="QB-AI-04")
+        self.assertIn("QB-AI-04", self.passes(False))
+        self.answer(model, "1")
+        self.passes()
+
+    def test_after_a_stop_naming_is_enough(self):
+        self.begin("AI platform", "Runtime", without=("QB-AI-12", "QB-AI-04"))
+        self.question(MODEL, "QB-AI-04")
+        self.passes(False)
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.passes()
+        path = self.work.path(wb.BRIEF)
+        text = path.read_text("utf-8")
+        for changed in (re.sub(r"(?m)^- How predictable.*\n", "", text), text.replace(" (Product owner can know it;", " ("),
+                        re.sub(r"(?s)<!-- workbench:decisions.*?<!-- /workbench:decisions -->", "", text)):
+            self.assertNotEqual(changed, text)
+            wb.write_text(path, changed)
+            self.assertIn("section 4", self.check("deciding-facts")[1])
+            self.assertFalse(self.check("deciding-facts")[0])
+
+    def test_a_round_about_something_else_fails(self):
+        self.begin("Runtime")
+        self.assertIn("AI platform", self.passes(False))
+
+    def test_a_deciding_question_may_be_deeper_in_a_first_conversation(self):
+        steps = self.lead("How predictable are the steps?", depthLevel="L2")
+        self.passes(False, "max-question-depth", "sparse-first-call")
+        self.change(steps, decides="QB-AI-12")
+        self.passes(True, "max-question-depth", "sparse-first-call")
+
+    def test_only_a_question_that_offers_products_asks_for_a_technology(self):
+        licence = "the Microsoft 365 licence covers it"
+        for passes, title, first in (
+                (True, "Does the library's Microsoft 365 plan include Power Automate for its users?", "Yes, for everybody"),
+                (True, "Is Power Automate included in the plan that people have?", "Yes"),
+                (False, "Should our plan include Microsoft Foundry?", "Yes"),
+                (False, "What should the finder run on?", f"Power Automate ({licence})")):
+            with self.subTest(title):
+                question = self.question(title, forward=[{"label": first}, {"label": "No"}, {"label": "Only some"}])
+                self.passes(passes, "no-technology-question")
+                self.change(question, status="obsolete", createdCycle="C000")
+        wb.add_item_with_rules(self.work, "Q", {
+            "variant": "source-inclusion", "title": "May the Workbench use the documentation of Copilot Studio?",
+            "whyItMatters": "Only approved sources count."})
+        self.passes(True, "no-technology-question")
+
+
 class NamedEverywhere(DecidingCase):
     """What stays open is named with who can know it and which technology it decides."""
 

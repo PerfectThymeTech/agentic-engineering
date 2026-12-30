@@ -34,7 +34,9 @@ AI_PLATFORM = re.compile(r"\bAI\b|OpenAI|Copilot|Foundry|(?:language|own) model|
 AI_DECISION = re.compile(r"\b(?:AI|agent|model) (?:platform|service|model)\b", re.I)
 NO_AI = re.compile(r"\b(?:no|without) AI\b|fixed rules", re.I)
 # A question may name a product to ask what people have or what is prescribed.
-FACT_QUESTION = re.compile(r"licen[cs]e|prescribed|approved list|already (?:have|use)|use today", re.I)
+FACT_QUESTION = re.compile(r"licen[cs]e|prescribed|approved list|already (?:have|use)|use today|"
+                           r"\bdo(?:es)?\b[^?]*\bplans?\b[^?]*\binclude\b|"
+                           r"\b(?:is|are)\b[^?]*\bincluded in\b[^?]*\bplans?\b", re.I)
 
 
 def load_workbench():
@@ -249,6 +251,27 @@ def _technology_result(check: dict, project, cycle: str) -> tuple[bool, str]:
         f"wrong state: {states}")
 
 
+def _deciding_facts_result(check: dict, project, cycle: str) -> tuple[bool, str]:
+    """Every fact that decides one of these technologies is known, asked, or named after the person stopped."""
+    entry, wrong = project.cycle_record(cycle) or {}, []
+    about = (entry.get("technicalRounds") or {}).get("decisions") or []
+    if other := [name for name in check["value"] if name not in about and not wb._settled(project, name)]:
+        wrong.append(f"the round isn't about {', '.join(other)}")
+    if (entry.get("clarification") or {}).get("stopReason") != "person-stopped":
+        wrong += [f"{code} ({name}): {fact['state']}" for name, facts in wb._fact_states(project, entry).items()
+                  for code, fact in facts.items() if name in check["value"] and fact["state"] in ("open", "no question")]
+    for name, words in check.get("waitsFor", {}).items():
+        if not _is_known(project, words) and not any(
+                q.get("decides") and re.search(check["conditionMatches"][name], q["title"], re.I) for q in project.items("Q")):
+            wrong.append(f"no deciding question asks for the expected fact ({words})")
+    brief = project.path(wb.BRIEF).read_text(encoding="utf-8") if project.exists(wb.BRIEF) else ""
+    section = re.search(rf"(?ms)^## 4\. {re.escape(wb.BRIEF_SECTIONS[3])}[ \t]*\n(.*?)(?=^## |\Z)", brief)
+    for block in wb.undecided_text(project):
+        if "\n\n".join(map(wb._plain_block, block.split("\n\n"))) not in (section[1] if section else ""):
+            wrong.append(f"section 4 of the brief doesn't have the helper's text: {block.splitlines()[0]}")
+    return not wrong, "; ".join(wrong) or "known, asked or named"
+
+
 def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
     kind = check["check"]
     questions = _questions_in(project, cycle)
@@ -271,7 +294,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
                 and record.get("sparse") == (mode == "discovery")), f"cycle mode {mode}, sparse {record.get('sparse')}"
     if kind == "max-question-depth":
         deepest = max((wb.level_num(q.get("depthLevel")) for q in questions
-                       if q.get("variant", "standard") == "standard"), default=-1)
+                       if q.get("variant", "standard") == "standard" and not q.get("decides")), default=-1)
         return deepest <= wb.level_num(check["value"]), f"deepest question L{deepest}"
     if kind == "max-questions-asked":
         asked = wb.question_budget(project, cycle)["asked"]
@@ -313,6 +336,8 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         return low <= count <= high, f"{count} decision point(s)"
     if kind == "technology-decisions":
         return _technology_result(check, project, cycle)
+    if kind == "deciding-facts":
+        return _deciding_facts_result(check, project, cycle)
     if kind == "no-technology-question":
         bad = []
         for q in project.items("Q"):
@@ -325,7 +350,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
                 technology = wb.is_technology_decision(project, dp) if dp else wb.names_technology(*texts)
                 if technology:
                     bad.append(q["id"])
-            elif wb.names_technology(*texts) and not FACT_QUESTION.search(q["title"]):
+            elif q.get("variant") != "source-inclusion" and wb.names_technology(*texts) and not FACT_QUESTION.search(q["title"]):
                 bad.append(q["id"])
         return not bad, f"questions that ask for a technology: {bad}"
     if kind == "three-options-each":
