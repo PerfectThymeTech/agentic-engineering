@@ -136,8 +136,8 @@ Only proceed below for a verified empty, writable new destination.
    labels, and the allowed source types.
 8. **Optional capabilities (R11).** Ask about MCP servers (for example
    SharePoint, GitHub, Azure DevOps), spikes, and demos. Each stays disabled
-   unless the person enables it; the orchestrator still asks for approval
-   each cycle.
+   unless the person enables it here or later, while no cycle is open; the
+   orchestrator still asks for approval each cycle.
 
    **Upload a copy under `/tmp`** as *Upload the files* says
    (`commit-modes.md` in `arch-orchestrator`). `<folder>` is the folder that

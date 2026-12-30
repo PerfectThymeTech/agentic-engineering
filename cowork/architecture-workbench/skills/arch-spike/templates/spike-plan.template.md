@@ -1,6 +1,6 @@
 # SPK-{###} – {Question}
 
-**Status:** {proposed | approved} · **Cycle:** {C###} · **Gate question:** {Q-### (choice 3 by {name})}
+**Cycle:** {C###} · **Gate question:** {Q-### (choice 3 by {name})}
 
 - **Falsifiable question:** Can {X} do {Y} under {Z}?
 - **Why it matters:** blocks {DP-###}, affects {ADR-###}
@@ -12,6 +12,5 @@
 - **Access needed:** {…}
 - **Non-goals:** production quality, performance tuning, UI polish
 - **Cleanup:** resources deleted by {date}
-- **Approver:** {name} · **Approved:** {date} (CP4)
 
 > Spike code is throwaway and never production-ready.

@@ -25,7 +25,8 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   in the artifacts.
 - **Only on request** (CT-09). No demo assets unless `capabilities.demo.enabled`
   is true **and** a person chose choice 2, 3, or 4 in the demo question this
-  cycle. `workbench.py add --prefix DEM` refuses otherwise.
+  cycle. `workbench.py add --prefix DEM` refuses otherwise. The owner can
+  enable demos only while no cycle is open.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -99,7 +100,7 @@ The pipeline of §19.1:
    action, the system's response, whether each step is simulated or
    implemented, and the data used. Set `status: storyboard-draft`.
 4. **CP7a.** Ask for storyboard approval (approve · revise · stop). On approval,
-   record `workbench.py approve --checkpoint CP7a --by "<name>" --decision
+   record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
    "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
    `storyboardApproval` and set `status: storyboard-approved`.
 5. **Prototype.** Check `gate demo --stage prototype`. Build through the
@@ -110,13 +111,13 @@ The pipeline of §19.1:
    `templates/narration-script.template.md`, with the disclosure lines spoken
    at the start and the end.
 7. **Capture.** Record or render the video with the approved tool. Keep the
-   draft media in `<work>/.workbench-preview/<demo ID>/` only. List each
-   intended final project-relative `media/<filename>` path in `media`.
-   Use distinct filenames, no subfolders. Set `status: recorded`.
+   draft media in `<work>/.workbench-preview/<demo ID>/` only, with distinct
+   filenames, no subfolders. Set `status: recorded`.
 8. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`) and show
    them in the media itself.
 9. **CP7b.** Ask for final media approval (approve · revise · stop). On approval,
-   record `approve --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
+   list each final project-relative `media/<filename>` path in `media`, then record
+   `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
    Copy its `by`, `at`, `cycle` into `finalApproval`; set `status: final-approved`,
    check `gate demo --stage publish`, and only then copy the identical
    approved media into `media/`. Recheck that gate before any publication.

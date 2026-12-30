@@ -8,6 +8,8 @@ import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -739,6 +741,45 @@ class Tools(unittest.TestCase):
                 (layout / "interaction-standard.md").write_text("wrong build", encoding="utf-8")
                 with self.assertRaisesRegex(copy.WorkbenchError, "package"):
                     copy.build_info()
+
+    def test_a_file_left_behind_by_an_update_is_named_and_stops_nothing(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        with tempfile.TemporaryDirectory() as tmp, patch("sys.stdout"):
+            self.assertEqual(packager.main(["--out", tmp, "--layout", "multi"]), 0)
+            package = Path(tmp) / "multi" / "arch-meeting"
+
+            def build_info():
+                run = subprocess.run([sys.executable, str(package / "scripts" / "workbench.py"), "build-info"],
+                                     capture_output=True, text=True, encoding="utf-8")
+                return run.returncode, run.stdout + run.stderr
+
+            code, before = build_info()
+            self.assertEqual((code, json.loads(before)), (0, wb.build_info()))
+            leftover = package / "templates" / "question-sheet.template.md"
+            leftover.write_text("# Question sheet\n", encoding="utf-8")
+            code, output = build_info()
+            self.assertEqual((code, json.loads(output)), (0, {
+                **wb.build_info(), "additionalFiles": ["templates/question-sheet.template.md"]}))
+            bundle = package / "scripts" / "schemas.bundle.json"
+            original_bundle = bundle.read_text(encoding="utf-8")
+            for field, invalid in (("files", ["not a mapping"]), ("version", "0.0.0"),
+                                   ("schemaDigest", "0" * 64)):
+                with self.subTest(field=field):
+                    docs = json.loads(original_bundle)
+                    docs["common.schema.json"]["x-workbench-build"][field] = invalid
+                    bundle.write_text(json.dumps(docs), encoding="utf-8")
+                    code, output = build_info()
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("package content or version mismatch", json.loads(output)["error"])
+            bundle.write_text(original_bundle, encoding="utf-8")
+            page = package / "templates" / "agenda.template.md"
+            original = page.read_bytes()
+            for case, change in (("changed", lambda: page.write_bytes(original + b"x")), ("missing", page.unlink)):
+                with self.subTest(case):
+                    change()
+                    code, output = build_info()
+                    self.assertNotEqual(code, 0)
+                    self.assertIn("mismatch: templates/agenda.template.md;", output)
 
 
 if __name__ == "__main__":

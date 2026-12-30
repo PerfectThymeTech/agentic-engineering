@@ -80,9 +80,8 @@ The spike flow of §17.1:
    If the uncertainty doesn't affect a decision, record a
    low risk and stop.
 2. **Spike question.** Create the spike question (`workbench.py question add`
-   with `"variant": "spike"`, `ref` = the decision point or finding,
-   `customerAnswerable: false`). `arch-clarify` asks it. What each choice
-   does:
+   with `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
+   `arch-clarify` asks it. What each choice does:
 
    | Choice | Effect |
    | --- | --- |
@@ -93,8 +92,9 @@ The spike flow of §17.1:
    | 5 Explain why a spike helps | Explain the uncertainty, what a spike would prove, its cost, and the alternative; ask again |
    | 6 Free text | Record it and classify it |
 
-3. **Capability check.** If spikes are disabled, ask the owner to enable
-   them (`capabilities.spike.enabled`) or to choose another answer. If no
+3. **Capability check.** If spikes are disabled, ask for another answer in
+   this cycle. The owner can set `capabilities.spike.enabled` only while no
+   cycle is open; the next cycle asks the spike question again. If no
    coding capability is available (assumption A8), replace the run with an
    explanation and a manual plan a developer can follow.
 4. **Plan.** Register the spike:
