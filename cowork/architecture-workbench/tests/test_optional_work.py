@@ -278,9 +278,14 @@ class TheVideo(unittest.TestCase):
         text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-demo/SKILL.md").read_text("utf-8").split())
         video, final = (text.split(start)[1].split(end)[0] for start, end in (
             ("6. **Video", "7. **Disclosures"), ("8. **CP7b", "## Fallbacks")))
-        for part, words in ((video, ("H.264", "`yuv420p`", "AAC", "`+faststart`", "Check codec, length and sound")),
-                            (text.split("## What a good demo is")[0], ("Try it before you say that there's no voice",)),
-                            (text.split("## Fallbacks")[1], ("after a failed try",)),
+        voice = text.split("**You build all of it here**")[1].split("## What a good demo is")[0]
+        fallback = text.split("## Fallbacks")[1].split("## Result envelope")[0]
+        for part, words in ((video, ("H.264", "`yuv420p`", "`+faststart`", "Check codec, length and sound",
+                                     "Add the generated narration as the AAC audio track")),
+                            (voice, ("Before saying there's no voice, even on the storyboard card, "
+                                     "try Cowork's own audio tool",)),
+                            (fallback, ("Use captions without voice only if generating the narration "
+                                        "or adding it to the video failed. Say what failed.",)),
                             (final, ("own name (`...-v2.mp4`)", "the card names the files"))):
             for word in words:
                 with self.subTest(word):

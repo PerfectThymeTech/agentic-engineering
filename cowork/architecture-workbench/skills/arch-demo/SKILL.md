@@ -76,9 +76,9 @@ and `10-Demonstrations/demos.json`.
 | `working-demo` | Spike code, extended | 4 Working technical demo |
 
 **You build all of it here**, in Cowork: page, video and captions in the
-sandbox, the voice with Cowork's own audio tool. Try it before you say that
-there's no voice, also on the storyboard card. Use another tool only if the
-manifest names one in `capabilities.demo.prototypeTool` or `videoTool`.
+sandbox. Before saying there's no voice, even on the storyboard card, try
+Cowork's own audio tool. Use another tool only if the manifest names one in
+`capabilities.demo.prototypeTool` or `videoTool`.
 
 ## What a good demo is
 
@@ -127,10 +127,11 @@ one that exists.
    images or slides. Check them the same way.
 6. **Video, only after that**, if one is wanted. Write `narration-script.md`
    from `templates/narration-script.template.md` and record what the person
-   tried or saw. Every browser must play it: MP4 with H.264 (`yuv420p`), AAC
-   sound and `+faststart`. Check codec, length and sound of the finished file and
-   look at frames from the whole video. Repair it before you show it or the next
-   card. Set `status: recorded`.
+   tried or saw. Render MP4 with H.264 (`yuv420p`) and `+faststart` for browser
+   playback. Add the generated narration as the AAC audio track. Check codec,
+   length and sound of the finished file, including that the narration is audible
+   when present. Look at frames from the whole video and repair it before you
+   show it or the next card. Set `status: recorded`.
 7. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`).
 8. **CP7b.** Until then, all files for `media/`, also diagrams and slides, lie
    only in `<work>/.workbench-preview/<demo ID>/`, with nothing else in there
@@ -154,7 +155,8 @@ and `prototype-link.md` then hold its link.
 
 | Not available | Instead |
 | --- | --- |
-| Rendering a video or a voice here, after a failed try | The prototype and the narration script, or the video with captions only. Say what failed |
+| Rendering a playable video, after a failed try | Deliver the prototype and the narration script. Say what failed. |
+| Narration | Use captions without voice only if generating the narration or adding it to the video failed. Say what failed. |
 | A9 renderer | A walkthrough uses diagrams rendered in Copilot CLI, VS Code, or GitHub |
 
 ## Result envelope
