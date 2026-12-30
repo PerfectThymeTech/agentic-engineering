@@ -12,9 +12,9 @@ accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
 implement: in-progress
-converge: pending
-converge_passes: 0
-converge_gap_passes: 0
+converge: in-progress
+converge_passes: 1
+converge_gap_passes: 1
 updated: 2026-12-30
 ---
 
@@ -58,3 +58,5 @@ as a person's answer or approval.
 - 2026-12-30 — Spec-conformance review at c05f91da: 5 findings. Fixed: the list of waiting questions is no longer in the output of question budget, start and continue; without the helper, Not now shows every open point of the registers; the first cycle of a new project starts with Run. Measured for SC-001 with target and note, both archived records with 82 files: C001 4 lines and 115 words, C002 4 lines and 75 words. Open until #527 is taken in: what a cycle switches on for the project. test_short_cards (31), test_deciding_facts (40), test_discovery_answers (80), test_contracts (68) pass
 - 2026-12-30 — The base with #527 (2e368f79) is taken in; one conflict by hand in open_points. What a cycle switches on for the project stands on the first line and in the complete list, test-first (last finding of the spec-conformance review). Skill texts 502988 (limit 503487), arch-orchestrator/SKILL.md 19252 (limit 19295, the base had 19326). test_optional_work (16), test_short_cards (32), test_contracts (68), test_visible_state (14) pass. The complete run follows in CI with #537 instead of on this PC, by decision of the coordinating agent
 - 2026-12-30 — The base with the shorter converge text (#534, #538) and with #537 (31d039ef) is taken in without a conflict. Project checks now runs every Workbench test; by decision of the coordinating agent it replaces the complete run on this PC
+- 2026-12-30 — T005: Project checks and Harness checks passed on 21e7faa6 (https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52823007616): 1001 Workbench tests in 22 files, 12 of them Windows-only and skipped there. The 14 Windows tests pass on this PC at the same commit (discover -k OnWindows -k on_windows -k LocalWriters, 220 s)
+- 2026-12-30 — converge pass 1 at 21e7faa6 (63 keys, 6 checks passed): next=repair. Open gap: plan:skills-and-documents, LOW, docs/implementation-design.md section 28.6 still describes short_summary as the long text; T004 is reopened
