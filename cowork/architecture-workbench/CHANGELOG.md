@@ -191,9 +191,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `question start` needs `--decision`: the technologies that the round is about,
   or `none`. `--known CODE=ID` names the facts that the record already has. The
   helper asks for the others first, refuses to end the round or to save while
-  nobody was asked, unless the person stops, and names what stays open, with the role that can know it, in
-  the brief, the summary and the cards. New fields: `decides` on a question,
-  `technology` on a decision point. Saved projects stay valid.
+  nobody was asked, unless the person stops, and names what stays open, with the
+  role that can know it, in the brief, the summary and the cards. New fields:
+  `decides` on a question, `technology` on a decision point. Saved projects stay
+  valid.
 
 ### Workbench 1.3.1 candidate
 
