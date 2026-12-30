@@ -41,7 +41,7 @@ Run them before you merge a change to one of these parts of `workbench.py`:
 | --- | --- |
 | The PowerShell block that a person runs, and `save` behind it | `RunCommandsOnWindows` |
 | Where a project is on the PC, and whether OneDrive syncs that folder | `PcPathOnWindows`, `test_registered_locations_are_read_on_windows`, `test_an_extended_length_path_is_still_synced_on_windows` |
-| Renaming, replacing or deleting files that Windows or OneDrive holds | `test_a_briefly_blocked_rename_is_retried_on_windows`, `test_a_short_lock_does_not_stop_a_save_on_windows`, `test_a_copy_of_a_read_only_folder_is_deleted_on_windows` |
+| Renaming, replacing or deleting files that Windows or OneDrive holds | `test_a_briefly_blocked_rename_is_retried_on_windows`, `test_a_short_lock_does_not_stop_a_save_on_windows`, `test_a_lock_of_two_seconds_does_not_stop_a_save_on_windows`, `test_a_copy_of_a_read_only_folder_is_deleted_on_windows` |
 | The guard against two programs that write at once | `LocalWriters` (CI tests the Linux half) |
 
 A new test that needs Windows gets `skipUnless(os.name == "nt", ...)` with the

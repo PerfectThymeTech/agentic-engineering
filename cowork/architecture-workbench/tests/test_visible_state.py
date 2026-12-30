@@ -50,7 +50,8 @@ class VisibleState(ProjectCase):
         self.assertEqual(card["question"].split("\n\n"), [
             "Which identity provider?", "Why it matters: It sets who can use the pilot.",
             "What we know: All staff have an account.",
-            f"Public sources:\n- {source}: Identity overview - {PAGE} (Microsoft, consulted {wb.today()})"])
+            "Public sources: Identity overview (learn.microsoft.com)"])
+        self.assertIn(f"Identity overview - {PAGE} (Microsoft, consulted {wb.today()})", card["message"])
         self.assertEqual(card["header"], "Which identity provider?")
 
     def test_the_dialog_has_no_line_for_a_point_without_content(self):
@@ -107,17 +108,17 @@ class VisibleState(ProjectCase):
             self.ask(qid)
             self.answer(qid, "2")
         summary = self.question("summary")
-        title, opened, more, _, _, saved = summary["decision"]["question"].split("\n\n")
-        self.assertEqual(title, "Stop here or continue with another technical round?")
+        self.assertRegex(summary["decision"]["question"], r"^Stop here, or continue with the next 5 of 7 questions for you\? "
+                                                          r"Also open: .*2 other questions\.$")
+        opened, _, saved = summary["decision"]["message"].split("\n\n")
         self.assertTrue(opened.endswith("7 questions for you, 2 for others."), opened)
-        self.assertEqual(more, "Continue: 5 of 7 questions. Your answers can lead to more.")
         listed = summary["decision"]["details"]
-        self.assertEqual([listed.count(qid) for qid in mine[5:]], [1] * 7)
-        self.assertIn(f"- How long are records kept? (Compliance lead; {theirs})\n"
-                      f"- Where are records kept? (Records manager, assigned to Alex Smith; {deferred})", listed)
+        self.assertEqual([listed.count(f"scenario {n}?") for n in range(5, 12)], [1] * 7)
+        self.assertIn("- How long are records kept? (Compliance lead)\n"
+                      "- Where are records kept? (Records manager, assigned to Alex Smith)", listed)
         self.assertEqual(summary["customerGaps"][1]["owner"], "Alex Smith")
         self.assertEqual(saved, "Saved: Your answers are saved in the work folder, but not yet in the project record.")
-        self.assertEqual((summary["decision"]["header"], summary["decision"]["options"]), (title, ["Stop", "Continue"]))
+        self.assertEqual(summary["decision"]["options"], ["Stop", "Continue"])
         self.assertIn("not yet in the project record", summary["saveStatus"])
 
     # AC-005

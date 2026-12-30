@@ -169,12 +169,14 @@ project follow `arch-onboarding`, steps 4 to 9.
    delete it.
 3. **Ask on a card.** Never ask on a card of your own whether to save or
    upload. Directly before each upload of a cycle, show the card from
-   `question summary --root <work> --upload-to "<full target folder>"`
-   unchanged. Without the helper, write yourself what is new, what is open and
-   the target. For a new project, ask with `fileCount` and the folder. Upload only
-   after **Upload**. On **Not now** show `details` or, without the helper, every open
+   `question summary --root <work> --upload-to "<full target folder>"`: post its
+   `message` directly above it, both unchanged. Without the helper, write in two
+   short sentences what is new, what is open and the target. For a new project, ask with
+   `fileCount` and the folder's short name. Upload only after **Upload**. On **Not now** show `details` or, without the helper, every open
    point of the registers with who can settle it, as the last message of your turn,
-   without a card. End with "Write go on".
+   without a card. End with "Write go on". Never say that the cycle has to be
+   discarded: a new source continues it, and after its last review anything else
+   goes into the next one.
 4. **Upload** as `next` in the last result says: directly, once per file, all
    in one step, never from a script. If `next` names several steps, finish each
    before the next.

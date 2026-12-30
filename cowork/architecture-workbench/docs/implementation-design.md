@@ -54,7 +54,10 @@ precedence over older text about CP3, facts and test projects below.
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
   what is still missing for the conversation, the cards, the summary and section 4
   of the brief.
-- **Two lines and a list.** `short_summary` gives the card and the terminal the same
+- **Two sentences, two lines and a list.** The question of the card before an upload
+  and of the one for Stop or Continue has at most two sentences and only numbers, because
+  Cowork drops its line breaks. `message` stands directly above the card, with the
+  names, the full folder and the hints (#547). `short_summary` gives this message and the terminal the same
   two lines: what the cycle brings and what is open. `open_points` is the complete
   list. The terminal shows it before the save, and the conversation after "Not now".
   An answer to typed text ends the turn, because Cowork folds text before a card (#514).
@@ -1366,7 +1369,7 @@ Rules added in v3:
 
 | # | Checkpoint | Skill | Cannot be skipped because |
 |---|---|---|---|
-| CP1 | Confirm sources to include (v3.1: not again for sources the person named or attached in this request, or that an earlier cycle included) | context | Permissions and sensitivity |
+| CP1 | Confirm sources to include (v3.1: not again for sources the person named or attached in this request or when the project was created, or that an earlier cycle included) | context | Permissions and sensitivity |
 | CP2 | Answer the questions that block, or defer an unknown with an owner and date | clarify | No assumptions |
 | CP3 | Select an option for a rule or a risk, or defer. Not for technology | options | Humans decide |
 | CP4 | Approve spike | spike | Cost, access, data |
@@ -1390,7 +1393,7 @@ Rules added in v3.1:
   | `basis` | Meaning | Allowed for |
   |---|---|---|
   | `asked` (default) | The person decided when asked at the checkpoint | Every checkpoint |
-  | `explicit-request` | The person named or attached the sources in their own request; `quote` holds their words | CP1 only |
+  | `explicit-request` | The person named or attached the sources in their own request or when the project was created (`rationale`); `quote` holds their words | CP1 only |
   | `prior-decision` | A person included the sources in an earlier cycle (`includedBy.cycle` before this one) | CP1 only |
 
   `workbench.py approve --checkpoint CP1 --ref SRC-### --basis explicit-request --quote "<their words>"` (or `--basis prior-decision`) records it without asking. The helper refuses either basis for CP2–CP8: ADR acceptance, risk acceptance, sharing, spike and demo opt-ins, and the commit are always asked. Relaxing that is the owner's decision (§27.2).
@@ -1536,7 +1539,7 @@ Rules added in v3.1 (source fidelity and portable sources):
 - **A resolved referent is a separate item.** When the skill is confident who "you" or "the team" is, it records that as a separate item with `inferred: true`, an opinion at `low` confidence, and writes a verification question for the meeting.
 - **EV-06 checks it.** `workbench.py add --prefix EVD` warns at intake, and the deterministic review check EV-06 (`MISSING_EVIDENCE`, minor, → `arch-context`) flags names and terms a statement uses that its `quote`, `snapshot`, or stored source document doesn't contain (§18.3). Inferred items are exempt. The same check reads sentences in the brief, the options and the reasons of decisions that cite evidence: a product that none of the cited evidence mentions is a major finding. The reviewer compares the rest of the statement (EV-07).
 - **Use what the record holds before asking.** Sources registered with a project path are read from `01-Evidence/sources/` in the record (§6.1). A document the person attaches without a SharePoint URL is copied there and registered with that path. The skill never asks the person to paste a source the record already holds, and asks for an attachment only when a source can't be read and it matters for the next step.
-- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
+- **CP1 only for sources nobody authorized yet** (§9.4): sources named or attached in the request or when the project was created, and sources an earlier cycle included, are recorded without asking. One approval can cover the official documentation.
 
 ---
 
@@ -1647,7 +1650,7 @@ Rules:
 **Native single-select request (v3.1).** The person asked for interactive choices, asked one by one. Every question and every approval (an information question, a checkpoint CP1–CP8, an onboarding question, a follow-up) is one native structured single-select request. In Cowork that's the `ask_user` tool; the person answers with the arrow keys, **Space**, **Submit**, or **Skip** ([Use Cowork: answer questions from Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork#answer-questions-from-cowork)). The rules live in `skills/_shared/interaction-standard.md`, which is packaged into every skill:
 
 - **One pending question.** Send one request, then stop and wait. Never put several questions in one request, never send requests in parallel, and never ask while another question is pending. Several questions are asked one by one, the most important first.
-- **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification (default)", (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
+- **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification", with "(default)" only on a question about facts, (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
 - **Nothing is preselected.** "Default" means what Skip and no reply do. For an information question, that's choice 1: marked for verification, nothing assumed. For a gate, nothing is approved and the gate stays pending. Skip is never an approval.
 - **Explain keeps the question.** After choice 5 the skill records its plain-language explanation (`question answer --choice 5 --text "<explanation>"`; refused without it), then sends the returned request: the same question and `header`, now with the explanation, and the same options in the same order (CT-04).
 - **Explicit fallback, nothing lost.** If the question UI isn't available, the skill says so in one line, shows the short text card with all six numbered choices (`question card --format text`, §13.3), and waits. It never drops a choice, never continues past a gate, and never claims choices are clickable when they aren't.
@@ -1706,7 +1709,7 @@ Rules added in v3.1 (ask only what blocks):
 
 ### 13.3 Question card rendering template
 
-`workbench.py question card --id Q-### --format <format>` renders a registered question in one of three forms (v3.1). Positions and the default never vary.
+`workbench.py question card --id Q-### --format <format>` renders a registered question in one of three forms (v3.1). Positions never vary. Choice 1 is the default of a question about facts; an approval has none.
 
 | Format | Used for |
 |---|---|
@@ -1714,7 +1717,7 @@ Rules added in v3.1 (ask only what blocks):
 | `text` | The explicit fallback when the question UI isn't available: six numbered choices |
 | `markdown` (default) | A readable card for documents; never the way to ask in Cowork |
 
-**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the live test of 2026-12-27 the dialog showed only `question` and the options. So `question` holds the full question, never a label such as "Reliability", then one line per point that has content: explanation, why it matters, what we know and public sources. `header` holds the question alone:
+**Native request (v3.1).** The fields follow the Microsoft Learning Cowork course skill; the skill uses the fields its `ask_user` tool actually exposes. In the live test of 2026-12-27 the dialog showed only `question` and the options. So `question` holds the full question, never a label such as "Reliability", then one line per point that has content: explanation, why it matters, what we know and public sources (title and site; `sourceText` has the full addresses for the message above the card). `header` holds the question alone:
 
 ```json
 { "tool": "ask_user", "questionId": "Q-017",
@@ -2351,7 +2354,7 @@ Complete as text next to the media. The media itself shows one short notice all 
 Rules added in v3.1:
 
 - **States come only from the registers.** The cycle summary, the question sheet and `context-summary.md` are generated completely, and the first part of every other page is. Own text in the agenda, the slide outline and the brief names no finding; the check before the last review reports the line.
-- **The budget statement, word for word.** When a page or a message says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
+- **The budget statement, word for word.** When a page or a result envelope says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
 - **Never claim a limit.** No artifact says a question limit was reached unless the statement says so. Lint flags any sentence in the cycle summary, the envelopes, or the latest meeting pack that claims a limit was reached while live slots remain (C001 said "8-question limit reached" with 6 of 8 asked).
 - **Source-only diagrams** are linked in `diagrams/` with the note "source only, rendered later": a note, not an error (§15.6).
 
