@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">What a small experiment showed</title>
+<desc id="d">Bar chart. Without the single step, two people were confirmed in 19.1 percent of 2,000 simulated runs with answers close together. With the single step, in none.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">What a small experiment showed</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">Question: when three mechanics are asked at once and two say yes within seconds, is exactly one confirmed?</tspan></text>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="80" y="244.5">Runs in which two people were confirmed</tspan></text>
+<path d="M330 800H1060" stroke="#52636d" stroke-width="3"/>
+<rect x="410" y="379.8" width="220" height="420.2" fill="#a4262c"/>
+<text font-size="46" fill="#a4262c" font-weight="700" text-anchor="middle"><tspan x="520" y="357.5">19.1%</tspan></text>
+<rect x="780" y="796" width="220" height="6" fill="#1f7a5a"/>
+<text font-size="46" fill="#1f7a5a" font-weight="700" text-anchor="middle"><tspan x="890" y="773.7">0%</tspan></text>
+<text font-size="28" fill="#1d2b33" text-anchor="middle"><tspan x="520" y="842.6">Each answer is handled on</tspan><tspan x="520" y="879">its own</tspan></text>
+<text font-size="28" fill="#1d2b33" text-anchor="middle"><tspan x="890" y="842.6">One step handles the</tspan><tspan x="890" y="879">answers one after another</tspan></text>
+<text font-size="25" fill="#52636d" text-anchor="middle"><tspan x="695" y="935.75">2,000 simulated runs each, answers within 5 seconds</tspan></text>
+<rect x="1180" y="230" width="660" height="330" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="32" fill="#1f7a5a" font-weight="700"><tspan x="1214" y="282.4">What changed in the design</tspan></text>
+<text font-size="28" fill="#1d2b33"><tspan x="1214" y="332.6">The decision stays, with a new condition: one</tspan><tspan x="1214" y="369">step records every yes and every stop. The</tspan><tspan x="1214" y="405.4">risk is now in the risk list, and the decision</tspan><tspan x="1214" y="441.8">record names the test that is still open.</tspan></text>
+<rect x="1180" y="590" width="660" height="330" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="3"/>
+<text font-size="32" fill="#8a5200" font-weight="700"><tspan x="1214" y="642.4">What it doesn&#x27;t show</tspan></text>
+<text font-size="28" fill="#1d2b33"><tspan x="1214" y="692.6">It is a simulation with invented data. How</tspan><tspan x="1214" y="729">Power Automate and Teams really behave</tspan><tspan x="1214" y="765.4">isn&#x27;t tested. The outcome is therefore</tspan><tspan x="1214" y="801.8">“partially confirmed”.</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="80" y="1019.75">Test project with invented data, run in Cowork on 30 December 2026. Running time of the simulation: 72 seconds.</tspan></text>
+</svg>
