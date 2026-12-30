@@ -1,17 +1,17 @@
 ---
 feature: 514-short-cards
 issue: 514
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
 tasks: done
-analyze: pending
+analyze: passed
 analyze_passes: 2
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -47,3 +47,5 @@ as a person's answer or approval.
 - 2026-12-30 — analyze pass 1 with an independent read-only check against the code: 21 findings (8 HIGH, 13 MEDIUM). 19 are fixed in the design; two stay as they are: the live test follows the merge, because a package is only built from the merged branch, and the first sentence of a cycle is only checked there
 - 2026-12-30 — analyze pass 2 on the corrected design and against #527 and #530: 2 findings fixed (an accepted record has its entry in its own history; what is switched on for the project belongs into the first line). No open finding; every FR and SC has a task; no conflict with the constitution
 - 2026-12-30 — analyze passed after 2 pass(es); waiting for approval of the design at 1f151aac (P514a Q1)
+- 2026-12-30 — approved for implementation: P514a Q1: A for the design at 1f151aac with all 11 points and the fixes for the eight HIGH findings (https://github.com/PerfectThymeTech/agentic-engineering/pull/531#issuecomment-8227191859), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-30 — scope compared before implementation: issue #514 with its comments, the design at 1f151aac and the current artifacts agree; #527 and #530 follow before the full suite

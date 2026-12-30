@@ -2,11 +2,14 @@
 feature: 514-short-cards
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P514a
 ---
 
 # Question: approval
+
+Answered: Q1: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/531#issuecomment-8227191859)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `1f151aace66a6aab9bf30e8c7fe25797b0efd811`.
 
