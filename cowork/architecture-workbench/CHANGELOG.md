@@ -234,6 +234,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   numbers. `message` stands directly above the card with the names, the full folder
   and the hints. The complete list of open points is in `details`, comes after "Not
   now", and stands in the terminal before the save.
+- Don't take products and patterns for people when a save checks the names on the
+  pages (#557): "Private Endpoints selected for all data stores" passes.
 - Say it plainly (#539): no IDs in the list of open points and in the open facts of a
   conversation, no default on an approval, the site instead of the address of a
   public source on a card, and no internal notes in the terminal. Notes that a person

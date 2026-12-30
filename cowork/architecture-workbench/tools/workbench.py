@@ -7789,14 +7789,15 @@ _NAME_WORD = r"[A-ZÀ-ÖØ-Þ][^\W\d_]+(?:[-’'][^\W\d_]+)*"
 _NAME = rf"(?P<name>Test agent\b|{_NAME_WORD}(?: (?:(?:van|von|de|der|den|di|da|la) )*{_NAME_WORD}){{1,3}})"
 _ACT = r"(?P<act>approved|accepted|chosen|selected|decided|requested|asked|confirmed)"
 # How a page says who asked, chose or approved. A name in front of the verb needs an object behind it: "Spike Plan
-# approved" isn't a person.
+# approved" isn't a person, and neither is "Private Endpoints selected for all data stores".
 ACT_BY_NAME = (
     re.compile(rf"\b(?i:{_ACT})\b(?:\s*\([^()]*\))?\s*(?:\w+\s)?(?i:by)\b[:*\s]*{_NAME}"),
     re.compile(rf"{_NAME}\s+(?:has\s+|have\s+)?(?:(?P<act>chose)\b|(?P<verb>approved|accepted|selected|decided|requested|"
-               r"asked|confirmed)\s+(?:the|it|this|that|an?|both|option|choice|revision|to|for|on|[A-Z]{2,4}-?\d)\b)"),
+               r"asked|confirmed)\s+(?:the|it|this|that|an?|both|option|choice|revision|[A-Z]{2,4}-?\d)\b)"),
     re.compile(rf"{_NAME}(?:[’']s|[’'])\s+(?P<act>request|choice|approval|decision|answer)\b"),
-    re.compile(rf"\b(?i:(?P<act>choice|option|answer)\s\d[^|;.]*?|(?P<noun>choice|answer|request|approval|decision)\s+)"
-               rf"\bby\s+{_NAME}"),
+    # "Option 2 by X" and "option 2 (keep it), by X", but not "Option 2 replaces secrets by X".
+    re.compile(rf"\b(?i:(?P<act>choice|option|answer)\s\d+(?:[^|;.]*?(?:[^\w\s]|\bgiven\b|\bmade\b))?\s*|"
+               rf"(?P<noun>choice|answer|request|approval|decision)\s+)\bby\s+{_NAME}"),
 )
 OWNER_LABEL = re.compile(rf"\b(?i:owner|responsible|accountable)(?::\**|\**:)\s*{_NAME}")
 OWNER_COLUMN = re.compile(r"\W*(?:owner|responsible|accountable)\W*", re.I)
@@ -7811,7 +7812,9 @@ NO_ACT = ("owner", "speakerOrAuthor", "primaryOwner", "secondaryOwner", "decider
 APPROVED_BY = ("acceptedBy", "approval", "storyboardApproval", "finalApproval")
 NOT_A_PERSON = re.compile(r"\b(?:the|team|council|board|committee|office|department|unit|group|security|protection|"
                           r"operations|management|architecture|service|support|lead|owner|officer|manager|head|director|"
-                          r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc)\b", re.I)
+                          r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc|"
+                          # Products and patterns that names_technology doesn't know.
+                          r"private|managed|conditional|identity|endpoints?|vault|gateway|sourcing|front door|blue green)\b", re.I)
 
 
 def _names_of(value: object, key: str = "") -> Iterator[str]:
