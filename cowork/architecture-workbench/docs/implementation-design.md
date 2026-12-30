@@ -711,8 +711,8 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │   └── SPK-###-{slug}/
 │       ├── spike-plan.md
 │       ├── spike-result.md
-│       ├── evidence/                     # Logs, screenshots, outputs
-│       └── code-link.md                  # Repo/branch link; code is not stored here
+│       ├── evidence/                     # Small script, logs, screenshots, outputs
+│       └── code-link.md                  # Repo/branch link for code that isn't a small script in evidence/
 ├── 08-Reviews/
 │   ├── findings.json                     # All findings (F-###) across cycles
 │   └── {cycle}/
@@ -731,8 +731,8 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │       ├── storyboard.md
 │       ├── narration-script.md
 │       ├── disclosures.md
-│       ├── prototype-link.md
-│       └── media/                        # Approved video/GIF only
+│       ├── prototype-link.md             # Only for code in a repository
+│       └── media/                        # Approved prototype (one HTML file) and video only
 └── 11-Cycle-History/
     ├── cycle-log.json                    # Ordered list of cycles
     └── {cycle}/
@@ -898,8 +898,8 @@ erDiagram
   },
   "capabilities": {
     "mcp": ["sharepoint", "github"],
-    "spike": { "enabled": false, "environment": "copilot-code | repo | manual", "maxTimeboxHours": 16 },
-    "demo": { "enabled": false, "prototypeTool": "copilot-code", "videoTool": "<approved tool>" },
+    "spike": { "enabled": false, "environment": "cowork | copilot-code | repo | manual", "maxTimeboxHours": 16 },
+    "demo": { "enabled": false, "prototypeTool": null, "videoTool": null },
     "renderer": "mermaid | drawio",
     "iconPackageVersion": "<version, or null while no package is approved>"
   },
@@ -920,7 +920,8 @@ Notes (v3):
 
 - `project.testRecord`: a test project, never a system of record. `init --test-record` sets it, and a `local` backend is always a test record. Readiness R5 then becomes an exception instead of a block (§10.2), and every page shows a "Test record: not a system of record" banner once.
 - `locations.backend`: `sharepoint` (the record in a Team site library), `onedrive-sync` (the same library synced to a PC), or `local` (a test folder).
-- `capabilities.spike.environment`: `copilot-code`, `repo` (repository + GitHub Copilot), or `manual` (a developer runs the plan, §17.3).
+- `capabilities.demo.prototypeTool` and `videoTool`: `null` means Cowork itself.
+- `capabilities.spike.environment`: `cowork` (Cowork's own sandbox, the default), `copilot-code`, `repo` (repository + GitHub Copilot), or `manual` (a developer runs the plan, §17.3).
 - `capabilities.iconPackageVersion` is the single source of truth for the icon package (§15.5). Each diagram records the version it used; the `VERSION.txt` files are informational copies.
 - `state.lock`: `heldBy` and `since`, plus the locked `cycle` and a `flag` (`partial-commit` after a partial commit). The final manifest write of a commit releases it (§21.1).
 
@@ -2100,7 +2101,7 @@ flowchart TD
 - **Success criteria:** …
 - **Failure criteria:** …
 - **Timebox:** 4h (max 2 days)
-- **Environment:** Copilot Code / repo {link} / manual (a developer); tenant {test tenant}
+- **Environment:** Cowork's sandbox / Copilot Code / repo {link} / manual (a developer); tenant {test tenant}
 - **Data:** synthetic only (customer data: not permitted unless manifest allows)
 - **Access needed:** …
 - **Non-goals:** production quality, performance tuning, UI polish
@@ -2118,7 +2119,7 @@ flowchart TD
 | `collectEvidence` | paths, screenshots | evidence files |
 | `teardown` | resources | confirmation |
 
-Implementations: **Copilot Code** (preferred when available), repository + GitHub Copilot coding agent, or a developer manually executing the plan. The skill only depends on the interface. The manifest's `capabilities.spike.environment` names it: `copilot-code`, `repo`, or `manual` (added in v3).
+Implementations: **Cowork's own sandbox** (the default for a small script with invented data; it proves logic, not a product), Copilot Code, repository + GitHub Copilot coding agent, or a developer manually executing the plan. The skill only depends on the interface. The manifest's `capabilities.spike.environment` names it: `cowork`, `copilot-code`, `repo`, or `manual`.
 
 **Copilot Code is a separate tab (v3, P3).** Its conversations don't appear in Cowork, so nothing flows back on its own. After the run, the person copies (or exports) the logs, screenshots, and outcome into the spike folder's `evidence/`, and the conversation or branch link into `code-link.md`. `arch-spike` then writes `spike-result.md` from those files only.
 
@@ -2287,9 +2288,10 @@ flowchart LR
     I --> SB[Storyboard]
     SB --> A1{CP7a: storyboard<br/>approved?}
     A1 -- No --> SB
-    A1 -- Yes --> P[Prototype<br/>Copilot Code or approved env]
-    P --> N[Narration script]
-    N --> V[Capture / render video<br/>approved tool]
+    A1 -- Yes --> P[Prototype<br/>every path clicked]
+    P --> T[Person tries it]
+    T --> N[Narration script]
+    N --> V[Video of that prototype]
     V --> DS[Disclosures applied]
     DS --> A2{CP7b: final<br/>approval?}
     A2 -- No --> P
@@ -2302,13 +2304,15 @@ flowchart LR
 |---|---|---|---|
 | Diagram walkthrough | Rendered diagrams + narration | Low | Explain architecture flows |
 | Storyboard / animated mock | Images, slides, simple animation | Low–medium | Future user journey |
-| Clickable prototype | Copilot Code (e.g., lightweight web app, mock APIs, sample adaptive cards) | Medium | Validate UX |
+| Clickable prototype | One HTML file, built in Cowork | Medium | Validate UX |
 | Working technical demo | Spike code extended | Medium–high | Show verified behavior |
-| Recorded end-to-end prototype | Prototype + recording tool | High | Executive/customer showcase |
+| Recorded end-to-end prototype | Prototype and video, both made in Cowork | High | Executive/customer showcase |
 
-**Copilot Code fit:** strong for building the prototype (mock data, scripted journeys, simulated progress updates, adaptive card examples, automated browser steps). Final video capture/narration should use a separate approved recording/rendering tool. Both are behind abstract interfaces.
+**Cowork builds prototype, video and voice itself** (live test, 2026-12-30). Another tool is used only if the manifest names one. The rules for the look are in `arch-demo`.
 
 ### 19.3 Mandatory disclosures (`disclosures.md`)
+
+Complete as text next to the media. The media itself shows one short notice all the time, and one sentence at the start and the end.
 
 - Simulated vs implemented behavior (per screen/step)
 - Synthetic vs real data

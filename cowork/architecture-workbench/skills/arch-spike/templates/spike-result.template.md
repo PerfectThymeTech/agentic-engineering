@@ -2,7 +2,7 @@
 
 **Outcome:** {confirmed | refuted | partially-confirmed | inconclusive (timebox reached)} · **Cycle:** {C###} · **Time used:** {h} of {timebox}h
 
-> Spike code is throwaway and **not production-ready**. Code: see `code-link.md`.
+> Spike code is throwaway and **not production-ready**. Code: {`evidence/{script}` | `code-link.md`}.
 
 ## What we did
 
@@ -36,4 +36,4 @@
 
 ## Cleanup
 
-Resources deleted on {date} by {name}: {list}.
+Resources deleted on {date}: {list}.

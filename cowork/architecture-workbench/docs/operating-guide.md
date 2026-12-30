@@ -718,7 +718,7 @@ that card without spending another slot or starting a new round.
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
 | ADRs (CP5) | ADRs as `proposed` | A decider accepts, keeps proposed, or rejects |
 | Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; answer yes if a blocking one is resolved |
-| Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, then the final media |
+| Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, try the prototype, then approve the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
 | Upload | Contradictions between your sources first, open questions with who can answer them, decisions, the next meeting and the target folder | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |

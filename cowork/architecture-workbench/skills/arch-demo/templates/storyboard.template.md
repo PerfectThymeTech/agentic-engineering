@@ -1,7 +1,7 @@
 # DEM-{###} storyboard – {title}
 
 **Type:** {diagram-walkthrough | storyboard | clickable-prototype | working-demo | recorded-prototype} · **Cycle:** {C###}
-**Intent:** {what the audience should understand} · **Audience:** {who} · **Requested by:** {name} ({Q-###}, {date})
+**Intent:** {what the audience should understand} · **Audience:** {who} · **Requested:** {Q-###}, {date}
 **Data:** {synthetic only}
 
 > AI-generated storyboard. A person approves it (CP7a) before any prototype work.
@@ -10,10 +10,8 @@
 
 | # | Screen | User action | System response | Simulated or implemented | Data | Narration cue |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | {Title card with disclosures} | – | – | – | – | Opening disclosure |
-| 2 | {…} | {…} | {…} | simulated | synthetic | {…} |
-| 3 | {…} | {…} | {…} | {simulated, or implemented (SPK-###)} | synthetic | {…} |
-| n | {Closing card with disclosures} | – | – | – | – | Closing disclosure |
+| 1 | {who has the problem} | {…} | {…} | simulated | synthetic | {…} |
+| 2 | {…} | {…} | {…} | {simulated, or implemented (SPK-###)} | synthetic | {…} |
 
 ## Flows and decisions shown
 
