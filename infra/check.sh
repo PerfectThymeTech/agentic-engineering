@@ -18,10 +18,19 @@ for layer in base app; do
   terraform -chdir="${layer}" validate
   for stage in int dev tst prd; do
     echo "== ${layer} with the settings of ${stage}"
-    if ! grep -Eq "^  \"stage\": \"${stage}\",?$" "stages/${stage}.tfvars.json"; then
-      echo "stages/${stage}.tfvars.json: stage must be the same as the file name, ${stage}." >&2
-      exit 1
-    fi
+    python3 - "stages/${stage}.tfvars.json" "${stage}" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+filename, stage = sys.argv[1:]
+try:
+    settings = json.loads(Path(filename).read_text(encoding="utf-8"))
+except (OSError, ValueError) as error:
+    sys.exit(f"{filename}: cannot read settings: {error}")
+if not isinstance(settings, dict) or settings.get("stage") != stage:
+    sys.exit(f"{filename}: stage must be the same as the file name, {stage}.")
+PY
     terraform -chdir="${layer}" test -var-file="../stages/${stage}.tfvars.json"
   done
 done
