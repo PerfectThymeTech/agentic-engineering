@@ -10,6 +10,11 @@ and how to upgrade a repository created from the template.
 
 ### Fixed
 
+- Converge no longer needs the number of the CI run that it doesn't wait for. Code and
+  ledger go out in one push, so the run isn't cancelled (#498).
+- An answer without the list's ID, such as `@copilot Q1: A`, counts if the pull request
+  has had only one list of questions. After an earlier list, the refusal shows the
+  complete answer to copy (#497).
 - Azure without previews, or before you have created the GitHub environment `preview-1`:
   a pull request no longer gets a failed run and a comment (#501).
 - The [Azure guide](docs/azure.md) names two more rights to ask the platform team for, says
