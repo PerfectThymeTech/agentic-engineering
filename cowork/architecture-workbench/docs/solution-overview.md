@@ -84,8 +84,8 @@ Two limits apply to everything here:
 - **We haven't measured a benefit.** There are no numbers on saved time, better
   decisions or lower cost, and this document doesn't claim any.
 
-All examples are invented: the bicycle library, its people, its notes and all
-its numbers.
+All examples are invented: the bicycle library and the bank, their people,
+their notes and all their numbers.
 
 **A few terms**
 
