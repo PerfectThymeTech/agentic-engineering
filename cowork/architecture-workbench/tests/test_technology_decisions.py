@@ -1097,7 +1097,8 @@ class ExampleCase(DecisionCase):
         """How the fact reaches the project. Other tests give it in a file or as a test agent."""
         wb.apply_answer(self.work, question, position, None, PERSON, from_request=True)
 
-    def answer(self, name):
+    def answer(self, name, *, waited_for=True):
+        """The answers of the fact sheet; with `waited_for`, also the one that keeps a decision provisional."""
         facts, questions, topics = example(name)[0], bank(), {}
         for path in BANK.glob("*.md"):
             topic = None
@@ -1118,6 +1119,13 @@ class ExampleCase(DecisionCase):
             self.assertEqual([w for w in result["warnings"] if "names a technology" in w and code not in FACT_QUESTIONS], [])
             self.give(result["id"], "ABC".index(letter) + 2, question["answers"][letter])
             answered[code, letter] = result["id"]
+        check = next(c for c in golden.read(name, "expected.json")["afterCycle"] if c["check"] == "technology-decisions")
+        for words in check.get("waitsFor", {}).values() if waited_for else ():
+            question = wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-ai", "depthLevel": "L0", "title": "Which one is approved?", "whyItMatters": "Test.",
+                "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+                "forward": [{"label": x} for x in ("Ours", "A provider's", "None yet")]})["id"]
+            wb.apply_answer(self.work, question, 6, words, PERSON, "direct", from_request=True)
         if facts["QB-AI-01"] == "C":
             wb.set_depth(self.work, "TOP-ai", None, False, [answered["QB-AI-01", "C"]], "Fixed rules are enough")
         self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)

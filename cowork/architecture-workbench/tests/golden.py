@@ -188,19 +188,46 @@ def _chosen_technologies(project, cycle: str) -> tuple[list[str], list[str]]:
     if not project.items("DP") and (project.cycle_record(cycle) or {}).get("sparse"):
         # With few facts there is no decision point, only a provisional direction in the brief.
         brief = project.path(wb.BRIEF).read_text(encoding="utf-8") if project.exists(wb.BRIEF) else ""
-        chosen += re.findall(r"(?m)^\W*Provisional:\W*(.+)$", brief)
+        chosen += re.findall(r"(?m)^\W*Provisional(?:, no decision yet)?:\W*(.+)$", brief)
     return chosen, others
 
 
-def _technology_result(expected: dict, project, cycle: str) -> tuple[bool, str]:
+def _is_known(project, words: str) -> bool:
+    """Whether the project has a fact, by words that occur in no other answer. Product pages give no fact of the project."""
+    texts = [(q.get("answer") or {}).get("text") or "" for q in project.items("Q") if wb.answered(project, q["id"])]
+    texts += [e["statement"] for e in project.items("EVD") if e["sourceType"] != "web-public" and e["freshness"] == "current"]
+    return any(words.casefold() in text.casefold() for text in texts)
+
+
+def _wrong_states(expected: dict, waits_for: dict, project, cycle: str) -> list[str]:
+    """Decisions that are final too early, provisional for no reason, or wait for something that nobody was asked."""
+    wrong = []
+    stop = ((project.cycle_record(cycle) or {}).get("clarification") or {}).get("stopReason")
+    for dp in project.items("DP"):
+        if not dp.get("selection") or not wb.is_technology_decision(project, dp):
+            continue
+        name, provisional = project.item(dp["selection"]["option"])["name"], wb.is_provisional(project, dp)
+        family = next((f for f, technology in expected.items() if technology and technology.casefold() in name.casefold()), None)
+        if family and provisional != (family in waits_for and not _is_known(project, waits_for[family])):
+            wrong.append(f"{dp['id']} is {'provisional' if provisional else 'final'}")
+        never = [ref for ref in wb.missing_facts(project, dp) if provisional and wb.prefix_of(ref) == "Q"
+                 and project.item(ref)["status"] == "open" and not project.item(ref).get("askedInCycle")]
+        if never and stop != "person-stopped":
+            wrong.append(f"{dp['id']} waits for {', '.join(never)}, and nobody was asked")
+    return wrong
+
+
+def _technology_result(expected: dict, project, cycle: str, waits_for: dict | None = None) -> tuple[bool, str]:
     chosen, others = _chosen_technologies(project, cycle)
     missing = [f"{family}: {name}" for family, name in expected.items()
                if name and not any(name.casefold() in c.casefold() for c in chosen)]
     platform = expected["AI platform"]
     wrong = [c for c in chosen if AI_PLATFORM.search(c) and not NO_AI.search(c)
              and not (platform and platform.casefold() in c.casefold())]
-    return not missing and not wrong and not others, (
-        f"decided: {chosen}; missing: {missing}; other AI platform: {wrong}; not by the Workbench: {others}")
+    states = _wrong_states(expected, waits_for or {}, project, cycle)
+    return not missing and not wrong and not others and not states, (
+        f"decided: {chosen}; missing: {missing}; other AI platform: {wrong}; not by the Workbench: {others}; "
+        f"wrong state: {states}")
 
 
 def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
@@ -266,7 +293,7 @@ def _check(check: dict, project, cycle: str) -> tuple[bool, str]:
         low, high = check.get("min", 0), check.get("max", 10**6)
         return low <= count <= high, f"{count} decision point(s)"
     if kind == "technology-decisions":
-        return _technology_result(check["value"], project, cycle)
+        return _technology_result(check["value"], project, cycle, check.get("waitsFor"))
     if kind == "no-technology-question":
         bad = []
         for q in project.items("Q"):

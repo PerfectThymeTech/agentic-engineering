@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import unittest
 
+import golden
 from support import ProjectCase, deliver_review, disposition_card, wb
 from test_final_decisions import TextCase
-from test_technology_decisions import PERSON, REASON, SUCCESSOR_REASON
+from test_technology_decisions import ExampleCase, PERSON, REASON, SUCCESSOR_REASON
 
 
 class MissingCase(TextCase):
@@ -537,6 +538,92 @@ class ResolvedFinding(ProjectCase):
             with self.subTest(choice):
                 disposition_card(self.work, self.fid, PERSON, choice, source="scripted")
                 self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), routed)
+
+
+class ExampleStates(ExampleCase):
+    """An example fails when a decision is final too early, or provisional for no reason."""
+
+    PLATFORMS = ("Microsoft Foundry", "Own model hosting on Azure", "Copilot Studio")
+
+    def check(self, name):
+        return next(c for c in golden.read(name, "expected.json")["afterCycle"] if c["check"] == "technology-decisions")
+
+    def result(self, name="claims-check"):
+        self.fresh()
+        return golden._check(self.check(name), self.work, "C001")
+
+    def begin(self, name="claims-check"):
+        self.open(name)
+        self.answer(name, waited_for=False)
+
+    def platform(self, question=None, names=PLATFORMS):
+        """The decision of the example, provisional if a question is given."""
+        points = self.work.items("DP")
+        dp = points[0]["id"] if points else self.point(names, title="AI platform", kind="technology")
+        self.advise(dp, conditional=bool(question), conditions=[question])
+        self.assertEqual(self.decide(dp)[0], 0)
+
+    def model_question(self):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L1", "title": "Which model did the supervisor approve?",
+            "whyItMatters": "Test.", "audience": "customer",
+            "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("One of ours", "One of a provider", "None yet")]})["id"]
+
+    def test_claims_check_waits_for_the_approved_model(self):
+        self.begin()
+        question = self.model_question()
+        self.platform(question)
+        ok, detail = self.result()
+        self.assertFalse(ok, "nobody was asked")
+        self.assertIn(question, detail)
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+        wb.apply_answer(self.work, question, 6, "GPT-5.5, processed inside the EU", PERSON, "direct", from_request=True,
+                        response_source="human")
+        self.assertFalse(self.result()[0], "the fact is there, so the decision has to follow")
+        self.platform()
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+
+    def test_a_final_decision_without_the_fact_fails(self):
+        self.begin()
+        self.platform()
+        self.assertFalse(self.result()[0], "the general rule for the model isn't the approved model")
+
+    def test_the_person_may_stop_before_the_question(self):
+        self.begin()
+        self.platform(self.model_question())
+        wb.stop_clarification(self.work, "person-stopped", PERSON)
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+
+    def test_the_other_examples_wait_for_nothing(self):
+        self.begin("service-desk")
+        question = self.model_question()
+        self.platform(question, ("Copilot Studio", "Microsoft Foundry", "Agent in Microsoft 365 Copilot"))
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        self.assertFalse(self.result("service-desk")[0])
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            self.assertEqual("waitsFor" in self.check(name), name == "claims-check")
+
+    def test_only_the_fact_sheet_has_the_words_that_are_waited_for(self):
+        words = self.check("claims-check")["waitsFor"]["AI platform"]
+        folder = golden.golden_dir("claims-check")
+        self.assertIn(words, (folder / "facts.md").read_text("utf-8"))
+        for path in [folder / "seed.json", folder / "README.md", *(folder / "inputs").iterdir()]:
+            self.assertNotIn(words, path.read_text("utf-8"), path.name)
+
+    def test_a_direction_is_recognized_in_its_new_form(self):
+        self.open("sparse-first-call")
+        brief = self.work.path(wb.BRIEF)
+        text = brief.read_text("utf-8")
+        for line in ("Provisional, no decision yet: Copilot Studio", "**Provisional, no decision yet: Copilot Studio**"):
+            wb.write_text(brief, f"{text}\n{line}\n")
+            self.assertIn("Copilot Studio", golden._chosen_technologies(self.work, "C001")[0][0])
 
 
 if __name__ == "__main__":
