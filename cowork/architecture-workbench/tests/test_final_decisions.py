@@ -321,11 +321,20 @@ class TestProjects(FactCase):
             "requestedBy": {"question": asked, "by": supplied, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
         folder = self.work.path(f"10-Demonstrations/{demo}-journey")
         wb.write_text(folder / "storyboard.md", "Scene 1")
+        story = folder / "storyboard.md"
+        with self.assertRaisesRegex(wb.WorkbenchError, "valid storyboard approval"):
+            wb.record_approval(self.work, "CP7b", self.agent, "final media approved", [demo])
+        self.assertEqual(story.read_text("utf-8"), "Scene 1")
         approve("CP7a", "storyboard approved", demo, "storyboardApproval")
         self.change(demo, status="storyboard-approved")
         gate = wb.demo_gate(self.work, self.work.item(demo), "prototype")
         self.assertTrue(gate["allowed"], gate)
         wb.write_text(folder / "disclosures.md", "".join(f"## {text}\n" for text in wb.DEMO_DISCLOSURES))
+        disclosures = folder / "disclosures.md"
+        unmarked = disclosures.read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "distinct file paths"):
+            wb.record_approval(self.work, "CP7b", self.agent, "final media approved", [demo])
+        self.assertEqual(disclosures.read_bytes(), unmarked)
         wb.write_text(self.work.root / ".workbench-preview" / demo / "demo.txt", "Approved synthetic media")
         asset = folder / "media/demo.txt"
         self.change(demo, status="recorded", media=[asset.relative_to(self.work.root).as_posix()])

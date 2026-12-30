@@ -170,7 +170,8 @@ class TestNote(CycleCase):
         before = pages(self.root)
         for place, found in zip(("upload", "project"), self.finished()):
             with self.subTest(place):
-                kept = {*old, *(name for name in before if name.startswith("01-Evidence/"))}
+                kept = {*old, *(name for name in before if name.startswith(("01-Evidence/snapshots/",
+                                                                            wb.SOURCE_FILES + "/")))}
                 self.assertEqual({name: found[name] for name in kept & set(found)},
                                  {name: before[name] for name in kept & set(found)})
                 current = {name: text for name, text in found.items() if name not in kept}
@@ -201,13 +202,18 @@ class TestNote(CycleCase):
         prepare = ("upload", "prepare", "--folder", str(draft))
         note = draft / "11-Cycle-History/C001/remarks.md"
         wb.write_text(note, "# Remarks\n\nNotes for handoff.\n")
-        source = draft / self.COPY
-        wb.write_text(source, "# Original source\n")
+        summary = draft / wb.CONTEXT_SUMMARY
+        wb.write_text(summary, "# Context summary\n\nNotes from the skill.\n")
+        sources = (draft / self.COPY, draft / uploads.NOTES)
+        for source in sources:
+            wb.write_text(source, "# Original source\n")
         self.command(*prepare)
-        self.assertEqual(note.read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
-        self.assertEqual(source.read_text("utf-8"), "# Original source\n")
-        rel = note.relative_to(draft).as_posix()
-        self.assertEqual(wb.read_json(draft / wb.TRANSFER_LIST)["files"][rel], wb._digest(note))
+        for page in (note, summary):
+            self.assertEqual(page.read_text("utf-8").count(wb.TEST_RECORD_BANNER), 1)
+            rel = page.relative_to(draft).as_posix()
+            self.assertEqual(wb.read_json(draft / wb.TRANSFER_LIST)["files"][rel], wb._digest(page))
+        for source in sources:
+            self.assertEqual(source.read_text("utf-8"), "# Original source\n")
         report = draft / wb.REVIEWS_DIR / "C001" / "review.json"
         reviewed = next(draft / rel for rel in wb.read_json(report)["reviewedInputs"]
                         if rel.endswith(".md") and not rel.startswith("01-") and (draft / rel).is_file())

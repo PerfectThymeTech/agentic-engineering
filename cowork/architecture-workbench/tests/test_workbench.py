@@ -228,7 +228,12 @@ class IdsAndRegisters(ProjectCase):
             wb.accept_adr(work, new, "Vera Lang")
         wb.decide_technology(work, "DP-001", "OPT-002", "Azure Container Apps: still the best fit after the new facts.",
                              facts=["EVD-001"])
-        wb.write_text(work.path(work.item(new)["file"]), "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
+        document = work.path(work.item(new)["file"])
+        wb.write_text(document, "# New\n")
+        with self.assertRaisesRegex(wb.WorkbenchError, "status line marked proposed"):
+            wb.accept_adr(work, new, "Vera Lang")
+        self.assertEqual(document.read_text("utf-8"), "# New\n")
+        wb.write_text(document, "# New\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         wb.accept_adr(work, new, "Vera Lang")
         wb._preserve_history(self.project, work)
         self.assertEqual(work.item("ADR-001")["status"], "superseded")
