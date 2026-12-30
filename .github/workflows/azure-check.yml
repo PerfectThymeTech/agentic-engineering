@@ -1,0 +1,62 @@
+# Checks the Azure baseline in infra/ without a sign-in: nothing here reaches
+# Azure. It starts only when infra/ or this file changes, so a repository that
+# doesn't use Azure doesn't see it (docs/azure.md). GitHub can't require a check
+# that doesn't always run; the guide shows how to add it to `Project checks`.
+name: Azure baseline check
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/azure-check.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "infra/**"
+      - ".github/workflows/azure-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Azure baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3 # the same as in infra/base/versions.tf
+          terraform_wrapper: false
+
+      - name: Check the format
+        run: terraform fmt -check -diff -recursive infra
+
+      - name: Test every layer with the settings of every stage
+        # The services are mocked. `-backend=false` leaves out the state in Azure.
+        run: |
+          for layer in base; do
+            terraform -chdir="infra/${layer}" init -backend=false -lockfile=readonly
+            terraform -chdir="infra/${layer}" validate
+            for file in infra/stages/*.tfvars.json; do
+              stage="$(basename "${file}" .tfvars.json)"
+              echo "::group::${layer}, ${stage}"
+              if [ "$(jq -r .stage "${file}")" != "${stage}" ]; then
+                echo "::error file=${file}::stage: must be the same as the file name, ${stage}."
+                exit 1
+              fi
+              terraform -chdir="infra/${layer}" test -var-file="../stages/${stage}.tfvars.json"
+              echo "::endgroup::"
+            done
+          done

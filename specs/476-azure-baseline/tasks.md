@@ -10,7 +10,7 @@ T001 on.
 
 **Goal**: Both layers fit all four stages and all three kinds of networks.
 
-- [ ] T001 [US2] Add the settings: `infra/stages/{int,dev,tst,prd}.tfvars.json`,
+- [X] T001 [US2] Add the settings: `infra/stages/{int,dev,tst,prd}.tfvars.json`,
   `infra/base/versions.tf`, `infra/base/stage.tf` with the rules of
   `contracts/settings.md`, the lock file, `infra/base/tests/settings.tftest.hcl` and
   `.github/workflows/azure-check.yml` (FR-002, FR-003, FR-010, FR-011, FR-013).

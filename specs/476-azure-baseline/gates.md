@@ -62,3 +62,4 @@ as a person's answer or approval.
 - 2026-12-30 — analyze passed after 4 pass(es) at 1e7bb0acb9e99d6155aec0c45e734168b0f119ee; waiting for approval
 - 2026-12-30 — approved for implementation by @marvinbuss: design 1e7bb0acb9e99d6155aec0c45e734168b0f119ee, https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8205132799; decided by the coordinating agent under the user's standing approval of 2026-12-26
 - 2026-12-30 — scope compared before T001: issue #476, approved design and diff agree; no change
+- 2026-12-30 — T001 done: 26 tests pass for each of the four settings files; all 25 wrong settings get the sentence that names them; actionlint passes
