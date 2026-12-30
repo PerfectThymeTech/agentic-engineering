@@ -153,7 +153,20 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Settle a finding of an earlier cycle that the checks no longer report. As
   before, finish a cycle with the package it was started with.
 - Keep the check of a long source location fast.
-
+- Ask for what a decision waits for. The question comes first in the round,
+  whoever can know the answer, and a round that ended by itself goes on for it.
+  The check before the last review and before a save names one that nobody was
+  asked. Only a fact that can lead to another technology keeps a decision
+  provisional; `option select` refuses other conditions, and an open linked
+  question becomes a check before the acceptance.
+- Write the text of a decision with one line per fact, the answer instead of the
+  question, and for each missing fact who can know it and which technology wins
+  otherwise. The status page names each decision with its technology and state.
+  A direction marked "Provisional, no decision yet" goes away with the first
+  decision.
+- Take a plain yes when a review no longer raises a blocking finding. Its card
+  offers yes, no and later; the exact phrase is no longer needed.
+- Name who can settle a contradiction also after a partial answer.
 ### Workbench 1.3.1 candidate
 
 - Require explicit Skip instead of defaulting a missing reply. Preserve

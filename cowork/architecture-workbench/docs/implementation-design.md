@@ -40,14 +40,24 @@ precedence over older text about CP3, facts and test projects below.
   begun, the helper marks the decision as `early`: it needs no other topic, no
   assessment and no view except the context, and discovery goes on.
 - A decision is provisional while `missing_facts` returns something: an open
-  linked question, a fact that no longer counts, or an open condition. This is
-  computed, not stored. It can be saved but not accepted. A changed comparison,
+  condition or a fact that no longer counts. `option select` accepts a condition
+  only if the route to another option names it, because only then can its answer
+  change the choice (#473). Any other linked question is a check before the
+  acceptance, and CP5 waits for it. This is computed, not stored. It can be saved but not accepted. A changed comparison,
   recommendation or fact needs a new decision before acceptance.
+- **Asked in the round.** An open question that a provisional decision waits for
+  comes first in `question next`, whatever its depth and audience. A round that
+  ended by itself goes on for it. `_preflight` refuses the last review and a save
+  while nobody was asked. Only the person's Stop, or the used-up limit of a
+  first conversation, ends this. A question handed over after "I don't know yet"
+  isn't asked again. Whether a question was properly asked goes by its recorded
+  round.
 - **One text.** The helper writes the first line, the deciding facts and what is
-  missing; `arch-options` gives why, what would change it and what to check
+  missing, one line each, with the option that wins otherwise; `arch-options` gives why, what would change it and what to check
   before the acceptance. The conversation, `option text`, section 4 of the brief
   and the decision page show the same text. The helper also writes section 9.
-  Older text in both sections stays below "Written earlier".
+  Older text in both sections stays below "Written earlier", except a direction
+  marked "Provisional, no decision yet" once there is a choice.
 - **Test projects.** A test agent answers and approves like a person there and is
   stored as "Test agent". A real project refuses that name before a save.
 - **Documentation.** One CP1 approval with the scope `official-docs` covers
@@ -1442,7 +1452,7 @@ sequenceDiagram
 2. architecture-brief.md – current architecture
 3. ../11-Cycle-History/{latest}/cycle-summary.md – what changed last
 4. ../06-Questions-Assumptions-Risks/verification-backlog.md – what we still need to know
-5. ../05-Decisions/ – accepted ADRs
+5. ../05-Decisions/ – decision records
 
 ## How to continue
 In Cowork (in the Workspace "{name}", if the project uses one), run: "Continue architecture design for {project}".
@@ -2252,7 +2262,7 @@ At the third iteration, open majors no longer route back: they're carried forwar
 
 1. The reviewer writes the iteration's `08-Reviews/{cycle}/review.json` with `noLongerDetected`: the open findings this re-review no longer raises. The helper adds the deterministic ones itself; the reviewer names the judgement findings it re-checked with `workbench.py review outcome --write --no-longer-detected F-###=Q-###,EVD-### …` (v3.1: each judgement finding with what resolved it, stored as the review's `resolutionRefs`). Non-blocking ones are left out of that iteration's outcome, counts, findings, and routes.
 2. The orchestrator runs `workbench.py finding settle`. Major, minor, and observation findings become `resolved` with `dispositionBy: "arch-orchestrator (re-review)"` and the note "resolved by re-review C00n (iteration n): no longer detected" (v3.1: plus "; resolved by Q-###, EVD-###" and `dispositionRef` set to the first resolving ID when the review names them).
-3. Blocking findings come back in `needsPerson`. The orchestrator asks the finding-disposition question (CP6); a person confirms the resolution (`finding dispose --disposition resolved --by "<name>"`).
+3. Blocking findings come back in `needsPerson`. The orchestrator asks the finding-disposition question (CP6). When the card is shown, the helper binds it to the current review and offers yes, no and later for a finding that this review no longer raises; a person's yes closes it (`finding dispose --disposition resolved --by "<name>"`).
 4. The CP8 commit summary lists every automatic resolution. A wrongly closed finding is reopened the next time it's detected.
 5. Lint rejects the re-review resolver on a blocking finding or with any disposition other than `resolved`, and any other non-open disposition without a named person.
 

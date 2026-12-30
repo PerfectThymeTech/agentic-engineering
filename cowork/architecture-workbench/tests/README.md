@@ -117,8 +117,16 @@ covers when a decision becomes final: facts from any source, thin projects, test
 agents, the stored text and the approval of the documentation. It runs each
 project with its facts as answers and as a note, seeded and thin.
 `test_readable_pages.py` covers the summary before an upload, pages that never
-contradict each other, cited sources and plain words. In a real run
+contradict each other, cited sources and plain words. `test_missing_facts.py`
+covers which facts keep a decision provisional, that somebody is asked for them,
+the text of a decision and the card for a resolved finding. In a real run
 answer only from the notes and `facts.md`, and never name a technology.
+
+`expected.json` says when a decision has to be final. In `claims-check` the
+platform waits for the approved model (`waitsFor`: words that occur only in that
+answer): provisional until the answer in `facts.md` is given, final afterwards.
+Every other expected decision has to be final. `run-golden.py evaluate` also
+fails if a decision waits for a question that nobody was asked.
 
 All golden projects are test records (`project.testRecord`, local backend):
 readiness shows R5 as an exception, and START-HERE carries the test banner.
