@@ -33,7 +33,7 @@ a person (CP3, design §14, principle P4).
   evaluate anything. The decision point file keeps that order (`lint` checks
   it).
 - **Decide technology** as `technology-decisions.md` says. If a fact is missing,
-  ask for the fact, not which service to use.
+  ask for it, not which service to use.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
   person's choice or approval, and never ask anybody to confirm it.
 - **Reversibility and "what would change our mind"** for every decision point.
