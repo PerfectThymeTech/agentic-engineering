@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- Converge no longer needs the number of the CI run that it doesn't wait for. Code and
+  ledger go out in one push, so the run isn't cancelled (#498).
+- An answer without the list's ID, such as `@copilot Q1: A`, counts if the pull request
+  has had only one list of questions. After an earlier list, the refusal shows the
+  complete answer to copy (#497).
+
 ## [2.8.0] - 2026-12-30
 
 Agents cancel fewer test runs, because they merge the default branch only when there is
