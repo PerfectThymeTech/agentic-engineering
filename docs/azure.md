@@ -134,12 +134,11 @@ content, rename one of the two first.
 
 1. **Fill in the settings** in `infra/stages/<stage>.tfvars.json`. The files contain
    examples for all four stages. They hold no secrets, so they can be public.
-2. **Only for previews: the name of your repository.** This command prints the value
-   for `github_subject`:
-
-   ```bash
-   gh api repos/<owner>/<repository>/actions/oidc/customization/sub --jq .sub_claim_prefix
-   ```
+2. **Only for previews: the name of your repository.** Set `github_subject` to
+   `repo:<owner>/<repository>`, for example `repo:octo/demo`. The base layer appends
+   `:environment:preview-1` for the first place. This matches GitHub's default OIDC
+   subject format. If your repository uses a custom subject template, use the default
+   format before enabling previews, or leave previews disabled.
 
 3. **Only for previews: a narrow role.** Azure has no role that may only create private
    endpoints. Somebody who may define roles creates it once per subscription:
