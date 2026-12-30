@@ -1113,11 +1113,8 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
         if not isinstance(request, dict) or type(request.get("ordinal")) is not int or request["ordinal"] != ordinal:
             return False
         convergence, selection = _convergence(), request["selection"]
-        # Like the constitution, the ruleset counts as it was in the tested commit.
-        ruleset = _historical_document(root, selection["snapshot"]["head"], convergence.RULESET, allow_absent=True)
-        if not _eligible_pass(convergence.assess(request, convergence.merge_checks(ruleset))):
-            return False
         snapshot, sources = selection["snapshot"], selection["sources"]
+        convergence._snapshot(snapshot)
         files = {"spec": feature / "spec.md", "plan": feature / "plan.md", "tasks": feature / "tasks.md"}
         if (snapshot["feature"] != feature.name or snapshot["approval"] != approval
                 or any(snapshot["inputs"][key] != _digest(path) for key, path in files.items())):
@@ -1129,6 +1126,15 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
         _local_git(root, "rev-parse", "--verify", "--quiet", snapshot["base"] + "^{commit}")
         if (_local_git(root, "rev-parse", "--verify", "--quiet", head + "^{tree}").strip() != snapshot["tree"]
                 or _snapshot(feature, head) != (code or _snapshot(feature))):
+            return False
+        awaited = None
+        if any(result["outcome"] == "pending" for result in request["results"].values()):
+            # Pending evidence is governed by the configuration of the tested commit, not the checkout.
+            awaited = convergence.awaited_check(
+                _historical_document(root, head, convergence.RULESET, allow_absent=True),
+                _historical_document(root, head, convergence.WORKING_RULES, allow_absent=True),
+            )
+        if not _eligible_pass(convergence.assess(request, awaited)):
             return False
         # The pass used the tested commit's constitution. Later changes from the default branch don't undo it;
         # the pull request's own changes do.

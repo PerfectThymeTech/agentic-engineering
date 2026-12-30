@@ -168,11 +168,13 @@ expected outcome. Do not invent a command or waive other checks.
    `SDD gates` is no such check. Look for it after the comparison and never wait
    for it. If its run is still queued or running, it counts as `pending`, because
    the merge waits for it. That needs all of this: *This project's working rules*
-   in `.github/copilot-instructions.md` name it as the full suite,
-   `tooling/repo/rulesets/main.json` requires it, the pull request targets the
-   default branch, and no job of the run has failed. Otherwise, run what it covers
-   yourself. Run the remaining checks yourself, freshly. A failed check is a gap;
-   missing evidence alone is not a defect.
+   in `.github/copilot-instructions.md` name it as `Full suite: the check` followed
+   by the check name in backticks, and `tooling/repo/rulesets/main.json` requires
+   it in the active branch ruleset scoped to `~DEFAULT_BRANCH` with no exclusions.
+   Use both files from the tested commit. Verify that the pull request targets the
+   default branch and that no job of the run has failed. Otherwise, run what it
+   covers yourself. Run the remaining checks yourself, freshly. A failed check is
+   a gap; missing evidence alone is not a defect.
 
    **Assess.** Send `operation: assess`, `selection` (the select **request**),
    `ordinal` (`<n>`), `current` (remeasured snapshot), actual `checked` keys,
