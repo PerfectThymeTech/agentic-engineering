@@ -432,7 +432,7 @@ class ShownAsTheyAre(LiveRunCase):
         deferred, theirs = [self.add_question(title=title, audience="customer") for title in ("Where?", "How long?")]
         self.project.item(deferred).update(status="deferred", deferral={"owner": "Alex Smith", "until": "C002"})
         self.project.save_register(wb.PREFIX_REGISTER["Q"])
-        self.command("question", "start", "--root", root)
+        self.command("question", "start", "--decision", "none", "--root", root)
         for qid, answer in zip(mine, (("--choice", "1"), ("--skip",), ("--choice", "2", "--response-source", "delegated"),
                                       ("--choice", "2", "--response-source", "human"), ("--choice", "1"))):
             self.command("question", "card", "--root", root, "--id", qid, "--mark-asked", "--format", "native")
