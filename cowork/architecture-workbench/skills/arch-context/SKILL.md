@@ -121,7 +121,7 @@ duplicate them as customer evidence.
    changed source invalidates the card. Next, record
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
-   Set status; for inclusion, use the recorded `by` and `cycle` with the
+   Then set its status; for inclusion, use the recorded `by` and `cycle` with the
    inclusion time in `includedBy`. Preserve prior inclusions. Then read,
    save snapshots and create evidence for this cycle with current timestamps.
    Choice 1 ("I don't know yet") includes nothing new, continues with the

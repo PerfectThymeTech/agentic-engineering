@@ -576,7 +576,8 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                     code, text = self.run_save(replace_upload)
                 self.assert_saved_without_matching_upload(code, text, self.target())
                 self.assertEqual(self.state()["currentCycle"], "C001")
-                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"), "Too late\n")
+                self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"),
+                                 f"{wb.TEST_RECORD_BANNER}\n\nToo late\n")
 
     def test_retry_rejects_an_inventory_not_bound_to_the_saved_handoff(self):
         for already_saved, complete_list in ((False, False), (True, False), (True, True)):
