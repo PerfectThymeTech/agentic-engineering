@@ -2,10 +2,13 @@
 feature: 521-clearer-experiments-demos
 gate: analyze
 round: 1
-status: open
+status: answered
 ---
 
 # Question: approval
+
+Answered: Q1: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/527#issuecomment-8222913342)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `72f95c925e3afc11049c3b900628a0ca016f3d89`.
 
