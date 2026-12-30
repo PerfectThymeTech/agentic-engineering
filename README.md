@@ -77,6 +77,7 @@ Read the full cycle in **[docs/process.md](docs/process.md)**.
 | [Devices](docs/devices.md) | Tracking and continuing work from the web, GitHub Mobile, the Copilot app, IDEs, and the CLI |
 | [Setup](docs/setup.md) | Setting up a new repository, manual steps, secrets, models, notifications, public repositories, upgrading Spec Kit, changing the harness |
 | [Versioning](docs/versioning.md) | What the template's version numbers mean and how to upgrade a repository created from it ([changelog](CHANGELOG.md)) |
+| [Azure](docs/azure.md) | For projects in Azure: stages, networks, what to ask the platform team for, cost, and what isn't tested. Switched off, and easy to remove |
 | [Research](docs/research.md) | Platform research, best-practice opinions, design decisions, suggested tools |
 | [Diagrams](docs/diagrams/) | [Overview](docs/diagrams/overview.md) · [Human loops](docs/diagrams/human-loops.md) · [Review and merge](docs/diagrams/review-and-merge.md) · [Parallel work](docs/diagrams/parallel-work.md) · [Any device](docs/diagrams/any-device.md) |
 | [Constitution](.specify/memory/constitution.md) | Non-negotiable project principles that every plan and review checks |

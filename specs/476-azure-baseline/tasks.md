@@ -58,7 +58,7 @@ T001 on.
 
 **Goal**: One guide is enough to prepare the stages.
 
-- [ ] T008 [US1] Add `docs/azure.md` with the flowchart and its row in the
+- [X] T008 [US1] Add `docs/azure.md` with the flowchart and its row in the
   documentation table of `README.md`, and one pointer in `docs/setup.md` (FR-001,
   FR-011).
   Check by hand: the guide starts the request to the platform team with the table of
