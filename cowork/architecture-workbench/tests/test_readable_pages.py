@@ -150,7 +150,7 @@ class UploadCard(PageCase):
         self.conflict()
         lead = self.question("Who runs it?", "Technical lead", "technical-lead")
         root = str(self.work.root)
-        for argv in (("start",), ("card", "--id", lead, "--mark-asked", "--format", "native"),
+        for argv in (("start", "--decision", "none"), ("card", "--id", lead, "--mark-asked", "--format", "native"),
                      ("answer", "--id", lead, "--by", PERSON, "--choice", "2", "--response-source", "human"),
                      ("stop", "--reason", "no-blocking-questions")):
             code, result = self.cli("question", argv[0], "--root", root, *argv[1:])
@@ -167,7 +167,7 @@ class UploadCard(PageCase):
         _, settles = self.conflict()
         lead = [self.question(f"Which case is number {n}?", "Technical lead", "technical-lead") for n in range(6)]
         root = str(self.work.root)
-        self.cli("question", "start", "--root", root)
+        self.cli("question", "start", "--decision", "none", "--root", root)
         for ref in lead[:5]:
             self.cli("question", "card", "--root", root, "--id", ref, "--mark-asked", "--format", "native")
             self.cli("question", "answer", "--root", root, "--id", ref, "--by", PERSON, "--choice", "2",
@@ -454,7 +454,7 @@ class SmallContradictions(PageCase):
     def test_a_skipped_question_is_named(self):
         root = str(self.work.root)
         asked = [self.question(f"Who does part {n}?", "Technical lead", "technical-lead") for n in range(2)]
-        self.cli("question", "start", "--root", root)
+        self.cli("question", "start", "--decision", "none", "--root", root)
         for ref, reply in zip(asked, (("--choice", "2", "--response-source", "human"), ("--skip",))):
             self.cli("question", "card", "--root", root, "--id", ref, "--mark-asked", "--format", "native")
             code, result = self.cli("question", "answer", "--root", root, "--id", ref, "--by", PERSON, *reply)

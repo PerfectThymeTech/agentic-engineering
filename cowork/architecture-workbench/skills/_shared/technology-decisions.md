@@ -6,11 +6,11 @@ is the one list of facts and candidates that both the questions
 
 ## How to use this list
 
-1. Take the decisions that the project needs from the four below. A source that
-   says "technology not decided yet" names a decision for you, not a question.
-2. Look up the deciding facts in the record first. Ask only for the missing
-   ones, the one that separates most candidates first. Never ask anybody to
-   choose, confirm or rank a technology, or whether to use AI.
+1. Start the round with each of the four decisions below that the project needs
+   as `--decision`, or with `none`.
+2. Give each fact under *Ruled out by* that the record has as
+   `--known QB-USR-01=EVD-004`. The helper names the others: ask for them. Never
+   ask anybody to choose, confirm or rank a technology, or whether to use AI.
 3. **Rule out.** A candidate is out when a fact in its row applies. The codes
    name answers in the question bank; the same fact from another source counts
    too. A technology that a person or the organization prescribes rules out all
@@ -68,14 +68,14 @@ You can object at any time.
 
 **Show** the returned `text`, or `option text`, unchanged. While something is
 missing it starts with `Provisional: {technology}` and can't be accepted.
-`ask` in the result names questions that it waits for: go on with
+`ask` in the result names questions that decide: go on with
 `question next`. When `question answer`
 returns `decideAgain`, make the recommendation unconditional and decide again
 in the same run.
 
 **First conversation.** If a deciding fact is missing and little is known, name
-the direction only as text: `Provisional, no decision yet: {technology}`, why,
-and what is missing. In section 4 of the brief, put the lines
+the direction only as text: `Provisional, no decision yet: {technology}` and
+why. The helper adds what is missing. In section 4 of the brief, put the lines
 `<!-- workbench:direction -->` and `<!-- /workbench:direction -->` around it. No
 decision point, no architecture. With all facts, record the decision.
 
@@ -90,7 +90,9 @@ follows from it, for example more upkeep.
 
 ## AI platform
 
-Show a decision without AI only if a person or a source brought up AI.
+Only if a person or a source brought up AI. If fixed rules are enough, record
+`depth --topic TOP-ai --applies no --basis Q-### --note "{why}"`; the helper shows
+it. Rules without the name of the approved model leave `QB-AI-04` open.
 
 | Fact | Question |
 | --- | --- |

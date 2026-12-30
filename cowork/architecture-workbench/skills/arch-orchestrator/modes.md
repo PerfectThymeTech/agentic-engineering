@@ -95,11 +95,10 @@ topics have fewer than 3 current evidence items each on average. Then:
    (`technology-decisions.md`).
 2. `arch-visualize` may draw a **preliminary context diagram**, marked
    assumed or unresolved, also for the record of such a decision.
-3. `arch-clarify` uses L0 and L1 questions only. Questions to the lead can
+3. `arch-clarify` uses L0 and L1 questions only, except with `decides`. Questions to the lead can
    continue in rounds of five (maximum ten) on explicit request. Reassess
-   allowed depth after each answer. The old eight-question limit applies
-   only to legacy sparse interviews without technical rounds. Customer
-   constraints go to the meeting. Do not ask filler or repeat known facts.
+   allowed depth after each answer. Other customer constraints go to the
+   meeting.
 4. `arch-meeting` builds a **next-meeting pack** with the must-cover topics,
    ordered by: blocks the most decisions → the customer can answer → short
    to answer.
