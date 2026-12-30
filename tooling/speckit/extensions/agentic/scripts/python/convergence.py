@@ -354,11 +354,12 @@ def awaited_check(ruleset, instructions):
         if (policy["target"] != "branch" or policy["enforcement"] != "active"
                 or policy["conditions"] != target):
             return None
-        checks = {check["context"] for rule in policy["rules"] if rule["type"] == "required_status_checks"
-                  for check in rule["parameters"]["required_status_checks"]}
+        matching = [check for rule in policy["rules"] if rule["type"] == "required_status_checks"
+                    for check in rule["parameters"]["required_status_checks"] if check["context"] == name]
     except (ValueError, KeyError, TypeError):
         return None
-    return name if name in checks else None
+    # Pending evidence identifies the run and attempt, not the GitHub App.
+    return name if matching and not any("integration_id" in check for check in matching) else None
 
 
 def assess(request, awaited=None):

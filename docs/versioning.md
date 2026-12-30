@@ -122,7 +122,8 @@ section says what to run while CI isn't finished, remove that part.
 
 Converge reads the required checks from `tooling/repo/rulesets/main.json`, not from
 GitHub. It only defers the full suite if the file is an active branch ruleset scoped
-to `~DEFAULT_BRANCH` with no exclusions. Otherwise, run the suite as before.
+to `~DEFAULT_BRANCH` with no exclusions and the required check is not pinned to a
+GitHub App. Otherwise, run the suite as before.
 [Compare both once](setup.md#compare-required-ruleset-checks): the merge really
 has to wait for that check.
 

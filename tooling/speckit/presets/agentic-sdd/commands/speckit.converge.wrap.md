@@ -157,8 +157,10 @@ expected outcome. Do not invent a command or waive other checks.
    for it. If its run is still queued or running, it counts as `pending`, because
    the merge waits for it. That needs all of this: *This project's working rules*
    in `.github/copilot-instructions.md` name it as `Full suite: the check` followed
-   by the check name in backticks, and `tooling/repo/rulesets/main.json` requires
-   it in the active branch ruleset scoped to `~DEFAULT_BRANCH` with no exclusions.
+   by the check name in backticks on its own line, and `tooling/repo/rulesets/main.json`
+   requires it in the active branch ruleset scoped to `~DEFAULT_BRANCH` with no
+   exclusions. The required check must not be pinned to a GitHub App: pending
+   evidence does not identify the provider.
    Use both files from the tested commit. Verify that the pull request targets the
    default branch and that no job of the run has failed. Otherwise, run what it
    covers yourself. Run the remaining checks yourself, freshly. A failed check is

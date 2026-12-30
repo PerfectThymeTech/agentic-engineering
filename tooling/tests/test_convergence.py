@@ -590,6 +590,19 @@ class AssessmentTest(unittest.TestCase):
                 result = convergence.assess(pending_assessment(name), convergence.awaited_check(ruleset, text))
                 self.assertEqual(result["next"], "collect_evidence")
 
+    def test_pending_proof_requires_the_full_suite_to_have_no_provider_pin(self):
+        name = "Project checks"
+        ruleset = json.loads((ROOT / convergence.RULESET).read_text(encoding="utf-8"))
+        for pinned, eligible in ((name, False), ("Harness checks", True)):
+            with self.subTest(pinned=pinned):
+                policy = deepcopy(ruleset)
+                checks = next(rule["parameters"]["required_status_checks"] for rule in policy["rules"]
+                              if rule["type"] == "required_status_checks")
+                next(check for check in checks if check["context"] == pinned)["integration_id"] = 123
+                awaited = convergence.awaited_check(json.dumps(policy), working_rules(name))
+                result = convergence.assess(pending_assessment(name), awaited)
+                self.assertEqual(result["next"], "eligible" if eligible else "collect_evidence")
+
     def test_superseded_narrow_or_wrong_environment_evidence_cannot_substitute(self):
         request = final_assessment()
         expected = {"environment": "pr_head", "run": 123, "attempt": 2}
