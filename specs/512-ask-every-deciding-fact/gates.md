@@ -11,8 +11,8 @@ analyze_passes: 3
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 0
 converge_gap_passes: 0
 updated: 2026-12-30
@@ -58,3 +58,4 @@ as a person's answer or approval.
 - 2026-12-30 — Independent review of the implementation: 8 findings, 7 fixed with 7 new tests that failed first (a closed topic no longer blocks a fact that decides; no AI needs its own reason; the cards name what a provisional technology waits for; a later cycle also needs technology; an unprompted guess counts as not asked; narrower pattern for licence plans; decides accepts only deciding facts; no wrong depth warning). For ask after a decision the sentence in technology-decisions.md was corrected, not the behaviour. test_deciding_facts (34), test_technology_decisions (74), test_discovery_answers (80), test_sparse_handoff (22), test_golden_projects (9), test_contracts (68), test_missing_facts (61), test_research_saves (56) pass
 - 2026-12-30 — The complete suite passed on 6a2ac9ca (923 tests, 20 files). #517 was merged meanwhile, so the base is taken in now and the suite runs again on the final code
 - 2026-12-30 — Review by Copilot at 2c13f5c0: 1 finding, fixed test-first. Closing the topic AI needs a reason and its source (FR-006)
+- 2026-12-30 — T006: the complete suite passed on fa82ed74 with the base at d5c99180: 929 tests in 20 files, each file its own process, 3 at once with low priority; lint-artifacts --skills, validate-schemas --self-check and package-skills --layout both --check-only exit 0
