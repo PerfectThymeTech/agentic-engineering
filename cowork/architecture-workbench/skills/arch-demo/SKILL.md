@@ -27,7 +27,7 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   is true **and** a person asked for a demo or chose choice 2, 3, or 4 in the
   demo question this cycle. `add --prefix DEM` refuses otherwise. Demos can be
   switched on only at the start of a cycle (`--enable demo`). If they're off
-  now, say so and ask for another answer in this cycle.
+  now, say so and record no request.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with

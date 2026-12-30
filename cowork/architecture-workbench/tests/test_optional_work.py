@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import unittest
+from unittest import mock
 
 import golden
 import test_direct_upload as uploads
@@ -89,6 +90,30 @@ class SwitchedOn(ProjectCase):
         self.edit(wb.MANIFEST, lambda d: d["governance"].update(customerDataInSpikes=True))
         with self.assertRaisesRegex(wb.WorkbenchError, "idle record"):
             self.preflight()
+
+    def test_the_check_works_without_the_marker(self):
+        """As before the last review of a private copy that has none."""
+        for flags in ((), ("--enable", "demo")):
+            with self.subTest(flags):
+                self.assertEqual(self.start(*flags)[0], 0)
+                (self.work / wb.WORK_MARKER).unlink()
+                self.preflight()
+                self.edit(wb.MANIFEST, lambda d: d["capabilities"]["spike"].update(enabled=True))
+                with self.assertRaisesRegex(wb.WorkbenchError, "next cycle"):
+                    self.preflight()
+                shutil.rmtree(self.work)
+                self.assertEqual(self.cli("cycle", "discard", "--record", str(self.root), "--work", str(self.work),
+                                          "--user", PERSON)[0], 0)
+
+    def test_a_wrong_entry_is_refused_in_words(self):
+        self.assertEqual(self.start("--enable", "demo")[0], 0)
+        for wrong in (["mcp"], "demo", None, 5, [["demo"]], {"demo": True}, ["demo", "demo"]):
+            with self.subTest(wrong=wrong):
+                self.edit("11-Cycle-History/C001/cycle.json", lambda d: d.update(enabled=wrong))
+                with self.assertRaises(wb.WorkbenchError):
+                    self.preflight()
+                with self.assertRaisesRegex(wb.WorkbenchError, "spike and demo"):
+                    wb.upload_card(wb.Project(self.work), "X/Y")
 
     def test_a_draft_only_start_returns_the_entry(self):
         code, result = self.start("--draft-only", "--enable", "demo")
@@ -231,6 +256,13 @@ class AskedInTheRequest(ProjectCase):
     def test_other_approvals_need_their_card(self):
         source = self.work.items("SRC")[0]["id"]
         self.answer(self.question("source-inclusion", ref=source), 2, refused="prompted answer")
+        for variant in BOTH:
+            asked = self.question(variant)
+            self.work.item(asked)["purpose"] = "CP3"
+            self.work.save_register(wb.PREFIX_REGISTER["Q"])
+            with self.subTest(variant), mock.patch.object(wb, "_check_choices"), self.assertRaisesRegex(
+                    wb.WorkbenchError, "prompted answer"):
+                wb.apply_answer(self.fresh(), asked, 3, None, PERSON, from_request=True)
 
     def test_prototype_and_video_are_one_choice(self):
         asked = self.question("demo")
@@ -250,7 +282,7 @@ class AskedInTheRequest(ProjectCase):
 
 
 class CommandsRun(unittest.TestCase):
-    """What a skill writes out with `workbench.py` runs as it stands. A short mention names what exists."""
+    """What a skill writes out with `workbench.py` and options runs as it stands. A short mention names what exists."""
 
     parser = wb.build_parser()
 
@@ -261,19 +293,20 @@ class CommandsRun(unittest.TestCase):
     def problem(self, text):
         """Why the helper refuses this command, or None. Placeholders get an example value."""
         name = re.match(r"(?:.*?workbench\.py\s+)?(.*)", " ".join(text.split()))[1]
-        if name.partition(" ")[0] not in self.below(self.parser) or "--" not in name:
-            return None
+        command, full = name.partition(" ")[0], re.search(r"workbench\.py\s", text)
+        if command not in self.below(self.parser):
+            return f"doesn't exist: {command}" if full and re.match(r"[a-z]", command) else None
         words = shlex.split(re.sub(r"<[^<>]*>", "<>", name.replace("[", " ").replace("]", " ")))
         words = [w for before, w in zip(["", *words], words) if w != "..." or before.startswith("--")]
         parser, level = self.parser, 0
-        while words[level] in self.below(parser):
+        while words[level:] and words[level] in self.below(parser):
             parser, level = self.below(parser)[words[level]], level + 1
         options = {o: a for a in parser._actions for o in a.option_strings}
         unknown = [w for w in words if w.startswith("--") and w not in options]
         action = next((a for a in parser._actions if not a.option_strings and a.choices), None)
-        if unknown or action and words[level] not in action.choices:
+        if unknown or action and words[level:] and words[level] not in action.choices:
             return f"doesn't exist: {unknown or words[level]}"
-        if "workbench.py" not in text or "--help" in words:
+        if not full or "--help" in words or not any(w.startswith("--") for w in words):
             return None
         for i, word in enumerate(words[1:], 1):
             option = options.get(words[i - 1])
@@ -307,10 +340,11 @@ class CommandsRun(unittest.TestCase):
         for text, expected in (
                 ('workbench.py approve --checkpoint CP4 --by "<name>" --decision "x" --ref SPK-###', "--root"),
                 ("workbench.py gate demo --root <work> --id DEM-### --stage draft", "draft"),
+                ("workbench.py aprove --root <work> --checkpoint CP4", "aprove"), ("workbench.py cycle begin", "begin"),
                 ("cycle start --switch demo", "--switch"), ("cycle begin --user <name>", "begin")):
             with self.subTest(text):
                 self.assertIn(expected, self.problem(text) or "")
-        for text in ("cycle start --enable demo", "workbench.py gate demo --root <work> --id DEM-### --stage request|publish"):
+        for text in ("cycle start --enable demo", "workbench.py <command>", "tools/workbench.py", "render", "workbench.py gate demo", "workbench.py gate demo --root <work> --id DEM-### --stage request|publish"):
             self.assertIsNone(self.problem(text), text)
 
 

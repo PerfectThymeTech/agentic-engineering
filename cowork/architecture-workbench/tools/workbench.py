@@ -1932,7 +1932,7 @@ def short_summary(project: Project) -> str:
     meeting = _meeting(project)
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
-    enabled = (project.cycle_record(project.current_cycle()) or {}).get("enabled", [])
+    enabled = _enabled(project.cycle_record(project.current_cycle()) or {})
     return _labelled(("Switched on for this project", _listed([OPTIONAL_WORK[name] for name in enabled])),
                      ("Your sources disagree", _named_conflicts(conflicts)),
                      ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
@@ -2758,7 +2758,8 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     if not evidence and not is_named_person(by) and choice not in (None, 1, 5):
         raise WorkbenchError("a named person answers the question")
     # Who clearly asks for an experiment or a demo has said whether there is one. Its plan or storyboard needs a card.
-    requested = (question.get("variant") in OPTIONAL_WORK and choice in (2, 3, 4) and not transferred
+    requested = (question.get("variant") in OPTIONAL_WORK and question.get("purpose") != "CP3"
+                 and choice in (2, 3, 4) and not transferred
                  and question.get("status") not in ("asked", "explained"))
     if checkpoint_card(question) and from_request and not requested:
         raise WorkbenchError("gates need a prompted answer; use CP1 approval for explicit source authorization")
@@ -5094,6 +5095,14 @@ def _opted_in(project: Project, item: dict, question: dict | None, variant: str,
 def _switched_off(name: str) -> str:
     return (f"{OPTIONAL_WORK[name]} are off in this project. They can be switched on at the start of the next cycle "
             f"(`cycle start --enable {name}`)")
+
+
+def _enabled(entry: dict) -> list[str]:
+    """What the start of this cycle switched on. A draft can be written by hand, so its entry is checked here."""
+    names = entry.get("enabled", [])
+    if not isinstance(names, list) or any(names.count(name) != 1 or name not in list(OPTIONAL_WORK) for name in names):
+        raise WorkbenchError("`enabled` in cycle.json is a list of spike and demo, each at most once")
+    return names
 
 
 def _switch_on(manifest: dict, names: list[str]) -> None:
@@ -8197,11 +8206,12 @@ def _newly_enabled(manifest: dict, enable: Sequence[str]) -> list[str]:
 def _carry_enabled(work: Project, entry: dict) -> None:
     """The manifest isn't part of a draft, so the cycle carries what its start switched on. The marker keeps the
     list too: nothing can be added later in the cycle."""
-    if entry.get("enabled"):
+    enabled = _enabled(entry)
+    if enabled:
         manifest = work.require_manifest()
-        _switch_on(manifest, entry["enabled"])
+        _switch_on(manifest, enabled)
         work.save_manifest(manifest)
-        write_json(work.root / WORK_MARKER, {**read_json(work.root / WORK_MARKER), "enabled": entry["enabled"]})
+        write_json(work.root / WORK_MARKER, {**read_json(work.root / WORK_MARKER), "enabled": enabled})
 
 
 def discard_cycle(record: Project, work: Project, user: str) -> dict:
@@ -9253,9 +9263,10 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     if (entry.get("baseCycle") != base["state"]["currentCycle"] or manifest["state"]["currentCycle"] != entry["baseCycle"]
             or work.open_cycle() != cycle or not is_named_person(entry["startedBy"])):
         raise WorkbenchError("cycle base moved, invalid starter, or working cycle not pending", EXIT_LOCKED)
-    enabled, fixed = entry.get("enabled", []), copy.deepcopy(base)
+    enabled, fixed = _enabled(entry), copy.deepcopy(base)
     _switch_on(fixed, enabled)
-    if (enabled != read_json(work.root / WORK_MARKER).get("enabled", [])
+    # A private copy without a marker can be reviewed, but not saved.
+    if (work.exists(WORK_MARKER) and enabled != read_json(work.root / WORK_MARKER).get("enabled", [])
             or any(manifest["capabilities"][k] != fixed["capabilities"][k] for k in OPTIONAL_WORK)):
         raise WorkbenchError("the settings for experiments and demos can't change within a cycle; switch them on at the "
                              "start of the next cycle (`cycle start --enable demo`)")
