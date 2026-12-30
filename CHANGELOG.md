@@ -8,25 +8,38 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
-### Changed
+## [2.8.0] - 2026-12-30
 
-- Agents merge the default branch only for a conflict, for something they need from it,
-  or, on resume, if the agents' rules changed there. Before, every pause and resume did
-  it. A pause now pushes once instead of twice (#490).
+Agents cancel fewer test runs, because they merge the default branch only when there is
+a reason. There is also a start for projects in Azure. It's switched off, and nobody has
+tried it in Azure yet.
+
+**You have nothing to do by hand,** unless you adapted `REVIEW.md` or want to use Azure.
+The usual upgrade steps are enough, and you need no new repository setting, secret, label
+or token. See the [upgrade notes from 2.7.0](docs/versioning.md#270-to-280).
 
 ### Added
 
 - **A start for projects in Azure**, switched off. The [Azure guide](docs/azure.md)
   explains the stages `int`, `dev`, `tst` and `prd`, has the list for your platform team,
-  and names what isn't tested yet. The new folder `infra/` has the Terraform for it, one
-  settings file per stage and a small example app. `REVIEW.md` has a new point
-  *Infrastructure* (#476).
-  - **Deployment:** one workflow tests a pull request in a preview place, writes the result into
-    the pull request, and deploys `main` to `int`. A command that only reads tells you what is
-    missing in Azure. Nobody has tried it in Azure yet; `dev`, `tst` and `prd` follow (#483).
-  - **Without Azure,** you have nothing to do. You see one grey, skipped run after each CI run.
+  and names [what isn't tested](docs/azure.md#what-isnt-tested) yet. The new folder
+  `infra/` has the Terraform for all four stages and a small example app (#476).
+  - **Deployment:** once you [turn it on](docs/azure.md#turn-it-on), one workflow tests a
+    pull request in a preview place, writes the result into the pull request, and deploys
+    `main` to `int`. A command that only reads tells you what is missing in Azure.
+    Deployments to `dev`, `tst` and `prd` follow (#483).
+  - **Without Azure,** you have nothing to do. You see one grey, skipped run after each CI
+    run. It starts no machine.
   - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
-    folder ([upgrade notes](docs/versioning.md#270-to-the-next-release)).
+    folder.
+- `REVIEW.md` has a new point *Infrastructure* for changes to what runs in the cloud:
+  permissions, open networks, data that could be lost, and monthly cost (#476).
+
+### Changed
+
+- Agents merge the default branch only for a conflict, for something they need from it,
+  or, on resume, if the agents' rules changed there. Before, every pause and resume did
+  it, and each merge restarted CI. A pause now pushes once instead of twice (#490).
 
 ## [2.7.0] - 2026-12-30
 
@@ -1235,7 +1248,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...HEAD
+[2.8.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.5.0...v2.6.0
