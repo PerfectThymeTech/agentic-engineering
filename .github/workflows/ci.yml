@@ -292,6 +292,7 @@ jobs:
         run: |
           mkdir "${LOGS}"
           cd cowork/architecture-workbench/tests
+          # shellcheck disable=SC2329  # xargs calls it below.
           run() { python3 -m unittest -v "$1" >"${LOGS}/$1.log" 2>&1 || echo "$1" >>"${LOGS}/failed"; }
           export -f run
           # One process for each file, as many at once as there are processors.
