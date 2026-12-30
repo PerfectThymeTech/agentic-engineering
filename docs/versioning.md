@@ -109,6 +109,33 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.6.1 to the next release
+
+**The merge queue skips tests that the pull request's CI has just run.** If you
+adapted `.github/workflows/ci.yml`, take over two things from the template:
+
+1. The job *Changed files* as a whole. It now also runs in the merge queue and needs
+   `actions: read`.
+2. The last two steps of `Project checks`, *Name the tested code* and *Store the proof
+   for the merge queue*, at the end of your own `Project checks`. If that job only
+   collects the results of other jobs, read
+   [what the condition has to be](setup.md#skip-your-expensive-jobs-when-only-specs-changed)
+   first: a mistake there would count untested code as tested.
+
+Without the second step, everything runs as before. Jobs without the condition of
+*Changed files* always run in the queue.
+
+**There is a start for projects in Azure,** switched off.
+
+- **Without Azure,** you have nothing to do. The upgrade brings `docs/azure.md` and
+  `.github/workflows/azure-check.yml`. The check runs once in the upgrade's pull request
+  and does nothing there.
+- **With Azure,** read the [Azure guide](azure.md) and bring in the Terraform once, after
+  you have fetched the template's tags in step 2:
+  `git checkout refs/template/tags/v<version> -- infra`. If you already have a folder
+  `infra/` with other content, rename one of the two first.
+- **If you adapted `REVIEW.md`,** take over the new point *Infrastructure*.
+
 ### 2.6.0 to 2.6.1
 
 A patch release. Reviews no longer report a gap that lasts only a moment, or what a

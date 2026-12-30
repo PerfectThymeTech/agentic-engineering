@@ -11,7 +11,7 @@ analyze_passes: 4
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -72,3 +72,4 @@ as a person's answer or approval.
 - 2026-12-30 — T008 done: the guide explains every setting; its links and the diagram are valid; no sentence is longer than 26 words. First CI run of the check: 48 seconds, 52652168115
 - 2026-12-30 — found during T009: an upgrade copies .github and docs but not infra/. The check now does nothing without the baseline, and its commands are in infra/check.sh, one file more than in the plan's structure
 - 2026-12-30 — T009 done: without infra/, docs/azure.md and azure-check.yml, 631 harness tests run; the only failures are symlink tests that need a special right on Windows (WinError 1314)
+- 2026-12-30 — merged main (#484, #486); both changelog entries kept; upgrade note added

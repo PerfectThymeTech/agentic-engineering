@@ -281,7 +281,8 @@ The version of Terraform itself is in three places: both `versions.tf` and
 **Make the check required.** *Azure baseline* runs only when `infra/` changes, and GitHub
 can't require such a check. If you use Azure, copy its steps *Set up Terraform* and *Check
 the Terraform and the example app* into the job `Project checks` in
-`.github/workflows/ci.yml`. That job is required already.
+`.github/workflows/ci.yml`, before the step *Name the tested code*. That job is required
+already.
 
 **Later upgrades of the template** don't change your `infra/`, because it's yours now. To
 see what's new there, compare the two versions: `git diff "$from" "$to" -- infra`, with the

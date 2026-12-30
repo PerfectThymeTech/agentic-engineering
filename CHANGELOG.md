@@ -17,8 +17,27 @@ and how to upgrade a repository created from the template.
   that follow (#483). `REVIEW.md` has a new point *Infrastructure* (#476).
   - **Without Azure,** you have nothing to do. The upgrade brings the guide and a check that
     runs only when `infra/` or the check itself changes, and does nothing without `infra/`.
-  - **With Azure,** bring in `infra/` once after the upgrade, as the
-    [guide](docs/azure.md#prepare-a-stage) shows. An upgrade doesn't copy that folder.
+  - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
+    folder ([upgrade notes](docs/versioning.md#261-to-the-next-release)).
+
+### Changed
+
+- The merge queue skips `Project checks`, and the jobs that use *Changed files*, if a
+  green CI run of the same pull request has tested exactly the same files. The log
+  links that run. If `main` moved, for forks, or if anything is unclear, everything
+  runs. If you adapted `ci.yml`, see the
+  [upgrade notes](docs/versioning.md#261-to-the-next-release) (#481).
+
+### Fixed
+
+- A mistyped thread ID in triage's output no longer discards the whole round: the
+  thread comes from the reply that the resolution refers to. If a round still stops,
+  the comment on the pull request gives the reason (#477).
+- `tooling/repo/pull_requests.py status` shows when a pull request waits for a
+  person's answer, and which workflow is running while a required check hasn't
+  started yet (#478).
+- No 🔔 about used-up spec-conformance reviews if a person answered all findings of
+  the last one with `triage: fixed` or `triage: reject` (#479).
 
 ## [2.6.1] - 2026-12-29
 
