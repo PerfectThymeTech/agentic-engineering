@@ -57,3 +57,4 @@ as a person's answer or approval.
 - 2026-12-30 — clarify passed without a question: the smaller scope opens nothing that issue #521 or the instruction doesn't settle
 - 2026-12-30 — analyze pass 3, independent and on the reduced design at 062e334e: no finding; no leftover in the design, code, tests or the two skills
 - 2026-12-30 — approved for implementation: Q2: A for the design at 062e334e, which is the first one without FR-005 (https://github.com/PerfectThymeTech/agentic-engineering/pull/527#issuecomment-8227322980), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-30 — T002 done: the reworded demo choice with the old codes, 2 tests. T003 done: the shared texts are changed too, every command in the skills passes the parser; the walk from quickstart.md with a real prototype and video ends in a saved cycle with 2 cards for whether, lint reports nothing, and both are switched on in the project only after the save
