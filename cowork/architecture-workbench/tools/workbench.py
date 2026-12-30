@@ -3734,16 +3734,39 @@ def review_iterations(project: Project) -> int:
 def review_limit(project: Project) -> int:
     """Three reviews after the newest source that a person approved. Public documentation doesn't count.
     A source that is withdrawn later still counts, so that its withdrawal can be reviewed."""
-    latest = _review_for_preparation(project, project.current_cycle())
+    cycle = project.current_cycle()
+    latest = _review_for_preparation(project, cycle)
+    if not latest:
+        return MAX_REVIEW_ITERATIONS
     now = now_utc()
-    times = [parse_ts(at) for source in project.items("SRC") if source.get("type") != "web-public"
-             and _format_ok(at := (source.get("includedBy") or {}).get("at") or "", "date-time")]
-    newest = max((at for at in times if at <= now), default=None)
-    if not latest or newest is None:
+    approvals = (project.cycle_record(cycle) or {}).get("approvals", [])
+    newest = max((at for source in project.items("SRC")
+                  if (at := _review_source_time(source, cycle, approvals, now)) is not None), default=None)
+    if newest is None:
         return MAX_REVIEW_ITERATIONS
     return MAX_REVIEW_ITERATIONS + sum(parse_ts(review["reviewedAt"]) < newest
                                        for review in [*latest.get("priorReviews", []), latest]
                                        if _format_ok(review.get("reviewedAt") or "", "date-time"))
+
+
+def _review_source_time(source: dict, cycle: str, approvals: list[dict], now: _dt.datetime) -> _dt.datetime | None:
+    status, included = source.get("status"), source.get("includedBy") or {}
+    if (source.get("type") == "web-public" or status not in ("included", "excluded")
+            or included.get("cycle") != cycle or not is_named_person(included.get("by"))
+            or not isinstance(at := included.get("at"), str) or not _format_ok(at, "date-time")
+            or not re.search(r"(Z|[+-]\d\d:\d\d)$", at) or (stamp := parse_ts(at)) > now):
+        return None
+    entries = [a for a in approvals if a.get("checkpoint") == "CP1" and source["id"] in a.get("refs", [])]
+    # A withdrawal supersedes the permission to read, not the fact that the source was approved.
+    if status == "included":
+        entries = entries[-1:]
+    if any(a.get("by") == included["by"]
+           and (a.get("basis", "asked") == "asked" or (a.get("basis") == "explicit-request"
+                                                       and (a.get("quote") or "").strip()))
+           and _includes(a.get("decision", "")) and isinstance(at := a.get("at"), str) and _format_ok(at, "date-time")
+           and parse_ts(at) <= stamp for a in entries):
+        return stamp
+    return None
 
 
 def route_plan(project: Project, exclude: set[str] | frozenset = frozenset()) -> dict:

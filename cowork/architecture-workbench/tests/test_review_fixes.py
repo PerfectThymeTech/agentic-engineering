@@ -517,8 +517,19 @@ class NewSource(RecordBoundaryCase):
 
     def test_nothing_else_allows_a_further_review(self):
         self.reviews(3)
-        self.add_source()  # Proposed, never approved.
-        self.assert_no_further_review()
+        ref = self.add_source()["id"]
+        source = self.work.item(ref)
+        source["includedBy"] = {"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"}
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        for status, decision in (("proposed", None), ("excluded", "exclude"), ("included", "include")):
+            with self.subTest(status=status):
+                source["status"] = status
+                if decision:
+                    wb.record_approval(self.work, "CP1", "Vera Lang" if decision == "include" else PERSON,
+                                       decision, [ref])
+                    source["includedBy"]["at"] = wb.iso(wb.now_utc())
+                self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+                self.assert_no_further_review()
         wb.apply_answer(self.work, self.late, 2, None, PERSON)
         self.assert_no_further_review()
         self.approve(self.add_source("web-public", "https://learn.microsoft.com/azure/")["id"])
