@@ -318,12 +318,16 @@ class TheVideo(unittest.TestCase):
                 for phrase in phrases:
                     self.assertIn(phrase, text)
 
-    def test_the_narration_says_once_that_it_is_a_simulation(self):
+    def test_both_templates_say_once_that_it_is_a_simulation(self):
         """A viewer heard and read it four times (#555)."""
-        text = (golden.WORKBENCH_ROOT / "skills/arch-demo/templates/narration-script.template.md").read_text("utf-8")
-        rows = [line for line in text.splitlines() if re.match(r"\| (?:0:00|\{)", line)]
-        self.assertEqual([bool(re.search("simulat|invented|possible design|not a finished", row)) for row in rows],
-                         [True, False, False])
+        for name in ("narration-script", "storyboard"):
+            path = golden.WORKBENCH_ROOT / f"skills/arch-demo/templates/{name}.template.md"
+            rows = path.read_text("utf-8").split("| ---", 1)[1].splitlines()[1:4]
+            with self.subTest(name):
+                self.assertIn('**Always visible:** "{Simulated · invented data}"', path.read_text("utf-8"))
+                self.assertEqual([bool(re.search("simulation|invented|possible design|not a finished", row)) for row in rows],
+                                 [True, False, False])
+                self.assertIn("hat gets better for them", rows[-1])
 
 
 class CommandsRun(unittest.TestCase):

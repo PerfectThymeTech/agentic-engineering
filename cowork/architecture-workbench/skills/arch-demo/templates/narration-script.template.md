@@ -1,6 +1,6 @@
 # DEM-{###} narration script – {title}
 
-**Length:** {mm:ss, 45 to 75 seconds} · **Voice:** {synthetic voice, language} · **Storyboard:** approved on {date} (CP7a)
+**Length:** {mm:ss} · **Voice:** {synthetic voice, language} · **Storyboard:** approved on {date} (CP7a) · **Always visible:** "{Simulated · invented data}"
 
 | Time | Scene | Narration | On screen |
 | --- | --- | --- | --- |

@@ -88,8 +88,8 @@ one that exists.
   the end what gets better for them.
 - **It's true to the design.** No feature that the design doesn't have, and no
   saving, duration or other number that the project doesn't have.
-- **One notice, always visible**, for example "Simulated · invented data",
-  once per screen. A video says it once, in one short sentence at the start.
+- **One notice, always visible**, for example "Simulated · invented data".
+  A video says it once, in one short sentence at the start.
   That's enough: the complete disclosures are text (`disclosure-rules.md`).
 - **The picture is full** and readable on a phone. Nothing is cut off or
   covered, and every tap is visible. No internal IDs; in a video also no
