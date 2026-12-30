@@ -49,6 +49,7 @@ limit) one stage earlier. The approach and the local setup are in
 
 - **Spec:** [`docs/implementation-design.md`](docs/implementation-design.md) (v3.2; v2 kept as [`implementation-design-v2.md`](docs/implementation-design-v2.md))
 - **Platform:** [`docs/platform-verification.md`](docs/platform-verification.md) (A1–A10 and the tenant checklist)
+- **What it is, for presentations:** [`docs/solution-overview.md`](docs/solution-overview.md) (gaps, goals, today's functions, technical details and outlook, with pictures and a slide map)
 - **Using it:** [`docs/operating-guide.md`](docs/operating-guide.md)
 - **Gaps found in v2 and in the first Cowork run, and how v3 and v3.1 resolve them:** [`docs/design-gaps.md`](docs/design-gaps.md)
 - **How the skills ask and present:** [`skills/_shared/interaction-standard.md`](skills/_shared/interaction-standard.md) (one native single-select question at a time; packaged into every skill)

@@ -32,6 +32,7 @@ type column is the finding type to use (see `finding-types.md`).
 | CS-03 | Superseded ADRs aren't reflected | Helper | `DIAGRAM_ADR_MISMATCH` | major |
 | CS-04 | Terminology is consistent (glossary) | You | `DIAGRAM_NARRATIVE_MISMATCH` | minor |
 | CS-05 | Data flows match the security and data-flow view | You | `DIAGRAM_NARRATIVE_MISMATCH` | major |
+| CS-06 | No sentence contradicts or only repeats the generated parts | You | `DIAGRAM_NARRATIVE_MISMATCH` | major; minor for a repetition |
 
 ## Completeness (by topic and Well-Architected pillar)
 

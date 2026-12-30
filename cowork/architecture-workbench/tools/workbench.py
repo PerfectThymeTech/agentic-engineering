@@ -2048,6 +2048,8 @@ def short_summary(project: Project) -> str:
                      ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
                       or ("" if conflicts or undecided[0][1] else "nothing.")),
                      ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
+                     ("Tried and shown", _listed([f"{what.rstrip('.')} ({kind.lower()}; {state}; {item['id']})"
+                                                  for kind, what, state, item in _shown_work(project)])),
                      ("Required", _listed([f"{d['statement'].rstrip('.')} ({d['id']})" for d in required])),
                      ("Next", following))
 
@@ -5889,14 +5891,28 @@ DIRECTION_BLOCK = re.compile(
     rf"{re.escape(DIRECTION_END)}(?:\r?\n|\Z)"
 )
 LEGACY_DIRECTION = re.compile(rf"(?m)^ {{0,3}}(?:\*\*)?{DIRECTION}(?=[:.]|\*\*|[ \t]*\r?$)[^\r\n]*(?:\r?\n|\Z)")
+DIRECTION_HEAD = re.compile(rf"(?m)^ {{0,3}}(?:\*\*)?{DIRECTION}(?::[ \t]*([^\r\n]*))?")
 DECISIONS_BLOCK = re.compile(
     rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
     rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
 )
 
 
+RECORDS_START = "<!-- workbench:records -->"
+RECORDS_END = "<!-- /workbench:records -->"
+SHOWN_WORK = "What we tried and what we showed"
+RISKS = "11. Risks and technical debt"
+NOT_KNOWN = "_Not yet known._"
+RECORDS_SECTION = re.compile(
+    rf"(?ms)^(## (?:{SHOWN_WORK}|{re.escape(RISKS)})[ \t]*\r?\n)(?:\r?\n)?{re.escape(RECORDS_START)}\r?\n"
+    rf".*?^{re.escape(RECORDS_END)}\r?\n(.*?)(?=^## |\Z)"
+)
+RISK_ROW = re.compile(r"(?m)^[ \t]*\|[ \t]*(?:\*\*)?(RSK-\d{3,})\b[^\r\n]*(?:\r?\n|\Z)")
+EMPTY_TABLE = re.compile(r"(?m)^\|[^\r\n]*\r?\n\|[ :|-]+\r?\n(?!\|)")
+
+
 def _authored_text(text: str, *, keep_lines: bool = False) -> str:
-    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END)):
+    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END), (RECORDS_START, RECORDS_END)):
         text = re.sub(re.escape(start) + ".*?" + re.escape(end),
                       lambda m: re.sub(r"[^\r\n]+", "", m[0]) if keep_lines else "", text, flags=re.S)
     return text
@@ -5972,9 +5988,69 @@ def shown_decision(project: Project, dp: dict) -> str:
     return text
 
 
-def _without_direction(text: str) -> str:
-    """Remove bounded direction text. In older briefs, only the marked line is unambiguous."""
-    return LEGACY_DIRECTION.sub("", DIRECTION_BLOCK.sub("", text))
+BRIEF_HEADER_COPY = re.compile(r"[ \t]*·[ \t]*\*\*(?:Cycle:\*\*[ \t]*C\d{3,}|Maturity:\*\*[ \t]*M\d|"
+                               r"Updated:\*\*[ \t]*\d{4}-\d\d-\d\d)(?=[ \t]*(?:·|$))")
+
+
+def _direction_name(head: re.Match) -> str:
+    return (head[1] or "").replace("*", "").strip().rstrip(".").strip()
+
+
+def _decided_direction(name: str, options: list[str]) -> bool:
+    """Whether a decision point covers a direction. One without a technology ends with the first choice."""
+    def holds(text: str, words: str) -> bool:
+        return bool(re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text, re.I))
+
+    short = re.sub(r"\s*\(.*", "", name)
+    several = re.search(r"[,;/+&]|\b(?:and|with)\b", short)
+    return not short or any(holds(option, short) or not several and holds(short, option) for option in options)
+
+
+def _without_direction(text: str, options: list[str] | None = None) -> str:
+    """Remove the directions that these options cover, by default all. In older briefs, only the marked line is
+    unambiguous."""
+    def covered(head: re.Match) -> bool:
+        return options is None or _decided_direction(_direction_name(head), options)
+
+    def kept(block: re.Match) -> str:
+        heads = list(DIRECTION_HEAD.finditer(block[0]))
+        if not heads or all(map(covered, heads)):
+            return ""
+        ends = [*(head.start() for head in heads[1:]), block[0].rindex(DIRECTION_END)]
+        parts = [block[0][head.start():end].strip() for head, end in zip(heads, ends) if not covered(head)]
+        return "\n".join([DIRECTION_START, "\n\n".join(parts), DIRECTION_END, ""])
+
+    def marked_line(line: re.Match) -> str:
+        return "" if covered(DIRECTION_HEAD.match(line[0])) else line[0]
+
+    result, last = [], 0
+    for block in DIRECTION_BLOCK.finditer(text):
+        result += [LEGACY_DIRECTION.sub(marked_line, text[last:block.start()]), kept(block)]
+        last = block.end()
+    return "".join([*result, LEGACY_DIRECTION.sub(marked_line, text[last:])])
+
+
+def _direction_lines(project: Project) -> list[tuple[str, str]]:
+    """The technologies that the brief names without a decision point, and what each one waits for."""
+    path = project.path(BRIEF)
+    if not path.is_file():
+        return []
+    text = _authored_text(path.read_text(encoding="utf-8"))
+    section = re.search(rf"(?ms)^## 4\. {BRIEF_SECTIONS[3]}[ \t]*$(.*?)(?=^## |\Z)", text)
+    heads = list(DIRECTION_HEAD.finditer(section[1])) if section else []
+    options = [project.item(ref)["name"] for dp in project.items("DP") if is_technology_decision(project, dp)
+               for ref in dp["options"]]
+    found = []
+    for head, following in zip(heads, [*heads[1:], None]):
+        name = _direction_name(head)
+        if not name or _decided_direction(name, options):
+            continue
+        part = section[1][head.end():following.start() if following else None].partition(DIRECTION_END)[0]
+        missing = re.search(r"(?m)^[ \t]*(?:\*\*)?Missing:(?:\*\*)?[ \t]*(\S.*)?((?:\n+[ \t]*[-*] .*)*)", part)
+        waits = [missing[1] or "", *re.findall(r"(?m)^[ \t]*[-*] (.*)", missing[2])] if missing else []
+        waits = "; ".join(" ".join(entry.split()).rstrip(".") for entry in waits if entry.strip())
+        found.append((name, "provisional, no decision yet" + (f"; waits for {waits}" if waits else "")))
+    return found
 
 
 def _with_decisions(project: Project, text: str) -> str:
@@ -6003,7 +6079,9 @@ def _with_decisions(project: Project, text: str) -> str:
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
         rest = text[found.end():] if found else ""
         if number == 4 and any(dp.get("selection") and is_technology_decision(project, dp) for dp in points):
-            written = _without_direction(written)
+            written = _without_direction(written, [
+                project.item(ref)["name"] for dp in points if dp.get("selection") and is_technology_decision(project, dp)
+                for ref in dp["options"]])
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
             # Without a decision the text is still the current one, for example the direction of a first conversation.
@@ -6014,11 +6092,107 @@ def _with_decisions(project: Project, text: str) -> str:
     return text
 
 
+def _shown_work(project: Project, *, finished: bool = False) -> list[tuple[str, str, str, dict]]:
+    """Each experiment and each demo: what it is, how far it is, its page links as label and path."""
+    spikes = {"proposed": "not approved yet", "approved": "approved, not run yet", "running": "running",
+              "cancelled": "cancelled"}
+    demos = {"requested": "nothing to show yet", "storyboard-draft": "storyboard not approved yet",
+             "storyboard-approved": "storyboard approved", "prototyping": "in progress",
+             "recorded": "recorded, not approved yet", "final-approved": "approved", "rejected": "rejected"}
+    found = []
+    for item in project.items("SPK"):
+        state = (item.get("outcome") or "closed").replace("-", " ") if item["status"] == "closed" else spikes.get(item["status"])
+        if state and (item["status"] == "closed" or not finished):
+            found.append(("Experiment", item["question"], state,
+                          {**item, "links": [("plan", item.get("plan")), ("result", item.get("result"))]}))
+    for item in project.items("DEM"):
+        state = demos.get(item["status"])
+        if state and (item["status"] == "final-approved" or not finished):
+            media = {ref: Path(ref).name for ref in item.get("media") or []}
+            pages = [item.get("prototypeLink"), *(path.relative_to(project.root).as_posix() for path in sorted(
+                project.path("10-Demonstrations").glob(f"{item['id']}-*/prototype-link.md")))]
+            links = {**{ref: "how to open the prototype" for ref in pages if ref}, **media}
+            found.append(("Demo", item.get("intent") or item["type"].replace("-", " "), state,
+                          {**item, "links": [(label, ref) for ref, label in links.items()]}))
+    return found
+
+
+def _shown_links(project: Project, source: str, item: dict) -> list[str]:
+    return [_local_link(source, ref, label) for label, ref in item["links"]
+            if is_project_path(ref) and project.path(ref).is_file()]
+
+
+def _shown_lines(project: Project, source: str) -> list[str]:
+    return [f"- {kind}: {_plain(what)} ({'; '.join([state, *_shown_links(project, source, item), item['id']])})"
+            for kind, what, state, item in _shown_work(project)]
+
+
+def _shown_section(project: Project) -> str:
+    lines = []
+    for kind, what, state, item in _shown_work(project, finished=True):
+        data = {"synthetic-only": "invented data only", "customer-data-approved": "with approved customer data"}.get(item.get("dataPolicy"))
+        links = _shown_links(project, BRIEF, item)
+        lines += [f"- **{kind} {item['id']}:** {_plain(what)}",
+                  f"  - {'Result' if kind == 'Experiment' else 'State'}: {'; '.join(filter(None, [state, data]))}"]
+        if item.get("implication"):
+            lines.append(f"  - What it means: {_plain(item['implication'])}")
+        if links:
+            lines.append(f"  - Files: {', '.join(links)}")
+    return "\n".join(lines)
+
+
+def _risk_table(project: Project) -> str:
+    risks = [r for r in project.items("RSK") if r["status"] in ("open", "accepted")]
+    return "\n".join(["| Risk | Likelihood | Impact | Mitigation | Status | Reference |", "| --- | --- | --- | --- | --- | --- |"] + [
+        "| " + " | ".join(_plain(cell or "–") for cell in (r["description"], r["likelihood"], r["impact"], r.get("mitigation"),
+                                                         r["status"], r["id"])) + " |" for r in risks]) if risks else ""
+
+
+def _without_records(text: str) -> str:
+    """The brief as it was before the parts from the registers came in."""
+    def written(section: re.Match) -> str:
+        if section[2].strip():
+            return section[1] + section[2]
+        end = "\r\n" if section[1].endswith("\r\n") else "\n"
+        return "" if SHOWN_WORK in section[1] else f"{section[1]}{end}{NOT_KNOWN}{end}{end}"
+
+    return RECORDS_SECTION.sub(written, text)
+
+
+def _with_records(project: Project, text: str) -> str:
+    """The brief with its experiments, demos and risks. Text that somebody wrote there stays below."""
+    text = _without_records(text)
+    for title, content in ((SHOWN_WORK, _shown_section(project)), (RISKS, _risk_table(project))):
+        heading = f"## {title}"
+        found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
+        end = "\r\n" if "\r\n" in text else "\n"
+        written = found[2] if found else ""
+        if found and title == RISKS:
+            written = re.sub(r"\A(\s*)Not yet known\.?(\s*)\Z", rf"\1{NOT_KNOWN}\2", written)
+            rows = RISK_ROW.sub(lambda row: "" if project.item(row[1]) else row[0], written)
+            if rows != written:
+                written = EMPTY_TABLE.sub("", rows)
+                written = written if written.strip() else f"{end}{NOT_KNOWN}{end}{end}"
+            text = text[:found.start(2)] + written + text[found.end(2):]
+        if not content:
+            continue
+        content = content.replace("\n", end)
+        block = f"{end}{RECORDS_START}{end}{end}{content}{end}{end}{RECORDS_END}{end}"
+        if found:
+            stop = found.start(2) + len(written)
+            text = text[:found.start(2)] + block + (end if written.strip() in ("", NOT_KNOWN) else written) + text[stop:]
+        else:
+            first = re.search(r"(?m)^## \d", text) if title == SHOWN_WORK else None
+            before, after = (text[:first.start()], text[first.start():]) if first else (text.rstrip() + end + end, "")
+            text = f"{before}{heading}{end}{block}{end}{after}"
+    return text
+
+
 def _refresh_decisions(project: Project) -> None:
     path = project.path(BRIEF)
     if path.is_file():
         text = path.read_bytes().decode("utf-8")
-        updated = _with_decisions(project, text)
+        updated = _with_records(project, _with_decisions(project, text))
         if updated != text:
             write_text(path, updated)
 
@@ -6090,7 +6264,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     technology = is_technology_decision(project, dp)
     own = choice.get("by") == WORKBENCH
     provisional = is_provisional(project, dp)
-    state = "Provisional" if provisional else "Effective" if dp["status"] == "decided" else "Decided" if own else "Proposed"
+    state = "Provisional" if provisional else "In force" if dp["status"] == "decided" else "Not accepted yet"
 
     def chosen(selection):
         if selection["by"] != WORKBENCH:
@@ -6098,8 +6272,6 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         return f"{_plain(_choice(project, selection['option'])['label'])}, decided by the Workbench"
 
     selected = f"{state}: {chosen(choice)}" if choice else "Not decided yet" if technology else "Awaiting CP3"
-    if own and dp["status"] != "decided" and not provisional:
-        selected += "; not accepted yet"
     lines = [f"- {label} | {selected}"]
     if own:
         lines += _decision_lines(decision_text(project, dp))
@@ -6265,9 +6437,12 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
 
     def decisions(rel):
         shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
-        if rel == BRIEF and points:
-            return [*(lines[0] for lines in shown), "- [Decisions with their reasons](#4-solution-strategy)"]
-        return [line for lines in shown for line in lines]
+        directions = [f"- {_plain(name)} | {_plain(state)[:1].upper()}{_plain(state)[1:]}"
+                      for name, state in _direction_lines(project)]
+        if rel == BRIEF and (points or directions):
+            return [*(lines[0] for lines in shown), *directions,
+                    "- [Decisions with their reasons](#4-solution-strategy)"]
+        return [*(line for lines in shown for line in lines), *directions]
 
     def views(rel):
         rows = []
@@ -6321,7 +6496,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
         research.insert(0, "### Product research (not deployment verification)")
-    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *research, *decisions(BRIEF),
+    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF), *research,
                               *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
                               *conflicts, *caveats, "### Views", *views(BRIEF)])
     if not pack:
@@ -6358,7 +6533,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
             ("Contradictions", conflicts), ("Open questions that a decision waits for", blockers),
             ("Other findings", findings), ("Findings with a decision", deferred),
-            ("Decisions", (decisions(summary) or ["None yet."]) + caveats), ("Approvals", approvals),
+            ("Decisions", (decisions(summary) or ["None yet."]) + caveats),
+            (SHOWN_WORK, _shown_lines(project, summary)), ("Approvals", approvals),
             ("New sources", sources), ("Views", views(summary)),
             ("Next meeting", [when, " | ".join(_local_link(summary, ref, label) for ref, label in (
                 (BRIEF, "Brief"), (agenda, "Agenda"), (sheet, "Questions"), (slides, "Slides")))]),
@@ -6402,8 +6578,11 @@ def _page_text(project: Project, original: str, state: str, rel: str) -> str:
     if TEST_RECORD_BANNER in state:
         # The managed section now carries the notice that stood under the title.
         original = TEST_NOTE_LINE.sub("", original)
+    if rel == BRIEF:
+        # The generated part and the status page say it; the copy in the authored header only grew old.
+        original = re.sub(r"(?m)^\*\*Status:\*\*[^\r\n]*", lambda line: BRIEF_HEADER_COPY.sub("", line[0]), original, count=1)
     text = _managed_text(original, state, rel)
-    return _with_decisions(project, text) if rel == BRIEF else text
+    return _with_records(project, _with_decisions(project, text)) if rel == BRIEF else text
 
 
 def _link_problems(project: Project, rel: str, text: str) -> list[str]:
@@ -6568,7 +6747,8 @@ def render_handoff(project: Project) -> dict:
             text = text.replace("**Status:** not started · reduced arc42 outline",
                                 "**Status:** draft · reduced arc42 outline", 1)
         if text != original:
-            if review_iterations(project) >= review_limit(project) and rel.startswith(("00-", "03-", "05-")):
+            if (review_iterations(project) >= review_limit(project) and rel.startswith(("00-", "03-", "05-"))
+                    and (rel != BRIEF or _without_records(text) != _without_records(original))):
                 raise WorkbenchError(f"{rel}: review limit reached; preserve the draft and start a fresh cycle")
             updates[rel] = text
     if created:
@@ -7652,6 +7832,7 @@ def render_start_here(project: Project) -> str:
     where = (f"Confirmed Workspace: {_cell(workspace)}. " if _workspace_verified(manifest) else
              f"Intended Workspace: {_cell(workspace)} (unverified). Verify the private project folder. " if workspace else "")
     owners = ", ".join(x for x in (people.get("primaryOwner"), people.get("secondaryOwner")) if x)
+    shown = _shown_lines(project, START_HERE)
     return "\n".join([
         f"# {manifest['project']['name']} – Architecture START HERE", "",
         "<!-- Generated by workbench.py render start-here; changes here are overwritten. -->", "",
@@ -7667,6 +7848,7 @@ def render_start_here(project: Project) -> str:
         "4. [../06-Questions-Assumptions-Risks/verification-backlog.md]"
         "(../06-Questions-Assumptions-Risks/verification-backlog.md) – what we still need to know",
         "5. [../05-Decisions/](../05-Decisions/) – decision records", "",
+        *([f"## {SHOWN_WORK}", *shown, ""] if shown else []),
         "## How to continue",
         f"{where}In Cowork, run: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
@@ -7705,12 +7887,14 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     lines += [f"- {c['note']} ({c['id']})" for c in evaluate_readiness(project, manifest)["checks"]
               if c["result"] in ("fail", "exception")] or ["None."]
     lines += ["", "## What is open", ""]
-    points = _open_points(project)
+    points, directions = _open_points(project), _direction_lines(project)
     if points:
         lines += ["| What is open | Who can settle it | What it means | Reference |", "| --- | --- | --- | --- |"]
         lines += ["| " + " | ".join(map(_cell, point)) + " |" for point in points]
     else:
-        lines.append("Nothing waits for a decision.")
+        lines.append("No decision waits for a person. The provisional ones below wait for facts."
+                     if directions or any(is_provisional(project, dp) for dp in project.items("DP"))
+                     else "Nothing waits for a decision.")
     waiting = len(_uncovered(project))
     if (project.items("DP") or project.items("ADR")) and not _is_designed(project):
         lines += ["", "The parts of the solution haven't been designed yet" + (
@@ -7719,11 +7903,18 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     lines += ["", f"{count or 'No'} question{'s are' if count != 1 else ' is'} open"
               + (": see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md)." if count else ".")]
     states = {"proposed": "not accepted yet", "accepted": "in force"}
-    decisions = [_decision_state(project, dp) for dp in project.items("DP")]
+    decisions = []
+    for dp in project.items("DP"):
+        open_choice = is_technology_decision(project, dp) and (not dp.get("selection") or is_provisional(project, dp))
+        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp)) if open_choice else ""
+        decisions.append(_decision_state(project, dp) + (f"; waits for {waits}" if waits else ""))
+    decisions += [f"{name}: {state}" for name, state in directions]
     decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
                   if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
     lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
               "", "## Next meeting", ""]
+    if shown := _shown_lines(project, CURRENT_STATUS):
+        lines[-2:-2] = [f"## {SHOWN_WORK}", "", *shown, ""]
     meeting = state.get("nextMeeting") or {}
     lines.append(" – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD")
     lines += ["", "## Lock", ""]
@@ -9368,7 +9559,9 @@ def _design_files(root: Path) -> dict[str, str]:
         rel = path.relative_to(root).as_posix()
         if (path.is_file() and re.match(r"^0[0-7]-", rel) and not path.name.endswith(".tmp-workbench")
                 and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CONTEXT_SUMMARY, ICON_VERSION)):
-            files[rel] = _digest(path)
+            # Experiments, demos and risks in the brief repeat registers, and a demo or an accepted risk may follow the review.
+            files[rel] = (hashlib.sha256(_without_records(path.read_bytes().decode("utf-8")).encode()).hexdigest()
+                          if rel == BRIEF else _digest(path))
     return files
 
 

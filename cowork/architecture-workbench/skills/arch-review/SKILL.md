@@ -116,7 +116,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
 3. **Judgement checks.** Run the rest of `review-checklist.md` yourself: EV-02
    (low confidence shown as confirmed), EV-07 (cited evidence says what the text says), CS-01 (diagram and brief agree on
    names and count), CS-04 (terminology), CS-05 (data flows match the
-   security view), CP-01 to CP-06 (completeness by topic and Well-Architected
+   security view), CS-06 (no outdated or repeated sentences), CP-01 to CP-06 (completeness by topic and Well-Architected
    pillar), DQ-02 (negative consequences), DQ-05 (options materially
    different, not variants of one), DQ-06 (the recommendation follows the
    weighted criteria), DQ-07 (technology decisions fit their facts), QQ-02

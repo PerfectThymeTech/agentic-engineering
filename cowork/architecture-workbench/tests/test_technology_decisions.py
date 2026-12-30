@@ -617,7 +617,7 @@ class Objections(DecisionCase):
         self.assertTrue(wb.is_provisional(self.work, point, pending=True))
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m or first in m], [])
         page = self.page()
-        self.assertIn("Effective: OPT-001 – Power Automate, decided by the Workbench", page)
+        self.assertIn("In force: OPT-001 – Power Automate, decided by the Workbench", page)
         self.assertIn("Proposed replacement, not effective yet:\n\nProvisional: Azure Logic Apps", page)
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.advise(dp, rec=1)

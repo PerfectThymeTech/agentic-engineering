@@ -1,6 +1,6 @@
 # Architecture brief – {Project name}
 
-**Status:** {not started | draft | candidate | decided} · **Cycle:** {C###} · **Maturity:** {M#} · **Updated:** {date}
+**Status:** {not started | draft | candidate | decided}
 
 > AI-assisted draft. Every statement cites its evidence (EVD-###), assumption
 > (ASM-###), open question (Q-###), or decision (ADR-###). Reduced arc42
@@ -8,7 +8,7 @@
 
 <!--
 Section owners: arch-discovery writes 1, 2, 3, 10, 12, 13; the helper writes
-4 and 9 as soon as there is a decision point; arch-visualize writes 5, 6, 7, 8
+4, 9, the table in 11 and finished experiments and demos; arch-visualize writes 5, 6, 7, 8
 (with the diagram narratives);
 arch-review checks that sections and diagrams agree (CS-01, CS-04).
 -->
@@ -62,9 +62,7 @@ _Not yet known._
 
 ## 11. Risks and technical debt
 
-| Risk | Likelihood | Impact | Mitigation |
-| --- | --- | --- | --- |
-| {RSK-###} | {…} | {…} | {…} |
+_Not yet known._
 
 ## 12. Open questions and assumptions
 

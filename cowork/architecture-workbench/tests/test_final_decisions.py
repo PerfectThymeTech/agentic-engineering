@@ -1041,6 +1041,128 @@ class DecisionText(TextCase):
         self.assertEqual(len(self.checks("DQ-08")), 1)
 
 
+class ShownWork(FactCase):
+    """People find what was tried and shown, and the brief has the risks of the register (#519)."""
+
+    agent, ask = TestProjects.agent, TestProjects.ask
+
+    def page(self, rel):
+        return self.work.path(rel).read_text("utf-8")
+
+    def test_a_closed_experiment_and_an_approved_demo_are_found_everywhere(self):
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(wb.meeting_pack(self.work) / name, "# Page\n")
+        wb.render_all(self.work)
+        wb.render_handoff(self.work)
+        pages = (wb.START_HERE, wb.CURRENT_STATUS, "11-Cycle-History/C001/cycle-summary.md", wb.BRIEF)
+        for page in pages:
+            self.assertNotIn(wb.SHOWN_WORK, self.page(page))
+        TestProjects.test_a_spike_and_a_demo_are_approved(self)
+        folder = "07-Technical-Spikes/SPK-001-x"
+        wb.render_all(self.work)
+        self.assertIn("approved, not run yet", self.page(wb.CURRENT_STATUS))
+        wb.write_text(self.work.path(f"{folder}/spike-result.md"), "# result\n")
+        spike, demo = (self.work.items(prefix)[0]["id"] for prefix in ("SPK", "DEM"))
+        self.change(spike, status="closed", outcome="partially-confirmed", implication="Keep one queue.",
+                    result=f"{folder}/spike-result.md")
+        self.change(demo, intent="The journey of one request", prototypeLink="10-Demonstrations/missing.md")
+        media = self.work.item(demo)["media"][0]
+        wb.write_text(self.work.path(media), "media")
+        how = media.split("/media/")[0] + "/prototype-link.md"
+        wb.write_text(self.work.path(how), "https://example.com/prototype\n")
+        for _ in range(2):
+            wb.render_all(self.work)
+            wb.render_handoff(self.work)
+        for page in pages:
+            text = self.page(page)
+            self.assertEqual(text.count(f"## {wb.SHOWN_WORK}"), 1, page)
+            shown = text.split(f"## {wb.SHOWN_WORK}")[1].split("\n## ")[0]
+            for part in ("Can X do Y?", "partially confirmed", "spike-plan.md)", "spike-result.md)",
+                         "The journey of one request", "approved", "media/demo.txt)", "prototype-link.md)"):
+                self.assertIn(part, shown, page)
+            self.assertNotIn("missing.md", shown)
+            self.assertEqual(shown.count("prototype-link.md)"), 1, page)
+            self.assertEqual(wb._link_problems(self.work, page, shown), [], page)
+        self.change(demo, prototypeLink=media)
+        wb.render_all(self.work)
+        self.assertEqual(self.page(wb.CURRENT_STATUS).count("media/demo.txt)"), 1)
+        self.assertIn("Keep one queue.", self.page(wb.BRIEF))
+        self.assertLess(self.page(wb.BRIEF).index(wb.SHOWN_WORK), self.page(wb.BRIEF).index("## 1. "))
+        line = next(x for x in wb.short_summary(self.work).splitlines() if "Tried and shown" in x)
+        for part in (f"Can X do Y? (experiment; partially confirmed; {spike})", f"(demo; approved; {demo})"):
+            self.assertIn(part, line)
+        self.change(spike, status="cancelled")
+        self.change(demo, status="rejected")
+        wb.render_all(self.work)
+        wb.render_handoff(self.work)
+        for state in ("cancelled", "rejected"):
+            self.assertIn(state, self.page(wb.CURRENT_STATUS))
+        self.assertNotIn(wb.SHOWN_WORK, self.page(wb.BRIEF))
+
+    def risk(self, text, **fields):
+        return wb.add_item_with_rules(self.work, "RSK", {"description": text, "likelihood": "medium", "impact": "high",
+                                                         "status": "open", **fields})["id"]
+
+    def section(self):
+        return self.page(wb.BRIEF).split("## 11. ")[1].split("\n## ")[0]
+
+    def test_the_risk_table_of_the_brief_is_the_register(self):
+        first, second = self.risk("One owner | no deputy", mitigation="Name a deputy"), self.risk("Two at once")
+        closed = self.risk("Settled")
+        self.change(closed, status="closed")
+        brief = self.work.path(wb.BRIEF)
+        head = "| Risk | Likelihood |\n| --- | --- |\n"
+        for written, kept in (("_Not yet known._\n", ""), (f"{head}| {first} One owner | low |\n", ""),
+                              (f"{head}| {first} | low |\n| Our own row | low |\n\nA note.\n", "Our own row")):
+            with self.subTest(written=written):
+                text = wb._without_records(brief.read_text("utf-8"))
+                start = text.index("## 11. ")
+                stop = text.index("\n## ", start)
+                wb.write_text(brief, text[:start] + f"## {wb.RISKS}\n\n{written}" + text[stop:])
+                for _ in range(2):
+                    wb.render_handoff(self.work)
+                section = self.section()
+                self.assertRegex(section, rf"One owner .*\| medium \| high \| Name a deputy \| open \| {first} \|")
+                self.assertRegex(section, rf"\| Two at once \| medium \| high \| – \| open \| {second} \|")
+                self.assertNotIn("Settled", section)
+                self.assertNotIn("Not yet known", section)
+                self.assertNotIn("| low |" if not kept else "One owner | low", section)
+                self.assertIn(kept, section)
+                self.assertEqual(section.count("| Risk |"), 2 if kept else 1)
+                self.assertEqual("A note." in section, bool(kept))
+        for risk in (first, second):
+            self.change(risk, status="closed")
+        wb.render_handoff(self.work)
+        self.assertNotIn("Name a deputy", self.section())
+
+    def test_a_demo_or_a_risk_after_the_review_leaves_the_review_valid(self):
+        for ending in ("\n", "\r\n"):
+            with self.subTest(ending=ending):
+                brief = self.work.path(wb.BRIEF)
+                before = brief.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", ending.encode())
+                brief.write_bytes(before)
+                wb.render_handoff(self.work)
+                before = brief.read_bytes()
+                reviewed = wb._design_files(self.work.root)[wb.BRIEF]
+                self.assertEqual(reviewed, wb._digest(brief))
+                risk = self.risk("Accepted later", status="accepted")
+                demo = [("Demo", "The journey", "approved", {"id": "DEM-001", "links": []})]
+                with mock.patch.object(wb, "_shown_work", return_value=demo), \
+                        mock.patch.object(wb, "review_iterations", return_value=wb.review_limit(self.work)):
+                    wb.render_handoff(self.work)
+                text = brief.read_bytes().decode()
+                self.assertIn("Accepted later", text)
+                self.assertIn("The journey", text)
+                self.assertEqual(text.count("\n") - text.count(ending),
+                                 before.count(b"\n") - before.count(ending.encode()))
+                self.assertEqual(wb._without_records(text), before.decode())
+                self.assertEqual(wb._design_files(self.work.root)[wb.BRIEF], reviewed)
+                brief.write_bytes(before)
+                self.change(risk, status="closed")
+        brief.write_bytes(before + b"Changed.\n")
+        self.assertNotEqual(wb._design_files(self.work.root)[wb.BRIEF], reviewed)
+
+
 class SameTextEverywhere(TextCase):
     """The brief, the status page and the conversation never differ from the stored decision."""
 
