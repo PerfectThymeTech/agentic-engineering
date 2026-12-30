@@ -120,7 +120,11 @@ are in `infra/`, because they belong to the Terraform that a project makes its o
 | `report` | No | Write one comment |
 | `int` | - | Sign in as `int`, read |
 
-- **`preview`** has its own waiting line, `queue: max`, and ends after 45 minutes.
+- **`start`** checks every Azure environment that exists in GitHub, and the one that this run
+  needs must exist. So `int` can run before `preview-1` is prepared.
+- **`image`** says which step failed: a failed build is *failed*, a failed upload *not run*.
+- **`preview`** has its own waiting line, `queue: max`, and ends after 45 minutes. When its turn
+  comes, it first looks whether the pull request is still open.
 - **`report`** gets only the name of the result, never text from the log. So a pull request
   can't put words into a comment of the workflow. It accepts exactly the four names and treats
   everything else as *not run*. The link leads to the log.

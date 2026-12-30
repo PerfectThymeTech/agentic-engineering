@@ -146,9 +146,10 @@ they appear one at a time as errors of Terraform.
 - The place can't be emptied, or the sign-in fails. That is no work for the agent.
 - Terraform from a pull request starts a program, or removes something from its state.
 - A GitHub environment accepts other branches than `main`.
-- The pull request was closed while it waited.
+- The pull request was closed while it waited. Its round ends without a report.
 - A pull request from a fork.
-- `int` is deployed for the first time, before there was a merge.
+- `int` is deployed for the first time, before there was a merge and before `preview-1` exists
+  in GitHub.
 
 ## Requirements *(mandatory)*
 
@@ -177,8 +178,8 @@ they appear one at a time as errors of Terraform.
 - **FR-009**: A read-only command MUST compare the settings of a stage with Azure and say in
   plain words what is missing. It runs with the sign-in of the person who starts it.
 - **FR-010**: Code of a pull request MUST NOT get a secret, a right to write to GitHub, or a
-  sign-in other than that of its place. It MUST run only inside containers that get nothing
-  but its files and a short-lived proof for this sign-in. A run MUST stop if a GitHub environment for Azure
+  sign-in other than that of its place. On GitHub's machines, it MUST run only inside
+  containers that get nothing but its files and a short-lived proof for this sign-in. A run MUST stop if a GitHub environment for Azure
   accepts another branch than `main`.
 - **FR-011**: The guide MUST explain how to turn this on step by step, in the order of the
   first test, how an agent reads the result, and what isn't tested yet.

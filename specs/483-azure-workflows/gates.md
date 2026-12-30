@@ -45,3 +45,7 @@ as a person's answer or approval.
 - 2026-12-30 — clarify round 1 posted (P483a, Q1-Q5); plan.md and tasks.md are drafts on the recommended answers
 - 2026-12-30 — clarify round 1: 5 answered, 0 deferred, P483a by @marvinbuss: https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212125213; decided by the coordinating agent under the user's standing approval of 2026-12-26. The later part is #493
 - 2026-12-30 — clarify passed after 1 round(s); fresh scan found no remaining questions
+- 2026-12-30 — analyze pass 1 at 70a3165eaaf49a07200f055d418bd79315d33ff2: 5 findings, 0 CRITICAL, 0 HIGH. F1 MEDIUM the plan doesn't say what happens if a pull request is closed while it waits; F2 MEDIUM a missing environment preview-1 would block the first deployment of int; F3 LOW FR-010 would literally also cover the app in Azure; F4 LOW T002 adds an output that exists already; F5 LOW a failed build and a failed upload of the image give the same result
+- 2026-12-30 — agent decision Q6 (F1, MEDIUM): the round looks again whether the pull request is open, and ends without a report — nobody reads a report there
+- 2026-12-30 — agent decision Q7 (F2, MEDIUM): only the environment that a run needs must exist; all that exist must accept only main — int comes first in the order of the guide
+- 2026-12-30 — F3, F4 and F5 corrected as wording

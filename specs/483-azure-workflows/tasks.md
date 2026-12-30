@@ -16,7 +16,7 @@ Each task is one commit with its test written first. The commands are in
 ## Phase 2: User Story 2 - `int` runs the newest `main` (P1)
 
 - [ ] T002 [US2] Remove the state container and its permission from `infra/base/previews.tf`,
-  add outputs for the image, the check job and the client IDs, and adjust the tests (FR-013).
+  add outputs for the image and the client IDs, and adjust the tests (FR-013).
   Check: `the_permissions_of_a_place_are_exactly_these` has one entry less, and no storage
   container is planned.
 - [ ] T003 [US2] Add `infra/deploy.sh` with `base` and `app` and their tests (FR-004, FR-007,
@@ -36,7 +36,8 @@ Each task is one commit with its test written first. The commands are in
   Check with stand-ins: it repeats until the list is empty, and fails after five times. It uses
   only the resource group from the settings of `main`.
 - [ ] T006 [US1] Add the jobs `preview` and `report` to `azure.yml` (FR-003, FR-005, FR-010).
-  Check: actionlint; read against the table of rights in `data-model.md`. No step that handles
+  Check: actionlint; read against the table of rights in `data-model.md`. A round for a closed
+  pull request ends without a report. No step that handles
   text of a pull request has a right to write. `report` turns an unknown result into *not run*.
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)
