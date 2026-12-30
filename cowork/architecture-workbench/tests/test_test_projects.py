@@ -45,6 +45,16 @@ class CycleCase(saves.SaveMixin, uploads.UploadCase):
         wb.write_json(path, row)
         return self.command("add", "--root", str(work.root), "--prefix", prefix, "--file", str(path))
 
+    def include(self, work, *sources):
+        self.command("approve", "--root", str(work.root), "--checkpoint", "CP1", "--by", OWNER, "--decision",
+                     "included as requested", *(part for source in sources for part in ("--ref", source)),
+                     "--basis", "explicit-request", "--quote", "Use them")
+        work = wb.Project(work.root)
+        for source in sources:
+            work.item(source).update(status="included", includedBy={
+                "by": wb.TEST_AGENT, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+
     def ask(self, work, title, *answer):
         row = self.add(work, "Q", {"topic": "TOP-business", "depthLevel": "L0", "title": title, "whyItMatters": "Test.",
                                    "forward": forward("A", "B", "C"),
@@ -113,8 +123,52 @@ class Names(CycleCase):
                 "statementType": "fact", "topics": ["TOP-business"], "speakerOrAuthor": ASKED, "freshness": "current",
                 "confidence": "high"})["id"])["speakerOrAuthor"]
         work = self.started()
-        source = next(item["id"] for item in work.items("SRC") if item["status"] == "included")
+        source = self.add(work, "SRC", {"type": "user", "title": "Statements in the chat", "status": "proposed"})["id"]
+        self.include(work, source)
         self.assertEqual(typed(work), wb.TEST_AGENT)
+
+    def test_people_in_stored_notes_keep_their_statements(self):
+        """Issue #543: notes that come with a new project are `user` sources, too, but nobody typed them in the chat."""
+        self.root = self.tmp / "new" / "Architecture"
+        self.command("init", "--root", str(self.root), "--name", "Example", "--customer", "Contoso", "--initiative",
+                     "Pilot", "--classification", "General", "--primary-owner", OWNER, "--backend", "local",
+                     "--test-record")
+        self.reload()
+        said = {"Kim Berg, coordinator": "The mechanics want the list on paper.",
+                "Toni Falk, speaker of the mechanics": "We want the list on the phone."}
+        sources = []
+        for number, (person, words) in enumerate(said.items(), 1):
+            note = f"{wb.SOURCE_FILES}/note-{number}.md"
+            wb.write_text(self.root / note, f"# Note by {person}\n\n{words}\n")
+            sources.append(self.add(self.project, "SRC", {"type": "user", "title": f"Note {number}", "location": note,
+                                                          "status": "proposed"})["id"])
+        self.command("readiness", "--root", str(self.root), "--attest", "R5=pass", "--attest", "R6=pass", "--attest",
+                     "R7=pass", "--by", OWNER, "--write")
+        work = self.started()
+        self.include(work, *sources)
+        about = {"topics": ["TOP-business"]}
+        evidence = [self.add(work, "EVD", {
+            **about, "sourceId": source, "sourceType": "user", "sourceDate": "2026-12-01", "statement": words,
+            "statementType": "requirement", "speakerOrAuthor": person, "freshness": "current",
+            "confidence": "medium"})["id"] for source, (person, words) in zip(sources, said.items())]
+        conflict = self.add(work, "CFL", {**about, "evidence": evidence, "description": "Paper or phone",
+                                          "status": "open"})["id"]
+        question = self.add(work, "Q", {
+            "variant": "conflict", "ref": conflict, "topic": "TOP-business", "depthLevel": "L0",
+            "title": "Where do the mechanics need the list?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}})["id"]
+        work = wb.Project(work.root)
+        self.assertEqual([work.item(e)["speakerOrAuthor"] for e in evidence], list(said))
+        card = wb.render_card(work, work.item(question), "native")
+        for option, (person, words) in zip(card["options"][1:3], said.items()):
+            self.assertIn(f'{person}, 2026-12-01: "{words}"', option["description"])
+        self.assertNotIn(wb.TEST_AGENT, card["message"])
+        # The answer to the contradiction is typed in the chat.
+        self.command("question", "card", "--root", str(work.root), "--id", question, "--mark-asked",
+                     "--person-requested")
+        self.command("question", "answer", "--root", str(work.root), "--id", question, "--choice", "3",
+                     "--response-source", "human", "--by", "Kim Berg")
+        self.assertEqual(wb.Project(work.root).item(question)["answer"]["by"], wb.TEST_AGENT)
 
     # AC-002
     def test_a_real_project_keeps_every_name(self):

@@ -212,6 +212,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the step, in real projects too; the message names the file and the line.
 - Enter "Test agent" in a test project also for owners, deciders and statements
   that somebody typed. Every page has the test note exactly once.
+- Keep the names of the people in stored notes in a test project, also for notes
+  that came with the new project. Statements that lost their name stay as they are.
 - Give the meeting folder its new name when the date or title changes.
 - Name a provisional decision or a direction with its technology and what it waits
   for on every page: brief, agenda, slides, cycle summary and status page. No page

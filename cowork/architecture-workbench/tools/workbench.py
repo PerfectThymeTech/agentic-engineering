@@ -3423,9 +3423,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             question = project.item(request.get("question") or "") or {}
             if (question.get("answer") or {}).get("by") == TEST_AGENT:
                 item["requestedBy"] = {**request, "by": TEST_AGENT}
-        # What somebody types in the chat comes from the test agent. People in invented notes keep their names.
-        if prefix == "EVD" and item.get("speakerOrAuthor") and "user" in (
-                item.get("sourceType"), (project.item(item.get("sourceId") or "") or {}).get("type")):
+        # What somebody types in the chat comes from the test agent. People in stored notes keep their names.
+        source = project.item(item.get("sourceId") or "") or {}
+        if (prefix == "EVD" and item.get("speakerOrAuthor") and "user" in (item.get("sourceType"), source.get("type"))
+                and not is_project_path(source.get("location"))):
             item["speakerOrAuthor"] = TEST_AGENT
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
