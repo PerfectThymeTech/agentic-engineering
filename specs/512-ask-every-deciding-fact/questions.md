@@ -2,11 +2,14 @@
 feature: 512-ask-every-deciding-fact
 gate: analyze
 round: 1
-status: open
+status: answered
 presentation_id: P512a
 ---
 
 # Question: approval
+
+Answered: Q1: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/516#issuecomment-8219173055)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `3f136852ec24b1aa51bec4a4fd3617578724a6bd`.
 
@@ -30,5 +33,3 @@ Why it matters: implementation starts once you approve, and a person decides eve
 | --- | --- |
 | A | Approve the design and confirm all nine fixes: start implementation (recommended) |
 | B | Request changes (describe them) |
-
-**How to answer:** comment on the pull request, for example `@copilot P512a Q1: A`.

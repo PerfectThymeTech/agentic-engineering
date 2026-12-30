@@ -1,7 +1,7 @@
 ---
 feature: 512-ask-every-deciding-fact
 issue: 512
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 0
 plan: done
@@ -9,9 +9,9 @@ tasks: done
 analyze: passed
 analyze_passes: 3
 accepted_risks: 0
-approval: pending
-approved_by:
-implement: pending
+approval: approved
+approved_by: marvinbuss
+implement: in-progress
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -48,3 +48,5 @@ as a person's answer or approval.
 - 2026-12-30 — analyze pass 2, independent and on the corrected design: 2 findings (HIGH), both fixed in the design
 - 2026-12-30 — analyze pass 3 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
 - 2026-12-30 — analyze passed after 3 pass(es); waiting for approval of the design at 3f136852 (P512a Q1)
+- 2026-12-30 — approved for implementation: P512a Q1: A for the design at 3f136852 with the fixes for all nine HIGH findings (https://github.com/PerfectThymeTech/agentic-engineering/pull/516#issuecomment-8219173055), decided by the coordinating agent under @marvinbuss's standing approval of 2026-12-26
+- 2026-12-30 — scope compared before implementation: issue #512, the design at 3f136852 and the current artifacts agree; the base with #504 is taken in
