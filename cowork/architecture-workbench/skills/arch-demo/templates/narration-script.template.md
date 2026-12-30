@@ -6,4 +6,4 @@
 | --- | --- | --- | --- |
 | 0:00 | 1 | "{Who has which problem.} This is a simulation with invented data." | {…} |
 | {…} | {…} | "{What people do and what happens.}" | {…} |
-| {mm:ss} | n | "{What changes for them.} This shows a possible design, not a finished product or a promise." | {…} |
+| {mm:ss} | n | "{What gets better for them.}" | {…} |

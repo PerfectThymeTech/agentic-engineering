@@ -306,6 +306,13 @@ class TheVideo(unittest.TestCase):
                 with self.subTest(word):
                     self.assertIn(word, part)
 
+    def test_the_narration_says_once_that_it_is_a_simulation(self):
+        """A viewer heard and read it four times (#555)."""
+        text = (golden.WORKBENCH_ROOT / "skills/arch-demo/templates/narration-script.template.md").read_text("utf-8")
+        rows = [line for line in text.splitlines() if re.match(r"\| (?:0:00|\{)", line)]
+        self.assertEqual([bool(re.search("simulat|invented|possible design|not a finished", row)) for row in rows],
+                         [True, False, False])
+
 
 class CommandsRun(unittest.TestCase):
     """What a skill writes out with `workbench.py` runs as it stands. A short mention, without it, names what exists."""
