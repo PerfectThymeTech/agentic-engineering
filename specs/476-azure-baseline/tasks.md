@@ -71,7 +71,7 @@ T001 on.
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)
 
-- [ ] T009 [US4] Add the list for infrastructure to `REVIEW.md` and the entry under
+- [X] T009 [US4] Add the list for infrastructure to `REVIEW.md` and the entry under
   *Unreleased* in `CHANGELOG.md` (FR-012, FR-011).
   Check by hand: without `infra/`, `docs/azure.md` and `azure-check.yml`, the tests in
   `tooling/tests` still pass. `azure-check.yml` is the only new workflow and starts only

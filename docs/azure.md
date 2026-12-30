@@ -57,6 +57,9 @@ Choose one for each stage and enter it as `network.mode`.
 
 ## What to ask the platform team for
 
+**No platform team?** With `create`, you don't need the subnets from the first table, only
+free address ranges of these sizes. Somebody who owns the subscription does the rest.
+
 ### 1. Subnets
 
 | Stage | Containers | Private endpoints | Preview place | Together |
@@ -65,12 +68,15 @@ Choose one for each stage and enter it as `network.mode`.
 | **`int` without previews** | `/27` | `/28` | - | one `/26` |
 | **`dev`, `tst`, `prd`**, each | `/27` | `/28` | - | one `/26` |
 
+- A `/27` is a block of 32 addresses, a `/28` has 16. A smaller number means more
+  addresses: `/26` has 64 and `/25` has 128.
 - The subnets for containers and for previews must be empty and *delegated* to
   `Microsoft.App/environments`. With `existing-vnet`, Terraform does that.
 - A `/27` is enough for about 90 running containers, a `/26` for about 250. **You can't
   change the size later.** With a `/26` for the containers, a stage without previews
   needs a `/25`.
 - Each further preview place needs one more `/27`.
+- With `existing-subnets`, several stages may share one subnet for private endpoints.
 
 ### 2. Everything else
 
@@ -82,7 +88,7 @@ Choose one for each stage and enter it as `network.mode`.
 | **The right to use the network** | With `existing-vnet`: `Microsoft.Network/virtualNetworks/subnets/*` on the network. With `existing-subnets`: `Microsoft.Network/virtualNetworks/subnets/join/action` on each subnet |
 | **Storage for the state** | A storage account in the resource group for shared parts, with sign-in by identity only (*storage account key access* disabled) |
 | **Registered services** | `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Storage` in the subscription |
-| **Outgoing traffic** | Port 443 to these *service tags*: `MicrosoftContainerRegistry`, `AzureFrontDoor.FirstParty`, `AzureActiveDirectory`, `AzureMonitor`, `AzureContainerRegistry`, `Storage` |
+| **Outgoing traffic** | Port 443 to these *service tags* (names for the addresses of Azure's own services): `MicrosoftContainerRegistry`, `AzureFrontDoor.FirstParty`, `AzureActiveDirectory`, `AzureMonitor`, `AzureContainerRegistry`, `Storage` |
 | **Names for private endpoints (DNS)** | Either a rule (*Azure Policy*) registers them by itself, or you get the ID of the zone `privatelink.blob.core.windows.net`, and for a closed registry `privatelink.azurecr.io` |
 | **Company standards** | If there are any: the ID of the *route table*, the addresses of the DNS servers, required tags |
 | **Exceptions** | Azure creates a resource group `ME_...` with a load balancer and a public address for outgoing traffic. A rule against public addresses would refuse it |
@@ -120,6 +126,12 @@ With the other two kinds of networks, Terraform sets these rules.
 
 ## Prepare a stage
 
+**A repository that already exists** gets this guide and the check with an upgrade of the
+template, but not the folder `infra/`. After the [upgrade](versioning.md#upgrade-a-repository-created-from-the-template),
+bring it in once, for example `git checkout refs/template/tags/v<version> -- infra`. A new
+repository has it from the start. If you already have a folder `infra/` with other
+content, rename one of the two first.
+
 1. **Fill in the settings** in `infra/stages/<stage>.tfvars.json`. The files contain
    examples for all four stages. They hold no secrets, so they can be public.
 2. **Only for previews: the name of your repository.** This command prints the value
@@ -151,7 +163,8 @@ With the other two kinds of networks, Terraform sets these rules.
    Enter the ID that it prints as `network.preview_role_id`. If the network or the DNS
    zone is in another subscription, add that one to `AssignableScopes`.
 4. **Open a pull request.** The check *Azure baseline* tells you if settings don't fit
-   together. It names the setting and doesn't sign in to Azure.
+   together. It names the setting and doesn't sign in to Azure. You can also run it on
+   your computer: `bash infra/check.sh`.
 5. **Deploy (later).** The workflows, and the variable `AZURE` that turns them on, come
    with #483. Until then, there is no supported way to deploy.
 
@@ -266,8 +279,13 @@ The version of Terraform itself is in three places: both `versions.tf` and
 `.github/workflows/azure-check.yml`. Change them together.
 
 **Make the check required.** *Azure baseline* runs only when `infra/` changes, and GitHub
-can't require such a check. If you use Azure, copy its steps into the job `Project
-checks` in `.github/workflows/ci.yml`. That job is required already.
+can't require such a check. If you use Azure, copy its steps *Set up Terraform* and *Check
+the Terraform and the example app* into the job `Project checks` in
+`.github/workflows/ci.yml`. That job is required already.
+
+**Later upgrades of the template** don't change your `infra/`, because it's yours now. To
+see what's new there, compare the two versions: `git diff "$from" "$to" -- infra`, with the
+names from the upgrade steps.
 
 ## What isn't tested
 
@@ -290,6 +308,8 @@ a real test in Azure:
 
 ## Remove Azure
 
-Delete `infra/`, `docs/azure.md` and `.github/workflows/azure-check.yml`. Then remove the
+You don't have to: without changes in `infra/`, nothing runs. If you still want to, delete
+`infra/`, `docs/azure.md` and `.github/workflows/azure-check.yml`. Then remove the
 two links to this guide, in `README.md` and in [setup](setup.md#deploy-to-azure). Nothing
-else uses them.
+else uses them. At each later upgrade, leave out the two files that you deleted, as step 2 of
+the [upgrade](versioning.md#upgrade-a-repository-created-from-the-template) describes.

@@ -1,7 +1,8 @@
 # Checks the Azure baseline in infra/ without a sign-in: nothing here reaches
-# Azure. It starts only when infra/ or this file changes, so a repository that
-# doesn't use Azure doesn't see it (docs/azure.md). GitHub can't require a check
-# that doesn't always run; the guide shows how to add it to `Project checks`.
+# Azure. It starts only when infra/ or this file changes, and it does nothing in a
+# repository without the baseline: an upgrade of the template brings this file,
+# but not infra/ (docs/azure.md). GitHub can't require a check that doesn't always
+# run; the guide shows how to add it to `Project checks`.
 name: Azure baseline check
 
 on:
@@ -35,43 +36,18 @@ jobs:
           persist-credentials: false
 
       - name: Set up Terraform
+        if: hashFiles('infra/check.sh') != ''
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.17.3 # the same as in infra/base/versions.tf
           terraform_wrapper: false
 
-      - name: Check the format
-        run: terraform fmt -check -diff -recursive infra
-
-      - name: Check that both layers use the same settings
-        run: |
-          if ! cmp infra/base/stage.tf infra/app/stage.tf; then
-            echo "::error file=infra/app/stage.tf::Copy your change to the other layer: infra/base/stage.tf and infra/app/stage.tf must be identical."
-            exit 1
-          fi
-
-      - name: Test every layer with the settings of every stage
-        # The services are mocked. `-backend=false` leaves out the state in Azure.
-        run: |
-          for layer in base app; do
-            terraform -chdir="infra/${layer}" init -backend=false -lockfile=readonly
-            terraform -chdir="infra/${layer}" validate
-            for file in infra/stages/*.tfvars.json; do
-              stage="$(basename "${file}" .tfvars.json)"
-              echo "::group::${layer}, ${stage}"
-              if [ "$(jq -r .stage "${file}")" != "${stage}" ]; then
-                echo "::error file=${file}::stage: must be the same as the file name, ${stage}."
-                exit 1
-              fi
-              terraform -chdir="infra/${layer}" test -var-file="../stages/${stage}.tfvars.json"
-              echo "::endgroup::"
-            done
-          done
-
-      - name: Test the example app
-        run: python3 -m unittest discover -s infra/example -v
+      - name: Check the Terraform and the example app
+        if: hashFiles('infra/check.sh') != ''
+        run: bash infra/check.sh
 
       - name: Build and start the image of the example app
+        if: hashFiles('infra/check.sh') != ''
         run: |
           docker build --tag example infra/example
           docker run --detach --name example --publish 127.0.0.1:8080:8080 example

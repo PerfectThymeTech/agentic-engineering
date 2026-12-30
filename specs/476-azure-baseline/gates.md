@@ -70,3 +70,5 @@ as a person's answer or approval.
 - 2026-12-30 — T006 done: 43 tests pass for each stage; an allowed company network, a missing range and a public place each make a test fail. Added one rule to data-model.md: 100.100.0.0/16, which Container Apps uses inside an environment (Microsoft: rules of the subnet also apply to such traffic)
 - 2026-12-30 — T007 done: 46 and 10 tests pass for each stage; a broader role, an additional permission and a sign-in without the environment each make a test fail
 - 2026-12-30 — T008 done: the guide explains every setting; its links and the diagram are valid; no sentence is longer than 26 words. First CI run of the check: 48 seconds, 52652168115
+- 2026-12-30 — found during T009: an upgrade copies .github and docs but not infra/. The check now does nothing without the baseline, and its commands are in infra/check.sh, one file more than in the plan's structure
+- 2026-12-30 — T009 done: without infra/, docs/azure.md and azure-check.yml, 631 harness tests run; the only failures are symlink tests that need a special right on Windows (WinError 1314)
