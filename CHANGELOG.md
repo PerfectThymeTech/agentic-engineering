@@ -15,11 +15,28 @@ and how to upgrade a repository created from the template.
   largest one so far. It names only what differs from the pass. Older records stay valid
   as they are (#528).
 
+## [2.9.1] - 2026-12-30
+
+This patch release fixes three things that held up finished work or a new start:
+reviews that reported a check which was still running, finished pull requests that failed in
+the merge queue because of a line number, and issues that didn't start a second time.
+
+The usual upgrade steps are enough, unless you adapted `REVIEW.md`, `sdd-intake.md` or
+`assess-intake.md`. You need no new repository setting, secret or label. See the
+[upgrade notes from 2.9.0](docs/versioning.md#290-to-291).
+
 ### Fixed
 
 - Reviews no longer report a required check that is queued, running or failed as a finding,
   because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
   about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
+- A finished pull request no longer fails in the merge queue because another one added lines
+  above a text that its spec cites by line numbers. If a cited text has really changed, the
+  message names the citation (#524).
+- `sdd:ready` and `assess:ready` start Copilot again on an issue whose pull request was
+  closed. If Copilot's pull request is still open, the intake links it. It says that Copilot
+  is starting only once Copilot is assigned. If you adapted `sdd-intake.md` or
+  `assess-intake.md`, take over the changes and run `gh aw compile` (#507).
 
 ## [2.9.0] - 2026-12-30
 
@@ -1304,7 +1321,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...HEAD
+[2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...v2.7.0
