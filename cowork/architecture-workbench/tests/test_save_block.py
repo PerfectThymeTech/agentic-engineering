@@ -813,6 +813,30 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 else:
                     self.assertEqual(tree(self.project.root), before)
 
+    def test_an_unreadable_work_marker_keeps_the_publication_for_reconciliation(self):
+        self.uploaded()
+        marker, read = self.work / wb.WORK_MARKER, Path.open
+        before = None
+
+        def confirm():
+            nonlocal before
+            before = tree(self.project.root)
+            return "yes"
+
+        def held(path, *args, **kwargs):
+            if path == marker and any(self.work.parent.glob("wb-publish-*")):
+                raise PermissionError(13, "Access is denied", str(path))
+            return read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", held):
+            code, text = self.run_save(confirm)
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assert_line(text, "C001 not saved: cannot confirm initial publication guard; reconcile before retrying.")
+        self.assertEqual(tree(self.project.root), before)
+        self.assertNotIn("expectedPublication", wb.read_json(marker))
+        prepared, = self.work.parent.glob(f"wb-publish-*/{wb.WORK_MARKER}")
+        self.assertIn("expectedPublication", wb.read_json(prepared))
+
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
     def test_a_short_lock_does_not_stop_a_save_on_windows(self):
         for announced in (False, True):

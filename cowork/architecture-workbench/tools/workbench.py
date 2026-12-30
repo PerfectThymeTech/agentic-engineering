@@ -10635,13 +10635,15 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         raise
     # Once a checkpoint may be visible, retain the frozen publication even if
     # flushing or reading back its acknowledgment fails.
+    original_marker = None
     try:
         original_marker = read_json(original.path(WORK_MARKER))
         original_marker["expectedPublication"] = marker["expectedPublication"]
         _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
         _checkpoint_publication(record, work, marker, data, previous, 0)
     except (OSError, WorkbenchError) as exc:
-        if isinstance(exc, PermissionError) and _still_has(record.path(MANIFEST), previous):
+        if (isinstance(exc, PermissionError) and original_marker is not None
+                and _still_has(record.path(MANIFEST), previous)):
             # The project doesn't know this publication yet, so the next run starts it afresh.
             original_marker.pop("expectedPublication")
             _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
