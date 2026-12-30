@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 1
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -55,3 +55,5 @@ as a person's answer or approval.
 - 2026-12-30 — agent decision Q11 (F3, MEDIUM): the guide has the Dependabot entries, the template doesn't switch them on — FR-011 forbids updates for repositories without Azure
 - 2026-12-30 — agent decision Q12 (F4-F8): corrected the texts in place — each had one clear fix
 - 2026-12-30 — spec changed by Q9: clarify, plan, tasks and analyze reopened and scanned again; no new question
+- 2026-12-30 — analyze pass 2 at d28fe285a1b111d54e5dd23bb2cb634103d63ae6: 1 finding. F9 LOW T002 doesn't check the private DNS zones of create
+- 2026-12-30 — agent decision Q13 (F9, LOW): added to the check of T002 — acceptance scenario 3 of user story 2 asks for it

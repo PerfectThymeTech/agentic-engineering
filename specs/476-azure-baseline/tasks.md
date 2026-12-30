@@ -18,8 +18,9 @@ T001 on.
   combination with the name of the setting; actionlint accepts the workflow.
 - [ ] T002 [US2] Add `infra/base/network.tf` with `infra/base/tests/network.tftest.hcl`
   for `existing-vnet`, `existing-subnets` and `create` (FR-003, FR-004).
-  Check: the tests see the right number of networks and subnets per variant, and the
-  security group in the same request as each new subnet.
+  Check: the tests see the right number of networks and subnets per variant, the
+  security group in the same request as each new subnet, and the private DNS zones only
+  with `create`.
 - [ ] T003 [US2] Add `infra/base/main.tf` with `infra/base/tests/base.tftest.hcl`:
   container environment, registry in both tiers, log workspace, `app` identity and its
   two permissions (FR-005, FR-014).
