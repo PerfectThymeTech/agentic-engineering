@@ -84,7 +84,7 @@ free address ranges of these sizes. Somebody who owns the subscription does the 
 | --- | --- |
 | **Resource groups** | Per stage: one for shared parts, one for the app. In `int`, one more for each preview place |
 | **An identity for each stage** | Managed identity. *Contributor* on these resource groups, and *Storage Blob Data Contributor* on the storage for the state |
-| **The right to pass on permissions** | For the same identity: *Role Based Access Control Administrator*, limited to the roles in [Who may do what](#who-may-do-what). On the resource groups; with previews, also on the subnet for private endpoints and on the DNS zone |
+| **The right to pass on permissions** | For the same identity: *Role Based Access Control Administrator* with a condition, so that it can only grant the roles of this baseline: [the exact command](#the-right-to-pass-on-permissions) |
 | **The right to use the network** | With `existing-vnet`: `Microsoft.Network/virtualNetworks/subnets/*` on the network. With `existing-subnets`: `Microsoft.Network/virtualNetworks/subnets/join/action` on each subnet |
 | **Storage for the state** | A storage account in the resource group for shared parts, with sign-in by identity only (*storage account key access* disabled) |
 | **Registered services** | `Microsoft.App`, `Microsoft.ContainerRegistry`, `Microsoft.ManagedIdentity`, `Microsoft.Network`, `Microsoft.OperationalInsights`, `Microsoft.Storage` in the subscription |
@@ -96,6 +96,46 @@ free address ranges of these sizes. Somebody who owns the subscription does the 
 If the platform team doesn't allow a registry that is reachable from the internet, set
 `registry_tier` to `Premium`. The registry then gets a private endpoint in the subnet
 that you already have. It costs [more](#what-it-costs).
+
+### The right to pass on permissions
+
+The identity of a stage gives the app and the previews their permissions. The condition
+in this command limits it to the roles of this baseline. It can't grant any other role,
+and it can't give a person or a group anything. In the Azure portal, the same condition is
+the template *Constrain roles and principal types*.
+
+```bash
+set +H # otherwise, an interactive bash misreads the "!" below
+
+# AcrPull and Storage Blob Data Contributor
+roles="7f951dda-4ed3-4680-a7ca-43fe172d538d, ba92f5b4-2d11-453d-a403-e96b0029c9fe"
+
+# Only for int with previews: the other roles from "Who may do what", in the same order.
+# The last one is the narrow role from "Prepare a stage", step 3.
+roles="$roles, acdd72a7-3385-48ef-bd42-f606fba81ae7, 358470bc-b998-42bd-ab17-a7e34c199c0f, \
+4e3d2b60-56ae-4dc6-a233-09c8e5a82e68, 17d1049b-9a84-46fb-8f53-869881c3d3ab, \
+f1a07417-d97a-45cb-824c-7a7467783830, 577a9874-89fd-4f24-9dbd-b5034d0ad23a, \
+73c42c96-874c-492b-b04d-ab87d138a893, <last part of the ID of the narrow role>"
+
+only() {
+  echo "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/$1'})) OR" \
+    "(@$2[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$roles}" \
+    "AND @$2[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}))"
+}
+
+az role assignment create --role "Role Based Access Control Administrator" \
+  --assignee-object-id "<object ID of the identity>" --assignee-principal-type ServicePrincipal \
+  --scope "<ID from the list below>" \
+  --condition "$(only write Request) AND $(only delete Resource)" --condition-version "2.0"
+```
+
+Run the last command once for each of these:
+
+- **Every stage:** the resource groups for shared parts and for the app.
+- **`int` with previews:** also the resource group of each preview place, the DNS zone if
+  you got one, and the network. With `existing-subnets`, the subnet for private endpoints
+  is enough instead of the network. With `create`, both are already in the resource group
+  for shared parts.
 
 ### If you get fewer subnets
 
@@ -115,11 +155,11 @@ of the preview subnet. Code that nobody has read runs there, so ask for exactly 
 | Direction | Allow or deny | Other side | Port |
 | --- | --- | --- | --- |
 | Outgoing | Allow | The preview subnet itself | All |
-| Outgoing | Allow | `100.100.0.0/16` (used inside the container environment) | All |
+| Outgoing | Allow | `100.100.0.0/17`, `100.100.128.0/19`, `100.100.160.0/19`, `100.100.192.0/19` (used inside the container environment) | All |
 | Outgoing | Allow | The subnet for private endpoints | 443 |
 | Outgoing | Allow | Your company's DNS servers, if you have any | 53 |
 | Outgoing | Deny | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` | All |
-| Incoming | Allow | The preview subnet itself, `100.100.0.0/16`, `AzureLoadBalancer` | All |
+| Incoming | Allow | The preview subnet itself, the same four ranges, `AzureLoadBalancer` | All |
 | Incoming | Deny | Everything else | All |
 
 With the other two kinds of networks, Terraform sets these rules.
@@ -134,11 +174,12 @@ content, rename one of the two first.
 
 1. **Fill in the settings** in `infra/stages/<stage>.tfvars.json`. The files contain
    examples for all four stages. They hold no secrets, so they can be public.
-2. **Only for previews: the name of your repository.** Set `github_subject` to
-   `repo:<owner>/<repository>`, for example `repo:octo/demo`. The base layer appends
-   `:environment:preview-1` for the first place. This matches GitHub's default OIDC
-   subject format. If your repository uses a custom subject template, use the default
-   format before enabling previews, or leave previews disabled.
+2. **Only for previews: the name of your repository.** This command prints the value for
+   `github_subject`. Don't guess it: for newer repositories, it also contains two numbers.
+
+   ```bash
+   gh api repos/<owner>/<repository>/actions/oidc/customization/sub --jq .sub_claim_prefix
+   ```
 
 3. **Only for previews: a narrow role.** Azure has no role that may only create private
    endpoints. Somebody who may define roles creates it once per subscription:
@@ -159,7 +200,8 @@ content, rename one of the two first.
    }' --query id --output tsv
    ```
 
-   Enter the ID that it prints as `network.preview_role_id`. If the network or the DNS
+   Enter the ID that it prints as `network.preview_role_id`. Terraform reads the role and
+   refuses it if it allows anything else. If the network or the DNS
    zone is in another subscription, add that one to `AssignableScopes`.
 4. **Open a pull request.** The check *Azure baseline* tells you if settings don't fit
    together. It names the setting and doesn't sign in to Azure. You can also run it on
@@ -175,7 +217,7 @@ content, rename one of the two first.
 | `stage` | `int`, `dev`, `tst` or `prd`, the same as the file name |
 | `location` | The Azure region, the same as that of the network |
 | `state_account` | The storage account for the state |
-| `public` | `true` if the app should be reachable from the internet. Decide this early: a later change replaces the container environment |
+| `public` | `true` if the app should be reachable from the internet. Not possible in `int` together with previews, because they could then reach the app over the internet. Decide this early: a later change replaces the container environment |
 | `registry_tier` | `Basic`, or `Premium` for a registry that is closed to the internet |
 | `resource_groups` | The two resource groups, `base` for shared parts and `app` |
 | `previews` | One entry per preview place, with its resource group and its subnet. Only in `int` |
@@ -183,7 +225,7 @@ content, rename one of the two first.
 | `network.mode` | [Which network do you have?](#which-network-do-you-have) |
 | `network.vnet_id` | The ID of the given network, only for `existing-vnet` |
 | `network.address_space` | The address range of the new network, only for `create` |
-| `network.subnets` | `containers` and `private_endpoints`: address ranges, or IDs for `existing-subnets` |
+| `network.subnets` | `containers` and `private_endpoints`: address ranges that don't overlap, or IDs for `existing-subnets` |
 | `network.route_table_id`, `network.dns_servers` | Only if your company requires them |
 | `network.blob_dns_zone_id`, `network.registry_dns_zone_id` | The IDs of the DNS zones. Leave them empty if the platform team registers the names by itself |
 | `network.preview_role_id` | Step 3 above |
@@ -293,9 +335,11 @@ Everything here is checked only on paper and with mocked services. These questio
 a real test in Azure:
 
 1. **Permissions:** are the listed roles enough? Most uncertain is the narrow role:
-   Microsoft names a broader one for entries in a private DNS zone.
+   Microsoft names a broader one for entries in a private DNS zone. The condition for the
+   identity of a stage is untested, too.
 2. **Network rules for previews:** do they let everything through that Container Apps
-   needs? The rule for `100.100.0.0/16` follows from Microsoft's documentation.
+   needs? And are the rules for the four `100.100.…` ranges needed at all? The first test
+   starts a preview without them. If that works, they go.
 3. **Subnets:** does the platform team's Azure Policy accept them, also with a route to a
    central firewall?
 4. **Closed registry:** does Azure copy images into it, and can the containers read them?

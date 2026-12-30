@@ -5,6 +5,25 @@ mock_data "azurerm_client_config" {
   }
 }
 
+# The narrow role, as docs/azure.md creates it.
+mock_data "azurerm_role_definition" {
+  defaults = {
+    permissions = [{
+      actions = [
+        "Microsoft.Network/privateEndpoints/*",
+        "Microsoft.Network/networkInterfaces/read",
+        "Microsoft.Network/virtualNetworks/subnets/read",
+        "Microsoft.Network/virtualNetworks/subnets/join/action",
+        "Microsoft.Network/privateDnsZones/read",
+        "Microsoft.Network/privateDnsZones/join/action",
+      ]
+      not_actions      = []
+      data_actions     = []
+      not_data_actions = []
+    }]
+  }
+}
+
 mock_resource "azurerm_virtual_network" {
   defaults = {
     id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.Network/virtualNetworks/vnet-mock"

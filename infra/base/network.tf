@@ -61,7 +61,8 @@ resource "azurerm_network_security_group" "stage" {
       protocol                     = "*"
       source_port_range            = "*"
       destination_port_range       = security_rule.value.port
-      source_address_prefix        = security_rule.value.from[0]
+      source_address_prefix        = length(security_rule.value.from) == 1 ? security_rule.value.from[0] : null
+      source_address_prefixes      = length(security_rule.value.from) == 1 ? null : security_rule.value.from
       destination_address_prefix   = length(security_rule.value.to) == 1 ? security_rule.value.to[0] : null
       destination_address_prefixes = length(security_rule.value.to) == 1 ? null : security_rule.value.to
     }

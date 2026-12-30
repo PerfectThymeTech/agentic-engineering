@@ -142,12 +142,11 @@ run "a_preview_place_uses_only_its_own_parts" {
     stage          = "int"
     copy           = "preview-1"
     github_subject = "repo:octo/demo"
-    public         = true
     previews       = [{ resource_group = "rg-place-1", subnet = "10.0.0.64/27" }]
     network = {
       vnet_id         = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -188,7 +187,7 @@ run "the_longest_names_still_fit" {
     network = {
       vnet_id         = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 

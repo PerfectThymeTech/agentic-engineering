@@ -21,7 +21,7 @@ variables {
     vnet_id         = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
     subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
     dns_servers     = ["10.1.0.4", "10.1.0.5"]
-    preview_role_id = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+    preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
   }
 }
 
@@ -45,13 +45,9 @@ run "each_place_has_its_own_environment_and_subnet" {
 run "a_place_is_never_public" {
   command = plan
 
-  variables {
-    public = true
-  }
-
   assert {
     condition     = azurerm_container_app_environment.stage["preview-1"].internal_load_balancer_enabled && azurerm_container_app_environment.stage["preview-1"].public_network_access == "Disabled"
-    error_message = "Unread code must not be reachable from the internet, also if int is public."
+    error_message = "Unread code must not be reachable from the internet."
   }
 }
 
@@ -63,7 +59,7 @@ run "outgoing_rules_are_exactly_these" {
       for rule in local.preview_rules["preview-1"] : "${rule.priority} ${rule.access} ${join(",", rule.to)} ${rule.port}" if rule.direction == "Outbound"
       ] == [
       "100 Allow 10.0.0.64/27 *",
-      "110 Allow 100.100.0.0/16 *",
+      "110 Allow 100.100.0.0/17,100.100.128.0/19,100.100.160.0/19,100.100.192.0/19 *",
       "120 Allow 10.0.0.32/28 443",
       "130 Allow 10.1.0.4,10.1.0.5 53",
       "200 Deny 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10 *",
@@ -76,7 +72,7 @@ run "outgoing_rules_are_exactly_these" {
       for rule in local.preview_rules["preview-1"] : "${rule.priority} ${rule.access} ${join(",", rule.from)} ${rule.port}" if rule.direction == "Inbound"
       ] == [
       "100 Allow 10.0.0.64/27 *",
-      "110 Allow 100.100.0.0/16 *",
+      "110 Allow 100.100.0.0/17,100.100.128.0/19,100.100.160.0/19,100.100.192.0/19 *",
       "120 Allow AzureLoadBalancer *",
       "200 Deny * *",
     ]
@@ -89,6 +85,15 @@ run "outgoing_rules_are_exactly_these" {
     ]) && length(azurerm_network_security_group.stage["app"].security_rule) == 0
     error_message = "The security group of a place must contain these rules."
   }
+
+  assert {
+    condition = alltrue([
+      for rule in azurerm_network_security_group.stage["preview-1"].security_rule :
+      (rule.source_address_prefix == null) != (length(coalesce(rule.source_address_prefixes, [])) == 0) &&
+      (rule.destination_address_prefix == null) != (length(coalesce(rule.destination_address_prefixes, [])) == 0)
+    ])
+    error_message = "Every rule names its two sides, each either as one range or as a list."
+  }
 }
 
 run "without_dns_servers_there_is_no_rule_for_them" {
@@ -98,7 +103,7 @@ run "without_dns_servers_there_is_no_rule_for_them" {
     network = {
       vnet_id         = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -122,7 +127,7 @@ run "given_subnets_get_no_rules_from_here" {
         containers        = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet/subnets/containers"
         private_endpoints = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet/subnets/endpoints"
       }
-      preview_role_id = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -182,7 +187,7 @@ run "a_given_dns_zone_can_be_joined" {
       vnet_id          = "/subscriptions/s/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets          = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
       blob_dns_zone_id = "/subscriptions/s/resourceGroups/rg-dns/providers/Microsoft.Network/privateDnsZones/privatelink.blob.core.windows.net"
-      preview_role_id  = "/subscriptions/s/providers/Microsoft.Authorization/roleDefinitions/role"
+      preview_role_id  = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -229,4 +234,30 @@ run "a_stage_without_previews_has_none_of_this" {
     )
     error_message = "Without previews, there is only the app."
   }
+}
+
+run "rejects_a_role_that_may_do_more" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_role_definition.preview[0]
+    values = {
+      permissions = [{ actions = ["Microsoft.Network/*"], not_actions = [], data_actions = [], not_data_actions = [] }]
+    }
+  }
+
+  expect_failures = [data.azurerm_role_definition.preview]
+}
+
+run "rejects_a_role_that_may_read_data" {
+  command = plan
+
+  override_data {
+    target = data.azurerm_role_definition.preview[0]
+    values = {
+      permissions = [{ actions = ["Microsoft.Network/privateEndpoints/*"], not_actions = [], data_actions = ["*"], not_data_actions = [] }]
+    }
+  }
+
+  expect_failures = [data.azurerm_role_definition.preview]
 }

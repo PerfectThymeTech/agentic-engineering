@@ -52,6 +52,11 @@ variable "public" {
   description = "Whether the app is reachable from the internet."
   type        = bool
   default     = false
+
+  validation {
+    condition     = !var.public || length(var.previews) == 0
+    error_message = "public, previews: int can't be public while it has preview places, because they could reach it over the internet."
+  }
 }
 
 variable "registry_tier" {
@@ -150,11 +155,6 @@ variable "network" {
   }
 
   validation {
-    condition     = var.network.subnets.private_endpoints != var.network.subnets.containers
-    error_message = "network.subnets.private_endpoints: the containers need a subnet of their own."
-  }
-
-  validation {
     condition     = var.network.route_table_id == null || var.network.mode != "existing-subnets"
     error_message = "network.route_table_id: with existing-subnets, the platform team sets the route table."
   }
@@ -175,13 +175,23 @@ variable "network" {
   }
 
   validation {
-    condition     = length(var.previews) == 0 || var.network.preview_role_id != null
-    error_message = "network.preview_role_id: preview places need this role. The guide shows how to create it."
+    condition     = length(var.previews) == 0 || can(regex("(?i)^/subscriptions/[^/]+/providers/Microsoft.Authorization/roleDefinitions/[0-9a-f-]{36}$", var.network.preview_role_id))
+    error_message = "network.preview_role_id: preview places need the ID of this role. The guide shows how to create it."
   }
 
+  # Two ranges overlap if one contains the other: then the smaller one, cut to the
+  # size of the larger one, starts at the same address.
   validation {
-    condition     = length(distinct(concat([var.network.subnets.containers], var.previews[*].subnet))) == length(var.previews) + 1
-    error_message = "previews: every preview place needs its own subnet."
+    condition = alltrue(flatten([
+      for i, one in compact(concat(values(var.network.subnets), var.previews[*].subnet)) : [
+        for j, other in compact(concat(values(var.network.subnets), var.previews[*].subnet)) : i == j || (
+          var.network.mode == "existing-subnets"
+          ? lower(one) != lower(other)
+          : try(cidrhost("${split("/", other)[0]}/${split("/", one)[1]}", 0) != cidrhost(one, 0), true)
+        )
+      ]
+    ]))
+    error_message = "network.subnets, previews: every subnet must be a different one, and address ranges can't overlap."
   }
 
   validation {

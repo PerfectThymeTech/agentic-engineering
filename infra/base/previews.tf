@@ -8,14 +8,14 @@ locals {
   private_ranges = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
 
   # Container Apps reserves these addresses for the inside of an environment.
-  environment_range = "100.100.0.0/16"
+  environment_ranges = ["100.100.0.0/17", "100.100.128.0/19", "100.100.160.0/19", "100.100.192.0/19"]
 
   # With existing-subnets, the platform team sets these rules (docs/azure.md).
   preview_rules = var.network.mode == "existing-subnets" ? {} : {
     for copy, settings in local.copies : copy => concat(
       [
         { name = "to-own-subnet", direction = "Outbound", priority = 100, access = "Allow", from = ["*"], to = [settings.subnet], port = "*" },
-        { name = "to-own-environment", direction = "Outbound", priority = 110, access = "Allow", from = ["*"], to = [local.environment_range], port = "*" },
+        { name = "to-own-environment", direction = "Outbound", priority = 110, access = "Allow", from = ["*"], to = local.environment_ranges, port = "*" },
         { name = "to-private-endpoints", direction = "Outbound", priority = 120, access = "Allow", from = ["*"], to = [var.network.subnets.private_endpoints], port = "443" },
       ],
       length(var.network.dns_servers) == 0 ? [] : [
@@ -24,7 +24,7 @@ locals {
       [
         { name = "to-company-network", direction = "Outbound", priority = 200, access = "Deny", from = ["*"], to = local.private_ranges, port = "*" },
         { name = "from-own-subnet", direction = "Inbound", priority = 100, access = "Allow", from = [settings.subnet], to = ["*"], port = "*" },
-        { name = "from-own-environment", direction = "Inbound", priority = 110, access = "Allow", from = [local.environment_range], to = ["*"], port = "*" },
+        { name = "from-own-environment", direction = "Inbound", priority = 110, access = "Allow", from = local.environment_ranges, to = ["*"], port = "*" },
         { name = "from-load-balancer", direction = "Inbound", priority = 120, access = "Allow", from = ["AzureLoadBalancer"], to = ["*"], port = "*" },
         { name = "from-anywhere", direction = "Inbound", priority = 200, access = "Deny", from = ["*"], to = ["*"], port = "*" },
       ],
@@ -55,6 +55,30 @@ locals {
       }
     },
   ) : key => merge(permission, { identity = azurerm_user_assigned_identity.deploy[copy].principal_id }) } if copy != "app"]...)
+}
+
+# The role comes from the settings, so make sure that it isn't a powerful one.
+data "azurerm_role_definition" "preview" {
+  count = length(var.previews) == 0 ? 0 : 1
+
+  role_definition_id = basename(var.network.preview_role_id)
+  scope              = local.resource_group_ids["app"]
+
+  lifecycle {
+    postcondition {
+      condition = alltrue([
+        for permission in self.permissions : length(permission.data_actions) == 0 && length(setsubtract(permission.actions, [
+          "Microsoft.Network/privateEndpoints/*",
+          "Microsoft.Network/networkInterfaces/read",
+          "Microsoft.Network/virtualNetworks/subnets/read",
+          "Microsoft.Network/virtualNetworks/subnets/join/action",
+          "Microsoft.Network/privateDnsZones/read",
+          "Microsoft.Network/privateDnsZones/join/action",
+        ])) == 0
+      ])
+      error_message = "network.preview_role_id: this role has other actions than the one in the guide, so unread code could do more than it should."
+    }
+  }
 }
 
 # Terraform's state of a place, separate from the state of the stage.

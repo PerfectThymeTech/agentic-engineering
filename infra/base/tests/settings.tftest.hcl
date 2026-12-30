@@ -244,7 +244,7 @@ run "rejects_previews_without_private_endpoints" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -374,7 +374,7 @@ run "rejects_previews_outside_int" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -396,7 +396,7 @@ run "rejects_two_places_in_one_subnet" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -418,7 +418,7 @@ run "rejects_place_too_small" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -440,7 +440,7 @@ run "rejects_place_in_the_group_of_the_app" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -462,7 +462,7 @@ run "rejects_previews_without_the_github_subject" {
       mode            = "existing-vnet"
       vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
       subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
-      preview_role_id = "role"
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
     }
   }
 
@@ -551,4 +551,114 @@ run "rejects_state_account_with_a_dash" {
   }
 
   expect_failures = [var.state_account]
+}
+
+run "rejects_public_int_with_previews" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    public          = true
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.64/27" }]
+    network = {
+      mode            = "existing-vnet"
+      vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
+      subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.public]
+}
+
+run "rejects_place_in_the_private_endpoint_subnet" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet/subnets/ENDPOINTS" }]
+    network = {
+      mode            = "existing-subnets"
+      subnets         = { containers = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet/subnets/containers", private_endpoints = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet/subnets/endpoints" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_place_around_another_range" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.0/26" }]
+    network = {
+      mode            = "existing-vnet"
+      vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
+      subnets         = { containers = "10.0.0.128/27", private_endpoints = "10.0.0.32/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_place_inside_another_range" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.32/27" }]
+    network = {
+      mode            = "existing-vnet"
+      vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
+      subnets         = { containers = "10.0.0.0/26", private_endpoints = "10.0.0.64/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_a_role_name" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.64/27" }]
+    network = {
+      mode            = "existing-vnet"
+      vnet_id         = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet"
+      subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
+      preview_role_id = "Network Contributor"
+    }
+  }
+
+  expect_failures = [var.network]
 }
