@@ -176,6 +176,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Take a plain yes when a review no longer raises a blocking finding. Its card
   offers yes, no and later; the exact phrase is no longer needed.
 - Name who can settle a contradiction also after a partial answer.
+- Go on when an update left files behind that the package no longer has, as
+  Cowork does. `build-info` names them (`additionalFiles`). A missing or changed
+  file still stops the skill, and the message names it.
 
 ### Workbench 1.3.1 candidate
 

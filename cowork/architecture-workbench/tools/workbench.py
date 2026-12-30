@@ -6892,10 +6892,13 @@ def build_info() -> dict:
     if bundle.is_file():
         docs = read_json(bundle)
         info = docs["common.schema.json"].pop("x-workbench-build", {})
-        if (info.get("files") != package_files(here.parent) or info.get("schemaDigest") != _fingerprint(docs)
+        files, actual = info.get("files") or {}, package_files(here.parent)
+        wrong = sorted(name for name, digest in files.items() if actual.get(name) != digest)
+        if (wrong or not files or info.get("schemaDigest") != _fingerprint(docs)
                 or set(info.get("skillVersions", {})) != set(SKILLS) or info.get("version") != VERSION
                 or not re.fullmatch("[a-f0-9]{64}", info.get("buildId", ""))):
-            raise WorkbenchError("package content or version mismatch; restore the complete reviewed build")
+            named = ": " + ", ".join(wrong[:3]) if wrong else ""
+            raise WorkbenchError(f"package content or version mismatch{named}; restore the complete reviewed build")
         return {key: info[key] for key in ("version", "buildId", "skillVersions")}
     root = here.parent
     if not (root / "skills").is_dir():
@@ -6910,6 +6913,18 @@ def build_info() -> dict:
     inputs = {"skills": package_files(root / "skills"), "schemas": package_files(root / "schemas"),
               "tools": {name: _digest(here / name) for name in ("workbench.py", "package-skills.py", "render-diagrams.sh")}}
     return {"version": VERSION, "buildId": _fingerprint(inputs), "skillVersions": versions}
+
+
+def cmd_build_info(args: argparse.Namespace) -> int:
+    info, here = build_info(), Path(__file__).resolve().parent
+    bundle = here / "schemas.bundle.json"
+    if bundle.is_file():
+        # Cowork keeps files that a newer package no longer has. They change nothing, so they are only named.
+        files = read_json(bundle)["common.schema.json"]["x-workbench-build"]["files"]
+        if left := sorted(set(package_files(here.parent)) - set(files)):
+            info["additionalFiles"] = left
+    emit(info)
+    return EXIT_OK
 
 
 def skill_versions() -> dict[str, str]:
@@ -12171,7 +12186,7 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
-    command("build-info", lambda args: emit(build_info()) or EXIT_OK, root=False,
+    command("build-info", cmd_build_info, root=False,
             help="verify and print the content ID and thirteen role versions")
     p = command("research", cmd_research, help="check public product and capability terms locally, without searching")
     p.add_argument("--product", required=True)
