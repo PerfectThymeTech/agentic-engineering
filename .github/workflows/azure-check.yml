@@ -43,10 +43,17 @@ jobs:
       - name: Check the format
         run: terraform fmt -check -diff -recursive infra
 
+      - name: Check that both layers use the same settings
+        run: |
+          if ! cmp infra/base/stage.tf infra/app/stage.tf; then
+            echo "::error file=infra/app/stage.tf::Copy your change to the other layer: infra/base/stage.tf and infra/app/stage.tf must be identical."
+            exit 1
+          fi
+
       - name: Test every layer with the settings of every stage
         # The services are mocked. `-backend=false` leaves out the state in Azure.
         run: |
-          for layer in base; do
+          for layer in base app; do
             terraform -chdir="infra/${layer}" init -backend=false -lockfile=readonly
             terraform -chdir="infra/${layer}" validate
             for file in infra/stages/*.tfvars.json; do

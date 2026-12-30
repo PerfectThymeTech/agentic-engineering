@@ -26,7 +26,7 @@ T001 on.
   two permissions (FR-005, FR-014).
   Check: the tests see an internal environment by default, exactly these two
   permissions, and with `Premium` a private endpoint and no public access.
-- [ ] T004 [US2] Add `infra/app/` with `versions.tf`, `stage.tf`, `main.tf`, the lock
+- [X] T004 [US2] Add `infra/app/` with `versions.tf`, `stage.tf`, `main.tf`, the lock
   file and `tests/app.tftest.hcl`; add the layer and the comparison of the two
   `stage.tf` to `azure-check.yml` (FR-002, FR-006, FR-009).
   Check: the tests pass for `copy = "app"`, and the calculated names are those that
