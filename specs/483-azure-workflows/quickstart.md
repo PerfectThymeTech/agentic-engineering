@@ -1,7 +1,8 @@
 # Quickstart: check the Azure workflows
 
 No Azure access and no secret is needed. You need Terraform in the version from
-`infra/base/versions.tf`, Python 3, Bash and Go.
+`infra/base/versions.tf`, Python 3, Bash and Go. One test needs Docker; without it, only CI runs
+this test.
 
 ```bash
 bash infra/check.sh

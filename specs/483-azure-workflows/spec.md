@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting for answers
+**Status**: Draft, waiting for the approval
 
 **Input**: [Issue #483](https://github.com/PerfectThymeTech/agentic-engineering/issues/483):
 workflows for preview places, deployment and promotion. The user's goal, in his words:
@@ -43,14 +43,28 @@ follows `main`. Without the switch, nothing changes.
 ## Smaller than the issue
 
 Nothing here can be tried in Azure yet. So this feature has only what the first test in
-Azure needs. The rest gets its own issue afterwards, when the basics work (Q1). The
+Azure needs. The rest is #493, for the time when the basics work (Q1). The
 [plan](plan.md#what-the-first-test-needs) goes through each part of the issue.
 
 ## Clarifications
 
 ### Session 2026-12-30
 
-Open: P483a in [questions.md](questions.md). The design uses the recommended answers.
+Answers from [@marvinbuss on P483a](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212125213)
+(design `15ee6e89`). None of them approves the implementation.
+
+- Q1: Does this feature have only what the first test in Azure needs? → A: A. Yes. The rest
+  is #493.
+- Q2: Does `int` continue if a merge deletes something, and only list it? → A: A. Yes
+  (FR-007).
+- Q3: Does the agent wait in its session, and nothing wakes it later? → A: A. Yes. The guide
+  says that waiting is for projects that want the result before the pull request is ready
+  (FR-011).
+- Q4: Does the state of a preview stay on GitHub's machine? → A: A. Yes (FR-013).
+- Q5: Does the Terraform of a pull request run without a filter of our own? → A: A. Yes, with
+  one addition: it runs only inside a container, which gets its files and a short-lived proof
+  for the sign-in of its place. Otherwise, a program could request a proof from GitHub that
+  names `azure.yml` on `main` (FR-010).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -163,7 +177,8 @@ they appear one at a time as errors of Terraform.
 - **FR-009**: A read-only command MUST compare the settings of a stage with Azure and say in
   plain words what is missing. It runs with the sign-in of the person who starts it.
 - **FR-010**: Code of a pull request MUST NOT get a secret, a right to write to GitHub, or a
-  sign-in other than that of its place. A run MUST stop if a GitHub environment for Azure
+  sign-in other than that of its place. It MUST run only inside containers that get nothing
+  but its files and a short-lived proof for this sign-in. A run MUST stop if a GitHub environment for Azure
   accepts another branch than `main`.
 - **FR-011**: The guide MUST explain how to turn this on step by step, in the order of the
   first test, how an agent reads the result, and what isn't tested yet.

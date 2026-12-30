@@ -2,7 +2,7 @@
 feature: 483-azure-workflows
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P483a
 ---
 
@@ -107,4 +107,7 @@ None.
 
 ## Settled
 
-None.
+- Q1 to Q4: A. Q5: A, and code of a pull request runs only inside containers.
+  [Answer by @marvinbuss](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212125213)
+  on design `15ee6e897d6e5a58f02dccaacbad9025e7319ec3`. Details are in the
+  [clarifications](spec.md#clarifications).

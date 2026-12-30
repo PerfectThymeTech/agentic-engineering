@@ -35,13 +35,14 @@ that Azure still has the shared part of `main`.
 | --- | --- | --- |
 | Stage `int` | Job `int`, only from `main` | As in the guide, unchanged |
 | Preview place | Job `preview`, only from `main` | As in the guide, **without** the storage for its state |
+| Terraform of a pull request | The container in `preview` | Its files, and one short-lived proof for the sign-in of the place |
 | GitHub's token in `image` | After the build | Write packages |
 | GitHub's token in `report` | No code of the pull request | Write comments |
 | GitHub's token elsewhere | - | Read |
 | A person | `check_stage.py` | Their own sign-in; reads only |
 
-**What protects Azure:** the GitHub environments accept only `main`, and the identity of a
-place can do nothing outside it. A green CI proves nothing about safety, because a pull request
+**What protects Azure:** the GitHub environments accept only `main`, the identity of a place can
+do nothing outside it, and code of a pull request runs only inside containers. A green CI proves nothing about safety, because a pull request
 can change its own CI.
 
 ## Data that is deleted

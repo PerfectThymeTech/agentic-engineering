@@ -23,7 +23,9 @@ Each task is one commit with its test written first. The commands are in
   FR-008).
   Check with stand-ins: the applied file is the planned one; the image is imported before the
   deployment; a failed check gives a failure and shows its log; deletions are in the summary.
-  With real Terraform, a preview uses a state on the machine.
+  With real Terraform, a preview uses a state on the machine. With the real container, a
+  program started by Terraform sees neither `ACTIONS_ID_TOKEN_REQUEST_TOKEN` nor
+  `GITHUB_TOKEN` (FR-010). The version of the image is the one in `versions.tf`.
 - [ ] T004 [US2] Add `.github/workflows/azure.yml` with the jobs `start`, `image` and `int`,
   and the exception in `.github/actionlint.yaml` (FR-001, FR-002, FR-006, FR-008, FR-010).
   Check: actionlint accepts it, all actions are pinned, and no job can run without `AZURE`.
@@ -35,7 +37,7 @@ Each task is one commit with its test written first. The commands are in
   only the resource group from the settings of `main`.
 - [ ] T006 [US1] Add the jobs `preview` and `report` to `azure.yml` (FR-003, FR-005, FR-010).
   Check: actionlint; read against the table of rights in `data-model.md`. No step that handles
-  text of a pull request has a right to write.
+  text of a pull request has a right to write. `report` turns an unknown result into *not run*.
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)
 

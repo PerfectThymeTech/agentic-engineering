@@ -10,7 +10,7 @@ One workflow, `azure.yml`, starts after CI. For a pull request it runs one round
 preview place and reports there. For `main` it deploys `int`. Both use one script,
 `infra/deploy.sh`. A second script, `infra/check_stage.py`, tells a person what is missing.
 
-Rationale: Everything here is a guess until the first test in Azure. So the best design is the one with the fewest parts that still reaches this test. GitHub and Azure already limit what unread code can do, so own programs that inspect it are left out.
+Rationale: Everything here is a guess until the first test in Azure. So the best design is the one with the fewest parts that still reaches this test. Unread code runs in a container with almost nothing in it, so own programs that inspect it are left out.
 
 ## What the first test needs
 
@@ -28,7 +28,7 @@ Rationale: Everything here is a guess until the first test in Azure. So the best
 | Signed images | No | They protect `tst` and `prd` |
 | Several places at once | No | The settings already allow it. One place shows whether waiting is a problem |
 
-**What comes later,** in one issue after the first test: `dev`, `tst` and `prd` are further
+**What comes later,** in #493 after the first test: `dev`, `tst` and `prd` are further
 jobs in `azure.yml` that call the same `infra/deploy.sh`. Nothing built now is thrown away
 for it:
 
@@ -45,8 +45,8 @@ for it:
 **Language/Version**: GitHub Actions, Bash, Python 3 (standard library only), Terraform in
 the pinned version of `infra/`
 
-**Primary Dependencies**: `azure/login`, `docker/login-action` and `hashicorp/setup-terraform`,
-pinned by commit; Azure CLI, Docker and `jq` of GitHub's Linux machine
+**Primary Dependencies**: `azure/login` and `docker/login-action`, pinned by commit; Terraform's
+official image, pinned by digest; Azure CLI, Docker and `jq` of GitHub's Linux machine
 
 **Storage**: Terraform's state of `int` in the storage account from the settings. None in
 Azure for previews
@@ -72,7 +72,7 @@ Evidence: {"track": "high-risk", "reason": "intentChanged, interface, data, acce
 | Principle | Result |
 | --- | --- |
 | Specification Before Code | Issue #483 and this directory |
-| Humans Own Intent and Decisions | A person answers P483a and approves; no code before |
+| Humans Own Intent and Decisions | A person answered P483a and approves the design; no code before |
 | Test-First, Verifiable Acceptance | Each task starts with its test. What only Azure or a merged workflow can prove is named |
 | One Issue, One Feature, One Branch, One Pull Request | The later part becomes its own issue. `.github/` changes here because it is part of the feature |
 | Separation of Duties | The usual reviews |
@@ -86,9 +86,9 @@ No violation.
 | File | Task | Lines, about |
 | --- | --- | --- |
 | `.github/workflows/azure.yml` | Decide, build, preview, report, `int` | 170 |
-| `infra/deploy.sh` | Empty a place; plan, import, apply and check a copy | 120 |
+| `infra/deploy.sh` | Empty a place; plan, import, apply and check a copy | 130 |
 | `infra/check_stage.py` | What is missing in Azure? Reads only | 140 |
-| `infra/test_scripts.py` | Tests of both scripts with stand-ins | 170 |
+| `infra/test_scripts.py` | Tests of both scripts with stand-ins, one with the real container | 190 |
 | `infra/base/`, `infra/app/`, `infra/check.sh`, `.github/actionlint.yaml` | Remove the state of the places; outputs; run the new tests; allow `queue: max` | -10 |
 | `docs/azure.md`, `docs/versioning.md`, `CHANGELOG.md` | Turn on, read the result, what is untested | 90 |
 
@@ -116,32 +116,45 @@ are in `infra/`, because they belong to the Terraform that a project makes its o
 | --- | --- | --- |
 | `start` | No | Read. Finds the pull request; stops if an environment accepts more than `main` |
 | `image` | Builds it, inside Docker | Write packages |
-| `preview` | Terraform, and the app in Azure | Sign in as the preview place, read |
+| `preview` | Terraform, inside a container; the app in Azure | Sign in as the preview place, read |
 | `report` | No | Write one comment |
 | `int` | - | Sign in as `int`, read |
 
 - **`preview`** has its own waiting line, `queue: max`, and ends after 45 minutes.
 - **`report`** gets only the name of the result, never text from the log. So a pull request
-  can't put words into a comment of the workflow. The link leads to the log.
+  can't put words into a comment of the workflow. It accepts exactly the four names and treats
+  everything else as *not run*. The link leads to the log.
 
 ### `infra/deploy.sh`
 
 - `empty <copy>`: list everything in the resource group of the place, delete it, repeat up to
   five times. If something is left, fail.
 - `app <copy> <image>`: plan into a file, write the list of changes into the summary, import
-  the image, apply this file, start the check, wait, show its log. The registry and the job
-  come from the outputs of Terraform's plan.
+  the image, apply this file, start the check, wait, show its log. The registry comes from the
+  plan and must have the form of a registry name.
 - `base`: the same for the shared part, without image and check.
 
 In a preview, the script and the settings for emptying come from `main`, the Terraform and its
 settings from the pull request. The state is a file on the machine and ends with the round.
 
-### Why nothing inspects the Terraform of a pull request
+### Terraform runs in a container
 
-It may start a program on GitHub's machine. There it finds the sign-in of the place, which it
-has anyway, and a token that can only read. It can't write into the caches of `main`
-([GitHub](research.md#checked-facts)). It could report a false *passed*, but no result decides
-anything. A filter for programs would be own code that is easy to trick (Q5).
+The Terraform of a pull request may start any program. So each Terraform command runs with
+`docker run` in Terraform's official image. The container gets:
+
+- the files, and a file from `main` that keeps the state local,
+- the three values of the place, which are no secrets,
+- one proof from GitHub for the sign-in, made for this command, for Azure only, and valid for a
+  few minutes.
+
+It doesn't get GitHub's token or the right to request more proofs. With that right, a program
+could get a proof that names `azure.yml` on `main`, and sign images with it later. Everything
+else stays outside, with the script from `main`: emptying, importing, checking the app, naming
+the result.
+
+`int` uses the same way, although its code is reviewed. One way is less to test than two.
+
+A filter for programs would be own code that is easy to trick (Q5).
 
 ### `infra/check_stage.py`
 
@@ -155,7 +168,8 @@ traffic, and whether GitHub reaches the storage.
 
 The guide has one line for *This project's working rules*: after a push that changes the app
 and a green CI, wait up to 20 minutes for the comment for this commit; repair only *failed*
-(Q3). It has no effect in repositories without Azure, so the template doesn't contain it.
+(Q3). It costs time in the session, so the guide offers it only for projects that want the
+result before the pull request is ready.
 
 Diagram: The flowchart in `docs/azure.md` stays; the text above it says what exists now.
 
@@ -179,7 +193,8 @@ Checks: The commands in [quickstart.md](quickstart.md); *Azure baseline* and *Ha
 | --- | --- |
 | Three workflows, as in the first outline | One file shows the whole way. More stages can still be split later |
 | Start with `pull_request` | Shows a skipped check in each pull request, and a pull request could change its own waiting line |
-| A program that reads plans | `jq` lists the changes in a few lines. Refusing programs protects nothing, see above |
+| A program that reads plans | `jq` lists the changes in a few lines. The container protects better than a filter |
+| Terraform directly on GitHub's machine | A program could request proofs in the name of `azure.yml` on `main` |
 | Terraform's state of a preview in Azure | Needs a container, a permission and network access from GitHub, only to be deleted after minutes |
 | Text of the log in the comment | Unread code could write into a comment that other workflows trust |
 | Push directly into the Azure registry | Doesn't work with a registry that is closed to the internet |
