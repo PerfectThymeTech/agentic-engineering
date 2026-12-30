@@ -16,7 +16,7 @@ and how to upgrade a repository created from the template.
   settings file per stage and a small example app. Nothing is deployed: the workflows for
   that follow (#483). `REVIEW.md` has a new point *Infrastructure* (#476).
   - **Without Azure,** you have nothing to do. The upgrade brings the guide and a check that
-    runs only when `infra/` or the check itself changes, and does nothing without `infra/`.
+    starts only when `infra/` changes.
   - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
     folder ([upgrade notes](docs/versioning.md#261-to-the-next-release)).
 

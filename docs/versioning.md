@@ -128,8 +128,7 @@ Without the second step, everything runs as before. Jobs without the condition o
 **There is a start for projects in Azure,** switched off.
 
 - **Without Azure,** you have nothing to do. The upgrade brings `docs/azure.md` and
-  `.github/workflows/azure-check.yml`. The check runs once in the upgrade's pull request
-  and does nothing there.
+  `.github/workflows/azure-check.yml`. The check starts only when `infra/` changes.
 - **With Azure,** read the [Azure guide](azure.md) and bring in the Terraform once, after
   you have fetched the template's tags in step 2:
   `git checkout refs/template/tags/v<version> -- infra`. If you already have a folder

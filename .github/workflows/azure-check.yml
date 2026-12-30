@@ -1,21 +1,20 @@
 # Checks the Azure baseline in infra/ without a sign-in: nothing here reaches
-# Azure. It starts only when infra/ or this file changes, and it does nothing in a
-# repository without the baseline: an upgrade of the template brings this file,
-# but not infra/ (docs/azure.md). GitHub can't require a check that doesn't always
-# run; the guide shows how to add it to `Project checks`.
+# Azure. It starts only when infra/ changes, not when this file does: an upgrade of
+# the template brings this file also to repositories without infra/. The conditions
+# below are for a repository that has another folder with this name. GitHub can't
+# require a check that doesn't always run; docs/azure.md shows how to add it to
+# `Project checks`.
 name: Azure baseline check
 
 on:
   pull_request:
     paths:
       - "infra/**"
-      - ".github/workflows/azure-check.yml"
   push:
     branches:
       - main
     paths:
       - "infra/**"
-      - ".github/workflows/azure-check.yml"
 
 permissions:
   contents: read
