@@ -1278,6 +1278,7 @@ def _otherwise(project: Project, advice: dict, ref: str) -> str:
     """Which other option wins depending on a missing fact, in the words of the comparison."""
     names = {ref}
     if FULL_ID_RE.match(ref):
+        names.add(_leaf(project, ref))
         names.update(c for c in _conditions({"recommendation": advice}) if FULL_ID_RE.match(c) and _leaf(project, c) == ref)
     return "".join(
         f" {project.item(route['option'])['name']} wins if: "
