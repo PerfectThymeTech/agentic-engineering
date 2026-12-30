@@ -344,7 +344,7 @@ def awaited_check(ruleset, instructions):
                "This project's working rules"]
     if len(working) != 1:
         return None
-    names = re.findall(r"(?m)(?:^|[ \t])Full suite: the check `([^`\r\n]+)`\.?[ \t]*$", working[0])
+    names = re.findall(r"(?m)^Full suite: the check `([^`\r\n]+)`\.?[ \t]*$", working[0])
     if len(names) != 1 or names[0] == "SDD gates":
         return None
     name = names[0]

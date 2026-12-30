@@ -581,6 +581,7 @@ class AssessmentTest(unittest.TestCase):
                 ("SDD gates", working_rules("SDD gates")),
                 ("Unit tests", working_rules("Unit tests")),
                 ("Project checks", ""),
+                ("Project checks", instructions.replace("Full suite:", "Document the policy: Full suite:")),
                 ("Project checks", instructions.replace("Full suite:", "<!-- Full suite:") + "-->\n"),
                 ("Project checks", instructions.replace("Full suite:", "```md\nFull suite:") + "```\n"),
                 ("Project checks", instructions + "Full suite: the check `Harness checks`.\n"),
