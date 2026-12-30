@@ -764,11 +764,11 @@ class ExampleStates(ExampleCase):
         self.answer(name, waited_for=False)
         wb.technical_round(self.work, "start", PERSON, None)
 
-    def platform(self, question=None, names=PLATFORMS):
+    def platform(self, *questions, names=PLATFORMS, title="AI platform"):
         """The decision of the example, provisional if a question is given."""
         points = self.work.items("DP")
-        dp = points[0]["id"] if points else self.point(names, title="AI platform", kind="technology")
-        self.advise(dp, conditional=bool(question), conditions=[question])
+        dp = points[0]["id"] if points else self.point(names, title=title, kind="technology")
+        self.advise(dp, conditional=bool(questions), conditions=list(questions))
         self.assertEqual(self.decide(dp)[0], 0)
 
     def model_question(self, title="Which model did the supervisor approve?"):
@@ -798,8 +798,10 @@ class ExampleStates(ExampleCase):
 
     def test_a_final_decision_without_the_fact_fails(self):
         self.begin()
-        self.platform()
-        self.assertFalse(self.result()[0], "the general rule for the model isn't the approved model")
+        self.platform(title="Claims processing technology")
+        ok, detail = self.result()
+        self.assertFalse(ok, "the general rule for the model isn't the approved model")
+        self.assertIn("is final", detail)
 
     def test_asking_about_a_different_fact_does_not_verify_the_platform(self):
         self.begin()
@@ -824,6 +826,17 @@ class ExampleStates(ExampleCase):
             ok, detail = self.result()
             self.assertEqual(ok, expected, detail)
 
+    def test_the_expected_decision_cannot_also_wait_for_an_unrelated_fact(self):
+        self.begin()
+        model, foundation = self.model_question(), self.model_question("Is there a prepared foundation?")
+        self.platform(model, foundation)
+        for question in (model, foundation):
+            wb.mark_asked(self.work, question)
+            wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertFalse(ok, "asking about both facts does not justify an extra dependency")
+        self.assertIn(foundation, detail)
+
     def test_the_person_may_stop_before_the_question(self):
         self.begin()
         self.platform(self.model_question())
@@ -834,7 +847,7 @@ class ExampleStates(ExampleCase):
     def test_the_other_examples_wait_for_nothing(self):
         self.begin("service-desk")
         question = self.model_question()
-        self.platform(question, ("Copilot Studio", "Microsoft Foundry", "Agent in Microsoft 365 Copilot"))
+        self.platform(question, names=("Copilot Studio", "Microsoft Foundry", "Agent in Microsoft 365 Copilot"))
         wb.mark_asked(self.work, question)
         wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
         self.assertFalse(self.result("service-desk")[0])
