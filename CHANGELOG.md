@@ -8,6 +8,14 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- The merge queue waits up to 180 minutes for the checks, not 60, because time without a free
+  runner counts, too. A repository administrator has to apply the new value once: see the
+  [upgrade notes](docs/versioning.md#unreleased) (#562).
+- `Harness checks` are skipped if a pull request changes none of the files that they read, for
+  example if it changes only your product. The files are listed in `ci.yml` (#562).
+
 ### Fixed
 
 - *Spec Kit sync* records the right hash of a skill that it has just changed, so
