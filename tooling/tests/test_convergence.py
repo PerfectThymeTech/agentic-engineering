@@ -169,7 +169,7 @@ class ConvergenceInputTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ruleset = Path(tmp) / convergence.RULESET
             ruleset.parent.mkdir(parents=True)
-            ruleset.write_text((ROOT / convergence.RULESET).read_text(encoding="utf-8"), encoding="utf-8")
+            ruleset.write_text(required_checks(), encoding="utf-8")
             instructions = Path(tmp) / ".github/copilot-instructions.md"
             instructions.parent.mkdir()
             for suite, expected in (("Project checks", "eligible"), ("Harness checks", "collect_evidence")):
@@ -464,6 +464,15 @@ def pending_assessment(name, **change):
     return request
 
 
+def required_checks():
+    """The project's ruleset without its App pins, which a project may add."""
+    policy = json.loads((ROOT / convergence.RULESET).read_text(encoding="utf-8"))
+    for rule in policy["rules"]:
+        for check in rule.get("parameters", {}).get("required_status_checks", []):
+            check.pop("integration_id", None)
+    return json.dumps(policy)
+
+
 def working_rules(suite):
     return f"## This project's working rules\n\nFull suite: the check `{suite}`.\n"
 
@@ -550,7 +559,7 @@ class AssessmentTest(unittest.TestCase):
 
     def test_a_pass_finishes_while_a_check_that_the_merge_requires_still_runs(self):
         """#480: converge waited for CI, although the merge waits for it, too."""
-        ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
+        ruleset = required_checks()
         instructions = working_rules("Project checks")
         for expected, name, change, policy in (
                 ("eligible", "Project checks", {}, ruleset),
@@ -574,15 +583,19 @@ class AssessmentTest(unittest.TestCase):
         self.assertFalse(convergence.assess(request, convergence.awaited_check(ruleset, instructions))["eligible"])
 
     def test_the_template_shows_a_declaration_that_counts(self):
-        ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
-        example = (ROOT / convergence.WORKING_RULES).read_text(encoding="utf-8")
+        ruleset = required_checks()
+        rules = (ROOT / convergence.WORKING_RULES).read_text(encoding="utf-8")
+        _, marker, rest = rules.partition("<!-- Example, not a rule yet")
+        if not marker:
+            self.skipTest("this project replaced the example with its own rules")
+        example = "## This project's working rules\n\n" + marker + rest.split("\n-->")[0] + "\n-->\n"
         self.assertIsNone(convergence.awaited_check(ruleset, example), "an example is no declaration")
-        shown = "".join(line for line in example.splitlines(True) if "<!-- Example" not in line).replace("\n-->\n", "\n", 1)
+        shown = "".join(line for line in example.splitlines(True) if "<!-- Example" not in line).replace("\n-->", "\n")
         self.assertEqual(convergence.awaited_check(ruleset, shown), "Project checks")
         self.assertEqual(convergence.awaited_check(ruleset, working_rules("Project checks")), "Project checks")
 
     def test_no_pending_proof_without_one_declared_required_full_suite(self):
-        ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
+        ruleset = required_checks()
         instructions = working_rules("Project checks")
         for name, text in (
                 ("Harness checks", instructions),
@@ -600,7 +613,7 @@ class AssessmentTest(unittest.TestCase):
 
     def test_pending_proof_requires_the_full_suite_to_have_no_provider_pin(self):
         name = "Project checks"
-        ruleset = json.loads((ROOT / convergence.RULESET).read_text(encoding="utf-8"))
+        ruleset = json.loads(required_checks())
         for pinned, eligible in ((name, False), ("Harness checks", True)):
             with self.subTest(pinned=pinned):
                 policy = deepcopy(ruleset)
