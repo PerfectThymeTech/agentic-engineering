@@ -8,6 +8,7 @@ import json
 import re
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 
 INPUTS = {"spec", "plan", "tasks", "constitution", "implementation", "tests", "config"}
@@ -25,6 +26,7 @@ OPTIONAL_SOURCES = {"success", "constitution"}
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 OUTCOMES = ("success", "failure", "skipped", "cancelled", "pending", "unavailable")
 CHECK_ID = {"environment", "run", "attempt"}
+RULESET = "tooling/repo/rulesets/main.json"
 HASH_LABEL_RE = re.compile(r"\A(?:commit:(?=[0-9a-f]{40}\Z)|sha256:(?=[0-9a-f]{64}\Z))")
 
 
@@ -331,7 +333,19 @@ def _check_outcomes(request, selection):
     return outcomes
 
 
-def assess(request):
+def merge_checks(ruleset):
+    """The checks that a merge into the default branch waits for, from the text of the checked-in ruleset. A pass can
+    finish while one of them still runs. `SDD gates` tests no code."""
+    try:
+        policy = json.loads(ruleset)
+        return frozenset(check["context"] for rule in policy["rules"] if rule["type"] == "required_status_checks"
+                         for check in rule["parameters"]["required_status_checks"]
+                         if policy["enforcement"] == "active") - {"SDD gates"}
+    except (ValueError, KeyError, TypeError):
+        return frozenset()
+
+
+def assess(request, awaited=frozenset()):
     """Recompute required coverage. Eligibility is not approval or a substitute for CI."""
     _record(request, {"operation", "selection", "ordinal", "current", "checked", "open_tasks",
                       "gaps", "matches", "applicable", "results"}, "assessment")
@@ -356,6 +370,8 @@ def assess(request):
     omitted = [key for key in inputs["inventory"] if key not in checked]
     outcomes = _check_outcomes(request, selection)
     failed = [name for name, outcome in outcomes.items() if outcome == "failure"]
+    unproven = [name for name, outcome in outcomes.items() if outcome != "success" and not (
+        outcome == "pending" and name in awaited and request["applicable"][name]["environment"] == "merge")]
     repairs = route_repairs(inputs["sources"], request["gaps"], request["matches"], request["open_tasks"])
 
     if repairs["action"] == "reopen_gates":
@@ -367,7 +383,7 @@ def assess(request):
         step = repairs["action"]
     elif failed:
         step = "investigate"
-    elif missing or any(outcome != "success" for outcome in outcomes.values()):
+    elif missing or unproven:
         step = "collect_evidence"
     elif request["open_tasks"]:
         step = "implement"
@@ -396,7 +412,8 @@ def main():
     try:
         request = json.load(sys.stdin.buffer, object_pairs_hook=_unique_object)
         if isinstance(request, dict) and request.get("operation") == "assess":
-            result = assess(request)
+            path = Path(RULESET)
+            result = assess(request, merge_checks(path.read_text(encoding="utf-8")) if path.is_file() else frozenset())
         else:
             result = select(request)
     except (ValueError, RecursionError):

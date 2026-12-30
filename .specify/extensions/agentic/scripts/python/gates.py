@@ -1052,7 +1052,8 @@ def _due_stage(data: dict, tasks: list[str], through: str) -> int:
 
 
 # convergence.py's assess result. Only an eligible full pass with complete coverage,
-# no repairs and every applicable check successful can back the final proof.
+# no repairs and every applicable check successful can back the final proof. A check that the
+# merge waits for may still be pending; convergence.py decides that.
 PASS_RESULT_FIELDS = {"type", "reason", "checked", "omitted", "missing", "checks", "failed", "repairs",
                       "next", "eligible"}
 
@@ -1064,7 +1065,7 @@ def _eligible_pass(result) -> bool:
             and all(_substantive(key) for key in result["checked"])
             and result["omitted"] == [] and result["missing"] == [] and result["failed"] == []
             and isinstance(result["checks"], dict) and bool(result["checks"])
-            and all(outcome == "success" for outcome in result["checks"].values())
+            and all(outcome in ("success", "pending") for outcome in result["checks"].values())
             and result["repairs"] == {"action": "none"})
 
 
@@ -1111,9 +1112,11 @@ def _pass_proof(feature: Path, request, ordinal: int, approval: str, code: str =
     try:
         if not isinstance(request, dict) or type(request.get("ordinal")) is not int or request["ordinal"] != ordinal:
             return False
-        if not _eligible_pass(_convergence().assess(request)):
+        convergence, selection = _convergence(), request["selection"]
+        # Like the constitution, the ruleset counts as it was in the tested commit.
+        ruleset = _historical_document(root, selection["snapshot"]["head"], convergence.RULESET, allow_absent=True)
+        if not _eligible_pass(convergence.assess(request, convergence.merge_checks(ruleset))):
             return False
-        selection = request["selection"]
         snapshot, sources = selection["snapshot"], selection["sources"]
         files = {"spec": feature / "spec.md", "plan": feature / "plan.md", "tasks": feature / "tasks.md"}
         if (snapshot["feature"] != feature.name or snapshot["approval"] != approval

@@ -519,6 +519,32 @@ class AssessmentTest(unittest.TestCase):
                 self.assertEqual(result["next"], "investigate" if outcome == "failure" else "collect_evidence")
                 self.assertEqual(result["repairs"], {"action": "none"})
 
+    def test_a_pass_finishes_while_a_check_that_the_merge_requires_still_runs(self):
+        """#480: converge waited for CI, although the merge waits for it, too."""
+        ruleset = (ROOT / convergence.RULESET).read_text(encoding="utf-8")
+        run = {"environment": "merge", "run": 123, "attempt": 1}
+        for expected, name, change, policy in (
+                ("eligible", "Project checks", {}, ruleset),
+                ("investigate", "Project checks", {"outcome": "failure"}, ruleset),
+                ("collect_evidence", "Project checks", {"outcome": "cancelled"}, ruleset),
+                ("collect_evidence", "Project checks", {"attempt": 2}, ruleset),
+                ("collect_evidence", "SDD gates", {}, ruleset),
+                ("collect_evidence", "Unit tests", {}, ruleset),
+                ("collect_evidence", "Project checks", {}, ruleset.replace('"active"', '"disabled"')),
+                ("collect_evidence", "Project checks", {}, "")):
+            with self.subTest(expected, name=name, change=change):
+                request = final_assessment()
+                selection = request["selection"]
+                selection["checks"].append(name)
+                selection["inventory"]["FR-001"]["checks"].append(name)
+                request["applicable"][name] = dict(run)
+                request["results"][name] = {**request["results"]["lint"], **run, "outcome": "pending", **change}
+                result = convergence.assess(request, convergence.merge_checks(policy))
+                self.assertEqual((result["next"], result["eligible"]), (expected, expected == "eligible"))
+        request["applicable"][name] = {"environment": "local", "run": None, "attempt": None}
+        request["results"][name].update(request["applicable"][name])
+        self.assertFalse(convergence.assess(request, convergence.merge_checks(ruleset))["eligible"], "not a CI run")
+
     def test_superseded_narrow_or_wrong_environment_evidence_cannot_substitute(self):
         request = final_assessment()
         expected = {"environment": "pr_head", "run": 123, "attempt": 2}

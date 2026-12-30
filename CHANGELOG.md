@@ -8,6 +8,16 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Converge no longer waits for CI if you name the required check that runs your full
+  suite under *This project's working rules*. It records the check as `pending` and
+  finishes; the merge still waits for it. A failed or missing check stays a gap, and
+  reviewers don't report a pending one. See the
+  [upgrade notes](docs/versioning.md#261-to-the-next-release) (#480).
+- The agent no longer pushes a commit that changes only `specs/` while CI tests its
+  code, because that cancels the run (#480).
+
 ## [2.6.1] - 2026-12-29
 
 With this patch release, reviews report fewer needless findings: a gap that lasts only

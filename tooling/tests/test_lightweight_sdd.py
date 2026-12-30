@@ -754,6 +754,32 @@ class StageTest(ScopeHistory):
         self.git("merge", "-q", "--no-edit", side)
         self.check("--require", "merge", missing="current scope")
 
+    def test_a_pending_check_stays_proof_by_the_ruleset_of_the_tested_commit(self):
+        self.private_count()
+        ruleset = self.root / "tooling/repo/rulesets/main.json"
+        request = assess_request(self.feature)
+        ci = {"environment": "merge", "run": 7, "attempt": 1}
+        request["applicable"]["unit tests"] = ci
+        request["results"]["unit tests"].update(ci, outcome="pending")
+        with self.assertRaises(SystemExit, msg="nothing says that the merge waits for the check"):
+            run("log", "--feature-dir", str(self.feature), proof_entry(self.feature, "Compared all.", request))
+
+        ruleset.parent.mkdir(parents=True)
+        ruleset.write_text(json.dumps({"enforcement": "active", "rules": [{
+            "type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "unit tests"}]}}]}))
+        self.git("add", ruleset)
+        self.commit("Require the unit tests")
+        request = assess_request(self.feature)
+        request["applicable"]["unit tests"] = ci
+        request["results"]["unit tests"].update(ci, outcome="pending")
+        self.gates("log", proof_entry(self.feature, "Compared all.", request))
+        self.gates("set", "converge=converged", "converge_passes=1")
+        self.commit("Converge")
+        self.check("--require", "merge")
+        self.git("rm", "-q", ruleset)
+        self.commit("Rename the checks later")
+        self.check("--require", "merge")
+
     def test_final_proof_requires_the_eligible_full_pass_result(self):
         self.private_count("- **FR-001**: Count privately.\n- **SC-001**: No shared counts.\n")
         older = assess_request(self.feature)

@@ -109,6 +109,23 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.6.1 to the next release
+
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template),
+including **Spec Kit sync** if you don't take over the generated files.
+
+**Converge no longer waits for CI, if you name the check.** In
+`.github/copilot-instructions.md`, add this line under *This project's working
+rules*, with the check that runs all your tests:
+"Full suite: the check `Project checks`." Without it, nothing changes. If the
+section says what to run while CI isn't finished, remove that part.
+
+The agent reads the required checks from `tooling/repo/rulesets/main.json`, not from
+GitHub. So [compare both once](setup.md#compare-required-ruleset-checks): the merge
+really has to wait for that check.
+
+**If you adapted `REVIEW.md`:** take over the last point under *SDD pull requests*.
+
 ### 2.6.0 to 2.6.1
 
 A patch release. Reviews no longer report a gap that lasts only a moment, or what a

@@ -170,11 +170,16 @@ the next session, or turn on
 
 When every task is done, the agent compares the code with the whole spec
 (*converge*) and adds tasks for whatever is missing, until a full comparison
-finds no gaps and all tests pass. After five passes that still find gaps, it
-asks you how to go on. Answer that question; `continue` isn't enough.
+finds no gaps and all tests pass. If you name a required check of CI as your full
+suite under *This project's working rules* in `.github/copilot-instructions.md`,
+the agent doesn't wait until that check is finished, because the merge does. After
+five passes that still find gaps, it asks you how to go on. Answer that question;
+`continue` isn't enough.
 
 When every gate has passed, a 🔔 asks you to mark the pull request **Ready for
-review**. A local session does it for you.
+review**. A local session does it for you. CI can still fail after that: nothing
+notifies you again, so look at the checks
+([what to do](#when-ci-fails-after-convergence)).
 
 ## 8. Review by separate agents, then automated triage
 
