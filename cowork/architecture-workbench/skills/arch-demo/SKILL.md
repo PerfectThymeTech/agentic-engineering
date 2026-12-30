@@ -25,8 +25,9 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   in the artifacts.
 - **Only on request** (CT-09). No demo assets unless `capabilities.demo.enabled`
   is true **and** a person chose choice 2, 3, or 4 in the demo question this
-  cycle. `workbench.py add --prefix DEM` refuses otherwise. The owner can
-  enable demos only while no cycle is open.
+  cycle. `workbench.py add --prefix DEM` refuses otherwise. If demos are
+  disabled, ask for another answer in this cycle. The owner can enable them
+  only while no cycle is open; the next cycle asks again.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -78,8 +79,7 @@ and `10-Demonstrations/demos.json`.
 **Copilot Code fit:** strong for building the prototype (mock data, scripted
 journeys, simulated progress updates, Adaptive Card examples, automated
 browser steps). The final video capture and narration use a separate,
-approved recording or rendering tool. Both sit behind abstract interfaces:
-the prototype uses the coding capability interface of `arch-spike`; the
+approved recording or rendering tool. The prototype uses the coding capability interface of `arch-spike`; the
 recording tool is whatever the manifest names in
 `capabilities.demo.videoTool`.
 
