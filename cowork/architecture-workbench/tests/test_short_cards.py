@@ -357,8 +357,8 @@ class SkillTexts(unittest.TestCase):
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
 
     def test_every_closing_message_names_the_new_conversation(self):
-        for name in ("arch-orchestrator/SKILL.md", "arch-onboarding/SKILL.md"):
-            self.assertIn('"Open a new conversation and write: ', self.words(name), name)
+        for name, word in (("arch-orchestrator/SKILL.md", "Continue"), ("arch-onboarding/SKILL.md", "Run")):
+            self.assertIn(f'"Open a new conversation and write: {word} architecture design for ', self.words(name), name)
 
     def test_a_pending_draft_stays_in_its_conversation(self):
         last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]

@@ -8998,9 +8998,10 @@ def _upload_steps(count: int) -> int:
     return -(-count // UPLOAD_MAX)
 
 
-def _continue_with(project_id: str | None) -> str | None:
-    """The sentence for the next cycle. It needs a new conversation, because an old one keeps its copies of the files."""
-    return f"Continue architecture design for {project_id.removeprefix('PRJ-')}." if project_id else None
+def _continue_with(project_id: str | None, first: bool = False) -> str | None:
+    """The sentence for the next or the first cycle. It needs a new conversation, because an old one keeps its copies of the files."""
+    return (f"{'Run' if first else 'Continue'} architecture design for {project_id.removeprefix('PRJ-')}."
+            if project_id else None)
 
 
 def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
@@ -12593,7 +12594,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId")),
+          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000"),
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
@@ -12658,7 +12659,8 @@ def cmd_save(args: argparse.Namespace) -> int:
         run = _SaveRun(root, Path(local) / "ArchWorkbench" / slug, subject)
         record = Project(root, run.access)
         line = _save_cycle(run, record, args.by, cycle) if cycle else _save_project(run, record, args.by)
-        run.say(f"For the next cycle, open a new conversation in Cowork and write: {_continue_with(slug)}")
+        run.say(f"For the {'next' if cycle else 'first'} cycle, open a new conversation in Cowork and write: "
+                f"{_continue_with(slug, first=not cycle)}")
         run.finish("saved", line)
         return EXIT_OK
     except (WorkbenchError, OSError) as exc:

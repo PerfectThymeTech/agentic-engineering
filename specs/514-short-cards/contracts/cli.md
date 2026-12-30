@@ -57,3 +57,5 @@ Nobody needs these folders any more, so you can delete them: ...
 For the next cycle, open a new conversation in Cowork and write: Continue architecture design for claims-check.
 C002 saved, 45 files, check bf510f
 ```
+
+After a new project, it says "For the first cycle" and "Run architecture design for ...".

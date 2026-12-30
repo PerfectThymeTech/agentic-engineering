@@ -167,7 +167,7 @@ Only proceed below for a verified empty, writable new destination.
    R8 isn't part of it: a named verifier with the evidence records it later
    with the command from step 5.
 10. **Report.** Summarize the readiness result and every exception. End with:
-    "Open a new conversation and write: Continue architecture design for {slug}."
+    "Open a new conversation and write: Run architecture design for {slug}."
 
 ## User interactions
 

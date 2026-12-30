@@ -18,7 +18,7 @@ from test_direct_upload import LIST, PERSON, files_of, upload
 REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
 LABEL = "Copy this line into Cowork:"
 SAVED = r"C001 saved, \d+ files, check [0-9a-f]{6}"
-NEXT = "For the next cycle, open a new conversation in Cowork and write: Continue architecture design for "
+NEXT = "For the {} cycle, open a new conversation in Cowork and write: {} architecture design for "
 
 
 class Closed(BaseException):
@@ -52,7 +52,9 @@ class SaveMixin:
         self.assertNotIn("invalid choice: 'save'", text)
         self.assertNotRegex(text, r'^\s*[{}]|": ')
         # Every way to a saved cycle or project names the next conversation, and no other one does.
-        self.assertEqual(text.count(NEXT), int(code == wb.EXIT_OK), text)
+        sentence = NEXT.format("next", "Continue") if cycle else NEXT.format("first", "Run")
+        self.assertEqual(text.count(sentence), int(code == wb.EXIT_OK), text)
+        self.assertEqual(text.count("open a new conversation"), text.count(sentence), text)
         return code, text
 
     @staticmethod
