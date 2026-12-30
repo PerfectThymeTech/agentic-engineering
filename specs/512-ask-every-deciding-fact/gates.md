@@ -1,12 +1,12 @@
 ---
 feature: 512-ask-every-deciding-fact
 issue: 512
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 0
 plan: done
 tasks: done
-analyze: pending
+analyze: passed
 analyze_passes: 3
 accepted_risks: 0
 approval: pending
@@ -47,3 +47,4 @@ as a person's answer or approval.
 - 2026-12-30 — analyze pass 1 with an independent read-only check against the code: 9 findings (7 HIGH, 2 MEDIUM), each with one recommended fix that is in the design
 - 2026-12-30 — analyze pass 2, independent and on the corrected design: 2 findings (HIGH), both fixed in the design
 - 2026-12-30 — analyze pass 3 on the changed parts: no finding. Every FR and SC has a task; no conflict with the constitution
+- 2026-12-30 — analyze passed after 3 pass(es); waiting for approval of the design at 3f136852 (P512a Q1)
