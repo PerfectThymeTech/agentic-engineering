@@ -106,8 +106,8 @@ Mobile to see what needs them.
    Find the open issue labeled `sdd:dashboard`. If none exists and there is at
    least one open issue labeled `sdd:feature` or `bug` with an `sdd:*` phase
    label, or `assess:idea` with an `assess:*` phase label, or a line in that
-   file, create it with `create_issue` (title "SDD dashboard"). If there is nothing to report, stop
-   without changes.
+   file, create it with `create_issue` (title "SDD dashboard").
+   If there is nothing to report, stop without changes.
 2. Collect every open issue labeled `sdd:feature`, or `bug` with an `sdd:*`
    label, and every open idea labeled `assess:idea`. For each one, find its
    pull request (the open pull request whose body contains

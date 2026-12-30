@@ -74,7 +74,8 @@ every project; the others depend on your needs.
    Actions secret `SPECKIT_SYNC_TOKEN` (a GitHub App token, or a fine-grained
    token with *Contents* and *Pull requests* write access) to run them.
 6. **Optional: daily dashboard.** `gh variable set SDD_DASHBOARD --body on`.
-   It also lists scheduled workflows whose last run failed or was cancelled. Check the [cost](#models-per-agent) first.
+   It also lists scheduled workflows whose last run failed or was
+   cancelled. Check the [cost](#models-per-agent) first.
 7. **On your phone.** In GitHub Mobile, turn on notifications for Copilot
    sessions, and save the issue filter `is:open label:sdd:needs-input`.
 8. **Optional: code review limits.** Settings → Moderation options → *Code
