@@ -167,6 +167,7 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Take a plain yes when a review no longer raises a blocking finding. Its card
   offers yes, no and later; the exact phrase is no longer needed.
 - Name who can settle a contradiction also after a partial answer.
+
 ### Workbench 1.3.1 candidate
 
 - Require explicit Skip instead of defaulting a missing reply. Preserve

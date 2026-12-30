@@ -270,7 +270,8 @@ CONSEQUENCES = {
 RESOLVED_ANSWERS = (("resolved", "Yes, it's resolved", "Close it under your name."),
                     ("fix-now", "No, fix it now", "Route the fix and re-review."),
                     ("defer", "Defer to next cycle with owner", "Keep an owner and due date for follow-up."))
-RESOLVED_WORDS_RE = re.compile(r"yes|(?:yes[,.!]?\s+)?(?:(?:it|this)(?:['’]s|\s+is)\s+)?resolved|confirm resolved F-\d{3,}", re.I)
+RESOLVED_WORDS_RE = re.compile(r"yes|(?:yes[,.!]?\s+)?(?:(?:it|this|that|F-\d{3,})(?:['’]s|\s+is|\s+has been)\s+)?resolved|"
+                               r"confirm resolved F-\d{3,}", re.I)
 
 # Finding type -> route targets (§18.4). "sequence" runs the targets in order;
 # "either" lets the reviewer's suggestedRoute pick one.
@@ -1164,7 +1165,9 @@ def _decide_again(project: Project) -> list[str]:
 
 def _was_asked(project: Project, ref: str) -> bool:
     """Whether a person saw this question, or didn't know the one that was handed to somebody else as this one."""
-    return bool((project.item(ref) or {}).get("askedInCycle")) or any(
+    question = project.item(ref) or {}
+    said_something = question.get("status") == "open" and question.get("askedBecause") == FROM_REQUEST
+    return bool(question.get("askedInCycle")) and not said_something or any(
         q.get("supersededBy") and q.get("askedInCycle") and q["status"] in ("unknown-verify", "deferred")
         and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
 
@@ -1252,12 +1255,18 @@ def _fact_line(project: Project, fact: dict) -> str:
 
 def _otherwise(project: Project, advice: dict, ref: str) -> str:
     """Which other option wins depending on a missing fact, in the words of the comparison."""
-    names = {ref, *(c for c in _conditions({"recommendation": advice}) if prefix_of(c) == "Q" and _leaf(project, c) == ref)}
+    names = {ref, _leaf(project, ref), *(c for c in _conditions({"recommendation": advice}) if _leaf(project, c) == ref)}
     return "".join(
         f" {project.item(route['option'])['name']} wins if: "
         + re.sub(rf"\s*\({ITEM_ID}(?:, {ITEM_ID})*\)", "", route["when"]).strip().rstrip(".") + "."
         for route in advice.get("routes", [])
         if route["option"] != advice.get("option") and names & set(re.findall(ITEM_ID, route["when"])))
+
+
+def _is_done(project: Project, check: str) -> bool:
+    """A check that only names questions is done once all of them are answered."""
+    refs = re.findall(ITEM_ID, check)
+    return bool(refs) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
 
 
 def _listed_part(name: str, entries: list[str]) -> str:
@@ -1273,12 +1282,13 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     if "facts" in selection:
         # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
         shown = _fact_texts(project, dp) if waiting else selection["facts"]
-        facts = [_fact_line(project, fact) for fact in shown if fact["ref"] not in missing]
+        facts = [_fact_line(project, fact) for fact in shown if not {fact["ref"], _leaf(project, fact["ref"])} & set(missing)]
     else:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
-    words = parts.get("Check before acceptance", "")
-    checks = [words] if words else []
+    words, checks = parts.get("Check before acceptance", ""), []
     if waiting:
+        named = re.split(r"(?m)^[ \t]*[-*] ", words) if re.match(r"[-*] ", words) else [words]
+        checks = [entry.strip() for entry in named if entry.strip() and not _is_done(project, entry)]
         records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
                    and adr.get("chosenOption") == selection["option"]]
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
@@ -1986,7 +1996,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        live = [e for e in entries if e["id"] in budget["deciding"] or not project.item(e["id"]).get("audience")
+        live = [e for e in entries if not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -2228,7 +2238,7 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
             question["technicalRound"] = budget["round"]
         elif _lead_question(question):
             raise WorkbenchError("start technical rounds before asking the lead")
-        elif question.get("audience") == "customer" and question_id not in budget["deciding"]:
+        elif question.get("audience") == "customer":
             raise WorkbenchError("customer requirements belong on the meeting sheet, not in the lead interview")
         else:
             why = blocking_reason(project, question)
@@ -2916,7 +2926,8 @@ def reopen_gate(project: Project, identifier: str) -> dict:
         raise WorkbenchError("only a skipped or deferred active gate can be reopened")
     return add_item_with_rules(project, "Q", {k: q[k] for k in (
         "title", "topic", "variant", "purpose", "depthLevel", "whyItMatters", "ref", "options", "blocks",
-        "verifyWith", "whatWeKnow") if k in q} | {"supersedes": identifier})
+        "verifyWith", "whatWeKnow") if k in q and (k != "options" or q.get("variant") != "finding-disposition")}
+        | {"supersedes": identifier})
 
 
 def defer_question(project: Project, question_id: str, owner: str, until: str, by: str) -> dict:
@@ -4736,7 +4747,7 @@ def _cp6_answer(card: dict, event: dict, revision: dict) -> str | None:
     words = (event.get("text") or "").strip().rstrip(".!")
     if (event["pos"] == 6 and event.get("classification") == "direct" and RESOLVED_WORDS_RE.fullmatch(words)
             and card["ref"] in revision.get("noLongerDetected", [])
-            and all(ref == card["ref"] for ref in re.findall(ITEM_ID, words))):
+            and all(ref == card["ref"] for ref in re.findall(ITEM_ID, words.upper()))):
         return "resolved"
     return None
 
@@ -5576,16 +5587,17 @@ def shown_decision(project: Project, dp: dict) -> str:
 
 def _without_direction(text: str) -> str:
     """Earlier text without the direction of a first conversation. Everything else stays as it was written."""
-    if DIRECTION not in text:
-        return text
-    kept, inside = [], False
+    pieces = re.split(r"(\r?\n(?:[ \t]*\r?\n)+)", text)
     parts = "|".join((*DECISION_PARTS, "Deciding facts?", "Missing"))
-    for block in re.split(r"(?:\r?\n[ \t]*){2,}", text):
-        inside = bool(re.match(rf"\W*{DIRECTION}\b", block)) or inside and bool(
-            re.match(rf"\W*(?:{parts}):|[-*] |{re.escape(OBJECTION_NOTE)}", block))
-        if not inside:
-            kept.append(block)
-    return "\n\n".join(kept)
+    kept, before = [], None
+    for block, gap in zip(pieces[::2], [*pieces[1::2], ""]):
+        dropped = re.match(rf"\W*{DIRECTION}\b", block) or before is not None and (
+            re.match(rf"\W*(?:{parts}):|{re.escape(OBJECTION_NOTE)}", block)
+            or before.rstrip().endswith(":") and re.match(r"[-*] ", block))
+        before = block if dropped else None
+        if not dropped:
+            kept += [block, gap]
+    return "".join(kept)
 
 
 def _with_decisions(project: Project, text: str) -> str:
@@ -5609,7 +5621,7 @@ def _with_decisions(project: Project, text: str) -> str:
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
         rest = text[found.end():] if found else ""
-        if number == 4 and any(dp.get("selection") for dp in points):
+        if number == 4 and any(dp.get("selection") and is_technology_decision(project, dp) for dp in points):
             written = _without_direction(written)
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
@@ -5677,11 +5689,15 @@ def _comparison(project: Project, dp: dict) -> str:
 def _objection_line(project: Project, dp: dict) -> str:
     """The last objection and what applies. The reason stands above it, unless an accepted decision stayed as it was."""
     last = dp["objections"][-1]
-    shown = [(dp.get(key) or {}).get("reason") for key in ("selection", "pendingSelection")]
-    words = last["text"].strip()
+    choices = [dp.get(key) or {} for key in ("selection", "pendingSelection")]
+    words, name = last["text"].strip(), _plain(project.item(last["option"])["name"])
+    if last["option"] not in [choice.get("option") for choice in choices]:
+        outcome = f"Outcome then: {name}, decided again since."
+    else:
+        outcome = f"Outcome: {name}." + ("" if last["reason"] in [choice.get("reason") for choice in choices]
+                                         else f" {_plain(last['reason'])}")
     return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(words)}{'' if words[-1:] in '.!?' else '.'} "
-            f"Outcome: {_plain(project.item(last['option'])['name'])}."
-            + ("" if last["reason"] in shown else f" {_plain(last['reason'])}"))
+            f"{outcome}")
 
 
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
@@ -8904,7 +8920,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     budget = question_budget(work, entry=entry)
     if budget["deciding"] and ("round" in budget or budget["remaining"] != 0):
         raise WorkbenchError(f"a decision waits for {', '.join(budget['deciding'])}, and nobody was asked: ask with "
-                             "`question next`, or record that the person stopped")
+                             "`question next` (first `question start` if there is no round), or record that the person "
+                             "stopped")
     if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")
     for q in work.items("Q"):

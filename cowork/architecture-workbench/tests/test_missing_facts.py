@@ -264,6 +264,15 @@ class AskedInTheRound(MissingCase):
         self.ok("follow-up", "--id", asked, "--follow-up", rest)
         self.assertEqual(self.next(), [rest])
 
+    def test_something_said_in_the_request_is_not_the_question(self):
+        question = self.question()
+        self.rounds()
+        wb.apply_answer(self.work, question, 6, "The supervisor meets in March.", PERSON, "new-information",
+                        from_request=True, response_source="human")
+        self.assertEqual(self.work.item(question)["status"], "open")
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+
     def test_an_answer_that_no_longer_counts_may_be_asked_again(self):
         question, evidence = self.question(), self.statement("Model A is approved.")
         self.rounds()
@@ -288,7 +297,9 @@ class AskedInTheRound(MissingCase):
         self.assertNotIn("nobody was asked", self.ready())
         question = self.question()
         self.provisional(question)
-        self.assertIn(question, self.ready())
+        self.assertRegex(self.ready(), rf"{question}.*question start")
+        self.assertEqual(self.next(), [], "questions for a role are asked in rounds")
+        self.rounds()
         self.assertEqual(self.next(), [question])
         self.answer(question, "1")
         self.assertNotIn("nobody was asked", self.ready())
@@ -361,6 +372,41 @@ class ReadableDecision(MissingCase):
             f"- who maintains it ({named}).", f"- Who pays for it? (Operations lead can know it; {linked})"])
         self.assertNotRegex(self.text(dp), r"\.;|\.\.")
 
+    def test_a_check_that_is_done_goes_away(self):
+        dp = self.point()
+        question = self.fact(dp)
+        self.decided(dp, REASON + f"\n\nCheck before acceptance:\n- who maintains it ({question})\n- the price")
+        self.assertEqual(self.lines(dp, "Check before acceptance"), [f"- who maintains it ({question})", "- the price"])
+        self.say(question)
+        self.assertEqual(self.lines(dp, "Check before acceptance"), ["- the price"])
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_a_check_in_running_text_stays_one_entry(self):
+        dp = self.point()
+        self.decided(dp, REASON + "\n\nCheck before acceptance: the price\nof the service.")
+        self.assertEqual(self.lines(dp, "Check before acceptance"), ["- the price of the service."])
+
+    def test_an_outdated_part_of_an_answer_is_no_deciding_fact(self):
+        dp, question, rest = self.point(), self.unlinked(), self.unlinked("How many on a busy day?")
+        wb.apply_answer(self.work, question, 6, "About 2000 in the peak month", PERSON, "partial", from_request=True,
+                        response_source="human")
+        wb.link_follow_up(self.work, question, rest)
+        evidence = self.statement("Many.")
+        self.assertEqual(self.from_file(rest, evidence, 4)[0], 0)
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
+        self.change(evidence, freshness="possibly-stale")
+        self.assertEqual(self.missing(dp), [rest])
+        self.assertNotIn("Deciding facts", self.text(dp))
+
+    def test_replaced_research_still_names_what_wins_otherwise(self):
+        dp, first = self.point(), self.research()
+        latest = self.research(statement="Whether 60 days are possible")
+        self.change(first, freshness="superseded", supersededBy=latest)
+        self.routes(dp, first, other=latest)
+        self.decided(dp)
+        self.assertIn("Azure Logic Apps wins if", self.lines(dp, "Missing")[0])
+
     def test_every_page_shows_the_same_lists(self):
         dp, question = self.point(), self.unlinked("Which *model* is [approved]?")
         statement = self.statement("The steps are <open> and use a|b.")
@@ -390,6 +436,19 @@ class ReadableDecision(MissingCase):
         kept = "Why: the steps are the same."
         self.assertEqual(self.decide(dp, 0, kept, *words)[0], 0)
         self.assertTrue(wb._objection_line(self.work, self.work.item(dp)).endswith(f"Power Automate. {kept}"))
+
+    def test_an_objection_does_not_contradict_a_later_decision(self):
+        dp = self.point()
+        self.decided(dp)
+        self.assertEqual(self.decide(dp, 0, "Why: still few steps.\n\nThis would change it: more.", "--objection",
+                                     "Too big.", "--objection-by", PERSON)[0], 0)
+        point = self.work.item(dp)
+        point["criteria"][1]["weight"] = 9
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.advise(dp, rec=2)
+        self.decided(dp, SUCCESSOR_REASON, 2)
+        line = wb._objection_line(self.work, self.work.item(dp))
+        self.assertTrue(line.endswith("Outcome then: Power Automate, decided again since."), line)
 
 
 class StateOnThePages(MissingCase):
@@ -428,6 +487,24 @@ class StateOnThePages(MissingCase):
         section = self.section()
         self.assertNotIn("no decision yet", section)
         self.assertEqual(section.partition("**Written earlier**")[2].strip(), mine)
+
+    def test_what_a_person_wrote_near_a_direction_stays(self):
+        direction = "Provisional, no decision yet: Copilot Studio\n\nWhy: few steps.\n\nMissing:\n\n- who maintains it\n\n"
+        for mine in ("- Kim Berg: the works council must agree first.\n\nNote:\n\n    indented block\n",
+                     "Kim wrote: Provisional, no decision yet.\r\n\r\n\r\n\t- nested\r\n"):
+            with self.subTest(mine):
+                self.assertEqual(wb._without_direction(mine), mine)
+                self.assertEqual(wb._without_direction(direction.replace("Missing:\n\n- who maintains it\n\n", "") + mine), mine)
+                self.assertEqual(wb._without_direction(f"{direction}Own words.\n\n{mine}"), f"Own words.\n\n{mine}")
+
+    def test_a_chosen_rule_leaves_the_direction(self):
+        self.write(self.DIRECTIONS[1])
+        rule = self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
+        self.work.item(rule)["selection"] = {"option": self.work.item(rule)["options"][0], "by": PERSON,
+                                             "at": wb.iso(wb.now_utc()), "question": "Q-001"}
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        wb.render_handoff(self.work)
+        self.assertIn("no decision yet", self.section())
 
     def test_a_section_with_only_a_direction_has_nothing_earlier(self):
         self.write(self.DIRECTIONS[1])
@@ -525,7 +602,8 @@ class ResolvedFinding(ProjectCase):
         self.fix()
         for choice, text, action in ((2, None, "resolved"), (3, None, "open"), (4, None, "deferred"),
                                      *((6, words, "resolved") for words in (
-                                         "Yes", "Yes, it is resolved", "It's resolved.", f"Confirm resolved {self.fid}"))):
+                                         "Yes", "Yes, it is resolved", "It's resolved.", f"Confirm resolved {self.fid}",
+                                         f"Yes, {self.fid} is resolved", "Yes, that has been resolved"))):
             with self.subTest(choice=choice, text=text):
                 self.work.item(self.fid).update(disposition="open")
                 card = disposition_card(self.work, self.fid, PERSON, choice, text=text)
@@ -544,6 +622,21 @@ class ResolvedFinding(ProjectCase):
         wb.apply_answer(self.work, card, 6, "Yes, it's resolved", PERSON, "direct", response_source="human")
         with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
             self.dispose("resolved")
+
+    def test_a_yes_about_another_finding_or_with_doubt_closes_nothing(self):
+        self.fix()
+        for words in ("confirm resolved f-009", "Yes, F-009 is resolved", "Yes, but not in the test system", "It isn't resolved"):
+            with self.subTest(words):
+                disposition_card(self.work, self.fid, PERSON, 6, text=words)
+                with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                    self.dispose("resolved")
+
+    def test_a_skipped_card_can_be_reopened(self):
+        self.fix()
+        card = disposition_card(self.work, self.fid, PERSON, None)
+        again = wb.reopen_gate(self.work, card["id"])["id"]
+        wb.mark_asked(self.work, again)
+        self.assertEqual(self.shown(again)[0][0], "Yes, it's resolved")
 
     def test_a_card_from_before_the_review_gets_the_answers_for_it(self):
         disposition_card(self.work, self.fid, PERSON, 2)
@@ -578,6 +671,7 @@ class ExampleStates(ExampleCase):
     def begin(self, name="claims-check"):
         self.open(name)
         self.answer(name, waited_for=False)
+        wb.technical_round(self.work, "start", PERSON, None)
 
     def platform(self, question=None, names=PLATFORMS):
         """The decision of the example, provisional if a question is given."""
