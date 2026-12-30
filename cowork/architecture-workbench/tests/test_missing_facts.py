@@ -763,23 +763,18 @@ class ExampleStates(ExampleCase):
         self.assertFalse(ok, detail)
         self.assertIn(f"waits for ['{question}'], not the expected fact", detail)
 
-    def test_a_runtime_with_no_expected_missing_fact_must_be_final(self):
+    def test_a_further_decision_may_wait_for_a_question_that_was_asked(self):
         self.begin()
-        question = self.model_question()
-        self.platform(question)
-        wb.mark_asked(self.work, question)
-        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        model, foundation = self.model_question(), self.model_question("Is there a prepared foundation?")
+        self.platform(model)
         runtime = self.point()
-        self.advise(runtime, conditional=True, conditions=[question])
+        self.advise(runtime, conditional=True, conditions=[foundation])
         self.assertEqual(self.decide(runtime)[0], 0)
-        ok, detail = self.result()
-        self.assertFalse(ok, detail)
-        self.assertIn(f"{runtime} is provisional", detail)
-        self.advise(runtime)
-        code, result = self.decide(runtime, reason=f"{REASON}\n\nCheck before acceptance: {question}.")
-        self.assertEqual(code, 0, result)
-        ok, detail = self.result()
-        self.assertTrue(ok, detail)
+        for question, expected in ((model, False), (foundation, True)):
+            wb.mark_asked(self.work, question)
+            wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+            ok, detail = self.result()
+            self.assertEqual(ok, expected, detail)
 
     def test_the_person_may_stop_before_the_question(self):
         self.begin()

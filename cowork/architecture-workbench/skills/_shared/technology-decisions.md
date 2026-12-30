@@ -40,8 +40,8 @@ only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
 route. Everything else that is open goes after `Check before acceptance:`, with
-its ID. If no page could be read, write `{fact} ({role} can know it)` as the
-condition and repeat the fact's wording in the other option's `when`.
+its ID. If no page could be read, the condition is `{fact} ({role} can know
+it)`, and the other option's `when` repeats the fact.
 
 **Decide** with `option select --reason "Why: {one or two sentences about this
 project} This would change it: {what else would lead elsewhere}"`. Don't repeat
@@ -68,17 +68,16 @@ You can object at any time.
 
 **Show** the returned `text`, or `option text`, unchanged. While something is
 missing it starts with `Provisional: {technology}` and can't be accepted.
-`ask` in the result names questions that it waits for and nobody was asked: go
-on with `question next`, whoever they are for. When `question answer`
+`ask` in the result names questions that it waits for: go on with
+`question next`. When `question answer`
 returns `decideAgain`, make the recommendation unconditional and decide again
 in the same run.
 
 **First conversation.** If a deciding fact is missing and little is known, name
 the direction only as text: `Provisional, no decision yet: {technology}`, why,
-and what is missing. In section 4 of the brief, enclose just this generated text
-between `<!-- workbench:direction -->` and `<!-- /workbench:direction -->`, each
-on its own line. No decision point, no architecture. With all its facts, record
-the decision.
+and what is missing. In section 4 of the brief, put the lines
+`<!-- workbench:direction -->` and `<!-- /workbench:direction -->` around it. No
+decision point, no architecture. With all its facts, record the decision.
 
 **Objections.** Weigh the person's reason. Change the decision, or keep it and
 say why; both are recorded with their words and name. Before there is a

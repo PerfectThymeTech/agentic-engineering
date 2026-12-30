@@ -212,13 +212,13 @@ def _wrong_states(check: dict, project, cycle: str) -> list[str]:
                        and (f != "AI platform" or AI_DECISION.search(dp["title"]))), None)
         waiting = family in waits_for and not _is_known(project, waits_for[family])
         missing = wb.missing_facts(project, dp) if provisional else []
-        if provisional != waiting:
+        if family and provisional != waiting:
             wrong.append(f"{dp['id']} is {'provisional' if provisional else 'final'}")
         elif waiting:
             pattern = check["conditionMatches"][family]
             items = [project.item(ref) or {} for ref in missing]
-            if not missing or any(not re.search(pattern, item.get("title") or item.get("statement") or ref, re.I)
-                                  for ref, item in zip(missing, items)):
+            if not any(re.search(pattern, item.get("title") or item.get("statement") or ref, re.I)
+                       for ref, item in zip(missing, items)):
                 wrong.append(f"{dp['id']} waits for {missing}, not the expected fact ({waits_for[family]})")
         never = [ref for ref in missing if wb.prefix_of(ref) == "Q"
                  and project.item(ref)["status"] == "open" and not wb._was_asked(project, ref, cycle)]

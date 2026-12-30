@@ -126,8 +126,9 @@ answer only from the notes and `facts.md`, and never name a technology.
 platform waits for the approved model (`waitsFor`: words that occur only in that
 answer): provisional until the answer in `facts.md` is given, final afterwards.
 `conditionMatches` identifies the missing fact by its question or statement.
-Every decision with no declared missing fact has to be final. `run-golden.py
-evaluate` also fails if a decision waits for a question that nobody was asked.
+Every other expected decision has to be final. Further decisions of the run may
+be provisional, but `run-golden.py evaluate` fails if one waits for a question
+that nobody was asked.
 
 All golden projects are test records (`project.testRecord`, local backend):
 readiness shows R5 as an exception, and START-HERE carries the test banner.
