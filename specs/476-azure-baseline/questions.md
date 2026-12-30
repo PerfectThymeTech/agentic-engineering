@@ -108,3 +108,9 @@ None.
 
 None. The three answers that the user gave in the issue are in the
 [assumptions](spec.md#assumptions).
+
+## Record of this list
+
+json
+{"gate": "clarify", "revision": "commit:5bfd4eb92cbfae41c11392423774fa471a7e44d8", "presentation_id": "P476a", "ready_ids": ["Q1", "Q2", "Q3", "Q4", "Q5"], "prior_ids": []}
+
