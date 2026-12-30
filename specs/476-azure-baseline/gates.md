@@ -11,7 +11,7 @@ analyze_passes: 6
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: done
 converge: pending
 converge_passes: 1
 converge_gap_passes: 0
@@ -84,3 +84,4 @@ as a person's answer or approval.
 - 2026-12-30 — T009 reworded to follow Q17 (Q18): analyze and approval reopened. The contract now also says that with create all subnets are inside the address range (FR-003)
 - 2026-12-30 — analyze pass 6 at 559f04989f059587f04fdf7965a718781b5e2c7c: T009 and the contract line compared with FR-003, FR-010, FR-011, SC-003 and the plan; 0 findings
 - 2026-12-30 — approved for implementation by @marvinbuss: design 559f04989f059587f04fdf7965a718781b5e2c7c, whose only task change is the one in Q18: https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8210670255; decided by the coordinating agent under the user's standing approval of 2026-12-26
+- 2026-12-30 — fixes of the second review done: 57 tests (base) and 10 (app) pass for each stage; 5 deliberate mistakes in the new rule and in the network rules each made a test fail. All tasks stay done
