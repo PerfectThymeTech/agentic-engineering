@@ -39,8 +39,8 @@ an assumption and your own inference don't count.
 only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
-route. Everything else goes after `Check before acceptance:`, with
-its ID. If no page could be read, the condition is `{fact} ({role} can know
+route. Everything else goes after `Check before acceptance:`, one check per
+list line, with its ID. If no page could be read, the condition is `{fact} ({role} can know
 it)`, and the other option's `when` repeats the fact.
 
 **Decide** with `option select --reason "Why: {one or two sentences about this

@@ -449,40 +449,24 @@ class ReadableDecision(MissingCase):
         wb.accept_adr(self.work, self.adr(dp), PERSON)
         self.assertNotIn("Check before acceptance", self.text(dp))
 
-    def test_punctuation_in_one_check_does_not_keep_it_after_the_answer(self):
-        dp, question = self.point(), self.unlinked()
-        for words in ("Confirm the scope of backup and restore", "Confirm the scope of backup, restore and retention",
-                      "Confirm the scope of backup\nand restore"):
-            with self.subTest(words):
-                self.work.item(question).update(status="open", answer=None, answerEvents=[])
+    def test_only_a_check_on_a_line_of_its_own_goes_away(self):
+        dp, first, second = self.point(), self.unlinked("Who maintains it?"), self.unlinked("Who has access?")
+        one, two = f"backup, restore and retention ({first})", f"the licence, who maintains it ({first})"
+        both = f"who maintains it ({first}) and who has access ({second})"
+        for words, answers, left in (
+                (f"- {one}\n- the licence", (first,), ["- the licence"]),
+                (f"- {both}", (first,), [f"- {both}"]), (f"- {both}", (first, second), []),
+                (one, (first,), [f"- {one}"]), (two, (first,), [f"- {two}"]),
+                (f"- who maintains it ({first})\n\nAlso the licence.", (first,), [f"- who maintains it ({first}) Also the licence."])):
+            with self.subTest(words=words, answers=answers):
+                for question in (first, second):
+                    self.work.item(question).update(status="open", answer=None, answerEvents=[])
                 self.work.save_register(wb.PREFIX_REGISTER["Q"])
-                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words} ({question})")
-                self.assertIn(question, self.lines(dp, "Check before acceptance")[0])
-                self.say(question)
-                self.assertNotIn("Check before acceptance", self.text(dp))
-
-    def test_a_check_with_two_questions_remains_until_both_are_answered(self):
-        dp = self.point()
-        backup, access = self.unlinked("How are backups restored?"), self.unlinked("Who has access?")
-        words = f"confirm restore ({backup}) and confirm access ({access})"
-        self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
-        self.say(backup)
-        self.assertEqual(self.lines(dp, "Check before acceptance"), [f"- {words}"])
-        self.say(access)
-        self.assertNotIn("Check before acceptance", self.text(dp))
-
-    def test_a_check_without_a_question_is_never_done(self):
-        dp = self.point()
-        question = self.fact(dp)
-        for words in (f"who maintains it ({question}), and whether the licence fits.", f"the licence; who maintains it ({question})",
-                      f"- who maintains it ({question}). The licence.", f"First:\n1. who maintains it ({question})\n2. the licence"):
-            with self.subTest(words):
-                self.work.item(question).update(status="open", answer=None, answerEvents=[])
-                self.work.save_register(wb.PREFIX_REGISTER["Q"])
-                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
-                before = self.lines(dp, "Check before acceptance")
-                self.say(question)
-                self.assertEqual(self.lines(dp, "Check before acceptance"), before)
+                self.decided(dp, REASON + f"\n\nCheck before acceptance:\n{words}")
+                for question in answers:
+                    self.say(question)
+                self.assertEqual(self.lines(dp, "Check before acceptance") if left else self.text(dp).count("Check before"),
+                                 left or 0)
 
     def test_a_check_in_running_text_stays_one_entry(self):
         dp = self.point()

@@ -1289,13 +1289,9 @@ def _otherwise(project: Project, advice: dict, ref: str) -> str:
 
 
 def _is_done(project: Project, check: str) -> bool:
-    """A check is done when every part is tracked by answered questions."""
-    # A comma or conjunction can end a check after its reference; before it, it can just be part of the wording.
-    check = re.sub(rf"({ITEM_ID}\)?)(?:\s*,\s*(?:and\s+)?|\s+and\s+)", r"\1; ", check)
-    parts = re.split(r"(?m:^[ \t]*\d+[.)][ \t]+)|(?:;\s*|\.\s+)(?![^()\n]*\))", check)
-    tracked = [re.findall(ITEM_ID, part) for part in parts if part.strip()]
-    return bool(tracked) and all(refs and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
-                                 for refs in tracked)
+    """A check on a line of its own is done once every question that it names is answered."""
+    refs = re.findall(ITEM_ID, check)
+    return "\n" not in check and bool(refs) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
 
 
 def _listed_part(name: str, entries: list[str]) -> str:
@@ -1316,8 +1312,10 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
     words, checks = parts.get("Check before acceptance", ""), []
     if waiting:
-        named = re.split(r"(?m)^[ \t]*[-*] ", words) if re.match(r"[-*] ", words) else [words]
-        checks = [entry.strip() for entry in named if entry.strip() and not _is_done(project, entry)]
+        # Running text can hold several checks, so it stays until the next decision.
+        listed = re.match(r"[-*] ", words)
+        entries = map(str.strip, re.split(r"(?m)^[ \t]*[-*] ", words) if listed else [words])
+        checks = [entry for entry in entries if entry and not (listed and _is_done(project, entry))]
         records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
                    and adr.get("chosenOption") == selection["option"]]
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
