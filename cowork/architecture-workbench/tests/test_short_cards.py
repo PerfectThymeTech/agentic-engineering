@@ -379,6 +379,12 @@ class SkillTexts(unittest.TestCase):
         last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]
         self.assertRegex(last, "^ after a save .*Before that: .*last line")
 
+    def test_the_design_describes_both_texts(self):
+        text = (self.ROOT.parent / "docs/implementation-design.md").read_text("utf-8")
+        line = next(line for line in text.splitlines() if line.startswith("`short_summary` in the helper"))
+        for part in ("in two lines", "`open_points` is the complete list"):
+            self.assertIn(part, line)
+
     def test_a_cycle_starts_with_a_sentence(self):
         self.assertIn("Before the first command, say in one sentence", self.words("arch-orchestrator/SKILL.md"))
 

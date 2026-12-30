@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: in-progress
 converge_passes: 1
 converge_gap_passes: 1
@@ -60,3 +60,4 @@ as a person's answer or approval.
 - 2026-12-30 — The base with the shorter converge text (#534, #538) and with #537 (31d039ef) is taken in without a conflict. Project checks now runs every Workbench test; by decision of the coordinating agent it replaces the complete run on this PC
 - 2026-12-30 — T005: Project checks and Harness checks passed on 21e7faa6 (https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52823007616): 1001 Workbench tests in 22 files, 12 of them Windows-only and skipped there. The 14 Windows tests pass on this PC at the same commit (discover -k OnWindows -k on_windows -k LocalWriters, 220 s)
 - 2026-12-30 — converge pass 1 at 21e7faa6 (63 keys, 6 checks passed): next=repair. Open gap: plan:skills-and-documents, LOW, docs/implementation-design.md section 28.6 still describes short_summary as the long text; T004 is reopened
+- 2026-12-30 — T004 repaired: sections 25 and 28.6 of docs/implementation-design.md describe the two lines and the complete list; a new test failed first and passes now
