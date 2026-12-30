@@ -1,0 +1,912 @@
+"""What a decision waits for is asked, and the decision can be read (#473)."""
+
+from __future__ import annotations
+
+import unittest
+
+import golden
+from support import ProjectCase, deliver_review, disposition_card, wb
+from test_final_decisions import TextCase
+from test_technology_decisions import ExampleCase, PERSON, REASON, SUCCESSOR_REASON
+
+
+class MissingCase(TextCase):
+    def routes(self, dp, *conditions, own="", other="", rec=0):
+        """A conditional recommendation whose routes name what the test says."""
+        point = self.work.item(dp)
+        first, *rest = [point["options"][rec], *(o for o in point["options"] if o != point["options"][rec])]
+        point["recommendation"] = {
+            "option": first, "conditional": True, "conditions": list(conditions), "routes": [
+                {"when": f"it fits {own}", "option": first}, {"when": f"it doesn't fit {other}", "option": rest[0]},
+                {"when": "neither is possible", "option": rest[1]}]}
+        wb._recommendation_section(self.work, point, True)
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+
+    def refused(self, dp, expected, reason=REASON, option=0):
+        before = self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes()
+        code, result = self.decide(dp, option, reason)
+        self.assertNotEqual(code, 0, result)
+        self.assertIn(expected, str(result))
+        self.assertEqual(self.work.path(wb.PREFIX_REGISTER["DP"]).read_bytes(), before)
+
+    def decided(self, dp, reason=REASON, option=0):
+        code, result = self.decide(dp, option, reason)
+        self.assertEqual(code, 0, result)
+        return result
+
+
+class OnlyWhatLeadsElsewhere(MissingCase):
+    """A fact keeps a decision provisional only if an answer leads to another option."""
+
+    def test_a_condition_needs_an_answer_that_leads_to_another_option(self):
+        for missing in (self.unlinked(), self.research()):
+            with self.subTest(missing):
+                dp = self.point()
+                for own in ("", missing):
+                    self.routes(dp, missing, own=own)
+                    self.refused(dp, "Check before acceptance")
+                self.routes(dp, missing, own=missing, other=missing)
+                self.assertTrue(self.decided(dp)["provisional"])
+                self.assertEqual(self.missing(dp), [missing])
+
+    def test_an_answered_condition_needs_no_route(self):
+        dp, first, second = self.point(), self.unlinked(), self.unlinked("Who maintains it?")
+        self.say(first)
+        self.routes(dp, first, second, other=second)
+        self.decided(dp)
+        self.assertEqual(self.missing(dp), [second])
+
+    def test_a_word_condition_needs_an_alternate_route_and_a_verifier(self):
+        dp, fact = self.point(), "whether the service can wait 90 days"
+        condition = f"{fact} (Service owner can know it)"
+        self.routes(dp, condition, own=fact, other="who maintains the service")
+        self.refused(dp, "leads to no other option")
+        self.routes(dp, fact, other=fact)
+        self.refused(dp, "who can verify the fact")
+        self.routes(dp, condition, other=fact.upper())
+        self.refused(dp, "helper writes", f"Why: it depends on {fact}.")
+        result = self.decided(dp)
+        self.assertTrue(result["provisional"])
+        alternative = self.work.item(self.work.item(dp)["options"][1])["name"]
+        self.assertIn(f"{condition} {alternative} wins if:", self.line(result["text"], "Missing"))
+
+    def test_a_linked_question_is_a_condition_or_a_check(self):
+        dp = self.point()
+        question = self.fact(dp)
+        self.refused(dp, question)
+        self.refused(dp, question, REASON + f" It depends on {question}.")
+        result = self.decided(dp, REASON + f"\n\nCheck before acceptance: the people for it ({question}).")
+        self.assertFalse(result["provisional"])
+        self.assertTrue(self.text(dp).startswith("Decision: "))
+        self.assertEqual((self.missing(dp), self.checks("DQ-03"), self.checks("DQ-08")), ([], [], []))
+        adr = self.adr(dp)
+        with self.assertRaisesRegex(wb.WorkbenchError, question):
+            wb.accept_adr(self.work, adr, PERSON)
+        self.say(question)
+        wb.accept_adr(self.work, adr, PERSON)
+
+    def test_a_question_linked_later_is_a_check(self):
+        dp = self.point()
+        self.decided(dp)
+        question = self.fact(dp)
+        text = self.text(dp)
+        self.assertTrue(text.startswith("Decision: "))
+        self.assertIn(question, self.line(text, "Check before acceptance"))
+        self.assertNotIn("Missing", text)
+
+    def test_the_reason_does_not_repeat_what_is_missing(self):
+        dp, question = self.point(), self.unlinked()
+        self.routes(dp, question, other=question)
+        self.refused(dp, "helper writes", f"Why: few steps.\n\nThis would change it: many steps ({question}).")
+        self.decided(dp)
+
+    def test_a_follow_up_counts_like_its_condition(self):
+        dp, question, narrower = self.point(), self.unlinked(), self.unlinked("How many on a busy day?")
+        self.routes(dp, question, other=question)
+        self.decided(dp)
+        wb.link_follow_up(self.work, question, narrower)
+        self.assertEqual(self.missing(dp), [narrower])
+        self.decided(dp)
+        self.assertTrue(wb.is_provisional(self.work, self.work.item(dp)))
+        self.assertEqual(self.say(narrower)["decideAgain"], [dp])
+
+    def test_a_stored_condition_is_never_reinterpreted(self):
+        dp, question = self.point(), self.unlinked()
+        self.routes(dp, question, other=question)
+        self.decided(dp)
+        for advice in (self.work.item(dp)["recommendation"], self.work.item(dp)["selection"]["recommendationAtSelection"]):
+            advice["routes"][1]["when"] = "it doesn't fit"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertEqual(self.missing(dp), [question])
+        self.assertTrue(self.text(dp).startswith("Provisional: "))
+
+    def test_an_undecided_point_waits_for_its_linked_questions(self):
+        dp = self.point()
+        question = self.fact(dp)
+        shown = wb.shown_decision(self.work, self.work.item(dp))
+        self.assertTrue(shown.startswith("Not decided yet."))
+        self.assertIn(question, shown)
+
+    def test_a_replacement_follows_the_same_rules_and_the_accepted_choice_stays(self):
+        dp = self.point()
+        self.decided(dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        accepted, question = self.text(dp), self.unlinked()
+        self.routes(dp, question, rec=1)
+        self.refused(dp, "Check before acceptance", SUCCESSOR_REASON, 1)
+        self.routes(dp, question, other=question, rec=1)
+        self.assertTrue(self.decided(dp, SUCCESSOR_REASON, 1)["provisional"])
+        self.assertEqual(self.text(dp), accepted)
+
+
+class AskedInTheRound(MissingCase):
+    """Somebody is asked for what a decision waits for."""
+
+    def setUp(self):
+        super().setUp()
+        self.dp = self.point()
+
+    def question(self, title="Which model is approved?", level="L3", **extra):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": level, "title": title, "whyItMatters": "Test.",
+            "audience": "customer", "blocks": [self.dp],
+            "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("Model A in the EU", "Model B", "None yet")], **extra})["id"]
+
+    def lead(self, title):
+        return self.question(title, "L0", audience="technical-lead", blocks=[])
+
+    def helper(self, *args):
+        result = self.cli("question", args[0], "--root", str(self.work.root), *args[1:])
+        self.fresh()
+        return result
+
+    def ok(self, *args):
+        code, result = self.helper(*args)
+        self.assertEqual(code, 0, result)
+        return result
+
+    def rounds(self, action="start"):
+        wb.technical_round(self.work, action, PERSON, None)
+
+    def provisional(self, question):
+        self.routes(self.dp, question, other=question)
+        return self.decided(self.dp)
+
+    def next(self):
+        return [entry["id"] for entry in self.ok("next")["ask"]]
+
+    def answer(self, question, choice="2"):
+        self.ok("card", "--id", question, "--mark-asked")
+        return self.ok("answer", "--id", question, "--choice", choice, "--by", PERSON, "--response-source", "human")
+
+    def ready(self):
+        """The check before the last review; it raises for this subject only."""
+        try:
+            wb._preflight(self.project, self.work, "C001", before_review=True)
+        except wb.WorkbenchError as exc:
+            return str(exc)
+        return ""
+
+    def test_the_missing_fact_comes_first_whoever_can_know_it(self):
+        self.lead("What is the budget?")
+        question = self.question(level="L4")
+        self.rounds()
+        self.assertNotEqual(self.next(), [question])
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(self.work.item(question)["audience"], "customer")
+
+    def test_the_whole_way_from_the_question_to_the_saved_decision(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.assertEqual(self.answer(question)["decideAgain"], [self.dp])
+        self.assertIn(question, [a["id"] for a in wb.round_summary(self.work, "private")["findings"]])
+        self.advise(self.dp)
+        result = self.decided(self.dp)
+        self.assertEqual((result["provisional"], result["ask"]), (False, []))
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if question in p or "round" in p], [])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+        self.assertEqual([p for p in wb.lint_tree(self.project)["problems"] if question in p or "round" in p], [])
+
+    def test_a_round_that_ended_by_itself_goes_on(self):
+        self.rounds()
+        self.ok("stop", "--reason", "no-blocking-questions")
+        question = self.question()
+        self.provisional(question)
+        budget = wb.question_budget(self.work)
+        self.assertEqual((budget["roundState"], budget["stopReason"]), ("active", None))
+        self.assertNotIn("no further question", budget["statement"])
+        self.assertNotEqual(self.helper("stop", "--reason", "no-blocking-questions")[0], 0)
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p], [])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(len(self.work.cycle_record("C001")["clarificationHistory"]), 1)
+
+    def test_continue_works_after_a_full_round_that_ended_by_itself(self):
+        self.rounds()
+        for number in range(5):
+            self.answer(self.lead(f"What about part {number}?"))
+        self.ok("stop", "--reason", "no-blocking-questions")
+        question = self.question()
+        self.provisional(question)
+        self.assertEqual(wb.question_budget(self.work)["roundState"], "decision")
+        self.assertEqual(self.next(), [])
+        self.rounds("continue")
+        self.fresh()
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p], [])
+
+    def test_i_do_not_know_leaves_it_with_the_role_that_can(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.answer(question, "1")
+        item = self.work.item(question)
+        self.assertEqual((item["status"], item["audience"], item["verifyWith"]["stakeholderRole"]),
+                         ("unknown-verify", "customer", "Security officer"))
+        self.assertEqual(self.next(), [])
+        self.assertIn(question, [q["id"] for q in wb._open_information(self.work) if not wb._lead_question(q)])
+        self.assertRegex(wb.render_backlog(self.work), rf"(?s)Security officer\W.*\| {question} ")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_a_question_handed_to_somebody_else_is_not_asked_again(self):
+        asked = self.question(audience="technical-lead")
+        self.rounds()
+        self.provisional(asked)
+        self.answer(asked, "1")
+        other = self.question("Which model may we use?")
+        wb.link_follow_up(self.work, asked, other)
+        self.assertEqual(self.missing(self.dp), [other])
+        self.assertEqual(self.next(), [])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_the_missing_part_of_an_answer_is_asked(self):
+        asked = self.question()
+        self.rounds()
+        self.provisional(asked)
+        self.ok("card", "--id", asked, "--mark-asked")
+        self.ok("answer", "--id", asked, "--choice", "6", "--text", "Model A, region open", "--classification", "partial",
+                "--by", PERSON, "--response-source", "human")
+        rest = self.question("For which region is it approved?")
+        self.ok("follow-up", "--id", asked, "--follow-up", rest)
+        self.assertEqual(self.next(), [rest])
+
+    def test_something_said_in_the_request_is_not_the_question(self):
+        question = self.question()
+        self.rounds()
+        wb.apply_answer(self.work, question, 6, "The supervisor meets in March.", PERSON, "new-information",
+                        from_request=True, response_source="human")
+        self.assertEqual(self.work.item(question)["status"], "open")
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+
+    def test_an_open_question_asked_in_an_earlier_cycle_is_asked_again_if_it_decides(self):
+        question = self.unlinked("Which model is approved?")
+        self.ok("card", "--id", question, "--mark-asked", "--person-requested")
+        self.ok("answer", "--id", question, "--choice", "6", "--text", "The supervisor meets in March.",
+                "--classification", "new-information", "--by", PERSON, "--response-source", "human")
+        self.assertEqual(self.work.item(question)["status"], "open")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.save()
+
+        self.work = wb.Project(self.tmp / "next-cycle")
+        wb.start_cycle(self.project, self.work, PERSON, "test", False, False, False)
+        self.rounds()
+        self.assertEqual(self.work.item(question)["askedInCycle"], "C001")
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(self.work.item(question)["askedInCycle"], "C002")
+
+    def test_an_answer_that_no_longer_counts_may_be_asked_again(self):
+        question, evidence = self.question(), self.statement("Model A is approved.")
+        self.rounds()
+        self.provisional(question)
+        self.assertEqual(self.from_file(question, evidence)[0], 0)
+        self.assertEqual(wb.question_budget(self.work)["deciding"], [])
+        self.change(evidence, freshness="possibly-stale")
+        self.assertEqual(self.next(), [question])
+
+    def test_only_the_persons_stop_ends_it(self):
+        question = self.question()
+        self.rounds()
+        self.provisional(question)
+        self.assertIn(question, self.ready())
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.assertEqual((self.next(), self.decided(self.dp)["ask"]), ([], []))
+        self.assertEqual([wb.question_budget(self.work)[k] for k in ("roundState", "stopReason")],
+                         ["stopped", "person-stopped"])
+        self.save()
+
+    def test_a_cycle_without_a_round_is_checked_too(self):
+        self.assertNotIn("nobody was asked", self.ready())
+        question = self.question()
+        self.provisional(question)
+        self.assertRegex(self.ready(), rf"{question}.*question start")
+        self.assertEqual(self.next(), [], "questions for a role are asked in rounds")
+        self.rounds()
+        self.assertEqual(self.next(), [question])
+        self.answer(question, "1")
+        self.assertNotIn("nobody was asked", self.ready())
+
+    def test_a_cycle_that_can_not_start_a_round_any_more_still_asks(self):
+        first = self.unlinked()
+        self.work.item(first)["blocks"] = [self.dp]
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.answer(first)
+        self.assertNotEqual(self.helper("start")[0], 0)
+        for audience in ("customer", "technical-lead"):
+            with self.subTest(audience):
+                question = self.question(f"Which model is approved, says the {audience}?", audience=audience)
+                self.assertEqual(self.provisional(question)["ask"], [question])
+                self.assertIn(question, self.ready())
+                self.assertEqual(self.next(), [question])
+                self.answer(question)
+                self.assertNotIn("nobody was asked", self.ready())
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p or "live reason" in p], [])
+
+    def test_a_no_round_card_for_a_lapsed_deciding_fact_needs_no_blocking_link(self):
+        self.answer(self.fact(self.dp, "What is the starting budget?"))
+        question, evidence = self.question(blocks=[], audience="technical-lead"), self.statement("Model A is approved.")
+        self.assertEqual(self.from_file(question, evidence)[0], 0)
+        self.assertEqual(self.decide(self.dp, 0, REASON, "--fact", question)[0], 0)
+        self.change(evidence, freshness="possibly-stale")
+
+        self.assertIn(question, self.ready())
+        batch = self.ok("next")
+        self.assertEqual([entry["id"] for entry in batch["ask"]], [question])
+        self.assertNotIn(question, [entry["id"] for entry in batch["forMeeting"]])
+        self.assertNotEqual(self.helper("stop", "--reason", "no-blocking-questions")[0], 0)
+        self.ok("card", "--id", question, "--mark-asked")
+        self.assertEqual(self.work.item(question)["askedBecause"], batch["ask"][0]["blockingReason"])
+        self.ok("answer", "--id", question, "--choice", "2", "--by", PERSON, "--response-source", "human")
+        self.assertFalse(self.decided(self.dp)["provisional"])
+        self.assertTrue(wb.live_reason_valid(self.work, self.work.item(question)))
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p or "live reason" in p], [])
+
+    def test_what_changes_nothing_stays_on_the_meeting_sheet(self):
+        question = self.question()
+        self.rounds()
+        self.decided(self.dp, REASON + f"\n\nCheck before acceptance: the model ({question}).")
+        batch = self.ok("next")
+        self.assertEqual(batch["ask"], [])
+        self.assertIn(question, [e["id"] for e in batch["forMeeting"]] + [e["id"] for e in batch["filteredDeeperThanAllowed"]])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertNotIn("nobody was asked", self.ready())
+
+
+class ReadableDecision(MissingCase):
+    """One short fact per line, and nothing twice."""
+
+    def answered(self, title, text):
+        question = self.unlinked(title)
+        wb.apply_answer(self.work, question, 6, text, PERSON, classification="direct", from_request=True,
+                        response_source="human")
+        return question
+
+    def lines(self, dp, part, **which):
+        block = next(b for b in self.text(dp, **which).split("\n\n") if b.startswith(part + ":"))
+        return block.split("\n")[1:]
+
+    def test_each_fact_is_one_line_and_an_answer_stands_for_its_question(self):
+        dp = self.point()
+        long = self.answered("Should it decide, or only prepare the case?", "It only prepares the case; a clerk decides.")
+        short, statement = self.answered("How many claims a month?", "About 800"), self.statement("The steps are open.")
+        code, _ = self.decide(dp, 0, REASON, "--fact", long, "--fact", short, "--fact", statement)
+        self.assertEqual(code, 0)
+        expected = [f"- It only prepares the case; a clerk decides. ({long})",
+                    f"- How many claims a month? About 800 ({short})", f"- The steps are open. ({statement})"]
+        self.assertEqual(self.lines(dp, "Deciding facts"), expected)
+        stored = [dict(fact) for fact in self.work.item(dp)["selection"]["facts"]]
+        self.assertTrue(stored[0]["text"].startswith("Should it decide"), "the stored wording keeps the question")
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertEqual(self.lines(dp, "Deciding facts"), expected)
+        self.change(long, title="Who decides about a claim?")
+        self.assertTrue(self.lines(dp, "Deciding facts")[0].startswith("- Should it decide"))
+        self.assertEqual(self.work.item(dp)["selection"]["facts"], stored)
+
+    def test_what_is_missing_names_who_can_know_it_and_what_wins_otherwise(self):
+        dp, question, product = self.point(), self.unlinked("Which model is approved?"), self.research()
+        self.routes(dp, question, product, other=f"the approved model ({question}, {product})")
+        self.decided(dp)
+        first, second = self.lines(dp, "Missing")
+        self.assertEqual(first, f"- Which model is approved? (Operations lead can know it; {question}) "
+                                "Azure Logic Apps wins if: it doesn't fit the approved model.")
+        self.assertIn("Whether 90 days of waiting are possible", second)
+        self.assertTrue(second.endswith("Azure Logic Apps wins if: it doesn't fit the approved model."), second)
+
+    def test_a_follow_up_shows_the_route_of_its_condition(self):
+        dp, question, narrower = self.point(), self.unlinked(), self.unlinked("How many on a busy day?")
+        self.routes(dp, question, other=question)
+        self.decided(dp)
+        wb.link_follow_up(self.work, question, narrower)
+        self.assertIn("How many on a busy day?", self.lines(dp, "Missing")[0])
+        self.assertIn("Azure Logic Apps wins if", self.lines(dp, "Missing")[0])
+
+    def test_a_check_stands_there_once(self):
+        dp = self.point()
+        named, linked = self.fact(dp), None
+        self.decided(dp, REASON + f"\n\nCheck before acceptance: who maintains it ({named}).")
+        linked = self.fact(dp, "Who pays for it?")
+        self.assertEqual(self.lines(dp, "Check before acceptance"), [
+            f"- who maintains it ({named}).", f"- Who pays for it? (Operations lead can know it; {linked})"])
+        self.assertNotRegex(self.text(dp), r"\.;|\.\.")
+
+    def test_a_check_that_is_done_goes_away(self):
+        dp = self.point()
+        question = self.fact(dp)
+        self.decided(dp, REASON + f"\n\nCheck before acceptance:\n- who maintains it ({question})\n- the price")
+        self.assertEqual(self.lines(dp, "Check before acceptance"), [f"- who maintains it ({question})", "- the price"])
+        self.say(question)
+        self.assertEqual(self.lines(dp, "Check before acceptance"), ["- the price"])
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_punctuation_in_one_check_does_not_keep_it_after_the_answer(self):
+        dp, question = self.point(), self.unlinked()
+        for words in ("Confirm the scope of backup and restore", "Confirm the scope of backup, restore and retention",
+                      "Confirm the scope of backup\nand restore"):
+            with self.subTest(words):
+                self.work.item(question).update(status="open", answer=None, answerEvents=[])
+                self.work.save_register(wb.PREFIX_REGISTER["Q"])
+                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words} ({question})")
+                self.assertIn(question, self.lines(dp, "Check before acceptance")[0])
+                self.say(question)
+                self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_a_check_with_two_questions_remains_until_both_are_answered(self):
+        dp = self.point()
+        backup, access = self.unlinked("How are backups restored?"), self.unlinked("Who has access?")
+        words = f"confirm restore ({backup}) and confirm access ({access})"
+        self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
+        self.say(backup)
+        self.assertEqual(self.lines(dp, "Check before acceptance"), [f"- {words}"])
+        self.say(access)
+        self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_a_check_without_a_question_is_never_done(self):
+        dp = self.point()
+        question = self.fact(dp)
+        for words in (f"who maintains it ({question}), and whether the licence fits.", f"the licence; who maintains it ({question})",
+                      f"- who maintains it ({question}). The licence.", f"First:\n1. who maintains it ({question})\n2. the licence"):
+            with self.subTest(words):
+                self.work.item(question).update(status="open", answer=None, answerEvents=[])
+                self.work.save_register(wb.PREFIX_REGISTER["Q"])
+                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
+                before = self.lines(dp, "Check before acceptance")
+                self.say(question)
+                self.assertEqual(self.lines(dp, "Check before acceptance"), before)
+
+    def test_a_check_in_running_text_stays_one_entry(self):
+        dp = self.point()
+        self.decided(dp, REASON + "\n\nCheck before acceptance: the price\nof the service.")
+        self.assertEqual(self.lines(dp, "Check before acceptance"), ["- the price of the service."])
+
+    def test_an_outdated_part_of_an_answer_is_no_deciding_fact(self):
+        dp, question, rest = self.point(), self.unlinked(), self.unlinked("How many on a busy day?")
+        wb.apply_answer(self.work, question, 6, "About 2000 in the peak month", PERSON, "partial", from_request=True,
+                        response_source="human")
+        wb.link_follow_up(self.work, question, rest)
+        evidence = self.statement("Many.")
+        self.assertEqual(self.from_file(rest, evidence, 4)[0], 0)
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
+        self.change(evidence, freshness="possibly-stale")
+        self.assertEqual(self.missing(dp), [rest])
+        self.assertNotIn("Deciding facts", self.text(dp))
+
+    def test_replaced_research_still_names_what_wins_otherwise(self):
+        dp, first = self.point(), self.research()
+        latest = self.research(statement="Whether 60 days are possible")
+        self.change(first, freshness="superseded", supersededBy=latest)
+        self.routes(dp, first, other=latest)
+        self.decided(dp)
+        self.assertIn("Azure Logic Apps wins if", self.lines(dp, "Missing")[0])
+
+    def test_every_page_shows_the_same_lists(self):
+        dp, question = self.point(), self.unlinked("Which *model* is [approved]?")
+        statement = self.statement("The steps are <open> and use a|b.")
+        self.routes(dp, question, other=question)
+        code, result = self.decide(dp, 0, REASON, "--fact", statement)
+        self.assertEqual(code, 0, result)
+        code, printed = self.cli("option", "text", "--root", str(self.work.root), "--dp", dp)
+        self.assertEqual((code, printed.strip()), (0, result["text"]))
+        page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
+        brief = self.work.path(wb.BRIEF).read_text("utf-8")
+        fact = f"- {wb._plain(f'The steps are <open> and use a|b. ({statement})')}"
+        self.assertIn(f"\nDeciding facts:\n{fact}\n", brief)
+        self.assertIn(f"  - Deciding facts:\n    {fact}\n", page)
+        for text in (brief, page):
+            self.assertIn("\n" if text is brief else "    ", text)
+            self.assertIn("- Which &#42;model&#42; is &#91;approved&#93;?", text)
+
+    def test_an_objection_names_the_technology_and_a_reason_only_once(self):
+        dp = self.point()
+        self.decided(dp)
+        words = ("--objection", "It feels too big for us.", "--objection-by", PERSON)
+        reason = REASON.replace("few fixed steps", "still few steps")
+        self.assertEqual(self.decide(dp, 0, reason, *words)[0], 0)
+        line = wb._objection_line(self.work, self.work.item(dp))
+        self.assertTrue(line.endswith("It feels too big for us. Outcome: Power Automate."), line)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        kept = "Why: the steps are the same."
+        self.assertEqual(self.decide(dp, 0, kept, *words)[0], 0)
+        self.assertTrue(wb._objection_line(self.work, self.work.item(dp)).endswith(f"Power Automate. {kept}"))
+
+    def test_an_objection_does_not_contradict_a_later_decision(self):
+        dp = self.point()
+        self.decided(dp)
+        self.assertEqual(self.decide(dp, 0, "Why: still few steps.\n\nThis would change it: more.", "--objection",
+                                     "Too big.", "--objection-by", PERSON)[0], 0)
+        point = self.work.item(dp)
+        point["criteria"][1]["weight"] = 9
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.advise(dp, rec=2)
+        self.decided(dp, SUCCESSOR_REASON, 2)
+        line = wb._objection_line(self.work, self.work.item(dp))
+        self.assertTrue(line.endswith("Outcome then: Power Automate, decided again since."), line)
+
+
+class StateOnThePages(MissingCase):
+    """No page says that nothing is decided when something is, and each decision has one line."""
+
+    DIRECTIONS = (
+        "Provisional, no decision yet. The notes leave seven technology choices open.\n\nWhy: a few steps.\n\n"
+        "Missing:\n\n- who maintains it",
+        "**Provisional, no decision yet: Copilot Studio**\nMissing: who maintains it.",
+        "Provisional, no decision yet: Copilot Studio\n\nWhy: few steps.\n\nMissing: who maintains it.\n\n"
+        "You can object at any time.")
+
+    def write(self, text):
+        path = self.work.path(wb.BRIEF)
+        heading, _, rest = path.read_text("utf-8").partition("## 4. Solution strategy\n")
+        following = rest[rest.index("\n## 5."):]
+        wb.write_text(path, f"{heading}## 4. Solution strategy\n\n{text}\n{following}")
+
+    def section(self):
+        text = self.work.path(wb.BRIEF).read_text("utf-8")
+        return text.partition("## 4. Solution strategy\n")[2].partition("\n## 5.")[0]
+
+    @staticmethod
+    def bounded(direction):
+        return f"{wb.DIRECTION_START}\n{direction}\n{wb.DIRECTION_END}"
+
+    def test_a_direction_goes_away_with_the_first_choice(self):
+        mine = "Provisional: Copilot Studio in 2025.\n\nThe team likes short lists.\n\nWhy: we decided this last year."
+        for direction in self.DIRECTIONS:
+            with self.subTest(direction):
+                bounded = self.bounded(direction)
+                self.assertEqual(wb._without_direction(f"{bounded}\n\n{mine}\n").strip(), mine)
+                self.assertEqual(wb._without_direction(f"Before.\n\n{bounded}").strip(), "Before.")
+        self.write(f"{self.bounded(self.DIRECTIONS[0])}\n\n{mine}")
+        dp = self.point()
+        wb.render_handoff(self.work)
+        self.assertIn("no decision yet", self.section(), "nothing is chosen yet")
+        self.decided(dp)
+        for _ in range(3):
+            wb.render_handoff(self.work)
+        section = self.section()
+        self.assertNotIn("no decision yet", section)
+        self.assertEqual(section.partition("**Written earlier**")[2].strip(), mine)
+
+    def test_what_a_person_wrote_near_a_direction_stays(self):
+        headline = "Provisional, no decision yet: Copilot Studio"
+        why = "Why: the works council must approve this."
+        notes = "Missing:\n\n- Kim Berg's note\n\n    indented block"
+        dp = self.point()
+        for direction in (headline, self.bounded(f"{headline}\n\nWhy: few steps.\n\nMissing:\n\n- who maintains it")):
+            with self.subTest(direction):
+                self.write(f"{direction}\n{why}\n\n{notes}")
+                self.decided(dp)
+                self.assertEqual(self.section().partition(wb.EARLIER)[2].strip(), f"{why}\n\n{notes}")
+
+    def test_a_chosen_rule_leaves_the_direction(self):
+        self.write(self.DIRECTIONS[1])
+        rule = self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
+        self.work.item(rule)["selection"] = {"option": self.work.item(rule)["options"][0], "by": PERSON,
+                                             "at": wb.iso(wb.now_utc()), "question": "Q-001"}
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        wb.render_handoff(self.work)
+        self.assertIn("no decision yet", self.section())
+
+    def test_a_section_with_only_a_direction_has_nothing_earlier(self):
+        self.write(self.bounded(self.DIRECTIONS[1]))
+        self.decided(self.point())
+        self.assertNotIn("Written earlier", self.section())
+
+    def test_the_status_page_names_each_decision(self):
+        waiting, provisional, accepted, rule = self.point(title="Trigger"), self.point(title="Platform"), self.point(), \
+            self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
+        question = self.unlinked()
+        self.routes(provisional, question, other=question)
+        self.decided(provisional)
+        self.decided(accepted)
+        wb.accept_adr(self.work, self.adr(accepted), PERSON)
+        self.advise(accepted, rec=1)
+        self.decided(accepted, SUCCESSOR_REASON, 1)
+        wb.accept_adr(self.work, self.adr(accepted, 1), PERSON)
+        wb.render_all(self.work)
+        page = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
+        self.assertEqual(page.split("## Decisions\n\n")[1].split("\n\n")[0].splitlines(), [
+            f"- Trigger: not decided yet ({waiting})", f"- Platform: Power Automate (provisional; {provisional})",
+            f"- Runtime: Azure Logic Apps (in force; {accepted})", f"- Retention: waits for a person's choice ({rule})"])
+        self.assertNotIn("superseded", page)
+        start = self.work.path(wb.START_HERE).read_text("utf-8")
+        self.assertIn("decision records", start)
+        self.assertNotIn("accepted ADR", start)
+
+    def test_a_record_without_a_decision_point_is_named_with_its_state(self):
+        adr = self.adr(self.point())
+        self.work.item(adr)["decisionPoint"] = None
+        self.work.register(wb.PREFIX_REGISTER["DP"])["decisionPoints"] = []
+        page = wb.render_current_status(self.work)
+        self.assertIn(f"- Runtime: not accepted yet ({adr})", page)
+
+    def test_a_contradiction_follows_its_question_after_a_partial_answer(self):
+        first, second = self.statement("Keep it for 7 days."), self.statement("Keep it for 14 days.")
+        conflict = self.conflict(first, second)
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "variant": "conflict", "ref": conflict, "topic": "TOP-business", "depthLevel": "L0",
+            "title": "How long is it kept?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"}})["id"]
+        wb.apply_answer(self.work, question, 6, "14 days for some", PERSON, classification="partial", from_request=True,
+                        response_source="human")
+        rest = self.unlinked("How long are the others kept?")
+        self.change(rest, verifyWith={"stakeholderRole": "Records manager", "targetMeeting": "TBD"})
+        wb.link_follow_up(self.work, question, rest)
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit):
+                if explicit:
+                    self.change(conflict, question=question)
+                shown = wb._open_conflicts(self.work)[0]
+                self.assertEqual((shown["questions"], shown["owner"]), ([rest], "Records manager"))
+                summary = wb.short_summary(self.work)
+                self.assertNotIn("How long are the others kept?", summary)
+                self.assertIn("Records manager can settle it", summary)
+
+
+class ResolvedFinding(ProjectCase):
+    """A card about a finding that the last review no longer raises takes a plain yes."""
+
+    def setUp(self):
+        super().setUp()
+        self.work = self.start_cycle(PERSON)
+        self.fid = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "blocking", "dimension": "evidence",
+            "description": "Permission unproven", "evidence": ["EVD-001"],
+            "affectedArtifacts": ["EVD-001"], "consequence": "Delay"})["id"]
+        deliver_review(self.work)
+
+    def fix(self):
+        disposition_card(self.work, self.fid, PERSON, 2)
+        self.dispose("open")
+        self.work.item("EVD-001")["confidence"] = "low"
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        deliver_review(self.work, "affected", [f"{self.fid}=EVD-001"])
+
+    def dispose(self, action):
+        return wb.dispose_finding(self.work, self.fid, action, PERSON, "Test only", None, "Service owner", "C002")
+
+    def card(self, mark=True):
+        card = wb.add_item_with_rules(self.work, "Q", {"variant": "finding-disposition", "ref": self.fid,
+                                      "title": "Is it resolved?", "whyItMatters": "Delay"})["id"]
+        if mark:
+            wb.mark_asked(self.work, card)
+        return card
+
+    def shown(self, card):
+        native = wb.render_card(self.work, self.work.item(card), "native")
+        return [(option["label"], option["description"]) for option in native["options"][1:4]]
+
+    def test_the_card_offers_yes_no_and_later(self):
+        self.fix()
+        self.assertEqual(self.shown(self.card()), [
+            ("Yes, it's resolved", "Close it under your name."), ("No, fix it now", "Route the fix and re-review."),
+            ("Defer to next cycle with owner", "Keep an owner and due date for follow-up.")])
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "variant" in p], [])
+
+    def test_each_answer_does_what_it_says(self):
+        self.fix()
+        for choice, text, action in ((2, None, "resolved"), (3, None, "open"), (4, None, "deferred"),
+                                     *((6, words, "resolved") for words in (
+                                         "Yes", "Yes, it is resolved", "It's resolved.", f"Confirm resolved {self.fid}",
+                                         f"Yes, {self.fid} is resolved", "Yes, that has been resolved"))):
+            with self.subTest(choice=choice, text=text):
+                self.work.item(self.fid).update(disposition="open")
+                card = disposition_card(self.work, self.fid, PERSON, choice, text=text)
+                for other in {"resolved", "open", "deferred", "accepted-risk"} - {action}:
+                    with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                        self.dispose(other)
+                result = self.dispose(action)
+                self.assertEqual((result["disposition"], result["approval"]["by"], result["approval"]["question"]),
+                                 (action, PERSON, card["id"]))
+                self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), [])
+
+    def test_a_finding_that_is_still_there_is_not_closed_by_a_yes(self):
+        card = self.card()
+        labels = [label for label, _ in self.shown(card)]
+        self.assertEqual(labels, [label for _, label in wb.VARIANTS["finding-disposition"]])
+        wb.apply_answer(self.work, card, 6, "Yes, it's resolved", PERSON, "direct", response_source="human")
+        with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+            self.dispose("resolved")
+
+    def test_a_yes_about_another_finding_or_with_doubt_closes_nothing(self):
+        self.fix()
+        for words in ("confirm resolved f-009", "Yes, F-009 is resolved", "Yes, but not in the test system", "It isn't resolved"):
+            with self.subTest(words):
+                disposition_card(self.work, self.fid, PERSON, 6, text=words)
+                with self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
+                    self.dispose("resolved")
+
+    def test_a_skipped_card_can_be_reopened(self):
+        self.fix()
+        card = disposition_card(self.work, self.fid, PERSON, None)
+        again = wb.reopen_gate(self.work, card["id"])["id"]
+        wb.mark_asked(self.work, again)
+        self.assertEqual(self.shown(again)[0][0], "Yes, it's resolved")
+
+    def test_a_card_from_before_the_review_gets_the_answers_for_it(self):
+        disposition_card(self.work, self.fid, PERSON, 2)
+        self.dispose("open")
+        waiting = self.card(mark=False)
+        self.work.item("EVD-001")["confidence"] = "low"
+        self.work.save_register(wb.PREFIX_REGISTER["EVD"])
+        deliver_review(self.work, "affected", [f"{self.fid}=EVD-001"])
+        wb.mark_asked(self.work, waiting)
+        self.assertEqual(self.shown(waiting)[0][0], "Yes, it's resolved")
+
+    def test_a_test_agents_no_routes_the_fix_and_its_yes_does_not(self):
+        self.fix()
+        for choice, routed in ((2, []), (3, [self.fid])):
+            with self.subTest(choice):
+                disposition_card(self.work, self.fid, PERSON, choice, source="scripted")
+                self.assertEqual(wb._check_cp6(self.work, self.work.cycle_record("C001")), routed)
+
+
+class ExampleStates(ExampleCase):
+    """An example fails when a decision is final too early, or provisional for no reason."""
+
+    PLATFORMS = ("Microsoft Foundry", "Own model hosting on Azure", "Copilot Studio")
+
+    def check(self, name):
+        return next(c for c in golden.read(name, "expected.json")["afterCycle"] if c["check"] == "technology-decisions")
+
+    def result(self, name="claims-check"):
+        self.fresh()
+        return golden._check(self.check(name), self.work, "C001")
+
+    def begin(self, name="claims-check"):
+        self.open(name)
+        self.answer(name, waited_for=False)
+        wb.technical_round(self.work, "start", PERSON, None)
+
+    def platform(self, *questions, names=PLATFORMS, title="AI platform"):
+        """The decision of the example, provisional if a question is given."""
+        points = self.work.items("DP")
+        dp = points[0]["id"] if points else self.point(names, title=title, kind="technology")
+        self.advise(dp, conditional=bool(questions), conditions=list(questions))
+        self.assertEqual(self.decide(dp)[0], 0)
+
+    def model_question(self, title="Which model did the supervisor approve?"):
+        return wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L1", "title": title,
+            "whyItMatters": "Test.", "audience": "customer",
+            "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in ("One of ours", "One of a provider", "None yet")]})["id"]
+
+    def test_claims_check_waits_for_the_approved_model(self):
+        self.begin()
+        question = self.model_question()
+        self.platform(question)
+        ok, detail = self.result()
+        self.assertFalse(ok, "nobody was asked")
+        self.assertIn(question, detail)
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+        wb.apply_answer(self.work, question, 6, "GPT-5.5, processed inside the EU", PERSON, "direct", from_request=True,
+                        response_source="human")
+        self.assertFalse(self.result()[0], "the fact is there, so the decision has to follow")
+        self.platform()
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+
+    def test_a_final_decision_without_the_fact_fails(self):
+        self.begin()
+        self.platform(title="Claims processing technology")
+        ok, detail = self.result()
+        self.assertFalse(ok, "the general rule for the model isn't the approved model")
+        self.assertIn("is final", detail)
+
+    def test_asking_about_a_different_fact_does_not_verify_the_platform(self):
+        self.begin()
+        question = self.model_question("Who maintains the model?")
+        self.platform(question)
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertFalse(ok, detail)
+        self.assertIn(f"waits for ['{question}'], not the expected fact", detail)
+
+    def test_a_further_decision_may_wait_for_a_question_that_was_asked(self):
+        self.begin()
+        model, foundation = self.model_question(), self.model_question("Is there a prepared foundation?")
+        self.platform(model)
+        runtime = self.point()
+        self.advise(runtime, conditional=True, conditions=[foundation])
+        self.assertEqual(self.decide(runtime)[0], 0)
+        for question, expected in ((model, False), (foundation, True)):
+            wb.mark_asked(self.work, question)
+            wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+            ok, detail = self.result()
+            self.assertEqual(ok, expected, detail)
+
+    def test_the_expected_decision_cannot_also_wait_for_an_unrelated_fact(self):
+        self.begin()
+        model, foundation = self.model_question(), self.model_question("Is there a prepared foundation?")
+        self.platform(model, foundation)
+        for question in (model, foundation):
+            wb.mark_asked(self.work, question)
+            wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertFalse(ok, "asking about both facts does not justify an extra dependency")
+        self.assertIn(foundation, detail)
+
+    def test_the_person_may_stop_before_the_question(self):
+        self.begin()
+        self.platform(self.model_question())
+        wb.stop_clarification(self.work, "person-stopped", PERSON)
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
+
+    def test_the_other_examples_wait_for_nothing(self):
+        self.begin("service-desk")
+        question = self.model_question()
+        self.platform(question, names=("Copilot Studio", "Microsoft Foundry", "Agent in Microsoft 365 Copilot"))
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        self.assertFalse(self.result("service-desk")[0])
+        for name in golden.TECHNOLOGY_EXAMPLES:
+            self.assertEqual("waitsFor" in self.check(name), name == "claims-check")
+
+    def test_only_the_fact_sheet_has_the_words_that_are_waited_for(self):
+        words = self.check("claims-check")["waitsFor"]["AI platform"]
+        folder = golden.golden_dir("claims-check")
+        self.assertIn(words, (folder / "facts.md").read_text("utf-8"))
+        for path in [folder / "seed.json", folder / "README.md", *(folder / "inputs").iterdir()]:
+            self.assertNotIn(words, path.read_text("utf-8"), path.name)
+
+    def test_a_direction_is_recognized_in_its_new_form(self):
+        self.open("sparse-first-call")
+        brief = self.work.path(wb.BRIEF)
+        text = brief.read_text("utf-8")
+        for line in ("Provisional, no decision yet: Copilot Studio", "**Provisional, no decision yet: Copilot Studio**"):
+            wb.write_text(brief, f"{text}\n{line}\n")
+            self.assertIn("Copilot Studio", golden._chosen_technologies(self.work, "C001")[0][0])
+
+
+class SkillTexts(unittest.TestCase):
+    """No text demands what the helper no longer needs."""
+
+    def test_the_texts_fit_the_helper(self):
+        skills = golden.WORKBENCH_ROOT / "skills"
+        for path in sorted(skills.rglob("*.md")):
+            text = " ".join(path.read_text("utf-8").split())
+            for phrase in ("Confirm resolved", "outcome page.**", "content reviewed by"):
+                self.assertFalse(phrase in text, f"{path.relative_to(skills)}: {phrase}")
+        rule = (skills / "_shared/technology-decisions.md").read_text("utf-8")
+        for marker in (wb.DIRECTION, wb.DIRECTION_START, wb.DIRECTION_END):
+            self.assertIn(marker, rule)
+        for name in ("_shared/technology-decisions.md", "arch-orchestrator/SKILL.md"):
+            self.assertIn("`ask`", (skills / name).read_text("utf-8"), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

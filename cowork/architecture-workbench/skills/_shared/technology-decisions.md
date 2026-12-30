@@ -35,44 +35,49 @@ This list states no limits, prices or licence terms, because they change.
 a card or wrote in a file (`question answer --evidence EVD-###`). "You choose",
 an assumption and your own inference don't count.
 
-**What decides.** List the facts that decide in `facts` of the decision point
-(Q, EVD or DRV IDs). Put what is still open into the conditions of the
-recommendation, also by ID: the question, or the research entry that couldn't
-confirm a product fact. A product fact is a condition only if another option
-would win without it. Everything else that is unconfirmed goes after
-`Check before acceptance:`. Use words instead of an ID only if no page could
-be read.
+**What decides.** List in `facts` of the decision point (Q, EVD or DRV IDs)
+only the facts without which another option could win. An open question, or a
+research entry that couldn't confirm a product fact, is a condition only if an
+answer leads to another option: name its ID in the `when` of that option's
+route. Everything else goes after `Check before acceptance:`, with
+its ID. If no page could be read, the condition is `{fact} ({role} can know
+it)`, and the other option's `when` repeats the fact.
 
 **Decide** with `option select --reason "Why: {one or two sentences about this
-project} This would change it: {the fact that would lead elsewhere}"`. The
-helper writes the rest of this block:
+project} This would change it: {what else would lead elsewhere}"`. Don't repeat
+a condition there. The helper writes the rest of this block:
 
 ```text
 Decision: {technology}
 
 Why: {…}
 
-Deciding facts: {fact (Q-### or EVD-###); …}
+Deciding facts:
+- {fact} (Q-### or EVD-###)
 
-Missing: {fact (Q-###, who can know it); …}
+Missing:
+- {question} ({who} can know it; Q-###) {technology} wins if: {when}
 
 This would change it: {…}
 
-Check before acceptance: {…}
+Check before acceptance:
+- {…}
 
 You can object at any time.
 ```
 
 **Show** the returned `text`, or `option text`, unchanged. While something is
 missing it starts with `Provisional: {technology}` and can't be accepted.
-Topics that the decision doesn't need never hold it back. When `question answer`
+`ask` in the result names questions that it waits for: go on with
+`question next`. When `question answer`
 returns `decideAgain`, make the recommendation unconditional and decide again
 in the same run.
 
 **First conversation.** If a deciding fact is missing and little is known, name
-the direction only as text, in the conversation and in section 4 of the brief:
-`Provisional: {technology}`, why and what is missing. No decision point, no
-architecture. With all its facts, record the decision.
+the direction only as text: `Provisional, no decision yet: {technology}`, why,
+and what is missing. In section 4 of the brief, put the lines
+`<!-- workbench:direction -->` and `<!-- /workbench:direction -->` around it. No
+decision point, no architecture. With all facts, record the decision.
 
 **Objections.** Weigh the person's reason. Change the decision, or keep it and
 say why; both are recorded with their words and name. Before there is a

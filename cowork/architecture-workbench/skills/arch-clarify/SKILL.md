@@ -57,7 +57,8 @@ the three options: `question add` rejects anything else.
   technology as undecided names a decision for the Workbench, not a question.
   If `question add` warns, reword it.
 - **Separate the audiences.** The user leads the project: ask them first for
-  the deciding facts, also about users and rules. Questions in `forMeeting` go to the
+  the deciding facts, also about users and rules. What a decision waits for
+  comes first in `ask`, whoever can know it. Questions in `forMeeting` go to the
   customer sheet and backlog. Don't use `--person-requested` to bypass
   audience or round controls.
 - **Count what was asked, not what was written.** Technical limits apply
@@ -246,7 +247,7 @@ choice does.
 | `spike` | Proceed without spike, document uncertainty · Run a short technical spike · I already know the answer and will provide details | spike gate (CP4) |
 | `demo` | Diagram walkthrough · Simulated experience prototype · Working technical demo + recording plan | demo gate (CP7) |
 | `conflict` | Source A is correct · Source B is correct · Both partially – needs reformulation | `CONFLICT` findings |
-| `finding-disposition` | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner | CP6 |
+| `finding-disposition` | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner; once a review no longer raises it: yes · no · defer | CP6 |
 | `source-inclusion` | Include all proposed · Include selected only · Exclude all and continue with what I provide | CP1 |
 
 `source-inclusion`, `finding-disposition`, and `demo` are **checkpoint

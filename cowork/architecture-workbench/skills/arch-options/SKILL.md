@@ -14,9 +14,8 @@ You prepare a decision so people can make it well. For each **decision point**
 (DP-###) you write the evaluation criteria first, then exactly **three
 materially different options** (OPT-###) and compare them. **You decide every
 technology** with `technology-decisions.md`: AI platform, runtime, data store,
-integration and any other product. People told you what they need; don't ask
-them to choose, confirm or rank a technology. A decision about a rule or a risk
-stays with a person (CP3, design §14, principle P4).
+integration and any other product. A decision about a rule or a risk stays with
+a person (CP3, design §14, principle P4).
 
 ## Hard rules
 
@@ -33,11 +32,8 @@ stays with a person (CP3, design §14, principle P4).
 - **Criteria before options.** Write and weight the criteria before you
   evaluate anything. The decision point file keeps that order (`lint` checks
   it).
-- **Conditional recommendation.** While a blocking question is open, the
-  recommendation names it as a condition and the option that applies otherwise.
 - **Decide technology** as `technology-decisions.md` says. If a fact is missing,
-  ask for the fact, for example whether messages must stay in order, not which
-  service to use.
+  ask for it, not which service to use.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
   person's choice or approval, and never ask anybody to confirm it.
 - **Reversibility and "what would change our mind"** for every decision point.
@@ -108,8 +104,7 @@ traceability links (`DRV → DP` as `depends-on`).
 4. **Compare.** Score every option on every criterion (●○○ weak, ●●○
    adequate, ●●● strong) and note sensitivity points and trade-offs.
 5. **Conditional recommendation.** The option the weighted criteria favor,
-   the open questions it depends on as conditions, and the option that
-   applies otherwise. For a rule or a risk,
+   its conditions, and the option that applies otherwise. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
@@ -153,7 +148,7 @@ traceability links (`DRV → DP` as `depends-on`).
      choice or its approval, even if someone else objected.
    - After an accepted ADR the comparison stays as it was accepted. Change only
      the recommendation; the new decision is a proposed replacement until CP5.
-      - Without helper access, write the block yourself and say that it isn't
+   - Without helper access, write the block yourself and say that it isn't
      recorded yet.
 10. **CP3: only for a rule or a risk.** The helper refuses a card about a
    technology. First check both `Q.blocks` and `DP.blockedBy`.

@@ -192,8 +192,8 @@ class SkillTexts(unittest.TestCase):
 
     def test_the_decision_text_has_every_part(self):
         text = LIST.read_text(encoding="utf-8")
-        for part in ("Decision: ", "Why: ", "Deciding facts: ", "This would change it: ", "You can object at any time.",
-                     "Provisional: ", "Missing: "):
+        for part in ("Decision: ", "Why: ", "Deciding facts:\n- ", "This would change it: ", "You can object at any time.",
+                     "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
     def test_question_contract_allows_products_only_to_ask_for_facts(self):
@@ -313,12 +313,12 @@ class DecisionCase(ProjectCase):
             "recommendation": self.advice(options, rec, conditional), **extra})["id"]
 
     @staticmethod
-    def advice(options, rec=0, conditional=False, conditions=("Who maintains it",)):
+    def advice(options, rec=0, conditional=False, conditions=("Who maintains it (Operations lead can know it)",)):
         if not conditional:
             return {"option": options[rec], "conditional": False, "conditions": []}
         order = [options[rec], *(o for o in options if o != options[rec])]
         return {"option": options[rec], "conditional": True, "conditions": list(conditions),
-                "routes": [{"when": f"case {i}", "option": o} for i, o in enumerate(order)]}
+                "routes": [{"when": f"case {i} of {', '.join(conditions)}", "option": o} for i, o in enumerate(order)]}
 
     def decide(self, dp, option=0, reason=REASON, *flags):
         result = self.cli("option", "select", "--root", str(self.work.root), "--dp", dp, "--option",
@@ -340,6 +340,8 @@ class DecisionCase(ProjectCase):
         return " ".join(m for m in wb.lint_tree(self.work)[kind] if "DP-001" in m)
 
     def save(self):
+        if wb.question_budget(self.work)["deciding"]:
+            wb.stop_clarification(self.work, "person-stopped", PERSON)
         review_and_pack(self.work)
         wb.commit_cycle(self.project, self.work, PERSON)
         self.project = wb.Project(self.root)
@@ -412,7 +414,7 @@ class WorkbenchDecides(DecisionCase):
         fact = self.fact(dp)
         self.refused(dp, fact)
         point = self.work.item(dp)
-        point["recommendation"] = self.advice(point["options"], conditional=True)
+        point["recommendation"] = self.advice(point["options"], conditional=True, conditions=[fact])
         self.work.save_register(wb.PREFIX_REGISTER["DP"])
         self.assertEqual(self.decide(dp)[0], 0)
         self.assertTrue(wb.is_provisional(self.fresh(), self.work.item(dp)))
@@ -607,7 +609,7 @@ class Objections(DecisionCase):
         self.assertNotIn("pendingSelection", self.work.item(dp))
         self.assertEqual(self.work.item(dp)["selection"], effective)
         fact = self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[fact])
         self.assertEqual(self.object(dp, 1, "Azure Logic Apps, if somebody can run it.")[0], 0)
         point = self.work.item(dp)
         self.assertEqual((point["selection"], point["status"]), (effective, "decided"))
@@ -730,7 +732,7 @@ class Objections(DecisionCase):
         dp = self.point()
         fact = self.fact(dp)
         self.advise(dp, conditional=True, conditions=[fact])
-        missing = f"Missing: Who maintains it? ({fact}, Operations lead)"
+        missing = f"\nMissing:\n- Who maintains it? (Operations lead can know it; {fact})"
         self.assertIn("Not decided yet", self.page())
         self.assertEqual(self.page().count(missing), 1)
         self.assertEqual(self.decide(dp)[0], 0)
@@ -793,8 +795,7 @@ class ReviewFindings(DecisionCase):
         gate = self.earlier_choice(dp)
         self.save()
         wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[self.fact(dp)])
         code, result = self.decide(dp, 1, SUCCESSOR_REASON)
         self.assertNotEqual(code, 0)
         self.assertIn(PERSON, str(result))
@@ -878,8 +879,7 @@ class ReviewFindings(DecisionCase):
     def test_the_first_chooser_cannot_approve_the_later_decision_at_cp3(self):
         dp = self.point()
         self.earlier_choice(dp)
-        self.fact(dp)
-        self.advise(dp, rec=1, conditional=True)
+        self.advise(dp, rec=1, conditional=True, conditions=[self.fact(dp)])
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--objection", "It has to scale.", "--objection-by",
                                      PERSON)[0], 0)
         option, before = self.work.item(dp)["options"][1], wb.approvals_for(self.work, "CP3", dp)
@@ -1002,8 +1002,8 @@ class PullRequestFindings(DecisionCase):
                 self.assertEqual(len(self.warnings(dp, "no part `This would change it`")), reported)
 
     def test_a_missing_fact_leads_to_a_provisional_decision_in_a_normal_cycle(self):
-        dp = self.point(conditional=True)
-        self.fact(dp)
+        dp = self.point()
+        self.advise(dp, conditional=True, conditions=[self.fact(dp)])
         self.assertEqual(wb.select_mode(self.work)["mode"], "follow-up")
         code, result = self.decide(dp)
         self.assertEqual((code, result.get("provisional")), (0, True), result)
@@ -1018,8 +1018,8 @@ class PullRequestFindings(DecisionCase):
         dp = self.point()
         self.assertEqual(self.decide(dp, 0, "Why: few *steps*\n\nThis would change it: own calculations")[0], 0)
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
-        for line in ("Why: few &#42;steps&#42;", "Deciding facts: ", "This would change it: own calculations",
-                     "You can object at any time."):
+        for line in ("Why: few &#42;steps&#42;", "Deciding facts:\n    - ",
+                     "This would change it: own calculations", "You can object at any time."):
             self.assertIn(f"\n  - {line}", page)
 
     def test_a_shown_technology_question_counts_also_after_its_replacement(self):
@@ -1097,7 +1097,8 @@ class ExampleCase(DecisionCase):
         """How the fact reaches the project. Other tests give it in a file or as a test agent."""
         wb.apply_answer(self.work, question, position, None, PERSON, from_request=True)
 
-    def answer(self, name):
+    def answer(self, name, *, waited_for=True):
+        """The answers of the fact sheet; with `waited_for`, also the one that keeps a decision provisional."""
         facts, questions, topics = example(name)[0], bank(), {}
         for path in BANK.glob("*.md"):
             topic = None
@@ -1118,6 +1119,13 @@ class ExampleCase(DecisionCase):
             self.assertEqual([w for w in result["warnings"] if "names a technology" in w and code not in FACT_QUESTIONS], [])
             self.give(result["id"], "ABC".index(letter) + 2, question["answers"][letter])
             answered[code, letter] = result["id"]
+        check = next(c for c in golden.read(name, "expected.json")["afterCycle"] if c["check"] == "technology-decisions")
+        for words in check.get("waitsFor", {}).values() if waited_for else ():
+            question = wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-ai", "depthLevel": "L0", "title": "Which one is approved?", "whyItMatters": "Test.",
+                "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+                "forward": [{"label": x} for x in ("Ours", "A provider's", "None yet")]})["id"]
+            wb.apply_answer(self.work, question, 6, words, PERSON, "direct", from_request=True)
         if facts["QB-AI-01"] == "C":
             wb.set_depth(self.work, "TOP-ai", None, False, [answered["QB-AI-01", "C"]], "Fixed rules are enough")
         self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)

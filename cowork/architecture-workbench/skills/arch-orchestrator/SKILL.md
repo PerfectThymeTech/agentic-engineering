@@ -177,6 +177,7 @@ OneDrive is for tests only.
    update affected proposals, then go to step 7.
 5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
    undecided technologies, `decideAgain` and objections to **`arch-options`**.
+   Has a result `ask`? Go on with **`arch-clarify`** before the review.
    Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    A material testable gap left after research warrants the **spike gate**:
    `arch-clarify` asks the spike question (variant `spike`). Only choice 3
@@ -193,9 +194,8 @@ OneDrive is for tests only.
    - Major, minor, and observation findings in `autoResolved` are now
      `resolved` by you ("resolved by re-review"), never by the reviewer.
      They're listed at CP8.
-   - Blocking findings in `needsPerson` stay open: ask the
-     finding-disposition question (CP6) for each; a person confirms they're
-     resolved.
+   - Blocking findings in `needsPerson`: ask the finding-disposition question
+     (CP6) for each.
 
    Then `workbench.py route --root <work>`:
    - `action: route`: send the findings to `nextStage` (see
