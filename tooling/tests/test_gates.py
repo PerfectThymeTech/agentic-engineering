@@ -2308,7 +2308,7 @@ class DashboardScheduleTest(unittest.TestCase):
         script = textwrap.dedent(step.split("    run: |\n", 1)[1])
         good, failed, cancelled = "success", "failure", "cancelled"
         cases = {"red.yml": [failed, cancelled, failed, good, failed], "cut.yaml": [cancelled], "green.yml": [good, failed],
-                 "new.yml": [], "off.yml": [failed], "removed.yml": [failed], "unreadable.yml": None}
+                 "full.yml": [failed] * 100, "new.yml": [], "off.yml": [failed], "removed.yml": [failed], "unreadable.yml": None}
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             (root / ".github/workflows").mkdir(parents=True)
@@ -2320,7 +2320,7 @@ class DashboardScheduleTest(unittest.TestCase):
                 (root / name).write_text(json.dumps({"state": "disabled_manually" if name == "off.yml" else "active"}))
                 (root / f"{name}-runs").write_text(json.dumps({"workflow_runs": [
                     {"name": name.split(".")[0], "html_url": f"https://run/{day}", "conclusion": conclusion,
-                     "created_at": f"2026-12-{29 - day}T03:00:00Z"} for day, conclusion in enumerate(runs)]}))
+                     "created_at": f"2026-12-{max(29 - day, 1):02}T03:00:00Z"} for day, conclusion in enumerate(runs)]}))
             (root / "gh").write_text('#!/bin/bash\npath="${2%%\\?*}"\npath="${path#repos/octo/repo/actions/workflows/}"\n'
                                      f'cat "{root.as_posix()}/${{path//\\//-}}"\n', encoding="utf-8", newline="\n")
             (root / "gh").chmod(0o755)
@@ -2331,6 +2331,7 @@ class DashboardScheduleTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(sorted((root / "out/scheduled.txt").read_text(encoding="utf-8").splitlines()), [
                 "- [cut](https://run/0): cancelled, no good run since 2026-12-29",
+                "- [full](https://run/0): failed, no good run since at least 2026-12-01",
                 "- [red](https://run/0): failed, no good run since 2026-12-27",
                 "- `unreadable.yml`: its runs couldn't be read"])
 

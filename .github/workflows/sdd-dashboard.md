@@ -76,12 +76,12 @@ pre-agent-steps:
           ! runs="$(gh api "$workflow/runs?event=schedule&branch=${DEFAULT_BRANCH}&status=completed&per_page=100")"; then
           echo "- \`${file##*/}\`: its runs couldn't be read"
         elif [ "$state" = active ]; then
-          # All failed runs in a row, newest first.
+          # All failed runs in a row, newest first. If the whole page failed, there can be older ones.
           jq -r '.workflow_runs as $runs
             | ([$runs[].conclusion | IN("failure", "cancelled", "timed_out", "startup_failure")] | index(false) // length) as $bad
             | select($bad > 0) | $runs[0] | "- [\(.name)](\(.html_url)): "
               + (if .conclusion == "cancelled" then "cancelled" else "failed" end)
-              + ", no good run since \($runs[$bad - 1].created_at[:10])"' <<<"$runs"
+              + ", no good run since \(if $bad == 100 then "at least " else "" end)\($runs[$bad - 1].created_at[:10])"' <<<"$runs"
         fi
       done | tee /tmp/gh-aw/scheduled.txt
 safe-outputs:
