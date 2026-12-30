@@ -18,7 +18,7 @@ video for the first time. The result was good, the way there wasn't.
 | # | Observed | Expected |
 | --- | --- | --- |
 | 1 | If experiments or demos are off, the owner has to edit a JSON file | The skill asks once, and the helper switches them on when the cycle starts |
-| 2 | "Make an experiment and a video" leads to a card that asks whether | The request is the answer. The first card is the approval of the plan |
+| 2 | "Make an experiment and a video" leads to a card that asks whether | Follows separately, see *Scope and non-goals* |
 | 3 | "Prototype and video" isn't a choice | It's one choice |
 | 4 | The plan and the storyboard are in a private draft while the person approves them | They stand as a short table directly above the card |
 | 5 | After the experiment: "0 double confirmations in 4,000 invented runs". The meaning came 30 minutes later | Three lines at once: the result, what it doesn't prove, what changes in the design |
@@ -27,13 +27,13 @@ video for the first time. The result was good, the way there wasn't.
 ```sdd-scope
 {
   "repair": false,
-  "expected": "A clear request for an experiment or a demo leads to the approval of the plan or storyboard without a question in between if both are switched on. Nobody edits a file to switch them on. The three approvals stay.",
+  "expected": "Nobody edits a file to switch experiments and demos on. The plan, the storyboard and the meaning of a result stand in the message, and every command in the skills can be run as it stands. The question whether and the three approvals stay.",
   "source": null,
   "impact": {
-    "internalOnly": {"value": "no", "fact": "People get fewer cards and read the plan, the storyboard and the result in the message."},
-    "intentChanged": {"value": "yes", "fact": "A person's clear request now counts as the answer to whether there is an experiment or a demo; so far only a card counted."},
-    "interaction": {"value": "yes", "fact": "One new Yes or No question, two cards fewer after a clear request, one reworded choice."},
-    "interface": {"value": "yes", "fact": "The start of a cycle takes one new option, and an answer from a request is accepted for two more kinds of questions."},
+    "internalOnly": {"value": "no", "fact": "People switch experiments and demos on with one answer and read the plan, the storyboard and the result in the message."},
+    "intentChanged": {"value": "yes", "fact": "The start of a cycle can switch experiments and demos on for the project; so far only the owner could, in a file."},
+    "interaction": {"value": "yes", "fact": "One new Yes or No question, only if something is off, and two reworded choices."},
+    "interface": {"value": "yes", "fact": "The start of a cycle takes one new option."},
     "data": {"value": "yes", "fact": "A cycle stores what was switched on at its start."},
     "access": {"value": "no", "fact": "Folder access, locks and the final confirmation stay as they are."},
     "security": {"value": "no", "fact": "Customer data stays switched off, and an experiment still needs the approved plan before it runs."},
@@ -45,7 +45,7 @@ video for the first time. The result was good, the way there wasn't.
 }
 ```
 
-Acceptance scenarios: with both switched on, a request for an experiment and a video leads to the approval of the plan, and later to the approval of the storyboard, without a card about "whether"; if they are off, one question switches them on for the project, and the save stores it, also after an upload; in an open cycle the helper says that the change applies from the next one; a request that isn't clear still gets the card, where "prototype and video" is one choice; no experiment runs without the approved plan, and no media is saved without the final approval.
+Acceptance scenarios: if experiments or demos are off and somebody asks for one, one question switches them on for the project, and the save stores it, also after an upload; in an open cycle the helper says that the change applies from the next one; the card for the demo offers "prototype and video" as one choice; the plan and the storyboard stand as a table directly above their card, and three lines follow an experiment; no experiment runs without the approved plan, and no media is saved without the final approval.
 
 ## Clarifications
 
@@ -58,26 +58,22 @@ Diagram decision: not required
 
 ## User Scenarios & Testing
 
-### User Story 1 - Ask for it and get it (Priority: P1)
+### User Story 1 - Understand what I approve and what came out (Priority: P1)
 
 A person writes: "Test whether only one mechanic gets confirmed, and make a video of it."
 
-**Why this priority**: The person has already said what they want.
+**Why this priority**: Nobody can approve a plan that is only in a private draft.
 
-**Independent Test**: Start a cycle with both switched on, record the request as the
-answers, and go on to the approval of the plan and of the storyboard.
+**Independent Test**: Read the two skills and follow them once from the question to the
+result.
 
 **Acceptance Scenarios**:
 
-1. **Given** both are switched on, **when** a person clearly asks for an experiment and a
-   video, **then** the next card is the approval of the plan, and no card asks "whether".
-2. **Given** a request that isn't clear ("can we show this somehow?"), **then** the card
-   is shown, and "prototype and video" is one of its choices.
-3. **Given** the assistant only thinks that an experiment would help, **then** the card is
-   shown.
-4. **Given** the plan or the storyboard waits for approval, **then** it stands as a short
+1. **Given** somebody asks for a demo, **then** "prototype and video" is one choice of the
+   card.
+2. **Given** the plan or the storyboard waits for approval, **then** it stands as a short
    table directly above the card.
-5. **Given** an experiment has ended, **then** the next message has three lines: the
+3. **Given** an experiment has ended, **then** the next message has three lines: the
    result, what it doesn't prove, and what changes in the design.
 
 ### User Story 2 - Switch it on without a file (Priority: P1)
@@ -105,10 +101,7 @@ and read the setting in the project.
 - **Only one of the two is off**: the question names only that one.
 - **It's already on**: the option changes and stores nothing.
 - **Another setting was changed within a cycle** (customer data, sources): refused as today.
-- **A request from another chat** (transfer): never counts as this answer.
-- **A test project**: the answer comes from the test agent, as everywhere.
-- **"Prototype only", "a walkthrough of the diagram", "a working demo"**: the request
-  decides the kind; the card is only for requests that leave it open.
+- **"Prototype only"**: the same choice; the video is left out.
 - **A question from an earlier package that still waits**: keeps its words and works.
 
 ## Requirements
@@ -123,10 +116,6 @@ and read the setting in the project.
 - **FR-003**: The summary before the final confirmation says what was switched on.
 - **FR-004**: The skill asks once, with Yes and No, and only if somebody asked for an
   experiment or a demo that is off.
-- **FR-005**: A person's clear request counts as the answer to whether there is an experiment
-  and which demo. It's stored as "answered in the person's request" with their name.
-  Suggestions of the assistant, delegated answers and transferred answers don't count. It counts
-  as an answer from the request, not as a card that was shown.
 - **FR-006**: The card for the demo offers the clickable prototype and the video as one
   choice.
 - **FR-007**: The plan and the storyboard stand as a short table in the message directly
@@ -147,8 +136,8 @@ and read the setting in the project.
 
 ### Measurable Outcomes
 
-- **SC-001**: With both switched on, there are zero cards between a clear request and the
-  approval of the plan. In the live run it was one, and one more before the storyboard.
+- **SC-001**: The plan and the storyboard are readable in the message at the moment of their
+  approval, and the meaning of a result is said in the message right after it.
 - **SC-002**: From a project with both off to a saved experiment and demo, nobody opens a file.
 - **SC-003**: All commands written out in the skills pass the parser.
 - **SC-004**: All skill texts together aren't longer than before.
@@ -157,6 +146,10 @@ and read the setting in the project.
 
 - Only `cowork/architecture-workbench/`.
 - #519 puts the experiment and the demo on the pages. #520 changed the look of the media.
+- **A clear request replaces the card for "whether"** (point 2 of the issue, and its first
+  point under *Done when*): not part of this. `checkpoints.md` and section 9.4 of the design
+  reserve this change for the owner. It follows separately after the owner's answer. The number
+  FR-005 stays reserved for it.
 - Switching off again isn't part of this; it stays an edit by the owner.
 - Who may switch it on doesn't change: the person who leads the project and starts the cycle.
 

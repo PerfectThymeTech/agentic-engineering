@@ -15,14 +15,6 @@ cycle start --record <record> --work <work> --user "<name>" --enable spike --ena
 The gates say the same when it's off: "demos are off in this project. They can be switched on at the start of the
 next cycle (`cycle start --enable demo`)."
 
-## Answer from a request
-
-```text
-question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human
-```
-
-Works for the variants `spike` and `demo` with choice 2, 3 or 4. Every other approval still needs its card.
-
 ## The question whether to switch it on
 
 > **Experiments are switched off in this project. Switch them on?** Each one still needs your approval of its plan.
@@ -62,5 +54,4 @@ The codes (`diagram-walkthrough`, `simulated-prototype`, `working-demo`) stay.
 
 ## Compatibility
 
-Compatibility: every existing call works as before. `--enable` is optional, and `--from-request` accepts more than it
-did. Only the words of two demo choices change.
+Compatibility: every existing call works as before. `--enable` is optional. Only the words of two demo choices change.

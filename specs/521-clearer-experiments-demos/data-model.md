@@ -17,8 +17,6 @@ One optional field in `11-Cycle-History/C###/cycle.json`:
 capabilities that the base has on or that the cycle lists. A manifest is never part of an upload, so the PC takes the
 setting from `cycle.json`, as it takes the meeting date from `meeting.json`.
 
-A question that a request answered has `askedBecause: "answered in the person's request"`, as today for other questions.
-
 Integrity: the working copy and the import compare the permissions with the base plus this list, and refuse every other
 difference. Nothing is switched on in the project before the final confirmation.
 

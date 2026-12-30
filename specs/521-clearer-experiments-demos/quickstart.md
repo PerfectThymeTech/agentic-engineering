@@ -3,7 +3,7 @@
 In a temporary folder with a test project where both are off:
 
 1. `cycle start ... --enable spike --enable demo` returns `switchedOn`; the project itself is unchanged.
-2. Add a question with the variant `spike` and answer it with `--from-request`. Add the experiment, approve its plan,
+2. Add a question with the variant `spike`, show its card and answer it. Add the experiment, approve its plan,
    run `gate spike`: allowed.
 3. The same with `demo` up to the final media.
 4. Save the cycle, once directly and once through an upload. The summary says what was switched on, and

@@ -2,16 +2,16 @@
 feature: 521-clearer-experiments-demos
 issue: 521
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 0
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 2
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: in-progress
+approval: pending
+approved_by:
+implement: pending
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -53,3 +53,4 @@ as a person's answer or approval.
 - 2026-12-30 — T003 in part: arch-spike, arch-demo, arch-context, arch-adr, arch-options, arch-review, arch-visualize, arch-onboarding, the guide, the design and the changelog are changed; arch-orchestrator, arch-clarify, arch-discovery and interaction-standard.md wait for #516. The two storyboard points from the review of #523 are taken in. The walk from quickstart.md with a real prototype and video ends in a saved cycle: 0 cards for whether, 2 answers from the request, both switched on in the project only after the save
 - 2026-12-30 — independent review of the code: 5 findings (1 HIGH, 4 MEDIUM), all fixed, each with a test: the check before the last review works again without a marker; a wrong enabled entry is refused in words; a CP3 card can't be answered from a request; the skills check whether the work is on before they record a request; the command test also notices misspelled names. A name without options stays a short mention, also with workbench.py in front
 - 2026-12-30 — FR-005 (a clear request replaces the card for whether there is an experiment or a demo) is waiting for the owner's confirmation, not decided: checkpoints.md and design section 9.4 reserve this change for the owner, and the approval of 72f95c92 didn't take that rule into account. It is taken out of the code, texts and tests here and comes back as one commit of its own, so that it can be reverted without the rest. T002 is open again until then; its other half, the reworded demo choice, stays
+- 2026-12-30 — scope reduced on the coordinating session's instruction of 2026-12-30: FR-005 (a clear request replaces the card for whether) leaves this pull request and follows separately after the owner's answer. All gates reopened, because spec.md, plan.md and the wording of T002 change
