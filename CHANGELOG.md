@@ -17,6 +17,9 @@ and how to upgrade a repository created from the template.
 - Every converge pass compares the whole feature. The passes that compared only a part are
   gone, because almost no agent used them. The converge skill is 35 lines shorter. A clean
   pass is still the final one (#535).
+- Converge also asks which test covers each approved answer and each behavior in the plan,
+  and it reads the complete diff. Its text now says how to record a skipped check, and that
+  it waits for CI if the pull request doesn't target the default branch (#541).
 
 ## [2.9.1] - 2026-12-30
 
