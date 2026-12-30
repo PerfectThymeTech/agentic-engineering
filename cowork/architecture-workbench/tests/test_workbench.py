@@ -448,7 +448,7 @@ class LockAndCycle(ProjectCase):
                 self.assertNotIn(f"under {safe.resolve()}", result["error"])
 
     @unittest.skipUnless(os.name == "nt", "only Windows briefly holds a new folder open")
-    def test_a_briefly_blocked_rename_is_retried(self):
+    def test_a_briefly_blocked_rename_is_retried_on_windows(self):
         with refused_renames(self.tmp, refusals=2, error=PermissionError(13, "Access is denied")):
             self.assertEqual(self.start_cycle().open_cycle(), "C001")
 

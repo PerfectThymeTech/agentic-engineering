@@ -301,17 +301,19 @@ otherwise. On Windows, use `python` where this guide says `python3`.
 | Node.js and a Chromium browser (Chrome or Edge) | Mermaid rendering (optional) | `node --version` |
 | OneDrive sync client | Testing against a real SharePoint library (optional) | — |
 
-### 2. Get the branch and run the tests
+### 2. Get the branch and run a quick check
 
 ```bash
 git fetch origin feature/cowork-architecture-workbench
 git switch feature/cowork-architecture-workbench
-python3 -m unittest discover -s cowork/architecture-workbench/tests
+python3 -m unittest discover -s cowork/architecture-workbench/tests -p test_golden_projects.py
 python3 cowork/architecture-workbench/tools/lint-artifacts.py --skills
 ```
 
-The tests take about a minute. `lint-artifacts.py --skills` checks every
-skill against the Agent Skills format and Cowork's upload limits.
+This shows that the workbench runs on your machine. CI runs all tests
+([tests in CI](../cowork/architecture-workbench/tests/README.md#tests-in-ci)).
+`lint-artifacts.py --skills` checks every skill against the Agent Skills
+format and Cowork's upload limits.
 
 ### 3. Install the skills
 

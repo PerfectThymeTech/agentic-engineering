@@ -418,7 +418,7 @@ class TemporaryFolders(ProjectCase):
         self.assertEqual((code, result["discarded"], result["lockReleased"]), (wb.EXIT_OK, None, True), result)
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to delete a read-only folder")
-    def test_a_copy_of_a_read_only_folder_is_deleted_after_the_commit(self):
+    def test_a_copy_of_a_read_only_folder_is_deleted_on_windows(self):
         review_and_pack(self.work)
         os.chmod(self.work.root / "01-Evidence", stat.S_IREAD)
         before = {p.name for p in self.tmp.iterdir()}

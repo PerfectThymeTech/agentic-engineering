@@ -278,13 +278,35 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Build and test
+      - name: Check the skills, schemas and packages
         run: |
-          # Replace this step with your stack's commands, for example:
-          #   npm ci && npm test
-          #   uv run pytest
-          #   dotnet test
-          echo "No project code yet. Add build and test commands here when /speckit-plan picks a stack."
+          cd cowork/architecture-workbench/tools
+          python3 lint-artifacts.py --skills
+          python3 validate-schemas.py --self-check
+          python3 package-skills.py --layout both --check-only
+
+      # Only a few tests need Windows: cowork/architecture-workbench/tests/README.md.
+      - name: Run the Workbench tests
+        env:
+          LOGS: ${{ runner.temp }}/workbench-tests
+        run: |
+          mkdir "${LOGS}"
+          cd cowork/architecture-workbench/tests
+          # One process for each file, as many at once as there are processors.
+          printf '%s\n' test_*.py | xargs -P "$(nproc)" -I{} sh -c \
+            'python3 -m unittest -v {} >"${LOGS}/{}.log" 2>&1 || echo {} >>"${LOGS}/failed"'
+          cd "${LOGS}"
+          {
+            awk '/^Ran [0-9]+ tests?/ { sum += $2; print "- " FILENAME ": " $0 }
+              END { print "\n**" sum " tests in " ARGC - 1 " files.** Skipped here:\n" }' ./*.log
+            grep -h '\.\.\. skipped ' ./*.log | sed 's/^/- /' || true
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          [[ -e failed ]] || exit 0
+          while read -r file; do
+            echo "::error::${file} failed"
+            grep -v '\.\.\. ok$' "${file}.log"
+          done <failed
+          exit 1
 
       # Keep these two steps last: they say that everything above has passed for these files.
       - name: Name the tested code

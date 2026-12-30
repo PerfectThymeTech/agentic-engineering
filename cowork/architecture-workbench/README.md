@@ -132,12 +132,9 @@ For a disposable golden draft use `tests/run-golden.py evaluate NAME
 without modifying the base. Score native presentation, visual quality and
 runtime separation separately; see [tests](tests/README.md).
 
-```bash
-python3 -m unittest discover -s cowork/architecture-workbench/tests -v
-```
-
-See [`tests/README.md`](tests/README.md) for the golden projects and how to
-evaluate a real run.
+CI runs every test for each pull request (`Project checks`).
+See [`tests/README.md`](tests/README.md) for the few tests that need Windows,
+the golden projects and how to evaluate a real run.
 
 ## Versioning
 
