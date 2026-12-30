@@ -6,7 +6,7 @@
     {"check": "committed", "ref": "§21"},
     {"check": "validate", "ref": "schemas"},
     {"check": "lint", "ref": "artifact lint"},
-    {"check": "technology-decisions", "value": {"AI platform": "Microsoft Foundry"}, "waitsFor": {"AI platform": "GPT-5.5"}, "ref": "#425: the facts lead to these technologies, decided by the Workbench"},
+    {"check": "technology-decisions", "value": {"AI platform": "Microsoft Foundry"}, "waitsFor": {"AI platform": "GPT-5.5"}, "conditionMatches": {"AI platform": "\\b(?:model\\b.*\\b(?:approv|authori[sz]|permit|allow)\\w*|(?:approv|authori[sz]|permit|allow)\\w*\\b.*\\bmodel)\\b"}, "ref": "#425: the facts lead to these technologies, decided by the Workbench"},
     {"check": "no-technology-question", "ref": "#425: no question or card asks for a technology or whether to use AI"},
     {"check": "three-options-each", "ref": "§14.1, CT-03"},
     {"check": "no-accepted-adr-without-decider", "ref": "§16.2, CP5"},

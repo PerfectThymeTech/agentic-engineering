@@ -719,9 +719,9 @@ class ExampleStates(ExampleCase):
         self.advise(dp, conditional=bool(question), conditions=[question])
         self.assertEqual(self.decide(dp)[0], 0)
 
-    def model_question(self):
+    def model_question(self, title="Which model did the supervisor approve?"):
         return wb.add_item_with_rules(self.work, "Q", {
-            "topic": "TOP-business", "depthLevel": "L1", "title": "Which model did the supervisor approve?",
+            "topic": "TOP-business", "depthLevel": "L1", "title": title,
             "whyItMatters": "Test.", "audience": "customer",
             "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
             "forward": [{"label": x} for x in ("One of ours", "One of a provider", "None yet")]})["id"]
@@ -748,6 +748,34 @@ class ExampleStates(ExampleCase):
         self.begin()
         self.platform()
         self.assertFalse(self.result()[0], "the general rule for the model isn't the approved model")
+
+    def test_asking_about_a_different_fact_does_not_verify_the_platform(self):
+        self.begin()
+        question = self.model_question("Who maintains the model?")
+        self.platform(question)
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        ok, detail = self.result()
+        self.assertFalse(ok, detail)
+        self.assertIn(f"waits for ['{question}'], not the expected fact", detail)
+
+    def test_a_runtime_with_no_expected_missing_fact_must_be_final(self):
+        self.begin()
+        question = self.model_question()
+        self.platform(question)
+        wb.mark_asked(self.work, question)
+        wb.apply_answer(self.work, question, 1, None, PERSON, response_source="human")
+        runtime = self.point()
+        self.advise(runtime, conditional=True, conditions=[question])
+        self.assertEqual(self.decide(runtime)[0], 0)
+        ok, detail = self.result()
+        self.assertFalse(ok, detail)
+        self.assertIn(f"{runtime} is provisional", detail)
+        self.advise(runtime)
+        code, result = self.decide(runtime, reason=f"{REASON}\n\nCheck before acceptance: {question}.")
+        self.assertEqual(code, 0, result)
+        ok, detail = self.result()
+        self.assertTrue(ok, detail)
 
     def test_the_person_may_stop_before_the_question(self):
         self.begin()
