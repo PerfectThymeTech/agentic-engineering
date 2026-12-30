@@ -1,0 +1,72 @@
+# Contract: settings file of a stage
+
+`infra/stages/<stage>.tfvars.json`, one file per stage. Both layers read the same
+file. It holds no secrets: a public repository shows it to everybody.
+
+The example is `int` with a network from the platform team:
+
+```json
+{
+  "name": "demo",
+  "stage": "int",
+  "location": "westeurope",
+  "github_subject": "repo:your-organization/your-repository",
+  "state_account": "stdemointstate",
+  "public": false,
+  "resource_groups": {
+    "base": "rg-demo-int-base",
+    "app": "rg-demo-int-app",
+    "previews": ["rg-demo-int-preview-1"]
+  },
+  "network": {
+    "mode": "existing-vnet",
+    "vnet_id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet-spoke",
+    "subnets": {
+      "containers": "10.10.0.0/27",
+      "private_endpoints": "10.10.0.32/28",
+      "previews": "10.10.0.64/27"
+    },
+    "route_table_id": null,
+    "dns_servers": [],
+    "blob_dns_zone_id": null,
+    "join_role_id": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+  },
+  "tags": {}
+}
+```
+
+| Setting | Meaning | Rule |
+| --- | --- | --- |
+| `name` | Short name of the project, part of all names | 3 to 10 lowercase letters or digits |
+| `stage` | `int`, `dev`, `tst` or `prd` | Same as the file name |
+| `github_subject` | How GitHub names this repository when it signs in to Azure | Only needed with previews. The guide shows how to read it |
+| `state_account` | Storage account for Terraform's state, in the base resource group | Exists before the first run |
+| `public` | Whether the app is reachable from the internet | `false` by default. Changing it later replaces the container environment |
+| `resource_groups` | They exist already. `previews` has one group per place | All different. `previews` only in `int` |
+| `network.mode` | `existing-vnet`, `existing-subnets` or `create` | `existing-vnet` if it is missing |
+| `network.vnet_id` | The given network | Only with `existing-vnet` |
+| `network.address_space` | Range of the new network | Only with `create` |
+| `network.subnets` | Address ranges, or IDs with `existing-subnets` | `containers` and `previews` at least `/27`. `previews` only with preview places |
+| `network.route_table_id` | Route table that the platform team requires | Optional |
+| `network.dns_servers` | Own DNS servers of the company | Optional. Previews may reach only these on port 53 |
+| `network.blob_dns_zone_id` | Private DNS zone for storage | Empty if the platform team registers addresses by itself. Not with `create` |
+| `network.join_role_id` | Role that may only join a subnet and a DNS zone | Only needed with previews. The guide has the command |
+
+IDs of the subscription, the directory and the identities are not in this file.
+They come from the environment, in step 2 from the GitHub environment of the stage.
+
+## Between the layers
+
+The app layer gets one more value, `copy`: `app` or `preview-1`, `preview-2` and so
+on. From the settings and `copy`, both layers calculate the same names:
+
+| Shared part, created by the base layer | Name |
+| --- | --- |
+| Container environment | `cae-<name>-<stage>`, for previews `cae-<name>-<stage>-preview` |
+| Identity of a copy | `id-<name>-<stage>-<copy>` |
+| Identity that deploys a place | `id-<name>-<stage>-<copy>-deploy` |
+| Registry | `cr<name><stage>` and six characters from the ID of the resource group |
+
+Compatibility: The contract is new, so nothing depends on it yet. Later versions
+may add optional settings. Renaming or removing one needs an upgrade note, because
+projects keep these files when they upgrade the template.
