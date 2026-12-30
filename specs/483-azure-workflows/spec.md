@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting for the approval
+**Status**: Approved
 
 **Input**: [Issue #483](https://github.com/PerfectThymeTech/agentic-engineering/issues/483):
 workflows for preview places, deployment and promotion. The user's goal, in his words:
@@ -50,7 +50,7 @@ Azure needs. The rest is #493, for the time when the basics work (Q1). The
 
 ### Session 2026-12-30
 
-Answers from [@marvinbuss on P483a](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212125213)
+Answers in [P483a](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212125213)
 (design `15ee6e89`). None of them approves the implementation.
 
 - Q1: Does this feature have only what the first test in Azure needs? → A: A. Yes. The rest

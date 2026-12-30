@@ -25,7 +25,7 @@ Each task is one commit with its test written first. The commands are in
   deployment; a failed check gives a failure and shows its log; deletions are in the summary.
   With real Terraform, a preview uses a state on the machine. With the real container, a
   program started by Terraform sees neither `ACTIONS_ID_TOKEN_REQUEST_TOKEN` nor
-  `GITHUB_TOKEN` (FR-010). The version of the image is the one in `versions.tf`.
+  `GITHUB_TOKEN`, and a line such as `::add-mask::` from it isn't a command (FR-010). The version of the image is the one in `versions.tf`.
 - [ ] T004 [US2] Add `.github/workflows/azure.yml` with the jobs `start`, `image` and `int`,
   and the exception in `.github/actionlint.yaml` (FR-001, FR-002, FR-006, FR-008, FR-010).
   Check: actionlint accepts it, all actions are pinned, and no job can run without `AZURE`.

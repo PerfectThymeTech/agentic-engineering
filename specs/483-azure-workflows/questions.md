@@ -2,7 +2,7 @@
 feature: 483-azure-workflows
 gate: analyze
 round: 2
-status: open
+status: answered
 ---
 
 # Implementation approval
@@ -20,3 +20,7 @@ Why it matters: Implementation starts once you approve. Nothing is deployed, and
 | --- | --- |
 | A | Approve: start implementation |
 | B | Request changes (describe them, or name an agent decision to overturn) |
+
+**Answer:** [Approved on #492](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212223524),
+including the agent decisions, with two small additions: commands in the output of the
+container are ignored, and the wording of links to answers. It does not cover the merge.

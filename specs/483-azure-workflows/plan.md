@@ -151,7 +151,8 @@ The Terraform of a pull request may start any program. So each Terraform command
 - one proof from GitHub for the sign-in, made for this command, for Azure only, and valid for a
   few minutes.
 
-It doesn't get GitHub's token or the right to request more proofs. With that right, a program
+While it runs, GitHub ignores commands in its output (`::stop-commands::`), so a program can't
+give the runner orders. It doesn't get GitHub's token or the right to request more proofs. With that right, a program
 could get a proof that names `azure.yml` on `main`, and sign images with it later. Everything
 else stays outside, with the script from `main`: emptying, importing, checking the app, naming
 the result.
