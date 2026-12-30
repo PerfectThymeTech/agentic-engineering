@@ -211,7 +211,7 @@ def _wrong_states(expected: dict, waits_for: dict, project, cycle: str) -> list[
         if family and provisional != (family in waits_for and not _is_known(project, waits_for[family])):
             wrong.append(f"{dp['id']} is {'provisional' if provisional else 'final'}")
         never = [ref for ref in wb.missing_facts(project, dp) if provisional and wb.prefix_of(ref) == "Q"
-                 and project.item(ref)["status"] == "open" and not wb._was_asked(project, ref)]
+                 and project.item(ref)["status"] == "open" and not wb._was_asked(project, ref, cycle)]
         if never and stop != "person-stopped":
             wrong.append(f"{dp['id']} waits for {', '.join(never)}, and nobody was asked")
     return wrong

@@ -1163,11 +1163,10 @@ def _decide_again(project: Project) -> list[str]:
             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection"))) and not missing_facts(project, dp)]
 
 
-def _was_asked(project: Project, ref: str) -> bool:
-    """Whether a person saw this question, or didn't know the one that was handed to somebody else as this one."""
+def _was_asked(project: Project, ref: str, cycle: str) -> bool:
+    """Whether this question was asked in the cycle or handed to somebody else after an earlier card."""
     question = project.item(ref) or {}
-    said_something = question.get("status") == "open" and question.get("askedBecause") == FROM_REQUEST
-    return bool(question.get("askedInCycle")) and not said_something or any(
+    return (question.get("askedInCycle") == cycle and question.get("askedBecause") != FROM_REQUEST) or any(
         q.get("supersededBy") and q.get("askedInCycle") and q["status"] in ("unknown-verify", "deferred")
         and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
 
@@ -1184,7 +1183,7 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
             and (_lapsed(project, q) and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-                 or q["status"] == "open" and not _was_asked(project, ref))]
+                 or q["status"] == "open" and not _was_asked(project, ref, cycle))]
 
 
 def _fact_texts(project: Project, dp: dict) -> list[dict]:

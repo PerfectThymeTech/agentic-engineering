@@ -273,6 +273,24 @@ class AskedInTheRound(MissingCase):
         self.assertEqual(self.provisional(question)["ask"], [question])
         self.assertEqual(self.next(), [question])
 
+    def test_an_open_question_asked_in_an_earlier_cycle_is_asked_again_if_it_decides(self):
+        question = self.unlinked("Which model is approved?")
+        self.ok("card", "--id", question, "--mark-asked", "--person-requested")
+        self.ok("answer", "--id", question, "--choice", "6", "--text", "The supervisor meets in March.",
+                "--classification", "new-information", "--by", PERSON, "--response-source", "human")
+        self.assertEqual(self.work.item(question)["status"], "open")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.save()
+
+        self.work = wb.Project(self.tmp / "next-cycle")
+        wb.start_cycle(self.project, self.work, PERSON, "test", False, False, False)
+        self.rounds()
+        self.assertEqual(self.work.item(question)["askedInCycle"], "C001")
+        self.assertEqual(self.provisional(question)["ask"], [question])
+        self.assertEqual(self.next(), [question])
+        self.answer(question)
+        self.assertEqual(self.work.item(question)["askedInCycle"], "C002")
+
     def test_an_answer_that_no_longer_counts_may_be_asked_again(self):
         question, evidence = self.question(), self.statement("Model A is approved.")
         self.rounds()
