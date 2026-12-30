@@ -132,8 +132,9 @@ then on. No gate reopens.
 
 - **Without Azure,** you have nothing to do. The upgrade brings `docs/azure.md` and two
   workflows. `azure-check.yml` starts only when `infra/` changes. `azure.yml` appears as a grey,
-  skipped entry in the list of runs after each CI run, because GitHub can't hide it. It uses
-  no machine and adds no check to pull requests.
+  skipped entry in the list of runs after each run of a workflow called `CI`, because GitHub
+  can't hide it. It uses no machine and adds no check to pull requests. If your CI has another
+  name, you don't see it.
 - **With Azure,** read the [Azure guide](azure.md) first, also
   [what isn't tested](azure.md#what-isnt-tested): nobody has tried it in Azure yet. Bring in
   the Terraform once, after step 2 of the upgrade: `git checkout "$to" -- infra`. If you

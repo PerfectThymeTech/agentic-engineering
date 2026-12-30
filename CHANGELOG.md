@@ -15,6 +15,11 @@ and how to upgrade a repository created from the template.
 - An answer without the list's ID, such as `@copilot Q1: A`, counts if the pull request
   has had only one list of questions. After an earlier list, the refusal shows the
   complete answer to copy (#497).
+- Azure without previews, or before you have created the GitHub environment `preview-1`:
+  a pull request no longer gets a failed run and a comment (#501).
+- The [Azure guide](docs/azure.md) names two more rights to ask the platform team for, says
+  how agents get Terraform, and what to do if your CI workflow isn't called `CI`. The check of
+  a stage says that it can't see the rights on the network (#501).
 
 ## [2.8.0] - 2026-12-30
 

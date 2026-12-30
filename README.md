@@ -112,6 +112,8 @@ tooling/
   ci/                    SDD gates, author gate, triage sweep, and outcome logic
   repo/                  Labels, ruleset, setup and enable scripts
   tests/                 Harness unit tests
+infra/                   Terraform and an example app for Azure, switched off;
+                         without Azure, you can delete it
 docs/                    Process documentation and diagrams
 REVIEW.md                Review guidelines for people and agents
 CONTRIBUTING.md          How outsiders contribute; agents act on maintainers' requests only
