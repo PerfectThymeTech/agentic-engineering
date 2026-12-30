@@ -6,8 +6,8 @@ clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 4
+analyze: passed
+analyze_passes: 6
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -70,3 +70,5 @@ as a person's answer or approval.
 - 2026-12-31 — the owner answered the reserved question: a clear request for a demo or an experiment replaces the question whether there is one. FR-005 comes back in its own pull request; all gates reopened, because spec, plan and tasks change
 - 2026-12-31 — clarify passed after round 1: the owner's answer is in the spec under Session 2026-12-31. A fresh scan of scope, data, interaction, edge cases and wording found nothing else that the answer or issue #521 doesn't settle
 - 2026-12-31 — analyze pass 4, independent and read-only against the code: 4 findings (2 HIGH, 2 MEDIUM), all fixed in the design. HIGH: an imported answer could reach the gates without the words of the request; the gates check them now, too. HIGH: the reset of the gates wasn't recorded on its own; corrected. MEDIUM: checks for the kind of demo, the video question and the words after a save were missing. MEDIUM: interaction-standard.md and two places of the design still contradicted the change. No reason found to keep the question about switching on separate
+- 2026-12-31 — analyze pass 5, independent on the corrected design: the four findings are closed; 1 new finding (HIGH), fixed: the gates also refuse an imported answer that was transferred from another chat
+- 2026-12-31 — analyze pass 6, independent on the final design: no finding

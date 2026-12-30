@@ -105,8 +105,8 @@ mention is compared by name and options, which extends the check from #516 to al
 - `apply_answer`: for a question with the variant `spike` or `demo` that isn't a rule or risk (CP3), isn't
   open as a card and wasn't transferred, `from_request` is allowed with choice 2, 3 or 4 and the person's
   words. Everything else is refused with the message of today. The words go into `quote` of the event.
-- `_opted_in` takes this reason besides the card, but only if the answer has an event with the words and a
-  person (or the test agent) as its source. An import copies registers without `apply_answer`, so the gates check it again.
+- `_opted_in` takes this reason besides the card, but only if the answer has an event with the words, a
+  person (or the test agent) as its source and no mark of a transfer from another chat. An import copies registers without `apply_answer`, so the gates check it again.
   Everything else that they check stays, so CP4, CP7a and CP7b don't change.
 - `question_budget` counts these answers as answered from a request, not as a shown card.
 - One optional field in `question.schema.json`.
