@@ -61,8 +61,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   which checks the files, asks about sync and access, shows a short summary and
   asks for the final Yes in the terminal, without a card in Cowork. It prints
   one line with a check value to copy back. The same block picks up an
-  interrupted run. It waits out a short OneDrive lock, and says that it can't
-  finish a save only when an announced write is really open.
+  interrupted run. It waits several seconds for a file that OneDrive holds, and
+  otherwise says to run the same block again. It says that it can't finish a
+  save only when an announced write is really open.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,
@@ -235,6 +236,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   numbers. `message` stands directly above the card with the names, the full folder
   and the hints. The complete list of open points is in `details`, comes after "Not
   now", and stands in the terminal before the save.
+- Don't take products and patterns for people when a save checks the names on the
+  pages (#557): "Private Endpoints selected for all data stores" passes.
 - Say it plainly (#539): no IDs in the list of open points and in the open facts of a
   conversation, no default on an approval, the site instead of the address of a
   public source on a card, and no internal notes in the terminal. Notes that a person

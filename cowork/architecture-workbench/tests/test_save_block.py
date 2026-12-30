@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -745,6 +746,104 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                     raise PermissionError(13, "Access is denied")
             return replace(source, target)
         return mock.patch.object(wb.os, "replace", side_effect=held), left
+
+    def held_manifest(self, *, confirmed=False, seconds=None):
+        """OneDrive holds project.yaml from the first write, or from the first one after the Yes."""
+        replace, manifest, since = os.replace, self.project.path(wb.MANIFEST), []
+
+        def held(source, target):
+            if Path(target) == manifest and (not confirmed or self.prompts):
+                since.append(time.monotonic())
+                if seconds is None or since[-1] - since[0] < seconds:
+                    raise PermissionError(13, "Access is denied", str(source), 5, str(target))
+            return replace(source, target)
+        return mock.patch.object(wb.os, "replace", side_effect=held)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
+    def test_a_lock_of_two_seconds_does_not_stop_a_save_on_windows(self):
+        expected = self.uploaded()
+        with self.held_manifest(seconds=2):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_a_lasting_lock_names_the_next_step_and_leaves_nothing_behind(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                self.setUp()
+                expected = self.uploaded()
+                before = tree(self.project.root)
+                with self.held_manifest(confirmed=confirmed), mock.patch.object(wb.time, "sleep"):
+                    code, text = self.run_save("yes")
+                self.assertEqual(code, wb.EXIT_FAIL, text)
+                self.assertEqual(len(self.prompts), int(confirmed))
+                self.assert_line(text, "C001 not saved: OneDrive is holding a file of the project. " + (
+                    "" if confirmed else "Nothing was changed. ") + "Wait a minute and run the same block again.")
+                self.assertNotIn("Access is denied", text)
+                after = tree(self.project.root)
+                if confirmed:  # Only the lock of this save, from before the question.
+                    self.assertIsNone(self.state()["lock"]["flag"])
+                    before[wb.MANIFEST] = after[wb.MANIFEST]
+                self.assertEqual(after, before)
+                self.assertEqual(list(self.project.root.rglob("*.tmp-workbench")), [])
+                code, text = self.run_save("yes")
+                self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_a_manifest_that_cannot_be_read_never_counts_as_unchanged(self):
+        replace, read = os.replace, Path.open
+        for confirmed, reason in (
+                (False, "OneDrive is holding a file of the project. Wait a minute and run the same block again"),
+                (True, "cannot confirm initial publication guard; reconcile before retrying")):
+            with self.subTest(confirmed=confirmed):
+                self.setUp()
+                self.uploaded()
+                before, manifest, held = tree(self.project.root), self.project.path(wb.MANIFEST), not confirmed
+
+                def refuse(path, call, *args, **kwargs):
+                    if held and Path(path) == manifest:
+                        raise PermissionError(13, "Access is denied", str(path))
+                    return call(*args, **kwargs)
+
+                def replaced(source, target):
+                    nonlocal held
+                    held = held or Path(target) == manifest and bool(self.prompts)
+                    return refuse(target, replace, source, target)
+
+                with (mock.patch.object(wb.os, "replace", side_effect=replaced), mock.patch.object(wb.time, "sleep"),
+                      mock.patch.object(Path, "open", lambda path, *args, **kwargs: refuse(
+                          path, read, path, *args, **kwargs))):
+                    code, text = self.run_save("yes")
+                self.assertEqual(code, wb.EXIT_PARTIAL if confirmed else wb.EXIT_FAIL, text)
+                self.assertEqual(len(self.prompts), int(confirmed))
+                self.assert_line(text, f"C001 not saved: {reason}.")
+                if confirmed:
+                    marker, = (path for path in self.private.rglob(wb.WORK_MARKER) if "wb-publish-" not in str(path))
+                    self.assertIn("expectedPublication", wb.read_json(marker))
+                else:
+                    self.assertEqual(tree(self.project.root), before)
+
+    def test_an_unreadable_work_marker_keeps_the_publication_for_reconciliation(self):
+        self.uploaded()
+        marker, read = self.work / wb.WORK_MARKER, Path.open
+        before = None
+
+        def confirm():
+            nonlocal before
+            before = tree(self.project.root)
+            return "yes"
+
+        def held(path, *args, **kwargs):
+            if path == marker and any(self.work.parent.glob("wb-publish-*")):
+                raise PermissionError(13, "Access is denied", str(path))
+            return read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "open", held):
+            code, text = self.run_save(confirm)
+        self.assertEqual(code, wb.EXIT_PARTIAL, text)
+        self.assert_line(text, "C001 not saved: cannot confirm initial publication guard; reconcile before retrying.")
+        self.assertEqual(tree(self.project.root), before)
+        self.assertNotIn("expectedPublication", wb.read_json(marker))
+        prepared, = self.work.parent.glob(f"wb-publish-*/{wb.WORK_MARKER}")
+        self.assertIn("expectedPublication", wb.read_json(prepared))
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
     def test_a_short_lock_does_not_stop_a_save_on_windows(self):
