@@ -55,7 +55,8 @@ group, Terraform state and `app` identity. A place also has its own `deploy` ide
 `app` identity means the one that the running container uses. `deploy` identity
 means the one that Terraform uses for a place. The identity of a stage is created by
 a person: it may create everything of its stage, and it may grant only the roles in
-this table.
+this table, and only to service principals (technical accounts). A condition on its
+role ensures that; the guide has the command.
 
 | Who | May | Role in Azure | Where |
 | --- | --- | --- | --- |
@@ -70,6 +71,9 @@ this table.
 | Same | Copy images into the registry and read them | Container Registry Data Importer and Data Reader | Registry of the stage |
 | Same | Read logs | Log Analytics Reader | Log workspace of `int` |
 | Same | Read and write its Terraform state | Storage Blob Data Contributor | State container of the place |
+
+The own role allows exactly the actions in the guide. The base layer reads it and stops
+if it allows anything else.
 
 At the environment, the first two roles only allow to read it and to start something
 in it. Changing the environment itself needs another role.
@@ -87,15 +91,17 @@ Outgoing, checked from top to bottom:
 | Rule | Destination | Port |
 | --- | --- | --- |
 | Allow | Own subnet | All |
-| Allow | `100.100.0.0/16`, reserved by Container Apps for the inside of an environment | All |
+| Allow | `100.100.0.0/17`, `100.100.128.0/19`, `100.100.160.0/19`, `100.100.192.0/19`: reserved by Container Apps for the inside of an environment | All |
 | Allow | Subnet of the private endpoints | 443 |
 | Allow | `dns_servers`, if set | 53 |
 | Deny | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` | All |
 | Allow (default of Azure) | Internet | All |
 
 Subnets of other places are private addresses, too, so they are blocked. Incoming from
-other subnets is denied, except the load balancer of Azure.
+other subnets is denied, except the four reserved ranges and the load balancer of Azure.
 
-The rule for `100.100.0.0/16` was added during the implementation. Without it, the last
-rule would block traffic inside the own environment. A company network can't use these
-addresses there, because Azure doesn't accept such a subnet for Container Apps.
+The rule for the reserved ranges was added during the implementation. Without it, the
+last rule could block traffic inside the own environment. It has only the four ranges
+that Microsoft [reserves](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks),
+because the rest of `100.100.0.0/16` can belong to a company network. The first test in
+Azure starts a preview without this rule; if that works, it goes.

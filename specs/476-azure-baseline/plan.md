@@ -74,7 +74,7 @@ infra/
 ├── stages/                        # int, dev, tst, prd
 └── example/                       # Dockerfile, app.py, check.py, test_example.py
 .github/workflows/
-└── azure-check.yml                # only when infra/ or this file changes
+└── azure-check.yml                # only when infra/ changes
 ```
 
 **Structure Decision**: One folder at the top, so that a project without Azure can
@@ -87,18 +87,21 @@ delete it together with the guide and the check.
 - **Network**: one `azapi` resource per new subnet, with security group and route
   table in the same request. With `existing-subnets`, the base layer creates none,
   and the guide lists the rules that the platform team has to set.
-- **Environment**: internal unless `public` is `true`. It scales to zero.
+- **Environment**: internal unless `public` is `true`. It scales to zero. The settings
+  refuse `public` together with previews, which could reach the app over the internet.
 - **Fewer subnets**: with an empty `previews`, there are no places. Without
   `private_endpoints`, the storage of the example is reachable from outside, but only
   with a sign-in; the settings refuse that for `prd`.
 - **Registry**: `Basic`, or `Premium` with a private endpoint in the subnet for them
   and without public access.
 - **Previews**: one environment, subnet and pair of identities per entry in
-  `previews`. Rules and permissions as in the [data model](data-model.md).
+  `previews`. Rules and permissions as in the [data model](data-model.md). The base layer
+  reads the role from `preview_role_id` and stops if it allows more than the design.
 - **App**: the image comes in by digest. The check is a job in the same environment
   that starts by hand, uses the same image and ends with success or failure.
 - **CI**: `azure-check.yml` starts on pull requests and on `main` with
-  `paths: infra/**` and its own file. It has only `contents: read`.
+  `paths: infra/**`. Its own file isn't in the list, because an upgrade of the template
+  brings it to repositories without `infra/`. It has only `contents: read`.
 
 GitHub can't require a check that doesn't always run. So this one is visible in the
 pull request but doesn't block the merge by itself. The guide shows how a project

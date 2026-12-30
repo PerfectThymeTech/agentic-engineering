@@ -143,12 +143,14 @@ It is here so that both can be judged together.
 
 1. Does CI, and so the preview, start after a push by Copilot without a click?
 2. Do GitHub's machines reach the storage for the state in a company network?
-3. Do the network rules let everything through that Container Apps needs?
+3. Do the network rules let everything through that Container Apps needs? Start a preview
+   without the rules for the environment range (`100.100.…`) first; if it works, they go.
 4. Does `az acr import` accept GitHub's own short-lived password for `ghcr.io`?
 5. How long do emptying, applying and testing take?
 6. Does a job that waits for approval block others in the same line?
 7. Are the listed roles enough for a complete round? Microsoft names a broader role for
-   entries in the private DNS zone; the narrow one may not be enough there.
+   entries in the private DNS zone; the narrow one may not be enough there. Does the
+   condition for the identity of a stage accept every permission of the base layer?
 8. Can Container Apps read images from a `Premium` registry without public access, and
    does the import into it work?
 

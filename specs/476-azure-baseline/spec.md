@@ -82,6 +82,18 @@ Answers from [@marvinbuss on P476a](https://github.com/PerfectThymeTech/agentic-
   each other. With one place, the default, nothing changes (FR-007) (agent decision
   Q9).
 
+Answers from [@marvinbuss on the first review](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8208905377)
+(Q16) and [on the two sentences here](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8208992958)
+(Q17):
+
+- Q16: How are the six open findings settled? → A: The identity of a stage may grant
+  only the roles in the data model, to technical accounts. The addresses inside an
+  environment stay allowed, but only the four reserved ranges (FR-007). A public `int`
+  and previews exclude each other. No subnet is used twice. The base layer checks what
+  the role for private endpoints allows (FR-008). The check doesn't start because of its
+  own file (FR-010, FR-011).
+- Q17: May FR-007 and FR-010 say so? → A: Yes, as proposed.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Acceptance scenarios: Each user story below has numbered ones, ten in total.
@@ -204,7 +216,8 @@ touch `infra/`.
   MUST NOT create an identity or a permission.
 - **FR-007**: Each preview place MUST have its own container environment in its own
   subnet. From there, private addresses MUST be blocked, except the own subnet, the
-  private endpoints of the stage and the named DNS servers.
+  addresses that Container Apps reserves for the inside of an environment, the private
+  endpoints of the stage and the named DNS servers.
 - **FR-008**: The identity of a preview place MUST only be able to create the
   service types of the baseline in the resource group of its place, use its own
   Terraform state and use the shared parts it needs. It MUST NOT be able to change
@@ -214,7 +227,7 @@ touch `infra/`.
   as a job in the same container environment.
 - **FR-010**: CI MUST check format, validity and behavior of both layers for all
   four settings files and all three kinds of networks, with mocked services and
-  without a sign-in to Azure. It MUST run only when `infra/` or the check changes.
+  without a sign-in to Azure. It MUST run only when `infra/` changes.
 - **FR-011**: A repository that doesn't use Azure MUST NOT get a run, a check, a
   required setting or a dependency update because of this feature. The only
   exception is a pull request that changes `infra/` itself, such as an upgrade of the

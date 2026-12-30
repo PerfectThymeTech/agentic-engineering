@@ -23,3 +23,16 @@ Why it matters: Implementation starts once you approve. Nothing is deployed.
 
 **Answer:** [Approved on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8205132799),
 including the agent decisions Q6 to Q14. It does not cover the merge.
+
+## Q16: The six open findings of the first review
+
+**Answer:** [Decided on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8208905377).
+The matching changes in the plan, the data model, the contract and the guide are approved
+with it. The [clarifications](spec.md#clarifications) have the summary.
+
+## Q17: FR-007 and FR-010
+
+**Question:** May the two requirements say what Q16 decided?
+
+**Answer:** [Approved on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8208992958)
+with the exact wording. Plan and tasks stay approved. It does not cover the merge.
