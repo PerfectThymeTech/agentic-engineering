@@ -1,7 +1,6 @@
 """Full and focused convergence passes, their repairs and their evidence."""
 
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -586,10 +585,10 @@ class AssessmentTest(unittest.TestCase):
     def test_the_template_shows_a_declaration_that_counts(self):
         ruleset = required_checks()
         rules = (ROOT / convergence.WORKING_RULES).read_text(encoding="utf-8")
-        example = re.search(r"^<!-- Example, not a rule yet.*?^-->$", rules, re.M | re.S)
-        if not example:
+        _, marker, rest = rules.partition("<!-- Example, not a rule yet")
+        if not marker:
             self.skipTest("this project replaced the example with its own rules")
-        example = "## This project's working rules\n\n" + example.group()
+        example = "## This project's working rules\n\n" + marker + rest.split("\n-->")[0] + "\n-->\n"
         self.assertIsNone(convergence.awaited_check(ruleset, example), "an example is no declaration")
         shown = "".join(line for line in example.splitlines(True) if "<!-- Example" not in line).replace("\n-->", "\n")
         self.assertEqual(convergence.awaited_check(ruleset, shown), "Project checks")
