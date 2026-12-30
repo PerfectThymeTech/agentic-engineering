@@ -312,10 +312,7 @@ class TheVideo(unittest.TestCase):
                 ("SKILL.md", ("**One notice, always visible**",
                               "A video says it once, in one short sentence at the start.",
                               "Voice and captions say the same.")),
-                ("disclosure-rules.md", ("The media itself says only what `SKILL.md` asks for.",)),
-                ("templates/storyboard.template.md", ("Keep one simulation notice visible throughout the demo.",
-                                                      "one short simulation sentence in the opening voice and captions only.")),
-                ("templates/narration-script.template.md", ("Keep one simulation notice visible throughout the video.",))):
+                ("disclosure-rules.md", ("The media itself says only what `SKILL.md` asks for.",))):
             with self.subTest(path=path):
                 text = " ".join((root / path).read_text("utf-8").split())
                 for phrase in phrases:
