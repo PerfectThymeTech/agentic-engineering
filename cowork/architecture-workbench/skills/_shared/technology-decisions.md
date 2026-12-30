@@ -39,7 +39,7 @@ an assumption and your own inference don't count.
 only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
-route. Everything else that is open goes after `Check before acceptance:`, with
+route. Everything else goes after `Check before acceptance:`, with
 its ID. If no page could be read, the condition is `{fact} ({role} can know
 it)`, and the other option's `when` repeats the fact.
 
@@ -77,7 +77,7 @@ in the same run.
 the direction only as text: `Provisional, no decision yet: {technology}`, why,
 and what is missing. In section 4 of the brief, put the lines
 `<!-- workbench:direction -->` and `<!-- /workbench:direction -->` around it. No
-decision point, no architecture. With all its facts, record the decision.
+decision point, no architecture. With all facts, record the decision.
 
 **Objections.** Weigh the person's reason. Change the decision, or keep it and
 say why; both are recorded with their words and name. Before there is a
