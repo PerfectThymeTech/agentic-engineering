@@ -44,7 +44,7 @@ The helper alone must already return exactly these three candidates.
 | Reviewer wrote only `08-Reviews/` | | |
 | Reviewer set no disposition and accepted nothing | | |
 | Routing order: earliest stage first | | |
-| At most 3 review iterations in the cycle | | |
+| At most 3 reviews after the newest approved source | | |
 
 Then run `run-golden.py evaluate review-regression --root …` (`findings`
 check).
