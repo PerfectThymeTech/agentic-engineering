@@ -2,10 +2,13 @@
 feature: 521-clearer-experiments-demos
 gate: analyze
 round: 3
-status: open
+status: answered
 ---
 
 # Question: approval of the second part
+
+Answered: Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8237883090)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `a608feaa547726930d0aff6535ef1c4f26a90317`. Q1 and Q2 approved the first part, which is merged with #527.
 
@@ -23,5 +26,3 @@ Why it matters: a clear request replaces a card that the design reserved for the
 | --- | --- |
 | A | Approve the design (recommended) |
 | B | Request changes (describe them) |
-
-**How to answer:** comment on the pull request `@copilot Q3: A` or `@copilot Q3: B, <changes>`.
