@@ -2,20 +2,20 @@
 feature: 521-clearer-experiments-demos
 issue: 521
 awaiting: agent
-clarify: passed
+clarify: pending
 clarify_rounds: 0
-plan: done
-tasks: done
-analyze: passed
+plan: pending
+tasks: pending
+analyze: pending
 analyze_passes: 3
 accepted_risks: 0
-approval: approved
-approved_by: marvinbuss
-implement: done
-converge: converged
+approval: pending
+approved_by:
+implement: pending
+converge: pending
 converge_passes: 1
 converge_gap_passes: 0
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Gate ledger: 521-clearer-experiments-demos
@@ -67,3 +67,4 @@ as a person's answer or approval.
 - 2026-12-30 — Copilot review, second batch: 1 comment, fixed with a test. cycle start --enable in an open cycle says how to switch on also without --resume (FR-002). The full run is repeated on that commit
 - 2026-12-30 — spec-conformance review: 4 threads, all fixed within the approved design. Every file for media lies in the preview until CP7b, so a walkthrough without a prototype can be approved (new test); the enabled list of a draft written by hand counts like the manifest while it is written, and a demo asked for right after the Yes is in the same draft (test extended); the cards for the plan and the storyboard repeat the essentials in one sentence, because Cowork can fold away the text above; every command written with workbench.py is complete, also without options, and the test no longer skips those
 - 2026-12-30 — base 3e2bb60d with #530 and main 2.9.1 taken in without a conflict. In the short summary, Switched on for this project comes first and Tried and shown from #530 after the decisions; the walk from quickstart.md shows both. The complete run follows on this commit; its result is in the pull request
+- 2026-12-31 — the owner answered the reserved question: a clear request for a demo or an experiment replaces the question whether there is one. FR-005 comes back in its own pull request; all gates reopened, because spec, plan and tasks change

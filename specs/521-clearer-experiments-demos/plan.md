@@ -1,6 +1,6 @@
 # Implementation Plan: Experiments and demos with fewer and clearer questions
 
-**Branch**: `marvinbuss-cowork-clearer-questions` | **Date**: 2026-12-30 | **Spec**: [spec.md](spec.md)
+**Branch**: `marvinbuss-cowork-clearer-questions` | **Date**: 2026-12-30, continued on 2026-12-31 | **Spec**: [spec.md](spec.md)
 
 **Input**: [Issue #521](https://github.com/PerfectThymeTech/agentic-engineering/issues/521)
 
@@ -12,13 +12,17 @@ The start of a cycle can switch experiments and demos on. The cycle carries that
 project, also through an upload. Everything else is text: what stands above a card, what is said after an
 experiment, and commands that can be run as they stand.
 
+The second part (design item 5) takes a clear request as the answer to "whether". Design items 1 to 4
+are merged with #527 and don't change, except for the wording of the question in step 2 of the
+orchestrator.
+
 ## Technical Context
 
 **Language/Version**: Python 3, standard library only; Markdown skills
 
 **Storage**: One optional field in `cycle.json`
 
-**Testing**: `unittest`. CI has no Workbench runner, so the suite runs locally.
+**Testing**: `unittest`. `Project checks` in CI runs all Workbench tests; the few Windows tests only if `tests/README.md` asks for them.
 
 **Lint**: `lint-artifacts.py --skills`, `validate-schemas.py --self-check`,
 `package-skills.py --layout both --check-only`
@@ -32,11 +36,11 @@ pages; this change stays out of them.
 | Principle | Result |
 | --- | --- |
 | I. Specification before code | Pass: [spec.md](spec.md) covers each point of the issue |
-| II. Humans own decisions | Pass: a person approves this design. In the product, the approvals of plan, storyboard and media stay |
+| II. Humans own decisions | Pass: a person approves this design. In the product, the approvals of plan, storyboard and media stay, and only a person's own words in the conversation count as a request |
 | III. Test-first | Pass: each task adds its failing tests before the change |
 | IV. One issue, one branch | Pass: base is `feature/cowork-architecture-workbench`, only #521 files |
 | V. Separation of duties | Pass: separate reviewers check the pull request, another session tests live |
-| VI. Secure by default | Pass: both stay off until a person switches them on; customer data can't be switched on this way |
+| VI. Secure by default | Pass: both stay off until a person asks for them; customer data can't be switched on this way |
 | VII. Simplicity | Pass: one option and one field |
 
 ## Design
@@ -47,7 +51,7 @@ Rationale: The setting lives in the project, and Cowork usually can't write the 
 
 Checks: New tests fail before each change and pass after it. During development only the affected test files run. At the end every Workbench test file runs as its own process, at most two at once with low priority, plus `lint-artifacts.py --skills`, `validate-schemas.py --self-check` and `package-skills.py --layout both --check-only`. The new texts are followed once with the real helper in a temporary folder. Another session does the live test.
 
-Flow: The person asks for an experiment and a video. If one of them is off, one question asks whether to switch it on. The cycle starts. After the card for whether, the next one is the approval of the plan, with the plan above it. Then come three lines with the result, and later the approval of the storyboard.
+Flow: The person asks for an experiment and a video. If one of them is off, the cycle starts with it switched on, and one sentence says so. The first card is the approval of the plan, with the plan above it. Then come three lines with the result, and later the approval of the storyboard.
 
 Layout: A table with four rows above the approval of a plan, one row per scene above the approval of a storyboard, three lines after an experiment ([contracts/cli.md](contracts/cli.md)).
 
@@ -96,10 +100,35 @@ A test reads every command in the skills. Written with `workbench.py`, it goes t
 helper's own parser with example values, so a missing or unknown argument fails. A short
 mention is compared by name and options, which extends the check from #516 to all commands.
 
+### 5. A clear request is the answer (FR-004, FR-005)
+
+- `apply_answer`: for a question with the variant `spike` or `demo` that isn't a rule or risk (CP3), isn't
+  open as a card and wasn't transferred, `from_request` is allowed with choice 2, 3 or 4 and the person's
+  words. Everything else is refused with the message of today. The words go into `quote` of the event.
+- `_opted_in` takes this reason besides the card, but only if the answer has an event with the words and a
+  person (or the test agent) as its source. An import copies registers without `apply_answer`, so the gates check it again.
+  Everything else that they check stays, so CP4, CP7a and CP7b don't change.
+- `question_budget` counts these answers as answered from a request, not as a shown card.
+- One optional field in `question.schema.json`.
+- The words come from the conversation. The helper can't see that, so the skills say it, and `--evidence`
+  stays refused for these questions.
+
+| File | Change |
+| --- | --- |
+| `arch-spike`, `arch-demo` | A clear request is the answer, with the command. The demo asks for the video after the prototype if the request didn't name one |
+| `arch-orchestrator/SKILL.md` | The rule for optional work; step 2 starts with `--enable` after a clear request and asks only if the wish is unclear |
+| `checkpoints.md`, `question-contract.md` | The sentences that reserve this for the owner, and the ban on `--from-request` for gates |
+| `interaction-standard.md` | The Yes or No question about switching on is only for an unclear wish |
+| `docs/implementation-design.md`, `docs/design-gaps.md` | The owner's decision with its date in sections 9.4, 13.6, 17.1, 19.1 and 27.2, the change log entry R9, the contract list, principle P8 and gap R10 |
+| `docs/operating-guide.md`, `CHANGELOG.md` | The same in the guide and the log |
+
+This part is one commit for code, texts and tests, so that it can be reverted alone.
+
 ## Compatibility and rollback
 
 - `enabled` is optional, and the codes stay. Old questions keep their words, because only the
   codes are checked.
 - A draft from an earlier package can't be mixed with this one; that rule exists.
+- `quote` is optional. Saved projects have no such answer and stay valid.
 - Reverting restores the earlier words. A project that was switched on stays on, as if the owner
   had edited it.

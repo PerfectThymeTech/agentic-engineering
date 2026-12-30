@@ -15,7 +15,26 @@ cycle start --record <record> --work <work> --user "<name>" --enable spike --ena
 The gates say the same when it's off: "demos are off in this project. They can be switched on at the start of the
 next cycle (`cycle start --enable demo`)."
 
+## A clear request
+
+```text
+question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text "<their words>"
+```
+
+- Only for the questions with the variant `spike` or `demo`, and only choice 2, 3 or 4. The words are required.
+- The event has `"quote": "<their words>"`. `question budget` counts it under `answeredFromRequest`.
+- Refused without the words: "a request needs the person's own words (--text)".
+- Refused for every other approval, and while the card is open: "gates need a prompted answer; …", as today.
+- The gates refuse an answer from a request that has no words, for example in a draft written by hand.
+- `--evidence` stays refused: "a person answers approvals and decisions, never a file".
+
+If it was off, Cowork starts the cycle with `--enable` and says:
+
+> Experiments and demos are now switched on for this project, because you asked for both.
+
 ## The question whether to switch it on
+
+Only if it's unclear whether the person wants one:
 
 > **Experiments are switched off in this project. Switch them on?** Each one still needs your approval of its plan.
 >
