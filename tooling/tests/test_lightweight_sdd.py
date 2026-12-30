@@ -882,7 +882,7 @@ class StageTest(ScopeHistory):
                 self.gates("set", "converge=converged", "converge_passes=1")
                 self.check("--require", "merge", missing="current scope")
                 (self.feature / "gates.md").write_text(history)
-        # What repeats or only a focused pass reads can be left out (#528).
+        # What repeats or nobody reads can be left out (#528, #535).
         selection = {key: value for key, value in valid["selection"].items() if key != "inventory"}
         inputs = {key: selection["snapshot"]["inputs"][key] for key in ("spec", "plan", "tasks", "constitution")}
         selection["snapshot"] = {**selection["snapshot"], "inputs": inputs}
