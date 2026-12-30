@@ -5574,6 +5574,14 @@ DECISIONS_START = "<!-- workbench:decisions -->"
 DECISIONS_END = "<!-- /workbench:decisions -->"
 EARLIER = "**Written earlier**"
 DIRECTION = "Provisional, no decision yet"
+DIRECTION_START = "<!-- workbench:direction -->"
+DIRECTION_END = "<!-- /workbench:direction -->"
+DIRECTION_BLOCK = re.compile(
+    rf"(?m)^{re.escape(DIRECTION_START)}\r?\n"
+    rf"(?:(?!{re.escape(DIRECTION_START)}|{re.escape(DIRECTION_END)})[^\r\n]*\r?\n)*"
+    rf"{re.escape(DIRECTION_END)}(?:\r?\n|\Z)"
+)
+LEGACY_DIRECTION = re.compile(rf"(?m)^ {{0,3}}(?:\*\*)?{DIRECTION}(?=[:.]|\*\*|[ \t]*\r?$)[^\r\n]*(?:\r?\n|\Z)")
 DECISIONS_BLOCK = re.compile(
     rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
     rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
@@ -5609,18 +5617,8 @@ def shown_decision(project: Project, dp: dict) -> str:
 
 
 def _without_direction(text: str) -> str:
-    """Earlier text without the direction of a first conversation. Everything else stays as it was written."""
-    pieces = re.split(r"(\r?\n(?:[ \t]*\r?\n)+)", text)
-    parts = "|".join((*DECISION_PARTS, "Deciding facts?", "Missing"))
-    kept, before = [], None
-    for block, gap in zip(pieces[::2], [*pieces[1::2], ""]):
-        dropped = re.match(rf"\W*{DIRECTION}\b", block) or before is not None and (
-            re.match(rf"\W*(?:{parts}):|{re.escape(OBJECTION_NOTE)}", block)
-            or before.rstrip().endswith(":") and re.match(r"[-*] ", block))
-        before = block if dropped else None
-        if not dropped:
-            kept += [block, gap]
-    return "".join(kept)
+    """Remove bounded direction text. In older briefs, only the marked line is unambiguous."""
+    return LEGACY_DIRECTION.sub("", DIRECTION_BLOCK.sub("", text))
 
 
 def _with_decisions(project: Project, text: str) -> str:

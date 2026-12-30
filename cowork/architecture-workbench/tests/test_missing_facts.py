@@ -503,13 +503,18 @@ class StateOnThePages(MissingCase):
         text = self.work.path(wb.BRIEF).read_text("utf-8")
         return text.partition("## 4. Solution strategy\n")[2].partition("\n## 5.")[0]
 
+    @staticmethod
+    def bounded(direction):
+        return f"{wb.DIRECTION_START}\n{direction}\n{wb.DIRECTION_END}"
+
     def test_a_direction_goes_away_with_the_first_choice(self):
         mine = "Provisional: Copilot Studio in 2025.\n\nThe team likes short lists.\n\nWhy: we decided this last year."
         for direction in self.DIRECTIONS:
             with self.subTest(direction):
-                self.assertEqual(wb._without_direction(f"{direction}\n\n{mine}\n"), f"{mine}\n")
-                self.assertEqual(wb._without_direction(f"Before.\n\n{direction}").strip(), "Before.")
-        self.write(f"{self.DIRECTIONS[0]}\n\n{mine}")
+                bounded = self.bounded(direction)
+                self.assertEqual(wb._without_direction(f"{bounded}\n\n{mine}\n").strip(), mine)
+                self.assertEqual(wb._without_direction(f"Before.\n\n{bounded}").strip(), "Before.")
+        self.write(f"{self.bounded(self.DIRECTIONS[0])}\n\n{mine}")
         dp = self.point()
         wb.render_handoff(self.work)
         self.assertIn("no decision yet", self.section(), "nothing is chosen yet")
@@ -521,13 +526,15 @@ class StateOnThePages(MissingCase):
         self.assertEqual(section.partition("**Written earlier**")[2].strip(), mine)
 
     def test_what_a_person_wrote_near_a_direction_stays(self):
-        direction = "Provisional, no decision yet: Copilot Studio\n\nWhy: few steps.\n\nMissing:\n\n- who maintains it\n\n"
-        for mine in ("- Kim Berg: the works council must agree first.\n\nNote:\n\n    indented block\n",
-                     "Kim wrote: Provisional, no decision yet.\r\n\r\n\r\n\t- nested\r\n"):
-            with self.subTest(mine):
-                self.assertEqual(wb._without_direction(mine), mine)
-                self.assertEqual(wb._without_direction(direction.replace("Missing:\n\n- who maintains it\n\n", "") + mine), mine)
-                self.assertEqual(wb._without_direction(f"{direction}Own words.\n\n{mine}"), f"Own words.\n\n{mine}")
+        headline = "Provisional, no decision yet: Copilot Studio"
+        why = "Why: the works council must approve this."
+        notes = "Missing:\n\n- Kim Berg's note\n\n    indented block"
+        dp = self.point()
+        for direction in (headline, self.bounded(f"{headline}\n\nWhy: few steps.\n\nMissing:\n\n- who maintains it")):
+            with self.subTest(direction):
+                self.write(f"{direction}\n{why}\n\n{notes}")
+                self.decided(dp)
+                self.assertEqual(self.section().partition(wb.EARLIER)[2].strip(), f"{why}\n\n{notes}")
 
     def test_a_chosen_rule_leaves_the_direction(self):
         self.write(self.DIRECTIONS[1])
@@ -539,7 +546,7 @@ class StateOnThePages(MissingCase):
         self.assertIn("no decision yet", self.section())
 
     def test_a_section_with_only_a_direction_has_nothing_earlier(self):
-        self.write(self.DIRECTIONS[1])
+        self.write(self.bounded(self.DIRECTIONS[1]))
         self.decided(self.point())
         self.assertNotIn("Written earlier", self.section())
 
@@ -785,7 +792,8 @@ class SkillTexts(unittest.TestCase):
             for phrase in ("Confirm resolved", "outcome page.**", "content reviewed by"):
                 self.assertFalse(phrase in text, f"{path.relative_to(skills)}: {phrase}")
         rule = (skills / "_shared/technology-decisions.md").read_text("utf-8")
-        self.assertIn(wb.DIRECTION, rule)
+        for marker in (wb.DIRECTION, wb.DIRECTION_START, wb.DIRECTION_END):
+            self.assertIn(marker, rule)
         for name in ("_shared/technology-decisions.md", "arch-orchestrator/SKILL.md"):
             self.assertIn("`ask`", (skills / name).read_text("utf-8"), name)
 

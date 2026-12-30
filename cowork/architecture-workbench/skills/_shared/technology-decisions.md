@@ -74,9 +74,11 @@ returns `decideAgain`, make the recommendation unconditional and decide again
 in the same run.
 
 **First conversation.** If a deciding fact is missing and little is known, name
-the direction only as text, in the conversation and in section 4 of the brief:
-`Provisional, no decision yet: {technology}`, why, and what is missing. No
-decision point, no architecture. With all its facts, record the decision.
+the direction only as text: `Provisional, no decision yet: {technology}`, why,
+and what is missing. In section 4 of the brief, enclose just this generated text
+between `<!-- workbench:direction -->` and `<!-- /workbench:direction -->`, each
+on its own line. No decision point, no architecture. With all its facts, record
+the decision.
 
 **Objections.** Weigh the person's reason. Change the decision, or keep it and
 say why; both are recorded with their words and name. Before there is a
