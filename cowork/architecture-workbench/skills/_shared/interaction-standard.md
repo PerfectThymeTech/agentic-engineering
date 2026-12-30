@@ -24,6 +24,8 @@ and budget, or who does. They don't have to know technology: **you decide it.**
   have, tools they use today, technologies that are prescribed.
 - `technology-decisions.md` lists the facts and the candidates. `arch-options`
   decides. Show its decision text unchanged, never a summary of your own.
+- Don't announce or number facts and questions ("question 1 of 5"): an answer
+  can change how many follow.
 - If the person names a technology on their own, record it as their
   requirement. They can object to a decision at any time.
 
@@ -37,8 +39,9 @@ partial. List `proposals` apart from findings: a delegated
 response stays an open gap until a person confirms it.
 
 Only if `decision` is present, use one native process control with
-**Stop** and **Continue**, no default. Send its `question`, `header`,
-`message` and `descriptions` unchanged. Do not pad it with six choices.
+**Stop** and **Continue**, no default. Post its `message` unchanged directly
+above it, then send `question`, `header` and `descriptions` unchanged. Do not
+pad it with six choices.
 If unavailable, ask for the word Stop or Continue. Skip, cancellation,
 silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,
@@ -79,7 +82,7 @@ Cowork skills request it with the `ask_user` tool.
 
   | Field | What goes in it |
   | --- | --- |
-  | `question` | First the full question, as a sentence that stands alone: "Where should the servicing agents use the assistant?" (never a label such as "Channel"). Then one line per point that has content: explanation, why it matters, what we know, public sources |
+  | `question` | First the full question, as a sentence that stands alone: "Where should the servicing agents use the assistant?" (never a label such as "Channel"). Then the points that have content: explanation, why it matters, what we know, public sources. Cowork drops line breaks here |
   | `header` | The full question alone |
   | `message` | Short: what to choose ("Choose the option that fits best, or describe another option in your own words."). It may stay hidden, so nothing may appear only here |
   | `options` | The choices below, each a short complete sentence with a one-line description of its consequence |
@@ -93,11 +96,11 @@ Cowork skills request it with the `ask_user` tool.
   the Markdown template, or text fallback as the native options. Without
   Python, use this same field mapping and save the pending card first.
 - **Public sources are part of the question.** The card's `question` names
-  each public source and its address, or why one is withheld. Send it
-  unchanged and don't post the sources again. Never send them as an
-  option, shorten an address or show a withheld one.
+  each public source and its site. Send it unchanged and post `sourceText`,
+  with the full addresses, directly above. Never send sources as an option or
+  show a withheld address.
 - **The six choices for registered cards, in order.** Options 1–5 are: (1) "I don't know yet –
-  mark for verification (default)"; (2–4) the three options; (5) "Explain
+  mark for verification", "(default)" only on questions about facts; (2–4) the three options; (5) "Explain
   this question in more detail before I answer". The free-text field (shown
   as "Describe another option" in the tenant check) is choice 6, "Other".
   Don't also add an "Other", "Skip", "not decided" or free-text option.
@@ -109,7 +112,7 @@ Cowork skills request it with the `ask_user` tool.
 - **Gates use the same UI.** A checkpoint (include sources, select a rule,
   approve a spike, accept an ADR, dispose of a finding, approve demo media,
   confirm the commit) is a single-select question in the same six-choice
-  order. Cowork's own action approvals ("Approve All", "don't ask again")
+  order, without a default. Cowork's own action approvals ("Approve All", "don't ask again")
   cover Cowork actions such as writing a file. They never count as a
   workbench checkpoint.
 - **Skip leaves the question open.** Before invoking the picker, save its
@@ -153,9 +156,6 @@ Cowork skills request it with the `ask_user` tool.
   choices (`question card --format text`), and wait. Don't drop a choice,
   don't continue past a gate, and don't say choices are clickable when they
   aren't.
-- **No assumed limit.** Registered cards always offer five options plus free
-  text (or six numbered choices in the fallback); don't apply limits from
-  other products.
 
 ## Present short, structured, and visual
 
@@ -192,11 +192,10 @@ Cowork skills request it with the `ask_user` tool.
 - **Callouts** (`> **Label:** text`) for status, warnings, and what was just
   completed.
 - **Diagrams and images.** When a diagram exists and Cowork can show images,
-  show the rendered image with a caption: its ID, what it shows, and what's
-  provisional ("Figure: DIA-001, provisional context; dashed boxes are
-  unresolved"). If it isn't rendered, link the source file and say it's
+  show the rendered image with a caption: what it shows, and what's
+  provisional ("Provisional context; dashed boxes are unresolved"). If it isn't rendered, link the source file and say it's
   source only. Never invent an image or a diagram the record doesn't have.
-- **Keep ledgers out of the conversation.** No JSON, command output, check
-  results, envelope contents, or long ID lists. Link the artifact instead
-  (`00-Start-Here/current-status.md`, the cycle summary, the backlog). Name
-  an ID only where the person needs it to find something.
+- **Speak plainly.** No JSON, command output, check results, IDs ("DP-002"),
+  counters ("3 of 3 rounds") or internal words ("run journal", "review
+  limit"). Say the title and what it means, and link the artifact
+  (`00-Start-Here/current-status.md`, the cycle summary, the backlog).

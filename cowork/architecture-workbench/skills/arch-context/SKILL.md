@@ -51,9 +51,9 @@ clarification skill does that (design §11).
   source types not in `governance.allowedSourceTypes`, and log each skip. Use
   public web sources only, and never send customer content to external sites.
 - **Nothing without CP1, and no CP1 twice.** Only sources a person included
-  are processed. Sources the person named or attached in this request, and
-  sources an earlier cycle included, are already authorized: record them
-  without asking (`checkpoints.md` in `arch-orchestrator`).
+  are processed. Sources the person named or attached in this request or when
+  the project was created, and sources an earlier cycle included, are already
+  authorized: record them without asking.
 - **Don't ask for what you can read.** Use the documents in the record
   (`01-Evidence/sources/`), the attached Workspace or project files, and the
   included sources before asking anyone for content. Never ask the person to
@@ -105,6 +105,8 @@ duplicate them as customer evidence.
 2. **CP1: confirm sources only if needed.** For sources named or attached in
    this request, show `add`'s `next` before recording (don't ask again):
    `workbench.py approve --checkpoint CP1 --root <work> --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
+   The same goes for a source that the person named when the project was created:
+   `rationale` has the name and the words.
    Sources included unchanged in the base record: `--basis prior-decision`.
    Register a revised original as a separate source; never replace the base
    document or treat a newly included source as prior authorization. For any other
@@ -114,8 +116,8 @@ duplicate them as customer evidence.
    checkpoint question for the project owner: leave out `topic`, so it never
    reaches the customer question sheet or the backlog. If `add` returned
    `next`, put that text on the card. The card's question
-   names the title and address of every proposed public source; don't post
-   them again. Correct or exclude a source it withholds before you ask. Show the
+   names the title and site of every proposed public source; post `sourceText`
+   above it. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with
    `question answer --response-source human` before you change any source: a
    changed source invalidates the card. Next, record

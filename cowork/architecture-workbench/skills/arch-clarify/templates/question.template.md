@@ -9,7 +9,7 @@ from `questions.json`; never re-order or drop a choice.
 
 **Explanation:** {Only after choice 5: the explanation the person asked for.}
 **Why this matters:** {One or two sentences on the architecture stake.}
-**What we know:** {What the evidence says so far, with EVD-### IDs, or "Nothing recorded yet."}
+**What we know:** {What the evidence says so far, who said it and when, or "Nothing recorded yet."}
 **Blocks:** {DP-### title}
 
 1. ◉ **I don't know yet – mark for verification** *(default)*
@@ -57,7 +57,7 @@ and 6 and checks the contract.
   "depthLevel": "L1",
   "title": "What recovery objective does the servicing experience need?",
   "whyItMatters": "Determines regional deployment, replication, and cost.",
-  "whatWeKnow": "Described as business-critical (EVD-020, transcript 2026-11-20). No measurable target yet.",
+  "whatWeKnow": "Described as business-critical (transcript, 2026-11-20). No measurable target yet.",
   "currentEvidence": ["EVD-020"],
   "blocks": ["DP-004"],
   "dependentTopics": ["TOP-platform"],
@@ -86,7 +86,7 @@ A variant question needs no `forward`:
   "depthLevel": "L2",
   "title": "Where must customer data be stored and processed?",
   "whyItMatters": "Residency decides the region, the services we can use, and the data flows.",
-  "whatWeKnow": "Source A (EVD-003, CIO, 2026-11-12): data must stay in Switzerland. Source B (EVD-009, DPO, 2026-11-26): the EU Data Boundary is sufficient.",
+  "whatWeKnow": "Source A (CIO, 2026-11-12): data must stay in Switzerland. Source B (DPO, 2026-11-26): the EU Data Boundary is sufficient.",
   "currentEvidence": ["EVD-003", "EVD-009"],
   "verifyWith": { "stakeholderRole": "Data protection officer", "targetMeeting": "TBD" }
 }

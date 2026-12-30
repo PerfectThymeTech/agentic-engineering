@@ -1089,7 +1089,7 @@ class ShownWork(FactCase):
         self.assertIn("Keep one queue.", self.page(wb.BRIEF))
         self.assertLess(self.page(wb.BRIEF).index(wb.SHOWN_WORK), self.page(wb.BRIEF).index("## 1. "))
         line = wb.open_points(self.work).split("Tried and shown:\n")[1].split("\n\n")[0]
-        for part in (f"Can X do Y? (experiment; partially confirmed; {spike})", f"(demo; approved; {demo})"):
+        for part in ("Can X do Y? (experiment; partially confirmed)", "(demo; approved)"):
             self.assertIn(part, line)
         self.change(spike, status="cancelled")
         self.change(demo, status="rejected")
