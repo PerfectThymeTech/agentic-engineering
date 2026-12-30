@@ -9282,6 +9282,10 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     entry["drafted"] = {"in": "cowork", "from": _upload_id(draft, entry)}
     entry["checkedByBuild"] = build_info()["buildId"]
     entry["legacyRecommendations"] = _legacy_recommendations(record)
+    if switched_on := _newly_enabled(record_manifest, _enabled(entry)):
+        entry["enabled"] = switched_on
+    else:
+        entry.pop("enabled", None)
     work.save_cycle_record(entry)
     _carry_enabled(work, entry)
     manifest = work.require_manifest()

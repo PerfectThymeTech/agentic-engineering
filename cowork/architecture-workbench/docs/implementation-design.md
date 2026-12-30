@@ -2088,13 +2088,13 @@ Rules added in v3.1 (renderer):
 flowchart TD
     T[Uncertainty detected<br/>options / reviewer] --> M{Material?<br/>affects decision}
     M -- No --> DOC[Record as low risk]
-    M -- Yes --> Q["Spike question (6 choices)<br/>1 I don't know (default)<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
+    M -- Yes --> CAP{Spikes switched on<br/>for the project?}
+    CAP -- No --> OFF[Create RSK; decision stays conditional.<br/>Can be switched on with the next cycle]
+    CAP -- Yes --> Q["Spike question (6 choices)<br/>1 I don't know (default)<br/>2 Proceed without spike, document uncertainty<br/>3 Run a short spike<br/>4 I already know – provide details<br/>5 Explain why a spike helps<br/>6 Free text"]
     Q -- 1 --> BK[Add to verification backlog]
     Q -- 2 --> RSK[Create RSK + ASM;<br/>ADR stays conditional]
     Q -- 4 --> EV[Capture evidence;<br/>confidence per source]
-    Q -- 3 --> CAP{Spikes switched on<br/>for the project?}
-    CAP -- No --> EN[Ask owner to enable<br/>or choose alternative]
-    CAP -- Yes --> PLAN[Write spike-plan.md]
+    Q -- 3 --> PLAN[Write spike-plan.md]
     PLAN --> APP[User approves plan + timebox]
     APP --> RUN[Execute via coding capability]
     RUN --> RES[spike-result.md + evidence]

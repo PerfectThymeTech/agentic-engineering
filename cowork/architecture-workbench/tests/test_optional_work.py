@@ -170,6 +170,14 @@ class SavedWithTheCycle(uploads.UploadCase):
                      "--user", PERSON)
         self.assertEqual((self.on(), self.on(staged)), ([], ["spike", "demo"]))
         entry = draft / "11-Cycle-History/C001/cycle.json"
+        shutil.rmtree(staged)
+        manifest = self.project.require_manifest()
+        manifest["capabilities"]["demo"]["enabled"] = True  # It was on before, so the cycle didn't switch it on.
+        self.project.save_manifest(manifest)
+        self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(staged),
+                     "--user", PERSON)
+        self.assertEqual((self.on(staged), wb.Project(staged).cycle_record("C001")["enabled"]),
+                         (["spike", "demo"], ["spike"]))
         wb.write_json(entry, {**wb.read_json(entry), "enabled": ["mcp"]})
         self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(self.tmp / "no"),
                      "--user", PERSON, ok=False)
