@@ -290,7 +290,9 @@ connector in a plugin shared with **Only you** and run one tool call.
   network, no package installs, Python with common libraries) isn't stated
   for Cowork ([declarative agent skills](https://learn.microsoft.com/en-us/plugins/declarative-agent-skills)).
 - Observed in a live test (2026-12-30): Cowork ran a small Python experiment
-  and made an HTML prototype and a video with voice and captions itself.
+  and made an HTML prototype and a video with voice and captions itself. In a
+  second test on the same day, its first video had the codec `mpeg4`, which the
+  browser didn't play, and no voice. When asked again, it made both.
 
 **Fallback (built in):** `arch-spike` depends only on the coding capability
 interface (`coding-capability-interface.md`): Cowork's own sandbox, Copilot Code, a repository with

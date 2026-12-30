@@ -143,6 +143,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   and video" is one choice. `cycle start --enable spike` or `demo`
   switches them on for the project; the save stores it, also after an upload.
   Every command that a skill writes out can be run as it stands.
+- Make the first demo video playable and spoken: H.264 and AAC, checked before its
+  card, and "no voice" only after a failed try. Each version has its own file name,
+  which the card of the final approval names. After a change to the prototype, the
+  person can try it again before the video. The card of an experiment's plan says
+  what counts as a failure, and the next card starts with what the result means.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so
