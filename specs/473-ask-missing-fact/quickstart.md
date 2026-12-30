@@ -26,3 +26,7 @@ Live test:
    one that somebody else would know, for example the approved AI model. Look at
    the direction in the brief: if it waits for a fact that nobody was asked for,
    report it as an issue of its own. This change doesn't cover thin projects.
+   Also check that Cowork wrote the lines `<!-- workbench:direction -->` and
+   `<!-- /workbench:direction -->` around the direction, and that no "Why" or
+   "Missing" of it stays under "Written earlier" once the technology is decided.
+   If one does, that's an issue of its own, too.
