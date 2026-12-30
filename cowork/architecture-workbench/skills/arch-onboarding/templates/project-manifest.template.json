@@ -38,7 +38,7 @@
   },
   "capabilities": {
     "mcp": [],
-    "spike": { "enabled": false, "environment": "repo", "maxTimeboxHours": 16 },
+    "spike": { "enabled": false, "environment": "cowork", "maxTimeboxHours": 16 },
     "demo": { "enabled": false, "prototypeTool": null, "videoTool": null },
     "renderer": "mermaid",
     "iconPackageVersion": null

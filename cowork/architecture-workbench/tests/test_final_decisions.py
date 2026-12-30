@@ -377,9 +377,10 @@ class TestProjects(FactCase):
         plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
         spike = wb.add_item_with_rules(self.work, "SPK", {
             "question": "Can X do Y?", "gateQuestion": asked, "decisionPoints": [dp], "timeboxHours": 4,
-            "environment": "repo", "dataPolicy": "synthetic-only", "plan": plan})["id"]
+            "environment": "cowork", "dataPolicy": "synthetic-only", "plan": plan})["id"]
         approve("arch-spike", "CP4", spike, plan, "spike-plan.template.md", "approved")
         self.assertEqual(wb.spike_gate(self.fresh(), spike)["reasons"], [])
+        wb.write_text(self.work.path("07-Technical-Spikes/SPK-001-x/evidence/try.py"), "print('synthetic')\n")
 
         asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3)["id"]
         demo = wb.add_item_with_rules(self.work, "DEM", {
@@ -389,11 +390,19 @@ class TestProjects(FactCase):
         approve("arch-demo", "CP7a", demo, f"{folder}/storyboard.md", "storyboard.template.md", "storyboard-approved")
         self.assertEqual(wb.demo_gate(self.fresh(), self.work.item(demo), "prototype")["reasons"], [])
         wb.write_text(self.work.path(f"{folder}/disclosures.md"), "".join(f"## {x}\n" for x in wb.DEMO_DISCLOSURES))
-        wb.write_text(self.work.root / ".workbench-preview" / demo / "demo.mp4", "Synthetic media")
-        self.change(demo, media=[f"{folder}/media/demo.mp4"])
+        names = ("demo.mp4", "prototype.html")
+        for name in names:
+            wb.write_text(self.work.root / ".workbench-preview" / demo / name, f"Synthetic {name}")
+        self.change(demo, media=[f"{folder}/media/{name}" for name in names],
+                    prototypeLink=f"{folder}/media/prototype.html")
         command("arch-demo", "CP7b", demo)
         self.change(demo, status="final-approved")
         self.assertEqual(wb.demo_gate(self.work, self.work.item(demo), "publish")["reasons"], [])
+        for name in names:
+            wb.write_text(self.work.path(f"{folder}/media/{name}"), f"Synthetic {name}")
+        self.assertEqual(wb.demo_gate(self.fresh(), self.work.item(demo), "publish")["reasons"], [])
+        problems = wb.validate_tree(self.work)["problems"]
+        self.assertFalse([p for p in problems if spike in p or demo in p], problems)
 
     def test_the_test_note_leaves_approved_pages_alone(self):
         with mock.patch.object(wb, "_add_test_note"):  # Approved with an earlier version.

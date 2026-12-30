@@ -26,7 +26,7 @@ re-run the checklist after Message Center notices.
 | A5 | Structured user choices | **documented** (choice lists, Submit and Skip); **observed in one tenant** (2026-12-14: `ask_user` single-select dialog, free-text field, 5/6/12 options, no preselection); verify each candidate independently | Every question is one native single-select request (`interaction-standard.md`, `question card --format native`); the short numbered text card is an explicit fallback that keeps all six choices |
 | A6 | Shared Workspaces | **verify in tenant** (the C001 run was a standalone Cowork task, not a named Workspace) | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
-| A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
+| A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Cowork's own sandbox, Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
 | A9 | A diagram renderer in the execution environment | **fallback** | Mermaid and draw.io sources are canonical; `render-diagrams.sh` renders locally; GitHub renders Mermaid |
 | A10 | Microsoft architecture icons approved for customer material | **documented** (terms); not approved here | No icons are committed; text-labelled shapes with full product names |
 | CLI | Agent Skills in GitHub Copilot CLI and VS Code | **documented** | `install-skills.py --target personal` writes `~/.copilot/skills/` |
@@ -289,9 +289,11 @@ connector in a plugin shared with **Only you** and run one tool call.
   The sandbox inventory documented for Chat and declarative-agent skills (no
   network, no package installs, Python with common libraries) isn't stated
   for Cowork ([declarative agent skills](https://learn.microsoft.com/en-us/plugins/declarative-agent-skills)).
+- Observed in a live test (2026-12-30): Cowork ran a small Python experiment
+  and made an HTML prototype and a video with voice and captions itself.
 
 **Fallback (built in):** `arch-spike` depends only on the coding capability
-interface (`coding-capability-interface.md`): Copilot Code, a repository with
+interface (`coding-capability-interface.md`): Cowork's own sandbox, Copilot Code, a repository with
 GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer
 (`environment: manual`). Copilot Code conversations don't appear in Cowork,
 so the person copies the spike's evidence and link back into the spike

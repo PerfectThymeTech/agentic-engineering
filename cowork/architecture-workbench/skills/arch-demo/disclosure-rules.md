@@ -1,9 +1,10 @@
 # Disclosure rules
 
-Every demo carries six disclosures (design §19.3): in `disclosures.md`, on a
-title or closing card in the media, and spoken in the narration. The publish
-gate (`workbench.py gate demo --stage publish`) checks that `disclosures.md`
-has a heading with each of these exact phrases.
+Every demo carries six disclosures (design §19.3). They stand complete in
+`disclosures.md` next to the media and go along whenever the media is shared.
+Prototype and video carry only the short notice and the two sentences of
+`SKILL.md`. The publish gate checks that `disclosures.md` has a heading with
+each of these exact phrases.
 
 | Disclosure | What it must state |
 | --- | --- |
@@ -32,7 +33,7 @@ has a heading with each of these exact phrases.
 | 1 | {…} | simulated |
 
 ## Synthetic vs real data
-All data in this demo is synthetic. {Or: which real data, approved by {name} on {date}.}
+All data in this demo is synthetic{, and so is the voice}. {Or: which real data, approved on {date} ({Q-###}).}
 
 ## Verified vs illustrative integrations
 | Integration | Status | Basis |

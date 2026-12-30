@@ -114,7 +114,7 @@
           "required": ["enabled"],
           "properties": {
             "enabled": { "type": "boolean" },
-            "environment": { "type": "string", "enum": ["copilot-code", "repo", "manual"] },
+            "environment": { "type": "string", "enum": ["cowork", "copilot-code", "repo", "manual"] },
             "maxTimeboxHours": { "type": "number", "minimum": 1, "maximum": 16 }
           }
         },
@@ -123,8 +123,8 @@
           "required": ["enabled"],
           "properties": {
             "enabled": { "type": "boolean" },
-            "prototypeTool": { "type": ["string", "null"] },
-            "videoTool": { "type": ["string", "null"] }
+            "prototypeTool": { "description": "Null: Cowork itself.", "type": ["string", "null"] },
+            "videoTool": { "description": "Null: Cowork itself.", "type": ["string", "null"] }
           }
         },
         "renderer": { "type": "string", "enum": ["mermaid", "drawio", "mermaid+drawio", "none"] },
