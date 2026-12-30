@@ -64,7 +64,7 @@ SharePoint and a pack for the next meeting.
 >
 > We've shown this from the first notes to the video in Cowork, with invented
 > data and a test agent in the role of the person. The next step is to let
-> real architects try it.
+> independent architects try it.
 
 ## How to read this document
 
@@ -78,8 +78,8 @@ Every statement about a feature has one of three states:
 
 Two limits apply to everything here:
 
-- **No real person has tested the Workbench yet.** In every live test, a test
-  agent gave the answers and the approvals. The tests show that the process
+- **No independent user has tried it yet.** In the live tests described here, a
+  test agent gave the answers and the approvals. The tests show that the process
   works. They don't show that people understand it or like it.
 - **We haven't measured a benefit.** There are no numbers on saved time, better
   decisions or lower cost, and this document doesn't claim any.
@@ -165,7 +165,7 @@ kind of mistake we want to prevent.
 > **Key message.** The Workbench combines proven architecture methods with six
 > simple rules. A small program checks the rules that a program can check.
 
-![Overview: notes, documents, answers and public product documentation go in. The Workbench understands, decides, proves and checks. Decisions, open questions, a meeting pack and something to try come out. A person stays in charge, and everything is kept in the project record in SharePoint.](images/solution-overview/overview.png)
+![Overview: notes, documents, answers and public product documentation go in. The Workbench understands, decides, tries things out if needed, and checks. Decisions, open questions, a meeting pack and something to try come out. A person stays in charge, and everything is kept in the project record in SharePoint.](images/solution-overview/overview.png)
 
 ### Six rules
 
@@ -546,8 +546,8 @@ administrator. That path hasn't been tried. See the
 
 ## 6. What is the future outlook?
 
-> **Key message.** First, real people must try it and a team must share one
-> record. Later, a decided design can be handed over to development.
+> **Key message.** First, independent users must try it and a team must share
+> one record. Later, a decided design can be handed over to development.
 
 ### Coming next
 
@@ -566,7 +566,7 @@ built but not shown live yet.
 
 | Step | Why | State |
 | --- | --- | --- |
-| **Real architects try it** | Nobody knows yet whether the questions and pages are easy to understand | Planned |
+| **Independent architects try it** | Nobody knows yet whether the questions and pages are easy to understand | Planned |
 | **A team uses one shared record** | All live tests used a private test folder. A shared library and a second person haven't been shown. | Built for the script, not shown live ([#233](https://github.com/PerfectThymeTech/agentic-engineering/issues/233)) |
 | **A person reviews the result** | The built-in review isn't independent | Planned |
 | **Cost and licenses are clear** | Cowork is billed by usage | Open |
@@ -623,7 +623,7 @@ card there's an SVG file with the same name. PowerPoint can insert it, and
 | 2 | Ask for facts, decide with reasons, a person approves | [Chapter 3](#3-how-are-we-trying-to-address-the-gaps) | `overview` |
 | 3 | From an everyday question to a technology decision | [Chapter 4, step 3](#step-3-decide-the-technology) | `question-to-decision` |
 | 4 | From notes to a prototype, shown live with invented data | [Chapter 4, step 7](#step-7-show-it) | `example-prototype` |
-| 5 | Next: real people, shared records, then development | [Chapter 6](#from-a-design-to-development) | `next-stage` |
+| 5 | Next: independent users, shared records, then development | [Chapter 6](#from-a-design-to-development) | `next-stage` |
 
 ### Longer presentation: 19 slides
 
@@ -650,8 +650,9 @@ card there's an SVG file with the same name. PowerPoint can insert it, and
 | 19 | From a design to development | [Chapter 6](#from-a-design-to-development) | `next-stage` |
 
 **When you present:** say that the data is invented, that a test agent gave the
-answers, and that the benefit isn't measured yet. For slide 14, say that the
-video was made on a PC.
+answers and the approvals, that no independent user has tried it yet, and that
+the benefit isn't measured yet. For slide 14, say that the video was made on a
+PC.
 
 ## Sources
 
