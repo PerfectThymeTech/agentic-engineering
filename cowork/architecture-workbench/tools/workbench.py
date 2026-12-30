@@ -1288,9 +1288,9 @@ def _otherwise(project: Project, advice: dict, ref: str) -> str:
 
 
 def _is_done(project: Project, check: str) -> bool:
-    """A check that only names questions is done once all of them are answered."""
+    """A check that only names questions is done once all of them are answered. Text that may hold a second check stays."""
     refs = re.findall(ITEM_ID, check)
-    return bool(refs) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
+    return bool(refs) and not re.search(r"[,;\n]|\.\s|\band\b", check.strip()) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
 
 
 def _listed_part(name: str, entries: list[str]) -> str:
@@ -2023,7 +2023,9 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        live = [e for e in entries if not project.item(e["id"]).get("audience")
+        # Without a round these questions wait for `question start`, unless something was already asked and it's too late.
+        live = [e for e in entries if budget["asked"] and e["id"] in budget["deciding"]
+                or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -2263,9 +2265,9 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")
             why = TECHNICAL_ROUND
             question["technicalRound"] = budget["round"]
-        elif _lead_question(question):
+        elif _lead_question(question) and not (budget["asked"] and question_id in budget["deciding"]):
             raise WorkbenchError("start technical rounds before asking the lead")
-        elif question.get("audience") == "customer":
+        elif question.get("audience") == "customer" and not (budget["asked"] and question_id in budget["deciding"]):
             raise WorkbenchError("customer requirements belong on the meeting sheet, not in the lead interview")
         else:
             why = blocking_reason(project, question)
@@ -6439,7 +6441,7 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                     or stop and entry["clarification"].get("askedAtStop") != budget["asked"]):
                 problems.append(f"{open_cycle}: inconsistent technical round counts or decision")
         elif any(_lead_question(q) and q.get("askedInCycle") == open_cycle and q.get("askedBecause") != FROM_REQUEST
-                 for q in project.items("Q")):
+                 and not (q.get("askedBecause") or "").startswith("blocks ") for q in project.items("Q")):
             problems.append(f"{open_cycle}: missing technical round history")
         elif budget["cap"] is not None and budget["asked"] > budget["cap"]:
             problems.append(f"{open_cycle}: live question cap exceeded")
@@ -8945,7 +8947,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     budget = question_budget(work, entry=entry)
     if budget["deciding"] and ("round" in budget or budget["remaining"] != 0):
         raise WorkbenchError(f"a decision waits for {', '.join(budget['deciding'])}, and nobody was asked: ask with "
-                             "`question next` (first `question start` if there is no round), or record that the person "
+                             "`question next` (first `question start` if nothing was asked yet), or record that the person "
                              "stopped")
     if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")

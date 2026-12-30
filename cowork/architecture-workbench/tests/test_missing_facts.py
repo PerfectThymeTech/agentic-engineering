@@ -336,6 +336,22 @@ class AskedInTheRound(MissingCase):
         self.answer(question, "1")
         self.assertNotIn("nobody was asked", self.ready())
 
+    def test_a_cycle_that_can_not_start_a_round_any_more_still_asks(self):
+        first = self.unlinked()
+        self.work.item(first)["blocks"] = [self.dp]
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.answer(first)
+        self.assertNotEqual(self.helper("start")[0], 0)
+        for audience in ("customer", "technical-lead"):
+            with self.subTest(audience):
+                question = self.question(f"Which model is approved, says the {audience}?", audience=audience)
+                self.assertEqual(self.provisional(question)["ask"], [question])
+                self.assertIn(question, self.ready())
+                self.assertEqual(self.next(), [question])
+                self.answer(question)
+                self.assertNotIn("nobody was asked", self.ready())
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if "round" in p or "live reason" in p], [])
+
     def test_what_changes_nothing_stays_on_the_meeting_sheet(self):
         question = self.question()
         self.rounds()
@@ -413,6 +429,19 @@ class ReadableDecision(MissingCase):
         self.assertEqual(self.lines(dp, "Check before acceptance"), ["- the price"])
         wb.accept_adr(self.work, self.adr(dp), PERSON)
         self.assertNotIn("Check before acceptance", self.text(dp))
+
+    def test_a_check_without_a_question_is_never_done(self):
+        dp = self.point()
+        question = self.fact(dp)
+        for words in (f"who maintains it ({question}), and whether the licence fits.", f"the licence; who maintains it ({question})",
+                      f"- who maintains it ({question}). The licence.", f"First:\n1. who maintains it ({question})\n2. the licence"):
+            with self.subTest(words):
+                self.work.item(question).update(status="open", answer=None, answerEvents=[])
+                self.work.save_register(wb.PREFIX_REGISTER["Q"])
+                self.decided(dp, REASON + f"\n\nCheck before acceptance: {words}")
+                before = self.lines(dp, "Check before acceptance")
+                self.say(question)
+                self.assertEqual(self.lines(dp, "Check before acceptance"), before)
 
     def test_a_check_in_running_text_stays_one_entry(self):
         dp = self.point()
