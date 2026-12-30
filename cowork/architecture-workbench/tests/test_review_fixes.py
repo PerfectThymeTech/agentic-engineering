@@ -543,6 +543,11 @@ class NewSource(RecordBoundaryCase):
                      f"{wb.DRAFTS_DIR}/C001", "upload"):
             with self.subTest(part):
                 self.assertIn(part, text)
+        self.assertIn("before recording CP1", text)
+        wb.record_approval(self.work, "CP1", PERSON, "include", [], scope=wb.OFFICIAL_DOCS)
+        page = self.add_source("web-public", "https://learn.microsoft.com/azure/")
+        self.assertEqual(self.work.item(page["id"])["status"], "included")
+        self.assertNotIn("next", page)
 
 
 class DecisionBoundary(ProjectCase):

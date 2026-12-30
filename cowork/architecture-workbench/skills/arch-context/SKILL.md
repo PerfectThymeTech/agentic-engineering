@@ -102,8 +102,8 @@ duplicate them as customer evidence.
    record stays self-contained.
    In cycles C002 and later, **delta mode**: propose only sources changed
    since their `lastProcessedCycle`, plus any the person asks for.
-2. **CP1: confirm the sources, only if needed.** Sources the person named or
-   attached in this request: include them and record
+2. **CP1: confirm sources only if needed.** For sources named or attached in
+   this request, show `add`'s `next` before recording (don't ask again):
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "included as requested" --ref SRC-### --basis explicit-request --quote "<their words>"`.
    Sources included unchanged in the base record: `--basis prior-decision`.
    Register a revised original as a separate source; never replace the base
