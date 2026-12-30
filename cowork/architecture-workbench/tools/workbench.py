@@ -8801,6 +8801,11 @@ def _upload_steps(count: int) -> int:
     return -(-count // UPLOAD_MAX)
 
 
+def _continue_with(project_id: str) -> str:
+    """The sentence for the next cycle. It needs a new conversation, because an old one keeps its copies of the files."""
+    return f"Continue architecture design for {project_id.removeprefix('PRJ-')}."
+
+
 def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
     """What Cowork reads right before the upload; a rule read earlier gets lost in a long conversation."""
     rule = UPLOAD_RULE.format(count)
@@ -8913,6 +8918,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
+            "continueWith": _continue_with(entry["projectId"]),
             "status": "reviewed private handoff, pending: not committed",
             "next": _next_upload(len(files), commands)}
 
@@ -12388,11 +12394,13 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
+          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId", "")),
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
 
 SAVE_LABEL = "Copy this line into Cowork:"
+NO_IMAGE = re.compile(r"no current render|renderer-unavailable")
 
 
 class _SaveRun:
@@ -12451,6 +12459,7 @@ def cmd_save(args: argparse.Namespace) -> int:
         run = _SaveRun(root, Path(local) / "ArchWorkbench" / slug, subject)
         record = Project(root, run.access)
         line = _save_cycle(run, record, args.by, cycle) if cycle else _save_project(run, record, args.by)
+        run.say(f"For the next cycle, open a new conversation in Cowork and write: {_continue_with(slug)}")
         run.finish("saved", line)
         return EXIT_OK
     except (WorkbenchError, OSError) as exc:
@@ -12551,7 +12560,7 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
     closed = [f"- {finding['id']}: {finding['note']}" for finding in summary["autoResolved"]]
     run.say(rendered, f"{_count(changed, 'project file changes', 'project files change')}.",
             *(["\n".join(["Closed by the last review:", *closed])] if closed else []),
-            *(f"Warning: {warning}" for warning in summary["warnings"]))
+            *(f"Warning: {warning}" for warning in summary["warnings"] if not NO_IMAGE.search(warning)))
     run.keep(status="waiting for the answer", line=None, summary=summary)
     run.name_file()
     name = record.require_manifest()["project"]["name"]
