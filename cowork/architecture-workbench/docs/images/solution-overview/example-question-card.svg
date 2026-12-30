@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">One question at a time, in everyday words</title>
+<desc id="d">Illustration of a question card. It shows the question, why it matters, what is known, and six choices. The first choice is I don&#x27;t know yet.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">One question at a time, in everyday words</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">Question 1 of a test project, rebuilt from the saved text. The real card in Cowork looks different.</tspan></text>
+<rect x="80" y="200" width="1180" height="830" rx="22" fill="#ffffff" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="116" y="254.3">Who will set up the finder and look after it once it runs?</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="116" y="307.75">Why it matters: the people who keep it running decide how much configuration versus code the</tspan><tspan x="116" y="340.25">finder can have.</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="116" y="381.75">What we know: a volunteer group with 37 mechanics and 2 coordinators. Nobody has written</tspan><tspan x="116" y="414.25">down who looks after the finder during the holidays.</tspan></text>
+<rect x="116" y="446" width="1108" height="98" rx="12" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="483.65">1 I don&#x27;t know yet – mark for verification</tspan></text>
+<text font-size="23" fill="#52636d"><tspan x="181" y="521.85">The default</tspan></text>
+<rect x="116" y="552" width="1108" height="98" rx="12" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="589.65">2 Volunteers who configure Microsoft 365 tools, no programmers</tspan></text>
+<text font-size="23" fill="#52636d"><tspan x="181" y="627.85">Only configured tools; no own code</tspan></text>
+<rect x="116" y="658" width="1108" height="98" rx="12" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="695.65">3 A volunteer who can write and maintain code</tspan></text>
+<text font-size="23" fill="#52636d"><tspan x="181" y="733.85">Own code becomes possible</tspan></text>
+<rect x="116" y="764" width="1108" height="98" rx="12" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="801.65">4 An outside helper builds it and hands it over</tspan></text>
+<text font-size="23" fill="#52636d"><tspan x="181" y="839.85">Simple parts and a handover guide are needed</tspan></text>
+<rect x="116" y="870" width="1108" height="66" rx="12" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="907.65">5 Explain this question in more detail before I answer</tspan></text>
+<rect x="116" y="944" width="1108" height="66" rx="12" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="27" fill="#1d2b33" font-weight="700"><tspan x="144" y="981.65">6 Other – answer in your own words</tspan></text>
+<rect x="1300" y="200" width="540" height="190" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="29" fill="#1d2b33" font-weight="700"><tspan x="1330" y="245.55">About the work, not the product</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="1330" y="287.75">No card asks for a technology. Here, the</tspan><tspan x="1330" y="320.25">answer rules out own code.</tspan></text>
+<rect x="1300" y="410" width="540" height="230" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="29" fill="#1d2b33" font-weight="700"><tspan x="1330" y="455.55">Not knowing is fine</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="1330" y="497.75">The first choice is always “I don&#x27;t know</tspan><tspan x="1330" y="530.25">yet”. The question stays open, and nobody</tspan><tspan x="1330" y="562.75">guesses.</tspan></text>
+<rect x="1300" y="660" width="540" height="170" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="29" fill="#1d2b33" font-weight="700"><tspan x="1330" y="705.55">Each choice says what it means</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="1330" y="747.75">You see the effect on the design before</tspan><tspan x="1330" y="780.25">you choose.</tspan></text>
+<rect x="1300" y="850" width="540" height="180" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="29" fill="#1d2b33" font-weight="700"><tspan x="1330" y="895.55">You can always get out</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="1330" y="937.75">Ask for an explanation, answer in your</tspan><tspan x="1330" y="970.25">own words, skip, or stop the round.</tspan></text>
+</svg>

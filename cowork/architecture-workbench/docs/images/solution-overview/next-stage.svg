@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Where it fits: from a design to working software</title>
+<desc id="d">Four project stages: Explore, Design, Prove and Scale. The Workbench covers Design. The hand-off to GitHub issues and spec-driven development is done by hand today and is planned.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">Where it fits: from a design to working software</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">The Workbench covers the Design stage of the way of working described in this repository</tspan></text>
+<path d="M80 220H465L505 305L465 390H80L80 305Z" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="142" y="268.3">Explore</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="142" y="309.75">Agree on the problem and</tspan><tspan x="142" y="342.25">what success means</tspan></text>
+<path d="M525 220H910L950 305L910 390H525L565 305Z" fill="#1f7a5a" stroke="#1f7a5a" stroke-width="2"/>
+<text font-size="34" fill="#fff" font-weight="700"><tspan x="587" y="268.3">Design</tspan></text>
+<text font-size="25" fill="#fff"><tspan x="587" y="309.75">Choose a solution that fits</tspan><tspan x="587" y="342.25">the constraints</tspan></text>
+<path d="M970 220H1355L1395 305L1355 390H970L1010 305Z" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1032" y="268.3">Prove</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1032" y="309.75">Build a first version for</tspan><tspan x="1032" y="342.25">real users</tspan></text>
+<path d="M1415 220H1800L1840 305L1800 390H1415L1455 305Z" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="34" fill="#1d2b33" font-weight="700"><tspan x="1477" y="268.3">Scale</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1477" y="309.75">Run it reliably</tspan></text>
+<path d="M700 400V452" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="80" y="460" width="720" height="430" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="34" fill="#1f7a5a" font-weight="700"><tspan x="114" y="514.3">Architecture Workbench</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="114" y="554.7">in Microsoft 365 Copilot Cowork</tspan></text>
+<text font-size="29" fill="#1d2b33"><tspan x="114" y="611.55">Accepted decision records</tspan><tspan x="114" y="657.95">Design brief and diagrams</tspan><tspan x="114" y="704.35">Open questions and risks</tspan><tspan x="114" y="750.75">Results of experiments</tspan></text>
+<path d="M816 675H1104" fill="none" stroke="#52636d" stroke-width="7" marker-end="url(#ak)" stroke-dasharray="14 12"/>
+<text font-size="32" fill="#1d2b33" font-weight="700" text-anchor="middle"><tspan x="956" y="590.4">Hand-off</tspan></text>
+<text font-size="25" fill="#52636d" text-anchor="middle"><tspan x="956" y="629.75">planned, by hand today</tspan></text>
+<text font-size="25" fill="#52636d" text-anchor="middle"><tspan x="956" y="727.75">one feature request for</tspan><tspan x="956" y="760.25">each piece of work</tspan></text>
+<rect x="1120" y="460" width="720" height="430" rx="16" fill="#e6eff9" stroke="#1d5fa8" stroke-width="3"/>
+<text font-size="34" fill="#1d5fa8" font-weight="700"><tspan x="1154" y="514.3">Spec-driven development</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="1154" y="554.7">in GitHub, with GitHub Copilot</tspan></text>
+<text font-size="29" fill="#1d2b33"><tspan x="1154" y="611.55">Issue, specification, plan, tasks</tspan><tspan x="1154" y="657.95">People answer questions and approve</tspan><tspan x="1154" y="704.35">Agents build and test</tspan><tspan x="1154" y="750.75">Review, then a person merges</tspan></text>
+<path d="M1480 904V944Q1480 962 1462 962H458Q440 962 440 944V900" fill="none" stroke="#52636d" stroke-width="5" marker-end="url(#ak)" stroke-dasharray="14 12"/>
+<text font-size="27" fill="#52636d" text-anchor="middle"><tspan x="960" y="1009.65">What the build teaches goes back into the design, by hand today: a new note starts the next cycle.</tspan></text>
+</svg>
