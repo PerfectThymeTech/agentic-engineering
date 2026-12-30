@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Agents merge the default branch only for a conflict, for something they need from it,
+  or, on resume, if the agents' rules changed there. Before, every pause and resume did
+  it. A pause now pushes once instead of twice (#490).
+
 ### Added
 
 - **A start for projects in Azure**, switched off. The [Azure guide](docs/azure.md)
