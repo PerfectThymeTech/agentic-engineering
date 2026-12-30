@@ -132,6 +132,10 @@ the helper marks the pages. Personal OneDrive is for tests only.
    its `cycle.json` instead (`commit-modes.md`, steps 1–3), then go on with step 3.
    In direct mode:
    `workbench.py cycle start --record <record> --work <work> --user "<name>" --trigger "<why>"`.
+   Does the person ask for an experiment or a demo that is off in the manifest?
+   Ask once before the start, **Yes** or **No**, whether to switch it on for this
+   project. On Yes add `--enable spike` or `--enable demo` (in a draft by hand:
+   `"enabled": ["demo"]` in `cycle.json`).
    - Exit 3 (lock held): tell the person who holds it and since when, and
      offer a read-only status (`render current-status`). A lock older than
      8 hours may be taken over only after the person confirms
@@ -178,10 +182,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
    undecided technologies, `decideAgain` and objections to **`arch-options`**.
    Has a result `ask`? Go on with **`arch-clarify`** before the review.
    Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
-   A material testable gap left after research warrants the **spike gate**:
-   `arch-clarify` asks the spike question (variant `spike`). Only choice 3
-   plus an approved plan (CP4) leads to **`arch-spike`**, and only when
-   `workbench.py gate spike --root <work> --id SPK-###` allows it.
+   Run **`arch-spike`** for a material testable gap left after research, or
+   if the person asks for an experiment.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
@@ -217,9 +219,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    that the re-review no longer detects become `resolved`, with
    `dispositionBy: "arch-orchestrator (re-review)"`; the PC lint rejects
    anything else.
-8. **Demo (optional).** Only if the person asks for a demo: `arch-clarify`
-   asks the demo question (variant `demo`). With a choice 2–4 and demos
-   enabled, run **`arch-demo`** (CP7a storyboard, CP7b final media).
+8. **Demo (optional).** Only if the person asks for one: run **`arch-demo`**.
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.

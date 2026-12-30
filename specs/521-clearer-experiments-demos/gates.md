@@ -1,13 +1,13 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: agent
-clarify: pending
+awaiting: human
+clarify: passed
 clarify_rounds: 0
-plan: pending
-tasks: pending
-analyze: pending
-analyze_passes: 2
+plan: done
+tasks: done
+analyze: passed
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -54,3 +54,5 @@ as a person's answer or approval.
 - 2026-12-30 — independent review of the code: 5 findings (1 HIGH, 4 MEDIUM), all fixed, each with a test: the check before the last review works again without a marker; a wrong enabled entry is refused in words; a CP3 card can't be answered from a request; the skills check whether the work is on before they record a request; the command test also notices misspelled names. A name without options stays a short mention, also with workbench.py in front
 - 2026-12-30 — FR-005 (a clear request replaces the card for whether there is an experiment or a demo) is waiting for the owner's confirmation, not decided: checkpoints.md and design section 9.4 reserve this change for the owner, and the approval of 72f95c92 didn't take that rule into account. It is taken out of the code, texts and tests here and comes back as one commit of its own, so that it can be reverted without the rest. T002 is open again until then; its other half, the reworded demo choice, stays
 - 2026-12-30 — scope reduced on the coordinating session's instruction of 2026-12-30: FR-005 (a clear request replaces the card for whether) leaves this pull request and follows separately after the owner's answer. All gates reopened, because spec.md, plan.md and the wording of T002 change
+- 2026-12-30 — clarify passed without a question: the smaller scope opens nothing that issue #521 or the instruction doesn't settle
+- 2026-12-30 — analyze pass 3, independent and on the reduced design at 062e334e: no finding; no leftover in the design, code, tests or the two skills

@@ -244,7 +244,7 @@ positions 2–4. See `question-contract.md` for what each choice does.
 | Variant | Positions 2–4 | Used by |
 | --- | --- | --- |
 | `spike` | Proceed without spike, document uncertainty · Run a short technical spike · I already know the answer and will provide details | spike gate (CP4) |
-| `demo` | Diagram walkthrough · Simulated experience prototype · Working technical demo + recording plan | demo gate (CP7) |
+| `demo` | Diagram walkthrough · Clickable prototype and video · Working technical demo | demo gate (CP7) |
 | `conflict` | Source A is correct · Source B is correct · Both partially – needs reformulation | `CONFLICT` findings |
 | `finding-disposition` | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner; once a review no longer raises it: yes · no · defer | CP6 |
 | `source-inclusion` | Include all proposed · Include selected only · Exclude all and continue with what I provide | CP1 |

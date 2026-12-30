@@ -52,7 +52,7 @@ one (gap 15).
    | --- | --- |
    | 1 I don't know yet (default) | The finding stays open and is carried into the meeting pack |
    | 2 Fix now (route back) | `finding dispose --disposition open`; route it (step 3), not resolution |
-   | 3 Accept as documented risk | `workbench.py finding dispose --disposition accepted-risk --by "<decider>"` creates an accepted RSK-### |
+   | 3 Accept as documented risk | `finding dispose --disposition accepted-risk --by "<decider>"` creates an accepted RSK-### |
    | 4 Defer to next cycle with owner | `finding dispose --disposition deferred --owner "<name>" --until C###` |
    | 5 Explain | Explain the finding and its consequence; ask again |
    | 6 Free text | Record verbatim. For direct `Convert F-001 to Q-002` or `Convert F-001 to SPK-001` use `converted-question` or `converted-spike` with the matching `--ref`. Never infer a decision from narrative. |
@@ -107,5 +107,5 @@ and `route --root` returns `action: carry-forward` at the limit. Then:
   `finding dispose --disposition resolved --by "<name>"`. Lint rejects a blocking finding resolved by re-review.
 - A person sets every other disposition (CP6). You record it.
 - A finding that comes back after `resolved` is reopened with history, not
-  duplicated (`workbench.py review checks --write` does this for the
+  duplicated (`review checks --write` does this for the
   deterministic checks).

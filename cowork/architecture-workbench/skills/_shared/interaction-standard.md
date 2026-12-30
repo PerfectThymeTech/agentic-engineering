@@ -47,8 +47,9 @@ silence or an unclear answer leaves the decision pending. Only an explicit
 Continue starts another round. An explicit Stop keeps outstanding questions,
 not permission to save. Never interrupt a pending information card.
 
-There are two other process controls, both without a default. The start
-confirmation for a synced folder has exactly **Yes** and **No**, and the card
+There are three other process controls, all without a default. The start
+confirmation for a synced folder and the question whether to switch on
+experiments or demos have exactly **Yes** and **No**, and the card
 before an upload **Upload** and **Not now** (`commit-modes.md`, *Open the exact
 folder first* and *Upload the files*). Anything but an explicit Yes or Upload
 changes and uploads nothing.
