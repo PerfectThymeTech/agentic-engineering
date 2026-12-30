@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import unittest
 from unittest import mock
@@ -342,6 +343,57 @@ class TestProjects(FactCase):
         self.change(demo, status="final-approved")
         gate = wb.demo_gate(self.work, self.work.item(demo), "publish")
         self.assertTrue(gate["allowed"], gate)
+
+    def test_the_skill_texts_lead_through_both_gates(self):
+        """The question, the pages and the approvals exactly as arch-spike and arch-demo describe them (#500)."""
+        for work in (self.project, self.work):
+            manifest = work.require_manifest()
+            for name in ("spike", "demo"):
+                manifest["capabilities"][name]["enabled"] = True
+            work.save_manifest(manifest)
+        dp = self.point()
+        skills = {name: (SKILLS / name / "SKILL.md").read_text("utf-8") for name in ("arch-spike", "arch-demo")}
+        later = re.compile(r"\{[^{}]*approved(?:[^{}]|\{[^{}]*\})*\}|(?<=\*\*Approved:\*\* )\{date\}", re.I)
+
+        def command(skill, checkpoint, ref):
+            text = next(c for c in re.findall(r"`(?:workbench\.py )?(approve [^`]+)`", skills[skill]) if checkpoint in c)
+            for old, value in (("<name>", "Kim Berg"), ("SPK-###", ref), ("DEM-###", ref)):
+                text = text.replace(old, value)
+            code, result = self.cli(*(str(self.work.root) if part == "<work>" else part for part in shlex.split(text)))
+            self.assertEqual(code, 0, result)
+            self.fresh()
+
+        def approve(skill, checkpoint, ref, page, template, status):
+            path = self.work.path(page)
+            wb.write_text(path, (SKILLS / skill / "templates" / template).read_text("utf-8"))
+            command(skill, checkpoint, ref)
+            self.change(ref, status=status)
+            wb.write_text(path, later.sub("approved", path.read_text("utf-8")))  # What the page leaves open until then.
+
+        step = skills["arch-spike"].split("**Spike question.**")[1].split("|")[0]
+        asked = self.ask({"variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?",
+                          "whyItMatters": "Test.", "customerAnswerable": False,
+                          **({"ref": dp} if "`ref` =" in step else {})}, 3)["id"]
+        plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
+        spike = wb.add_item_with_rules(self.work, "SPK", {
+            "question": "Can X do Y?", "gateQuestion": asked, "decisionPoints": [dp], "timeboxHours": 4,
+            "environment": "repo", "dataPolicy": "synthetic-only", "plan": plan})["id"]
+        approve("arch-spike", "CP4", spike, plan, "spike-plan.template.md", "approved")
+        self.assertEqual(wb.spike_gate(self.fresh(), spike)["reasons"], [])
+
+        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3)["id"]
+        demo = wb.add_item_with_rules(self.work, "DEM", {
+            "type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
+                "question": asked, "by": self.agent, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        folder = f"10-Demonstrations/{demo}-journey"
+        approve("arch-demo", "CP7a", demo, f"{folder}/storyboard.md", "storyboard.template.md", "storyboard-approved")
+        self.assertEqual(wb.demo_gate(self.fresh(), self.work.item(demo), "prototype")["reasons"], [])
+        wb.write_text(self.work.path(f"{folder}/disclosures.md"), "".join(f"## {x}\n" for x in wb.DEMO_DISCLOSURES))
+        wb.write_text(self.work.root / ".workbench-preview" / demo / "demo.mp4", "Synthetic media")
+        self.change(demo, media=[f"{folder}/media/demo.mp4"])
+        command("arch-demo", "CP7b", demo)
+        self.change(demo, status="final-approved")
+        self.assertEqual(wb.demo_gate(self.work, self.work.item(demo), "publish")["reasons"], [])
 
     def test_the_test_note_leaves_approved_pages_alone(self):
         with mock.patch.object(wb, "_add_test_note"):  # Approved with an earlier version.
