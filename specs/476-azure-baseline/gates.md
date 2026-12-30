@@ -1,13 +1,13 @@
 ---
 feature: 476-azure-baseline
 issue: 476
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
 tasks: done
-analyze: in-progress
-analyze_passes: 3
+analyze: passed
+analyze_passes: 4
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -59,3 +59,4 @@ as a person's answer or approval.
 - 2026-12-30 — agent decision Q13 (F9, LOW): added to the check of T002 — acceptance scenario 3 of user story 2 asks for it
 - 2026-12-30 — analyze pass 3 at d735a690cd2d2cc209a4bdb19db0117543d16cad: 1 finding. F10 LOW the contract doesn't explain location and tags
 - 2026-12-30 — agent decision Q14 (F10, LOW): added both rows — the settings were in the example already
+- 2026-12-30 — analyze passed after 4 pass(es) at 1e7bb0acb9e99d6155aec0c45e734168b0f119ee; waiting for approval
