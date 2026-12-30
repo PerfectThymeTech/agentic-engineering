@@ -112,9 +112,10 @@ say which ones count, for every person and agent that checks them:
   different stack, contract, data model or requirement, or anything that
   touches access, security, privacy or rollout.
 - Convergence is checked once, before the pull request becomes ready. Fixes
-  made afterwards in review don't make it stale: don't report that. A CI check
-  that it recorded as `pending` is no missing proof, because the merge waits for
-  it. A failed one is a finding.
+  made afterwards in review don't make it stale: don't report that. Pending CI
+  is not missing proof only for the project's named full-suite check, if the
+  active default-branch ruleset requires it, the pull request targets that
+  branch, and no job in the run has failed. A failed check is a finding.
 
 ### Evidence by scope
 
