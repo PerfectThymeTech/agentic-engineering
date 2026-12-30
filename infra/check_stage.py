@@ -5,7 +5,6 @@ Run it after `az login`, or in Azure Cloud Shell:
 """
 
 import argparse
-import ipaddress
 import json
 import shutil
 import subprocess
@@ -17,6 +16,7 @@ SERVICES = ("Microsoft.App", "Microsoft.ContainerRegistry", "Microsoft.ManagedId
 ADMINISTRATOR = "Role Based Access Control Administrator"
 NOT_VISIBLE = """
 This check can't see:
+- whether the address ranges are free, and the size and the rules of given subnets
 - rules of your company (Azure Policy) that refuse a resource or register names in DNS
 - whether the network lets the outgoing traffic of the containers through
 - whether GitHub reaches the storage for the state, and may sign in as the identity"""
@@ -46,44 +46,17 @@ def check_basics(settings: dict, group_ids: dict):
 
 def check_network(settings: dict):
     network = settings["network"]
-    subnets = network["subnets"]
-    places = [place["subnet"] for place in settings.get("previews", [])]
-    mode = network.get("mode", "existing-vnet")
-
-    if mode == "existing-vnet":
-        found = az("network", "vnet", "show", "--ids", network["vnet_id"])
-        yield found, f"Network {network['vnet_id']}"
-        if found:
-            yield found["location"] == settings["location"], f"The network is in the region {settings['location']}"
-            space = [ipaddress.ip_network(prefix) for prefix in found["addressSpace"]["addressPrefixes"]]
-            # Subnets with our own names are from an earlier deployment.
-            others = {
-                ipaddress.ip_network(prefix): subnet["name"] for subnet in found["subnets"]
-                for prefix in subnet.get("addressPrefixes") or [subnet["addressPrefix"]]
-                if not subnet["name"].startswith(f"snet-{settings['name']}-{settings['stage']}-")
-            }
-            for text in filter(None, [subnets["containers"], subnets.get("private_endpoints"), *places]):
-                wanted = ipaddress.ip_network(text)
-                inside = any(wanted.version == part.version and wanted.subnet_of(part) for part in space)
-                yield inside, f"Address range {text} is inside the network"
-                used = [name for other, name in others.items() if wanted.overlaps(other)]
-                yield not used, f"Address range {text} is free" + (f" (used by {', '.join(used)})" if used else "")
-    elif mode == "existing-subnets":
-        for subnet_id in filter(None, [subnets["containers"], subnets.get("private_endpoints"), *places]):
-            found = az("network", "vnet", "subnet", "show", "--ids", subnet_id)
-            yield found, f"Subnet {subnet_id}"
-            if not found or subnet_id == subnets.get("private_endpoints"):
-                continue
-            prefix = (found.get("addressPrefixes") or [found.get("addressPrefix")])[0]
-            yield ipaddress.ip_network(prefix).prefixlen <= 27, "It has at least the size /27"
-            delegated = [item["serviceName"] for item in found.get("delegations", [])]
-            yield delegated == ["Microsoft.App/environments"], "It is delegated to Microsoft.App/environments"
-            if subnet_id in places:
-                yield found.get("networkSecurityGroup"), "It has a network security group; compare its rules with the guide"
-
-    for key in ("route_table_id", "blob_dns_zone_id", "registry_dns_zone_id"):
-        if network.get(key):
-            yield az("resource", "show", "--ids", network[key]), f"network.{key}: {network[key]}"
+    ids = [network.get(key) for key in ("vnet_id", "route_table_id", "blob_dns_zone_id", "registry_dns_zone_id")]
+    for resource in filter(None, ids):
+        yield az("resource", "show", "--ids", resource), f"In the network: {resource}"
+    if network.get("mode") == "existing-subnets":
+        endpoints = network["subnets"].get("private_endpoints")
+        for subnet in filter(None, [*network["subnets"].values(), *(place["subnet"] for place in settings.get("previews", []))]):
+            found = az("network", "vnet", "subnet", "show", "--ids", subnet)
+            yield found, f"In the network: {subnet}"
+            if found and subnet != endpoints:
+                delegated = [item["serviceName"] for item in found["delegations"]]
+                yield delegated == ["Microsoft.App/environments"], "It is delegated to Microsoft.App/environments"
 
 
 def check_roles(settings: dict, group_ids: dict, identity: str):

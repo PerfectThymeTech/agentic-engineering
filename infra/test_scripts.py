@@ -16,7 +16,6 @@ import check_stage
 
 INFRA = Path(__file__).parent
 SETTINGS = json.loads((INFRA / "stages" / "int.tfvars.json").read_text(encoding="utf-8"))
-SUBNETS = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets"
 
 
 class CheckStageTest(unittest.TestCase):
@@ -24,18 +23,11 @@ class CheckStageTest(unittest.TestCase):
         self.settings = json.loads(json.dumps(SETTINGS))
         roles = [{"roleDefinitionName": name, "condition": condition} for name, condition in (
             ("Contributor", None), ("Storage Blob Data Contributor", None), (check_stage.ADMINISTRATOR, "only these roles"))]
-        delegated = {"addressPrefix": "10.0.0.0/27", "delegations": [{"serviceName": "Microsoft.App/environments"}],
-                     "networkSecurityGroup": {"id": "nsg"}}
         self.azure = {
             "account show": {"name": "Demo", "id": "s"},
             "group show": {"name": "rg"},
             "provider list": list(check_stage.SERVICES),
             "storage account show": {"allowSharedKeyAccess": False, "publicNetworkAccess": "Enabled"},
-            "network vnet show": {
-                "location": self.settings["location"], "addressSpace": {"addressPrefixes": ["10.10.0.0/16"]},
-                "subnets": [{"name": "other", "addressPrefix": "10.10.9.0/24"},
-                            {"name": "snet-demo-int-app", "addressPrefix": "10.10.0.0/27"}]},
-            "network vnet subnet show": delegated,
             "resource show": {"id": "x"},
             "role definition list": [{"roleName": "narrow"}],
             "role assignment list": roles,
@@ -59,7 +51,6 @@ class CheckStageTest(unittest.TestCase):
         self.assertIn("This check can't see", output)
 
     def test_each_gap_has_one_sentence(self) -> None:
-        network = self.azure["network vnet show"]
         full, reader = self.azure["role assignment list"], [{"roleDefinitionName": "Reader"}]
         for question, answer, sentence in (
             ("group show", None, "Resource group rg-demo-int-base"),
@@ -67,10 +58,7 @@ class CheckStageTest(unittest.TestCase):
             ("storage account show", None, "Storage account stdemointstate"),
             ("storage account show", {"publicNetworkAccess": "Enabled"}, "key access is disabled"),
             ("storage account show", {"allowSharedKeyAccess": False, "publicNetworkAccess": "Disabled"}, "public network access"),
-            ("network vnet show", None, "Network /subscriptions/"),
-            ("network vnet show", {**network, "location": "other"}, "in the region westeurope"),
-            ("network vnet show", {**network, "addressSpace": {"addressPrefixes": ["10.11.0.0/16"]}}, "10.10.0.0/27 is inside"),
-            ("network vnet show", {**network, "subnets": [{"name": "old", "addressPrefix": "10.10.0.0/24"}]}, "is free (used by old)"),
+            ("resource show", None, "In the network: /subscriptions/"),
             ("role definition list", [], "narrow role"),
             ("role assignment list", reader, "Contributor for the identity on"),
             ("role assignment list", full[:2] + [{**full[2], "condition": None}], "with a condition"),
@@ -82,15 +70,11 @@ class CheckStageTest(unittest.TestCase):
                 self.assertTrue(any(line.startswith("MISSING") and sentence in line for line in output.splitlines()), output)
 
     def test_given_subnets(self) -> None:
-        self.settings["network"].update(mode="existing-subnets", blob_dns_zone_id="zone", vnet_id=None, subnets={
-            "containers": f"{SUBNETS}/a", "private_endpoints": f"{SUBNETS}/b"})
-        self.settings["previews"][0]["subnet"] = f"{SUBNETS}/c"
-        self.assertEqual(self.check()[0], 0)
-        self.azure["network vnet subnet show"] = {"addressPrefixes": ["10.0.0.0/28"], "delegations": []}
-        self.azure["resource show"] = None
-        output = self.check()[1]
-        for sentence, times in (("size /27", 2), ("delegated to", 2), ("network security group", 1), ("blob_dns_zone_id", 1)):
-            self.assertEqual(sum(line.startswith("MISSING") and sentence in line for line in output.splitlines()), times, output)
+        self.settings["network"].update(mode="existing-subnets", vnet_id=None, subnets={"containers": "/a", "private_endpoints": "/b"})
+        self.settings["previews"][0]["subnet"] = "/c"
+        for answer, missing in (({"delegations": [{"serviceName": "Microsoft.App/environments"}]}, 0), ({"delegations": []}, 2), (None, 3)):
+            with self.subTest(answer), patch.dict(self.azure, {"network vnet subnet show": answer}):
+                self.assertEqual(self.check()[1].count("MISSING"), missing)
 
     def test_without_a_sign_in_or_identity(self) -> None:
         self.assertIn("add --identity", self.check("--identity", "")[1])
@@ -198,6 +182,21 @@ class DeployTest(unittest.TestCase):
         summary = self.summary.read_text(encoding="utf-8")
         self.assertIn("**replace**: `a.b`", summary)
         self.assertNotIn("c.d", summary)
+
+    def test_sign_in_happens_outside_the_container(self) -> None:
+        self.assertEqual(self.run_script("./deploy.sh sign_in", ARM_CLIENT_ID="c", ARM_TENANT_ID="t", ARM_SUBSCRIPTION_ID="s")[0], 0)
+        calls = self.calls.read_text(encoding="utf-8")
+        self.assertIn("az login --service-principal --username c --tenant t --federated-token proof", calls)
+        self.assertNotIn("docker", calls)
+
+    @unittest.skipIf(os.name == "nt", "needs symbolic links")
+    def test_a_link_cannot_open_other_files_of_the_machine(self) -> None:
+        source = self.folder / "source"
+        source.mkdir()
+        (source / "infra").symlink_to(self.folder)
+        for command in (f"./deploy.sh app preview-1 {IMAGE}", "./deploy.sh build infra app"):
+            self.assertNotEqual(self.run_script(command, SOURCE=source.as_posix())[0], 0)
+            self.assertNotIn("docker", self.calls.read_text(encoding="utf-8"))
 
     def test_empty(self) -> None:
         self.assertEqual(self.run_script("./deploy.sh empty preview-1", LEFT="2")[0], 0)

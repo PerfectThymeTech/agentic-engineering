@@ -26,7 +26,7 @@ Each task is one commit with its test written first. The commands are in
   With real Terraform, a preview uses a state on the machine. With the real container, a
   program started by Terraform sees neither `ACTIONS_ID_TOKEN_REQUEST_TOKEN` nor
   `GITHUB_TOKEN`, and a line such as `::add-mask::` from it isn't a command (FR-010). The version of the image is the one in `versions.tf`.
-- [ ] T004 [US2] Add `.github/workflows/azure.yml` with the jobs `start`, `image` and `int`,
+- [X] T004 [US2] Add `.github/workflows/azure.yml` with the jobs `start`, `image` and `int`,
   and the exception in `.github/actionlint.yaml` (FR-001, FR-002, FR-006, FR-008, FR-010).
   Check: actionlint accepts it, all actions are pinned, and no job can run without `AZURE`.
 
@@ -35,7 +35,7 @@ Each task is one commit with its test written first. The commands are in
 - [X] T005 [US1] Add `empty` to `infra/deploy.sh` with its tests (FR-004).
   Check with stand-ins: it repeats until the list is empty, and fails after five times. It uses
   only the resource group from the settings of `main`.
-- [ ] T006 [US1] Add the jobs `preview` and `report` to `azure.yml` (FR-003, FR-005, FR-010).
+- [X] T006 [US1] Add the jobs `preview` and `report` to `azure.yml` (FR-003, FR-005, FR-010).
   Check: actionlint; read against the table of rights in `data-model.md`. A round for a closed
   pull request ends without a report. No step that handles
   text of a pull request has a right to write. `report` turns an unknown result into *not run*.

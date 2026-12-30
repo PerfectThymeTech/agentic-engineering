@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Deploys to a stage or to a preview place. The workflow azure.yml calls it, signed in to
-# Azure as the identity of the stage or the place. Every plan is stored in a file, and
-# exactly this file is applied.
-#   deploy.sh build <folder> <image>     builds the image of the app
+# Deploys to a stage or to a preview place. The workflow azure.yml calls it.
+#   deploy.sh sign_in                    signs in as the identity of the stage or the place
+#   deploy.sh build <folder> <image>     builds the image of the app from a folder in SOURCE
 #   deploy.sh base                       deploys the shared part of the stage
 #   deploy.sh app <copy> <image>         deploys the app and checks it; <copy> is app or preview-1
 #   deploy.sh empty <copy>               deletes everything in a preview place
-# SOURCE is the checkout with the code to deploy; for a preview, that of the pull request.
+# SOURCE is the checkout with the code to deploy, for a preview that of the pull request.
 # This script and the settings for emptying always come from its own checkout, main.
 set -euo pipefail
 
@@ -37,23 +36,46 @@ untrusted() {
   return "${code}"
 }
 
+# The path of a folder in SOURCE. A pull request could make it a link to other files of this
+# machine, for example to the sign-in of az, and a container would then get those.
+folder() {
+  local root path
+  root="$(realpath -e "${source}")" path="$(realpath -e "${source}/$1")"
+  [[ "${path}" == "${root}"/* ]] || { echo "$1 must not be a link to another place." >&2; return 1; }
+  echo "${path}"
+}
+
 # Terraform may start programs. In this container, they find the files, the names of the
 # identity, and one proof for its sign-in: no token of GitHub and no right to request more.
 container() {
-  docker run --rm --volume "$(cd "${source}/infra" && pwd):/infra" "${mounts[@]}" --workdir "/infra/${layer}" \
+  local files
+  files="$(folder infra)" || return # "set -e" is off inside untrusted
+  docker run --rm --volume "${files}:/infra" "${mounts[@]}" --workdir "/infra/${layer}" \
     --env ARM_USE_OIDC=true --env ARM_OIDC_TOKEN --env ARM_CLIENT_ID --env ARM_TENANT_ID --env ARM_SUBSCRIPTION_ID \
     "${TERRAFORM}" "$@"
 }
 
-terraform() {
+# GitHub's proof for the sign-in. It is valid for a few minutes, so each command gets a new one.
+get_proof() {
   ARM_OIDC_TOKEN="$(curl --fail --silent --show-error --retry 3 --header "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
     "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=api://AzureADTokenExchange" | jq -er .value)"
   echo "::add-mask::${ARM_OIDC_TOKEN}"
   export ARM_OIDC_TOKEN
+}
+
+terraform() {
+  get_proof
   untrusted container "$@"
 }
 
-# plan <layer> <copy> <more arguments>: plans into a file and lists the changes.
+sign_in() {
+  get_proof
+  az login --service-principal --username "${ARM_CLIENT_ID}" --tenant "${ARM_TENANT_ID}" --federated-token "${ARM_OIDC_TOKEN}" --output none
+  az account set --subscription "${ARM_SUBSCRIPTION_ID}"
+}
+
+# plan <layer> <copy> <more arguments>: plans into a file and lists the changes. Exactly
+# this file is applied later.
 plan() {
   layer="$1"
   local copy="$2" state=()
@@ -137,8 +159,8 @@ empty() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
-    build) untrusted docker build --tag "$3" "$2" ;;
-    base | app | empty) "$@" ;;
+    build) context="$(folder "$2")"; untrusted docker build --tag "$3" "${context}" ;;
+    sign_in | base | app | empty) "$@" ;;
     *) sed -n '2,/^set/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
 fi
