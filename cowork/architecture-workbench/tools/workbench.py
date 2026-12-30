@@ -86,7 +86,8 @@ PERSON_REQUESTED = "the person asked to go through open questions"
 TECHNICAL_ROUND = "technical lead discovery round"
 DECIDING_QUESTION = "needed for a provisional technology decision"
 SPARSE_EVIDENCE_PER_TOPIC = 3
-MAX_WRITE_ATTEMPTS = 3
+MAX_DELETE_ATTEMPTS = 3
+LOCK_WAITS = (0.1, 0.2, 0.4, 0.8, 1.6, 3.2)  # Seconds between the tries: OneDrive can hold a file for several seconds.
 SUGGEST_UNKNOWN_AFTER_EXPLAINS = 2
 
 EXIT_OK = 0
@@ -388,14 +389,23 @@ def read_json(path: Path) -> object:
 
 def _past_short_lock(rename) -> None:
     """Repeat a rename that failed because Windows or OneDrive briefly held the file or folder open."""
-    for attempt in range(MAX_WRITE_ATTEMPTS):
+    for wait in LOCK_WAITS if os.name == "nt" else ():
         try:
             rename()
             return
         except PermissionError:
-            if os.name != "nt" or attempt == MAX_WRITE_ATTEMPTS - 1:
-                raise
-            time.sleep(0.1 * (attempt + 1))
+            time.sleep(wait)
+    rename()
+
+
+def _replace_file(tmp: Path, target: Path) -> None:
+    """Put a finished temporary file in place. If that fails, nothing of it stays."""
+    try:
+        _past_short_lock(lambda: os.replace(tmp, target))
+    except OSError:
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
 
 
 def write_text(path: Path, text: str) -> None:
@@ -403,7 +413,7 @@ def write_text(path: Path, text: str) -> None:
     tmp = path.with_name(path.name + ".tmp-workbench")
     with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    _past_short_lock(lambda: os.replace(tmp, path))
+    _replace_file(tmp, path)
 
 
 def write_json(path: Path, data: object) -> None:
@@ -8428,7 +8438,7 @@ def _remove_tree(folder: Path) -> None:
 def _discard_folder(folder: Path) -> str | None:
     """Delete a folder nobody needs any more. If it stays, return the reason: that never changes a result."""
     reason = None
-    for attempt in range(MAX_WRITE_ATTEMPTS):
+    for attempt in range(MAX_DELETE_ATTEMPTS):
         if attempt:
             time.sleep(0.5 * attempt)
         try:
@@ -10343,7 +10353,7 @@ def _write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_name(target.name + ".tmp-workbench")
     tmp.write_bytes(data)
-    _past_short_lock(lambda: os.replace(tmp, target))
+    _replace_file(tmp, target)
 
 
 def _durable_replace(target: Path, data: bytes) -> None:
@@ -10356,7 +10366,7 @@ def _durable_replace(target: Path, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        _past_short_lock(lambda: os.replace(tmp, target))
+        _replace_file(tmp, target)
         if os.name != "nt":
             fd = os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
@@ -10366,7 +10376,8 @@ def _durable_replace(target: Path, data: bytes) -> None:
         if target.read_bytes() != data:
             raise WorkbenchError("durable write read-back mismatch", EXIT_PARTIAL)
     finally:
-        tmp.unlink(missing_ok=True)
+        with suppress(OSError):
+            tmp.unlink(missing_ok=True)
 
 
 def _journal_progress(binding: str, step: int, phase: str = "partial-commit") -> dict:
@@ -10623,6 +10634,12 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
         _checkpoint_publication(record, work, marker, data, previous, 0)
     except (OSError, WorkbenchError) as exc:
+        if isinstance(exc, PermissionError) and _digest(record.path(MANIFEST)) == previous:
+            # The project doesn't know this publication yet, so the next run starts it afresh.
+            original_marker.pop("expectedPublication")
+            _durable_replace(original.path(WORK_MARKER), dump_json(original_marker).encode("utf-8"))
+            _discard_folder(publication)
+            raise
         raise WorkbenchError("cannot confirm initial publication guard; reconcile before retrying", EXIT_PARTIAL) from exc
     return _write_commit(record, work, cycle, entry, writer, original)
 
@@ -12714,7 +12731,7 @@ class _SaveRun:
 def cmd_save(args: argparse.Namespace) -> int:
     """Everything that saves one upload. It prints text, and its last line goes back to Cowork."""
     root, cycle, local = Path(os.path.abspath(args.root)), args.cycle, os.environ.get("LOCALAPPDATA")
-    subject, run = cycle or "Project", None
+    subject, run, before = cycle or "Project", None, None
     try:
         if not is_named_person(args.by) or cycle and (not CYCLE_RE.match(cycle) or cycle == "C000"):
             raise WorkbenchError("the block needs the person's name and a cycle like C001. Ask Cowork for the block "
@@ -12730,7 +12747,7 @@ def cmd_save(args: argparse.Namespace) -> int:
         if not SLUG_RE.match(slug):
             raise WorkbenchError("the project has no valid ID", EXIT_USAGE)
         run = _SaveRun(root, Path(local) / "ArchWorkbench" / slug, subject)
-        record = Project(root, run.access)
+        record, before = Project(root, run.access), _digest(record.path(MANIFEST))
         line = _save_cycle(run, record, args.by, cycle) if cycle else _save_project(run, record, args.by)
         run.say(f"For the {'next' if cycle else 'first'} cycle, open a new conversation in Cowork and write: "
                 f"{_continue_with(slug, first=not cycle)}")
@@ -12738,6 +12755,11 @@ def cmd_save(args: argparse.Namespace) -> int:
         return EXIT_OK
     except (WorkbenchError, OSError) as exc:
         reason, code = " ".join(str(exc).split()).rstrip("."), getattr(exc, "code", EXIT_FAIL)
+        if isinstance(exc, PermissionError) and Path(exc.filename or "").is_relative_to(root):
+            # A new project is written in several steps, so only a cycle can say that nothing was changed.
+            unchanged = cycle and before == _digest(record.path(MANIFEST))
+            reason = (f"OneDrive is holding a file of the project. {'Nothing was changed. ' if unchanged else ''}"
+                      "Wait a minute and run the same block again")
         line, details = f"{subject} not saved: {reason}.", getattr(exc, "details", None)
         if SYNC_HINT in reason:
             _SaveRun.say(f"Not all files are here yet: {reason.replace('run it again', 'run the block again')}.")

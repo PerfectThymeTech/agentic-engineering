@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -737,6 +738,47 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                     raise PermissionError(13, "Access is denied")
             return replace(source, target)
         return mock.patch.object(wb.os, "replace", side_effect=held), left
+
+    def held_manifest(self, *, confirmed=False, seconds=None):
+        """OneDrive holds project.yaml from the first write, or from the first one after the Yes."""
+        replace, manifest, since = os.replace, self.project.path(wb.MANIFEST), []
+
+        def held(source, target):
+            if Path(target) == manifest and (not confirmed or self.prompts):
+                since.append(time.monotonic())
+                if seconds is None or since[-1] - since[0] < seconds:
+                    raise PermissionError(13, "Access is denied", str(source), 5, str(target))
+            return replace(source, target)
+        return mock.patch.object(wb.os, "replace", side_effect=held)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
+    def test_a_lock_of_two_seconds_does_not_stop_a_save_on_windows(self):
+        expected = self.uploaded()
+        with self.held_manifest(seconds=2):
+            code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+
+    def test_a_lasting_lock_names_the_next_step_and_leaves_nothing_behind(self):
+        for confirmed in (False, True):
+            with self.subTest(confirmed=confirmed):
+                self.setUp()
+                expected = self.uploaded()
+                before = tree(self.project.root)
+                with self.held_manifest(confirmed=confirmed), mock.patch.object(wb.time, "sleep"):
+                    code, text = self.run_save("yes")
+                self.assertEqual(code, wb.EXIT_FAIL, text)
+                self.assertEqual(len(self.prompts), int(confirmed))
+                self.assert_line(text, "C001 not saved: OneDrive is holding a file of the project. " + (
+                    "" if confirmed else "Nothing was changed. ") + "Wait a minute and run the same block again.")
+                self.assertNotIn("Access is denied", text)
+                after = tree(self.project.root)
+                if confirmed:  # Only the lock of this save, from before the question.
+                    self.assertIsNone(self.state()["lock"]["flag"])
+                    before[wb.MANIFEST] = after[wb.MANIFEST]
+                self.assertEqual(after, before)
+                self.assertEqual(list(self.project.root.rglob("*.tmp-workbench")), [])
+                code, text = self.run_save("yes")
+                self.assertEqual((code, self.line(text)), (0, expected), text)
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
     def test_a_short_lock_does_not_stop_a_save_on_windows(self):
