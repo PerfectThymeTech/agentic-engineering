@@ -1282,7 +1282,7 @@ class SkillTexts(unittest.TestCase):
 
     def test_each_rule_has_one_place(self):
         for rule, place in {
-                r"use \"Test agent\" wherever a name is needed": "arch-orchestrator/checkpoints.md",
+                r"records every reply as \"Test agent\"": "arch-orchestrator/checkpoints.md",
                 r"\*\*What counts as a fact\.\*\*": "_shared/technology-decisions.md",
                 r"condition only if another option would win": "_shared/technology-decisions.md",
                 r"Deciding facts: \{": "_shared/technology-decisions.md",

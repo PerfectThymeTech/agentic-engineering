@@ -29,7 +29,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 4: Finish
 
-- [ ] T014 Run every `tests/test_*.py` file with at most four at once and low priority, and the three lint commands of the plan. Verify: no failure.
+- [X] T014 Run every `tests/test_*.py` file with at most four at once and low priority, and the three lint commands of the plan. Verify: no failure.
 
 ## Dependencies
 
