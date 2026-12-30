@@ -739,7 +739,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         return mock.patch.object(wb.os, "replace", side_effect=held), left
 
     @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
-    def test_a_short_lock_does_not_stop_a_save(self):
+    def test_a_short_lock_does_not_stop_a_save_on_windows(self):
         for announced in (False, True):
             with self.subTest(announced=announced):
                 self.setUp()

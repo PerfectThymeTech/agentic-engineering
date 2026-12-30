@@ -835,7 +835,7 @@ class StartConfirmation(ProjectCase):
             self.assertEqual(self.start()["cycle"], "C001")
 
     @unittest.skipUnless(os.name == "nt", "the sync client's registry exists only on Windows")
-    def test_registered_locations_are_read_without_failing(self):
+    def test_registered_locations_are_read_on_windows(self):
         import winreg
         accounts = {"one": r"C:\Example\Design - Documents", "two": None, "three": 7, "four": ""}
         opened = mock.MagicMock()
@@ -849,7 +849,7 @@ class StartConfirmation(ProjectCase):
             self.assertEqual(wb._registered_sync_roots(), [])
 
     @unittest.skipUnless(os.name == "nt", "extended-length paths exist only on Windows")
-    def test_an_extended_length_path_is_still_synced(self):
+    def test_an_extended_length_path_is_still_synced_on_windows(self):
         library = self.copy_tree("Example/Design - Documents/Tests/Architecture").parents[1].resolve()
         prefixed = Path("\\\\?\\" + str(library))
         self.assertEqual(wb._short_form(Path(r"\\?\UNC\server\share\Library")), Path(r"\\server\share\Library"))

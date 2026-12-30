@@ -665,7 +665,7 @@ class PrintedCommands(CommandsCase):
 
 
 @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "needs Windows PowerShell")
-class RunCommands(CommandsCase):
+class RunCommandsOnWindows(CommandsCase):
     """The printed block runs unchanged. Only the terminal and the profile are replaced."""
 
     def setUp(self):
