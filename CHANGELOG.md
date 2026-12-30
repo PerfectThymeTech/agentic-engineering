@@ -17,6 +17,11 @@ and how to upgrade a repository created from the template.
   [upgrade notes](docs/versioning.md#261-to-the-next-release) (#480).
 - The agent no longer pushes a commit that changes only `specs/` while CI tests its
   code, because that cancels the run (#480).
+- The merge queue skips `Project checks`, and the jobs that use *Changed files*, if a
+  green CI run of the same pull request has tested exactly the same files. The log
+  links that run. If `main` moved, for forks, or if anything is unclear, everything
+  runs. If you adapted `ci.yml`, see the
+  [upgrade notes](docs/versioning.md#261-to-the-next-release) (#481).
 
 ### Fixed
 
