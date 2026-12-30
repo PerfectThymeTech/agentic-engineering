@@ -53,11 +53,16 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   also for a new project. The last card names the target folder. The upload
   holds a list of its files, and the PC names what is missing or changed.
   Until the step on the PC is done, the upload is only a transfer.
+- Keep the upload of a long cycle small: the results of all steps and review
+  rounds travel in one file, and the PC unpacks and checks each one. More than
+  50 files go in several steps, and the card names the number of approvals. It
+  also says what to do when an upload stays silent.
 - Finish an upload with one PowerShell block. It calls the new `save` command,
   which checks the files, asks about sync and access, shows a short summary and
   asks for the final Yes in the terminal, without a card in Cowork. It prints
   one line with a check value to copy back. The same block picks up an
-  interrupted run.
+  interrupted run. It waits out a short OneDrive lock, and says that it can't
+  finish a save only when an announced write is really open.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

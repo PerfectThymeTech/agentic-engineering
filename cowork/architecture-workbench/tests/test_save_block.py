@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import test_direct_upload as uploads  # The module only, so that its cases don't run twice.
@@ -699,6 +700,54 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
             self.assertEqual(code, wb.EXIT_PARTIAL, text)
             self.assert_line(text, r"C001 not saved: .*can't finish it.*recovery.*")
         self.assertEqual(self.prompts, [])
+
+    def locked(self, refusals, announced=None):
+        """OneDrive holds project.yaml, or the file that this save has announced, for a number of tries."""
+        replace, left, manifest = os.replace, [refusals], self.project.path(wb.MANIFEST)
+
+        def held(source, target):
+            target = Path(target)
+            if left[0] and target.is_relative_to(self.project.root):
+                state = wb.Project(self.project.root).require_manifest()["state"]["lock"]
+                progress = state.get("progress") or {}
+                open_write = progress.get("inFlight") is not None
+                if (open_write and target != manifest if announced else
+                        progress.get("verified") == 2 and not open_write and target == manifest):
+                    left[0] -= 1
+                    raise PermissionError(13, "Access is denied")
+            return replace(source, target)
+        return mock.patch.object(wb.os, "replace", side_effect=held), left
+
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace a file that is open")
+    def test_a_short_lock_does_not_stop_a_save(self):
+        for announced in (False, True):
+            with self.subTest(announced=announced):
+                self.setUp()
+                expected = self.uploaded()
+                held, left = self.locked(2, announced)
+                with held:
+                    code, text = self.run_save("yes")
+                self.assertEqual((code, self.line(text), left), (0, expected, [0]), text)
+
+    def test_a_lock_before_a_write_is_announced_is_finished_by_the_same_block(self):
+        expected = self.uploaded()
+        with self.locked(-1)[0]:
+            for answers in (("yes",), ()):
+                code, text = self.run_save(*answers)
+                self.assertEqual(code, wb.EXIT_PARTIAL, text)
+                self.assert_line(text, r"C001 not saved: .*run the block again to finish it\.")
+        self.assertIsNone(self.state()["lock"]["progress"]["inFlight"])
+        code, text = self.run_save()
+        self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
+
+    def test_an_announced_write_that_stays_locked_is_never_repeated(self):
+        self.uploaded()
+        with self.locked(-1, announced=True)[0]:
+            first = self.run_save("yes")
+        for code, text in (first, self.run_save()):
+            self.assertEqual(code, wb.EXIT_PARTIAL, text)
+            self.assert_line(text, r"C001 not saved: .*can't finish it.*recovery.*")
+        self.assertEqual(self.state()["currentCycle"], "C000")
 
     def test_a_second_run_shows_the_line_again(self):
         expected = self.uploaded()

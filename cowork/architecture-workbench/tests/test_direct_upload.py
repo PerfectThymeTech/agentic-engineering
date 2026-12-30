@@ -208,6 +208,82 @@ class ListOfFiles(UploadCase):
         self.assertIn("doesn't match project", refused["error"])
 
 
+class LongCycle(UploadCase):
+    """AC of #511: 82 uploads in one step stopped Cowork without a message; most were step and review results."""
+
+    BUNDLE = "11-Cycle-History/C001/review-history.json"
+
+    def reviewed_work(self, user=PERSON):
+        work = super().reviewed_work(user)
+        folder = work.path("11-Cycle-History/C001/envelopes")
+        envelope = {"skill": "arch-visualize", "version": wb.skill_versions()["arch-visualize"], "cycle": "C001", "status": "ok",
+                    "summary": "Größe geprüft", "routes": [], "userPrompts": [], "errors": [], "stateChanges": [],
+                    "writes": []}
+        first = work.path(wb.record_envelope(work, envelope, wb.check_envelope(work, envelope))["stored"])
+        number = int(first.name.partition("-")[0])
+        for extra in range(number + 1, number + 61):
+            shutil.copyfile(first, folder / f"{extra:02d}-arch-visualize.json")
+        deliver_review(work)
+        self.history = {path.relative_to(work.root).as_posix(): path.read_bytes() for name in ("envelopes", "reviews")
+                        for path in work.path(f"11-Cycle-History/C001/{name}").rglob("*") if path.is_file()}
+        self.assertGreater(len(self.history), 60)
+        return work
+
+    def card(self):
+        return self.command("question", "summary", "--root", str(self.tmp / "cowork"), "--upload-to",
+                            FOLDER)["card"]["question"]
+
+    def test_it_is_uploaded_in_one_step_and_the_record_keeps_every_result(self):
+        output, result = self.handoff()
+        self.assertLessEqual(result["fileCount"], wb.UPLOAD_MAX)
+        self.assertEqual(set(self.history) & set(result["files"]), set())
+        self.assertTrue(result["next"].startswith(RULE.format(result["fileCount"])))
+        self.assertNotIn("approvals", self.card())
+        self.assertIn("upload the missing files", self.card())
+        upload(output, self.target())
+        (self.target() / self.BUNDLE).unlink()
+        refused = self.transfer("import", "--work", str(self.tmp / "pc"), ok=False)
+        self.assertEqual(refused["details"]["missing"], [self.BUNDLE])
+        upload(output, self.target())
+        self.transfer("import", "--work", str(self.tmp / "pc"))
+        self.commit(wb.Project(self.tmp / "pc"))
+        for rel, content in self.history.items():
+            self.assertEqual((self.root / rel).read_bytes(), content, rel)
+        self.assertFalse((self.root / self.BUNDLE).exists())
+
+    def test_a_changed_bundle_is_refused(self):
+        output, _ = self.handoff()
+        good = wb.read_json(output / self.BUNDLE)["files"]
+        name, before = next(iter(good)), tree(self.root)
+        folder = "11-Cycle-History/C001/envelopes/"
+        cases = {"changed": {**good, name: "{}"}, "missing": {k: v for k, v in good.items() if k != name},
+                 "other file": {**good, "02-Architecture/architecture-brief.md": "x"},
+                 "other folder": {**good, folder + "../../../project.yaml": "x"}, "other cycle": {
+                     **good, "11-Cycle-History/C000/envelopes/01-arch-review.json": "{}"},
+                 "no text": {**good, name: 1}, "a list": [name]}
+        for case, files in cases.items():
+            with self.subTest(case=case):
+                upload(output, self.target())
+                (self.target() / LIST).unlink()
+                wb.write_json(self.target() / self.BUNDLE, {"files": files})
+                refused = self.transfer("import", "--work", str(self.tmp / "pc"), ok=False)
+                self.assertRegex(refused["error"], "isn't valid|handoff changed")
+                self.assertFalse((self.tmp / "pc").exists())
+                self.assertEqual(tree(self.root), before)
+
+    def test_more_files_go_in_steps_and_the_card_names_the_number_of_approvals(self):
+        with mock.patch.object(wb, "UPLOAD_MAX", 10):
+            _, result = self.handoff()
+            count = result["fileCount"]
+            steps = (count + 9) // 10
+            self.assertGreater(steps, 1)
+            self.assertIn(f"Upload the {count} files in {steps} steps, one after the other, with at most 10 files each",
+                          result["next"])
+            self.assertNotIn("one single step", result["next"])
+            self.assertIn(f"{count} files need {steps} approvals", self.card())
+            self.assertIn(f"Say on the card that the upload needs {steps} approvals", wb._next_upload(count, {}, True))
+
+
 class NewProjectCase(ProjectCase):
     """A new project made in Cowork."""
 
