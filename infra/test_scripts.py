@@ -27,7 +27,8 @@ class CheckStageTest(unittest.TestCase):
             "account show": {"name": "Demo", "id": "s"},
             "group show": {"name": "rg"},
             "provider list": list(check_stage.SERVICES),
-            "storage account show": {"allowSharedKeyAccess": False, "publicNetworkAccess": "Enabled"},
+            "storage account show": {"allowSharedKeyAccess": False, "publicNetworkAccess": "Enabled",
+                                     "networkRuleSet": {"defaultAction": "Allow"}},
             "resource show": {"id": "x"},
             "role definition list": [{"roleName": "narrow"}],
             "role assignment list": roles,
@@ -48,7 +49,25 @@ class CheckStageTest(unittest.TestCase):
     def test_nothing_is_missing(self) -> None:
         code, output = self.check()
         self.assertEqual((code, output.count("MISSING")), (0, 0), output)
-        self.assertIn("This check can't see", output)
+        self.assertIn("ok       Storage public network access: allowed by default", output)
+        self.assertIn("whether GitHub reaches the storage", output)
+        self.assertNotIn("GitHub's machines can reach it", output)
+
+    def test_storage_public_network_access(self) -> None:
+        for settings, reason in (
+            ({"publicNetworkAccess": "Disabled"}, "disabled"),
+            ({"publicNetworkAccess": "SecuredByPerimeter"}, "restricted"),
+            ({"publicNetworkAccess": "Enabled", "networkRuleSet": {"defaultAction": "Deny"}}, "restricted"),
+            ({"publicNetworkAccess": "Enabled"}, "unknown"),
+            ({"networkRuleSet": {"defaultAction": "Allow"}}, "unknown"),
+        ):
+            with self.subTest(settings=settings), patch.dict(self.azure, {
+                "storage account show": {"allowSharedKeyAccess": False, **settings},
+            }):
+                code, output = self.check()
+                self.assertEqual(code, 1, output)
+                self.assertIn(f"MISSING  Storage public network access: {reason}", output)
+                self.assertIn("whether GitHub reaches the storage", output)
 
     def test_each_gap_has_one_sentence(self) -> None:
         full, reader = self.azure["role assignment list"], [{"roleDefinitionName": "Reader"}]

@@ -41,7 +41,13 @@ def check_basics(settings: dict, group_ids: dict):
     yield account, f"Storage account {settings['state_account']} for the state, in the group for shared parts"
     if account:
         yield account.get("allowSharedKeyAccess") is False, "Its storage account key access is disabled"
-        yield account.get("publicNetworkAccess") != "Disabled", "GitHub's machines can reach it (public network access)"
+        access = account.get("publicNetworkAccess")
+        action = (account.get("networkRuleSet") or {}).get("defaultAction")
+        if access == "Enabled":
+            status = {"Allow": "allowed by default", "Deny": "restricted"}.get(action, "unknown")
+        else:
+            status = {"Disabled": "disabled", "SecuredByPerimeter": "restricted"}.get(access, "unknown")
+        yield status == "allowed by default", f"Storage public network access: {status}"
 
 
 def check_network(settings: dict):
