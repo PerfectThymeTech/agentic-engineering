@@ -163,7 +163,7 @@ expected outcome. Do not invent a command or waive other checks.
    from the constitution, plan and project checks. A passing `Harness checks`
    or `Project checks` of the pull request for that head is enough proof for
    what it runs: cite its link and the short head SHA. It tests the merge with
-   the base branch, and that counts. So does a skipped `Project checks` when
+   the base branch, and that counts. So does a skipped one when
    only `specs/` changed since the last green commit. A placeholder job or
    `SDD gates` is no such check. Look for it after the comparison and never wait
    for it. If its run is still queued or running, or doesn't exist yet, it counts

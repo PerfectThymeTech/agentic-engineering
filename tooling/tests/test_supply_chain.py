@@ -416,6 +416,11 @@ class SpecOnlyChangesTests(unittest.TestCase):
                                         env={**os.environ, "EVENT": event, "CODE": code, "JOBS": jobs})
                 self.assertEqual(result.returncode == 0, passes, result.stderr)
 
+    def test_harness_checks_use_the_changed_files_gate(self):
+        harness = job_block("Harness checks")
+        self.assertIn("\n    needs: changes\n", harness)
+        self.assertIn("\n    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}\n", harness)
+
     def test_dependent_jobs_run_when_the_decision_is_missing(self):
         self.assertIn("\n    if: github.event_name != 'workflow_dispatch'\n", self.job)
         jobs = re.findall(r"^  [\w-]+:\n(?:    .*\n|\n)+", CI.split("\njobs:\n", 1)[1], re.M)

@@ -8,6 +8,23 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Added
+
+- The daily dashboard lists scheduled workflows whose last run on the default branch
+  failed or was cancelled, and since when (#499).
+
+### Changed
+
+- `Harness checks` is skipped like `Project checks` if only `specs/` changed or the same
+  files were already tested, also in the merge queue and on `main`. If you adapted
+  `ci.yml`, see the [upgrade notes](docs/versioning.md#280-to-the-next-release) (#503).
+
+### Removed
+
+- `enable-agentic-workflows.sh` no longer looks for old Copilot Automations, which
+  stopped it in public repositories. `--delete-automations` is gone.
+  `--skip-automations` is still accepted in the next release, but does nothing (#502).
+
 ### Fixed
 
 - Converge no longer needs the number of the CI run that it doesn't wait for. Code and
