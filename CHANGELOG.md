@@ -8,6 +8,12 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- Reviews no longer report a required check that is queued, running or failed as a finding,
+  because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
+  about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
+
 ## [2.9.0] - 2026-12-30
 
 The merge queue no longer repeats the harness tests either, if the pull request has just
