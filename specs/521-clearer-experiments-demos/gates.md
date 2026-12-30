@@ -1,7 +1,7 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -72,3 +72,4 @@ as a person's answer or approval.
 - 2026-12-31 — analyze pass 4, independent and read-only against the code: 4 findings (2 HIGH, 2 MEDIUM), all fixed in the design. HIGH: an imported answer could reach the gates without the words of the request; the gates check them now, too. HIGH: the reset of the gates wasn't recorded on its own; corrected. MEDIUM: checks for the kind of demo, the video question and the words after a save were missing. MEDIUM: interaction-standard.md and two places of the design still contradicted the change. No reason found to keep the question about switching on separate
 - 2026-12-31 — analyze pass 5, independent on the corrected design: the four findings are closed; 1 new finding (HIGH), fixed: the gates also refuse an imported answer that was transferred from another chat
 - 2026-12-31 — analyze pass 6, independent on the final design: no finding
+- 2026-12-31 — waiting for approval of the design at a608feaa (Q3)
