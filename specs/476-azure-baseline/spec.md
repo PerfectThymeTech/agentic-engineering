@@ -6,7 +6,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting for the answers in [questions.md](questions.md)
+**Status**: Draft, waiting for the approval
 
 **Input**: [Issue #476](https://github.com/PerfectThymeTech/agentic-engineering/issues/476):
 Azure deployments across stages with preview places for agents.
@@ -44,13 +44,43 @@ nothing.
 | Step | Content | Where |
 | --- | --- | --- |
 | **1. This feature** | Guide, Terraform baseline, its check in CI, review rules | #476 |
-| **2. Next feature** | Workflows for preview places, deployment and promotion, and their helpers | Own issue ([Q4](questions.md)) |
+| **2. Next feature** | Workflows for preview places, deployment and promotion, and their helpers | #483 |
 
 The design of both steps is here, because step 1 only makes sense if step 2 fits
 on it. The requirements below cover step 1. What is planned for step 2 is in
 [research.md](research.md#step-2-the-workflows).
 
+## Clarifications
+
+### Session 2026-12-30
+
+Answers from [@marvinbuss on P476a](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8204889381)
+(design `5bfd4eb9`). None of them approves the implementation.
+
+- Q1: Do preview places get their own container environment and subnet in `int`? → A:
+  A. Yes. If the platform team gives no third subnet, there are no preview places and
+  everything else works (FR-007, FR-013).
+- Q2: Is a preview place emptied after each round? → A: A. Yes, before and after (#483).
+- Q3: Does each stage get its own Azure registry? → A: A. Yes. `Basic` by default;
+  one optional setting for `Premium`, with a private endpoint in the existing subnet
+  and without public access (FR-005, FR-014).
+- Q4: Do the workflows get their own issue? → A: A. Yes, #483.
+- Q5: Is a grey, skipped entry acceptable while Azure is off? → A: A. Yes. It comes
+  only with #483 (FR-011).
+- Q6: What if the platform team gives only one subnet? → A: The containers use it, and
+  the storage of the example is reachable from outside with a sign-in, as the issue
+  describes. Not possible for `prd`, for previews or with a `Premium` registry
+  (FR-013) (agent decision Q6).
+- Q7: Which network rights does the identity of a place get? → A: One narrow role that
+  the project defines: create private endpoints, join a subnet, join a DNS zone. The
+  ready-made network role could also create public addresses or gateways (FR-008)
+  (agent decision Q7).
+- Q8: Does the check run when an upgrade of the template changes `infra/`? → A: Yes, in
+  that pull request only (FR-011) (agent decision Q8).
+
 ## User Scenarios & Testing *(mandatory)*
+
+Acceptance scenarios: Each user story below has numbered ones, eleven in total.
 
 ### User Story 1 - An architect prepares Azure for a project (Priority: P1)
 
@@ -67,8 +97,9 @@ platform team from it.
 **Acceptance Scenarios**:
 
 1. **Given** a company whose platform team provides networks, **When** the
-   architect reads the guide, **Then** they find one list for the platform team
-   with the exact Azure terms, the sizes and the permissions.
+   architect reads the guide, **Then** one table shows at a glance which subnets of
+   which size each stage needs, and a second one lists everything else with the exact
+   Azure terms and permissions.
 2. **Given** the guide, **When** the architect looks for what is untested,
    **Then** one section names every such part.
 
@@ -88,7 +119,7 @@ settings file and each kind of network.
 
 1. **Given** a network from the platform team, **When** the project enters its ID
    and free address ranges, **Then** the plan creates the subnets in it and no
-   network.
+   network. Without a range for previews, it has no preview places.
 2. **Given** subnets from the platform team, **When** the project enters their
    IDs, **Then** the plan creates neither network nor subnets.
 3. **Given** a project without a platform team, **When** it chooses `create`,
@@ -131,7 +162,7 @@ touch `infra/`.
 **Acceptance Scenarios**:
 
 1. **Given** a repository that doesn't use Azure, **When** a pull request changes
-   anything outside `infra/`, **Then** no Azure run starts and no check is added.
+   nothing in `infra/`, **Then** no Azure run starts and no check is added.
 2. **Given** such a repository, **When** it deletes `infra/`, `docs/azure.md` and
    the check, **Then** everything else still works.
 
@@ -145,6 +176,8 @@ touch `infra/`.
   must not do it again.
 - Two copies in one stage would get the same resource group or address range.
 - A stage other than `int` asks for preview places.
+- The platform team gives only one or two subnets per stage.
+- A company forbids registries that are reachable from the internet.
 
 ## Requirements *(mandatory)*
 
@@ -167,7 +200,7 @@ touch `infra/`.
   MUST NOT create an identity or a permission.
 - **FR-007**: Preview places MUST have their own container environment in their own
   subnet. From there, private addresses MUST be blocked, except the own subnet, the
-  private endpoints of the stage and the named DNS servers. ([Q1](questions.md))
+  private endpoints of the stage and the named DNS servers.
 - **FR-008**: The identity of a preview place MUST only be able to create the
   service types of the baseline in the resource group of its place, use its own
   Terraform state and use the shared parts it needs. It MUST NOT be able to change
@@ -179,9 +212,18 @@ touch `infra/`.
   four settings files and all three kinds of networks, with mocked services and
   without a sign-in to Azure. It MUST run only when `infra/` or the check changes.
 - **FR-011**: A repository that doesn't use Azure MUST NOT get a run, a check, a
-  required setting or a dependency update because of this feature.
+  required setting or a dependency update because of this feature. The only
+  exception is a pull request that changes `infra/` itself, such as an upgrade of the
+  template.
 - **FR-012**: `REVIEW.md` MUST have a short list for infrastructure: too many
   permissions, open network access, deleted data, cost.
+- **FR-013**: A stage MUST work without a subnet for previews. Except for `prd`, it
+  MUST also work with only the subnet for the containers. The guide MUST name the
+  consequences: without previews, agents test in their session, and Azure is tested
+  only in `int` after the merge; without private endpoints, storage is reachable from
+  outside with a sign-in, which is only acceptable for made-up data.
+- **FR-014**: The registry MUST be `Basic` by default. One optional setting MUST make
+  it `Premium`, with a private endpoint and without public access.
 
 ### Key Entities
 
@@ -201,7 +243,8 @@ touch `infra/`.
   before this feature.
 - **SC-004**: Each part that nobody has tested in Azure is named in one section of
   the guide.
-- **SC-005**: The list for the platform team is one table with at most ten rows.
+- **SC-005**: The request to the platform team is two tables: the subnets per stage,
+  and at most ten rows for everything else.
 
 ## Visuals
 

@@ -33,6 +33,13 @@ Nothing here was tested in Azure.
 - **Decision: the example stores one value in blob storage** and not in a database.
   It costs almost nothing, and it shows identity, private endpoint and DNS in the
   same way.
+- **Decision: `Premium` is part of the baseline.** It adds one setting for the tier, one
+  for its DNS zone and one private endpoint. The import works without public access,
+  because Azure copies the image itself (documented, needs *trusted services*, which
+  is on by default).
+- **Decision: one narrow network role for previews.** Azure has no ready-made role that
+  may only create private endpoints and join. *Network Contributor* could also create
+  public addresses, gateways or networks in the place.
 - **Decision: a separate workflow for the check.** GitHub can start it only for
   changes in `infra/`. A job in `ci.yml` would show up in every pull request.
 - **Taken over from allegro:** pinned versions, tests with mocked services, no
@@ -48,18 +55,19 @@ storage:
 | Part | USD per month |
 | --- | --- |
 | Container environment in an own network (load balancer 18, address 4) | 22 |
-| Registry, Basic | 5 |
+| Registry, `Basic` | 5 |
 | One private endpoint | 7 |
 | **Per stage** | **about 34** |
 | Own container environment for previews, only in `int` | 22 |
+| Registry, `Premium` with its private endpoint, instead of `Basic` | 57 |
 | An empty preview place | 0 |
 
 A public app needs one more address (4 USD).
 
 ## Step 2: the workflows
 
-This is the plan for the next feature. It is here so that both can be judged
-together.
+This is the plan for [#483](https://github.com/PerfectThymeTech/agentic-engineering/issues/483).
+It is here so that both can be judged together.
 
 ### Files
 
@@ -82,7 +90,7 @@ together.
 - **A green CI proves no safety.** A pull request can change `ci.yml` itself. Safety
   comes only from the borders of the place.
 - With `AZURE` off, GitHub still lists one grey, skipped run for each CI run. It
-  uses no machine and shows no check in the pull request ([Q5](questions.md)).
+  uses no machine and shows no check in the pull request (accepted, Q5).
 
 ### One round in a preview place
 
@@ -104,7 +112,7 @@ together.
   handles dependencies between resources.
 - **Consequences:** a place costs nothing between rounds. Each round tests a new
   installation, not an update of an existing one; updates are tested in `int`.
-  Nobody can open the app after the round ([Q2](questions.md)).
+  Nobody can open the app after the round (accepted, Q2).
 - **Several places:** the number of the pull request decides which one it gets. That
   is simple, but two pull requests can wait for the same place while another is free.
 - **Remaining risk:** the sign-in of a place can stay valid for a while after the
@@ -139,7 +147,10 @@ together.
 4. Does `az acr import` accept GitHub's own short-lived password for `ghcr.io`?
 5. How long do emptying, applying and testing take?
 6. Does a job that waits for approval block others in the same line?
-7. Are the listed roles enough for a complete round?
+7. Are the listed roles enough for a complete round? Microsoft names a broader role for
+   entries in the private DNS zone; the narrow one may not be enough there.
+8. Can Container Apps read images from a `Premium` registry without public access, and
+   does the import into it work?
 
 ## Sources
 
@@ -153,6 +164,8 @@ together.
   [roles for containers](https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles/containers),
   [service tags](https://learn.microsoft.com/en-us/azure/virtual-network/service-tags-overview),
   [import of images](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-import-images),
+  [private registry](https://learn.microsoft.com/en-us/azure/container-registry/container-registry-private-endpoints),
+  [permissions for private endpoints](https://learn.microsoft.com/en-us/troubleshoot/azure/private-link/troubleshoot-private-endpoint-permission-denied),
   [prices](https://prices.azure.com/api/retail/prices)
 - HashiCorp: [JSON of a plan](https://developer.hashicorp.com/terraform/internals/json-format)
 - Subnets and security groups: [report](https://jonathan-aerts.dev/blog/subnet-nsg-azapi/)

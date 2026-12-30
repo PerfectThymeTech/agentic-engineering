@@ -4,9 +4,6 @@
 
 **Input**: Feature specification from `specs/476-azure-baseline/spec.md`
 
-**Draft.** It assumes the recommended answers in [questions.md](questions.md). It
-becomes final when they are answered.
-
 ## Summary
 
 One folder `infra/` with two small Terraform layers, one settings file per stage, a
@@ -35,8 +32,8 @@ value in blob storage
 
 **Constraints**: No sign-in, no secret, nothing for repositories without Azure
 
-**Scale/Scope**: About 12 resources in the base layer without previews, 5 in the
-app layer
+**Scale/Scope**: About 12 resources in the base layer without previews, at most 5 in
+the app layer
 
 Evidence: {"track": "high-risk", "reason": "intentChanged, interface, access, security", "required": ["spec", "ledger", "scope", "expected outcome", "acceptance scenarios", "plan", "rationale", "checks", "research", "data model", "quickstart", "contract", "compatibility", "impact", "rollout", "success and failure checks", "recovery", "tasks", "current scope"]}
 
@@ -47,9 +44,9 @@ Evidence: {"track": "high-risk", "reason": "intentChanged, interface, access, se
 | Principle | Result |
 | --- | --- |
 | Specification Before Code | Issue #476 and this directory |
-| Humans Own Intent and Decisions | Five questions are open; no code before the approval |
+| Humans Own Intent and Decisions | A person answered all questions; no code before the approval |
 | Test-First, Verifiable Acceptance | Each task starts with its test. What only Azure can prove is named as untested |
-| One Issue, One Feature, One Branch, One Pull Request | Step 2 gets its own issue. `.github/` and `REVIEW.md` change here because they are part of the feature |
+| One Issue, One Feature, One Branch, One Pull Request | Step 2 is #483. `.github/` and `REVIEW.md` change here because they are part of the feature |
 | Separation of Duties | The usual reviews |
 | Secure by Default | No stored password anywhere, pinned versions, smallest permissions |
 | Simplicity and Traceability | Two layers, no modules, no own language. Rejected alternatives are below |
@@ -91,6 +88,11 @@ delete it together with the guide and the check.
   table in the same request. With `existing-subnets`, the base layer creates none,
   and the guide lists the rules that the platform team has to set.
 - **Environment**: internal unless `public` is `true`. It scales to zero.
+- **Fewer subnets**: without `previews`, there are no places. Without
+  `private_endpoints`, the storage of the example is reachable from outside, but only
+  with a sign-in; the settings refuse that for `prd`.
+- **Registry**: `Basic`, or `Premium` with a private endpoint in the subnet for them
+  and without public access.
 - **Previews**: only if `resource_groups.previews` has entries. Rules and
   permissions as in the [data model](data-model.md).
 - **App**: the image comes in by digest. The check is a job in the same environment
@@ -122,7 +124,7 @@ Checks: The commands in [quickstart.md](quickstart.md), run by `azure-check.yml`
 
 | Alternative | Why not |
 | --- | --- |
-| Previews in the container environment of `int` | Saves about 22 USD a month, but unread code could call the apps of `int` and a connected company network ([Q1](questions.md)) |
+| Previews in the container environment of `int` | Saves about 22 USD a month, but unread code could call the apps of `int` and a connected company network |
 | A new environment for each pull request | Needs a new network and new permissions each time |
 | Going back to `main` instead of emptying the place | Leaves things behind ([research](research.md)) |
 | Ready-made modules (Azure Verified Modules) | Many settings that nobody here needs; harder to read as an example. A project can still use them |

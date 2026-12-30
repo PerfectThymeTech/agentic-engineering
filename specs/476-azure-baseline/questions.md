@@ -2,11 +2,14 @@
 feature: 476-azure-baseline
 gate: clarify
 round: 1
-status: open
+status: answered
 presentation_id: P476a
 ---
 
 # Open questions: clarify round 1
+
+**Answered** by [@marvinbuss on #482](https://github.com/PerfectThymeTech/agentic-engineering/pull/482#issuecomment-8204889381): yes to all five, with two additions
+for Q1 and Q3. They are in the [clarifications](spec.md#clarifications).
 
 These decisions need a person. The design assumes the recommended answers. Answer
 with one pull request comment and the ID of this list, for example
@@ -111,6 +114,6 @@ None. The three answers that the user gave in the issue are in the
 
 ## Record of this list
 
-json
+```json
 {"gate": "clarify", "revision": "commit:5bfd4eb92cbfae41c11392423774fa471a7e44d8", "presentation_id": "P476a", "ready_ids": ["Q1", "Q2", "Q3", "Q4", "Q5"], "prior_ids": []}
-
+```

@@ -3,6 +3,25 @@
 No application data. The model describes what exists in Azure, who creates it and
 who may change it.
 
+## Subnets per stage
+
+This table starts the request to the platform team. The guide takes it over.
+
+| Stage | Containers | Private endpoints | Previews | Together |
+| --- | --- | --- | --- | --- |
+| **`int` with previews** | `/27` | `/28` | `/27` | one `/25` |
+| **`int` without previews** | `/27` | `/28` | - | one `/26` |
+| **`dev`, `tst`, `prd`**, each | `/27` | `/28` | - | one `/26` |
+
+- **Containers:** delegated to `Microsoft.App/environments`, otherwise empty. `/27` is
+  enough for about 90 running containers, `/26` for about 250. The size can't be
+  changed later. With `/26`, a stage without previews needs a `/25`.
+- **Private endpoints:** no delegation. `/28` has 11 usable addresses. The storage of
+  the app needs one, a `Premium` registry two and each preview place one.
+- **Previews:** delegated like the first one. One subnet for all places.
+- **Only two subnets for `int`:** no preview places, everything else works.
+- **Only one subnet:** see FR-013. Not for `prd`.
+
 ## Parts of a stage
 
 | Part | How often | Created by | Resource group |
@@ -11,6 +30,9 @@ who may change it.
 | Security groups | One per subnet | Base layer; the platform team with `existing-subnets` | Base |
 | Container environment | Once, in `int` a second one for previews | Base layer | Base |
 | Registry, log workspace | Once | Base layer | Base |
+| Private endpoint of the registry | Once, only with `Premium` | Base layer | Base |
+| Private DNS zones | Once, only with `create` | Base layer | Base |
+| Terraform state of a place | One storage container per place | Base layer | Base |
 | Identities and permissions | Per copy | Base layer | Base |
 | App, check job, storage, private endpoint | Per copy | App layer | `app` or that of the place |
 | Resource groups, storage account for the state, identity of the stage | Once | A person, before the first run | - |
@@ -30,20 +52,26 @@ group, its own Terraform state and its own two identities.
 ## Permissions
 
 `app` identity means the one that the running container uses. `deploy` identity
-means the one that Terraform uses for a place.
+means the one that Terraform uses for a place. The identity of a stage is created by
+a person: it may create everything of its stage, and it may grant only the roles in
+this table.
 
-| Who | May | Where |
-| --- | --- | --- |
-| Identity of a stage | Create everything of this stage; grant only the roles in this table | Its resource groups; the given network for subnets |
-| `app` identity of a copy | Read images | Registry of the stage |
-| `app` identity of a copy | Read and write blobs | Resource group of the copy |
-| `deploy` identity of a place | Manage container apps, jobs, storage accounts and private endpoints; list everything | Resource group of the place |
-| `deploy` identity of a place | Start containers in the environment | Container environment for previews |
-| `deploy` identity of a place | Join, nothing else | Subnet of the private endpoints, DNS zone |
-| `deploy` identity of a place | Give the container its `app` identity | That one identity |
-| `deploy` identity of a place | Copy images into it and read them | Registry of the stage |
-| `deploy` identity of a place | Read logs | Log workspace of `int` |
-| `deploy` identity of a place | Read and write blobs | State container of the place |
+| Who | May | Role in Azure | Where |
+| --- | --- | --- | --- |
+| `app` identity of a copy | Read images | AcrPull | Registry of the stage |
+| `app` identity of a copy | Read and write blobs | Storage Blob Data Contributor | Resource group of the copy |
+| `deploy` identity of a place | List everything | Reader | Resource group of the place |
+| Same | Manage container apps | Container Apps Contributor | Resource group of the place, environment for previews |
+| Same | Manage and start jobs | Container Apps Jobs Contributor | Same two |
+| Same | Manage storage accounts | Storage Account Contributor | Resource group of the place |
+| Same | Create private endpoints and join, nothing else | Own role, `preview_role_id` | Resource group of the place, subnet of the private endpoints, DNS zone |
+| Same | Give the container its `app` identity | Managed Identity Operator | That one identity |
+| Same | Copy images into the registry and read them | Container Registry Data Importer and Data Reader | Registry of the stage |
+| Same | Read logs | Log Analytics Reader | Log workspace of `int` |
+| Same | Read and write its Terraform state | Storage Blob Data Contributor | State container of the place |
+
+At the environment, the first two roles only allow to read it and to start something
+in it. Changing the environment itself needs another role.
 
 No identity of a place may grant a permission, change the network, or read or change
 the resources of `app`. A preview can open a connection to the private endpoints of

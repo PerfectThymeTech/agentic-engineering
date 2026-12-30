@@ -13,6 +13,7 @@ The example is `int` with a network from the platform team:
   "github_subject": "repo:your-organization/your-repository",
   "state_account": "stdemointstate",
   "public": false,
+  "registry_tier": "Basic",
   "resource_groups": {
     "base": "rg-demo-int-base",
     "app": "rg-demo-int-app",
@@ -29,7 +30,8 @@ The example is `int` with a network from the platform team:
     "route_table_id": null,
     "dns_servers": [],
     "blob_dns_zone_id": null,
-    "join_role_id": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    "registry_dns_zone_id": null,
+    "preview_role_id": "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
   },
   "tags": {}
 }
@@ -42,15 +44,19 @@ The example is `int` with a network from the platform team:
 | `github_subject` | How GitHub names this repository when it signs in to Azure | Only needed with previews. The guide shows how to read it |
 | `state_account` | Storage account for Terraform's state, in the base resource group | Exists before the first run |
 | `public` | Whether the app is reachable from the internet | `false` by default. Changing it later replaces the container environment |
+| `registry_tier` | `Basic` or `Premium`. `Premium` has a private endpoint and no public access | `Basic` if it is missing. `Premium` needs `private_endpoints` |
 | `resource_groups` | They exist already. `previews` has one group per place | All different. `previews` only in `int` |
 | `network.mode` | `existing-vnet`, `existing-subnets` or `create` | `existing-vnet` if it is missing |
 | `network.vnet_id` | The given network | Only with `existing-vnet` |
 | `network.address_space` | Range of the new network | Only with `create` |
-| `network.subnets` | Address ranges, or IDs with `existing-subnets` | `containers` and `previews` at least `/27`. `previews` only with preview places |
+| `network.subnets.containers` | Address range, or ID with `existing-subnets` | Always needed. At least `/27` |
+| `network.subnets.private_endpoints` | Same | At least `/28`. Needed for `prd`, for previews and with `Premium`; otherwise optional. With `existing-subnets`, several stages may share one |
+| `network.subnets.previews` | Same | At least `/27`. Needed exactly if there are preview places |
 | `network.route_table_id` | Route table that the platform team requires | Optional |
 | `network.dns_servers` | Own DNS servers of the company | Optional. Previews may reach only these on port 53 |
 | `network.blob_dns_zone_id` | Private DNS zone for storage | Empty if the platform team registers addresses by itself. Not with `create` |
-| `network.join_role_id` | Role that may only join a subnet and a DNS zone | Only needed with previews. The guide has the command |
+| `network.registry_dns_zone_id` | Private DNS zone for the registry | Same, and only with `Premium` |
+| `network.preview_role_id` | The narrow network role for preview places: create private endpoints, join a subnet, join a DNS zone | Only needed with previews. The guide has the command that creates it |
 
 IDs of the subscription, the directory and the identities are not in this file.
 They come from the environment, in step 2 from the GitHub environment of the stage.

@@ -2,8 +2,6 @@
 
 **Input**: Design documents from `specs/476-azure-baseline/`
 
-**Draft.** It assumes the recommended answers in [questions.md](questions.md).
-
 Each task is one push that leaves the checks green, with its test written first.
 The commands are in [quickstart.md](quickstart.md); `azure-check.yml` runs them from
 T001 on.
@@ -15,7 +13,7 @@ T001 on.
 - [ ] T001 [US2] Add the settings: `infra/stages/{int,dev,tst,prd}.tfvars.json`,
   `infra/base/versions.tf`, `infra/base/stage.tf` with the rules of
   `contracts/settings.md`, the lock file, `infra/base/tests/settings.tftest.hcl` and
-  `.github/workflows/azure-check.yml` (FR-002, FR-003, FR-010, FR-011).
+  `.github/workflows/azure-check.yml` (FR-002, FR-003, FR-010, FR-011, FR-013).
   Check: `terraform test` passes for the four files and rejects each wrong
   combination with the name of the setting; actionlint accepts the workflow.
 - [ ] T002 [US2] Add `infra/base/network.tf` with `infra/base/tests/network.tftest.hcl`
@@ -23,15 +21,16 @@ T001 on.
   Check: the tests see the right number of networks and subnets per variant, and the
   security group in the same request as each new subnet.
 - [ ] T003 [US2] Add `infra/base/main.tf` with `infra/base/tests/base.tftest.hcl`:
-  container environment, registry, log workspace, `app` identity and its two
-  permissions (FR-005).
-  Check: the tests see an internal environment by default and exactly these two
-  permissions.
+  container environment, registry in both tiers, log workspace, `app` identity and its
+  two permissions (FR-005, FR-014).
+  Check: the tests see an internal environment by default, exactly these two
+  permissions, and with `Premium` a private endpoint and no public access.
 - [ ] T004 [US2] Add `infra/app/` with `versions.tf`, `stage.tf`, `main.tf`, the lock
   file and `tests/app.tftest.hcl`; add the layer and the comparison of the two
   `stage.tf` to `azure-check.yml` (FR-002, FR-006, FR-009).
   Check: the tests pass for `copy = "app"`, and the calculated names are those that
-  the base layer creates. The plan has no identity and no permission.
+  the base layer creates. The plan has no identity and no permission. Without a subnet
+  for private endpoints, it has none and the storage still needs a sign-in (FR-013).
 - [ ] T005 [P] [US2] Add `infra/example/` with `Dockerfile`, `app.py`, `check.py` and
   `test_example.py`; add it to `azure-check.yml` (FR-009).
   Check: `python3 -m unittest discover -s infra/example` passes against a local
@@ -61,9 +60,11 @@ T001 on.
 - [ ] T008 [US1] Add `docs/azure.md` with the flowchart and its row in the
   documentation table of `README.md`, and one pointer in `docs/setup.md` (FR-001,
   FR-011).
-  Check by hand: the guide has the ten-row table for the platform team, the three
-  kinds of networks, how to turn Azure on and how to remove it, the cost, and one
-  section with everything that is untested. All links work, and the diagram renders
+  Check by hand: the guide starts the request to the platform team with the table of
+  subnets per stage from `data-model.md`, followed by at most ten rows for the rest. It
+  has the three kinds of networks, the consequences of fewer subnets (FR-013), the
+  command for the narrow network role, how to turn Azure on and how to remove it, the
+  cost, and one section with everything that is untested. All links work, and the diagram renders
   on GitHub.
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)

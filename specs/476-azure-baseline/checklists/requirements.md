@@ -6,4 +6,4 @@
 - [x] Success criteria can be measured
 - [x] Edge cases of large companies are covered: security group rule, own DNS, DNS by policy
 - [x] No password or secret is needed or stored
-- [ ] No open question is left ([questions.md](../questions.md))
+- [x] No open question is left ([questions.md](../questions.md))
