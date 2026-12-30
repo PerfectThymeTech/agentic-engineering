@@ -1,7 +1,7 @@
 ---
 name: arch-spike
 description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled and explicit opt-in. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
-compatibility: Microsoft 365 Copilot Cowork for planning and recording. Execution through Copilot Code, a repository with GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork, which also runs small experiments itself. Others run through Copilot Code, a repository with GitHub Copilot, or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -35,8 +35,8 @@ You never start one on your own.
   `inconclusive`; extending it needs a new approval.
 - **Synthetic data only**, unless the manifest allows customer data in
   spikes **and** the person approved it for this run.
-- **Code isn't stored in SharePoint.** It lives in the repository or the
-  Copilot Code workspace; the spike folder holds `code-link.md`.
+- **Keep what repeats the result.** A small script lies in `evidence/`, next
+  to its output. Larger code stays in a repository; `code-link.md` links it.
 - **Never production-ready.** Say so in the plan, the result, and every
   hand-off.
 - **Clean up.** Every spike has a cleanup date for the resources it created.
@@ -65,8 +65,8 @@ manifest's `capabilities.spike` and `governance`, and
 
 `07-Technical-Spikes/spikes.json` and
 `07-Technical-Spikes/SPK-###-<slug>/` with `spike-plan.md`,
-`spike-result.md`, `evidence/` (logs, screenshots, outputs), and
-`code-link.md`. Through the orchestrator: risks, assumptions, and updates to
+`spike-result.md`, `evidence/` (script, logs, screenshots, outputs), and
+`code-link.md` for code in a repository. Through the orchestrator: risks, assumptions, and updates to
 the decision point and ADR.
 
 ## Procedure
@@ -94,14 +94,13 @@ The spike flow of §17.1:
 
 3. **Capability check.** If spikes are disabled, ask for another answer in
    this cycle. The owner can set `capabilities.spike.enabled` only while no
-   cycle is open; the next cycle asks the spike question again. If no
-   coding capability is available (assumption A8), replace the run with an
-   explanation and a manual plan a developer can follow.
+   cycle is open; the next cycle asks the spike question again.
 4. **Plan.** Register the spike:
    `workbench.py add --root <work> --prefix SPK --file -` with `question`
    (the falsifiable question), `gateQuestion` (the spike question's Q-###),
-   `decisionPoints`, `adrs`, `timeboxHours`, `environment` (copilot-code,
-   repo, or manual), `dataPolicy` (`synthetic-only` unless allowed), and
+   `decisionPoints`, `adrs`, `timeboxHours`, `environment` (`cowork`,
+   your own sandbox, unless the experiment needs `copilot-code`, `repo` or
+   `manual`), `dataPolicy` (`synthetic-only` unless allowed), and
    `plan` (the plan's path). It starts as `proposed`. Write
    `07-Technical-Spikes/SPK-###-<slug>/spike-plan.md` from
    `templates/spike-plan.template.md`: success and failure criteria,
@@ -113,10 +112,8 @@ The spike flow of §17.1:
 6. **Gate.** `workbench.py gate spike --root <work> --id SPK-###`. Run only
    when it returns `allowed: true`. The orchestrator's envelope check refuses
    spike results written before the gate opens.
-7. **Run** through the coding capability (`coding-capability-interface.md`):
-   create the workspace, generate the code from the plan, run it, collect
-   evidence into `evidence/`, and write `code-link.md`. Set `status:
-   running`. Stop at the timebox.
+7. **Run** the plan (`coding-capability-interface.md`) and set `status:
+   running`. Save script and output in `evidence/`. Stop at the timebox.
 8. **Result.** Write `spike-result.md` from
    `templates/spike-result.template.md` with the outcome: `confirmed`,
    `refuted`, `partially-confirmed`, or `inconclusive` (timebox reached),
@@ -137,8 +134,7 @@ approval. Reviewing the result with the person is part of step 8.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A8 Copilot Code | Run the spike in a repository with GitHub Copilot (Copilot CLI, VS Code, or the cloud agent), or hand the plan to a developer |
-| A8 no coding capability at all | Choice 3 becomes an explanation plus a manual plan; the spike stays `approved` until someone runs it |
+| A8 no environment can run it | Write the plan for a developer (`manual`); the spike stays `approved` until someone runs it |
 | A4 SharePoint writes | Draft mode: write the plan and result files into the draft folder; the PC commit writes the record |
 
 ## Result envelope
@@ -153,7 +149,7 @@ approval. Reviewing the result with the person is part of step 8.
   "writes": [
     { "path": "07-Technical-Spikes/spikes.json", "op": "update" },
     { "path": "07-Technical-Spikes/SPK-001-delegated-auth/spike-result.md", "op": "create" },
-    { "path": "07-Technical-Spikes/SPK-001-delegated-auth/code-link.md", "op": "create" }
+    { "path": "07-Technical-Spikes/SPK-001-delegated-auth/evidence/run.log", "op": "create" }
   ],
   "stateChanges": [{ "entity": "SPK-001", "op": "status", "note": "closed: partially-confirmed" }],
   "routes": [],
@@ -164,6 +160,6 @@ approval. Reviewing the result with the person is part of step 8.
 
 ## Files
 
-- `coding-capability-interface.md`: the five operations and their implementations.
+- `coding-capability-interface.md`: where an experiment runs.
 - `templates/spike-plan.template.md`: the plan a person approves at CP4.
 - `templates/spike-result.template.md`: the outcome and its architecture implication.

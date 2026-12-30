@@ -126,6 +126,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Correct the steps for spikes and demos, which ended at a closed gate. The
   question gets no `ref`, the plan and the storyboard no longer ask for an entry
   after their approval, and spikes and demos are switched on before a cycle.
+- Make better prototypes and videos. Cowork builds both itself, unless the
+  project names a tool. It clicks every path of the prototype, also at phone
+  width, and the person tries it before a video is made. A few rules for the
+  look replace the title cards: one notice, people using the solution, at most
+  two text slides. The complete disclosures stay as text next to the media.
+  The prototype is saved with the video, and a small experiment script with its
+  evidence. An experiment can name `cowork` as its environment.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so

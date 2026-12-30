@@ -6977,7 +6977,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                        "customerDataInSpikes": False, "customerDataInDemos": False,
                        "retentionLabel": None, "sensitivityLabel": args.classification},
         "capabilities": {"mcp": args.mcp or [],
-                         "spike": {"enabled": False, "environment": "repo", "maxTimeboxHours": 16},
+                         "spike": {"enabled": False, "environment": "cowork", "maxTimeboxHours": 16},
                          "demo": {"enabled": False, "prototypeTool": None, "videoTool": None},
                          "renderer": args.renderer, "iconPackageVersion": None},
         "state": {"currentCycle": "C000", "mode": "discovery", "maturity": "M0", "readiness": "not-ready",
