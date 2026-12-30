@@ -79,20 +79,22 @@ run "outgoing_rules_are_exactly_these" {
     error_message = "Nothing outside a place may open a connection to it."
   }
 
+  # What Azure gets must be the same as the lists above, on both sides of each rule.
   assert {
     condition = alltrue([
-      for copy in ["preview-1", "preview-2"] : length(azurerm_network_security_group.stage[copy].security_rule) == length(local.preview_rules[copy])
+      for copy in ["preview-1", "preview-2"] : toset([
+        for rule in azurerm_network_security_group.stage[copy].security_rule : join(" ", concat(
+          [rule.name, rule.direction, rule.priority, rule.access, rule.destination_port_range, "from"],
+          rule.source_address_prefix == null ? sort(rule.source_address_prefixes) : [rule.source_address_prefix], ["to"],
+          rule.destination_address_prefix == null ? sort(rule.destination_address_prefixes) : [rule.destination_address_prefix],
+        ))
+        ]) == toset([
+        for rule in local.preview_rules[copy] : join(" ", concat(
+          [rule.name, rule.direction, rule.priority, rule.access, rule.port, "from"], sort(rule.from), ["to"], sort(rule.to),
+        ))
+      ])
     ]) && length(azurerm_network_security_group.stage["app"].security_rule) == 0
-    error_message = "The security group of a place must contain these rules."
-  }
-
-  assert {
-    condition = alltrue([
-      for rule in azurerm_network_security_group.stage["preview-1"].security_rule :
-      (rule.source_address_prefix == null) != (length(coalesce(rule.source_address_prefixes, [])) == 0) &&
-      (rule.destination_address_prefix == null) != (length(coalesce(rule.destination_address_prefixes, [])) == 0)
-    ])
-    error_message = "Every rule names its two sides, each either as one range or as a list."
+    error_message = "The security group of a place must contain exactly these rules."
   }
 }
 

@@ -179,6 +179,17 @@ variable "network" {
     error_message = "network.preview_role_id: preview places need the ID of this role. The guide shows how to create it."
   }
 
+  validation {
+    condition = var.network.mode != "create" || alltrue([
+      for range in compact(concat(values(var.network.subnets), var.previews[*].subnet)) : try(
+        tonumber(split("/", range)[1]) >= tonumber(split("/", var.network.address_space)[1]) &&
+        cidrhost("${split("/", range)[0]}/${split("/", var.network.address_space)[1]}", 0) == cidrhost(var.network.address_space, 0),
+        true
+      )
+    ])
+    error_message = "network.address_space: with create, all subnets, also those of the previews, must be inside this address range."
+  }
+
   # Two ranges overlap if one contains the other: then the smaller one, cut to the
   # size of the larger one, starts at the same address.
   validation {

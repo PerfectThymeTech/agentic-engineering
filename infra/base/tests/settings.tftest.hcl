@@ -662,3 +662,91 @@ run "rejects_a_role_name" {
 
   expect_failures = [var.network]
 }
+
+run "rejects_containers_outside_the_new_network" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.64/27" }]
+    network = {
+      mode            = "create"
+      address_space   = "10.0.0.0/24"
+      subnets         = { containers = "10.1.0.0/27", private_endpoints = "10.0.0.32/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_private_endpoints_outside_the_new_network" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.0.0.64/27" }]
+    network = {
+      mode            = "create"
+      address_space   = "10.0.0.0/24"
+      subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.1.0.32/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_place_outside_the_new_network" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = [{ resource_group = "rg-place", subnet = "10.1.0.64/27" }]
+    network = {
+      mode            = "create"
+      address_space   = "10.0.0.0/24"
+      subnets         = { containers = "10.0.0.0/27", private_endpoints = "10.0.0.32/28" }
+      preview_role_id = "/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/11111111-1111-1111-1111-111111111111"
+    }
+  }
+
+  expect_failures = [var.network]
+}
+
+run "rejects_containers_larger_than_the_new_network" {
+  command = plan
+
+  variables {
+    name            = "demo"
+    stage           = "int"
+    github_subject  = "repo:octo/demo"
+    state_account   = "ststate"
+    registry_tier   = "Basic"
+    resource_groups = { base = "rg-base", app = "rg-app" }
+    previews        = []
+    network = {
+      mode          = "create"
+      address_space = "10.0.0.0/27"
+      subnets       = { containers = "10.0.0.0/26" }
+
+    }
+  }
+
+  expect_failures = [var.network]
+}
