@@ -48,7 +48,8 @@ class SwitchedOn(ProjectCase):
         work = wb.Project(self.work)
         self.assertEqual(work.cycle_record("C001")["enabled"], ["spike", "demo"])
         self.assertTrue(wb.validate_tree(work)["ok"])
-        self.assertIn("Switched on for this project", wb.short_summary(work))
+        self.assertIn("switched on for this project", wb.short_summary(work))
+        self.assertIn("Switched on for this project:", wb.open_points(work))
         self.preflight()
         self.assertEqual(self.cli("cycle", "discard", "--record", str(self.root), "--work", str(self.work),
                                   "--user", PERSON)[0], 0)
@@ -62,7 +63,7 @@ class SwitchedOn(ProjectCase):
         self.assertEqual((code, result["switchedOn"]), (0, []), result)
         work = wb.Project(self.work)
         self.assertNotIn("enabled", work.cycle_record("C001"))
-        self.assertNotIn("Switched on", wb.short_summary(work))
+        self.assertNotIn("witched on", wb.short_summary(work) + wb.open_points(work))
         self.preflight()
 
     def test_nothing_is_switched_on_in_an_open_cycle(self):

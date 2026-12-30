@@ -54,6 +54,10 @@ precedence over older text about CP3, facts and test projects below.
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
   what is still missing for the conversation, the cards, the summary and section 4
   of the brief.
+- **Two lines and a list.** `short_summary` gives the card and the terminal the same
+  two lines: what the cycle brings and what is open. `open_points` is the complete
+  list. The terminal shows it before the save, and the conversation after "Not now".
+  An answer to typed text ends the turn, because Cowork folds text before a card (#514).
 - **Asked in the round.** A question about such a fact, or one that a provisional
   decision waits for, comes first in `question next`, whatever its depth and audience. A round that
   ended by itself goes on for it. `_preflight` refuses the last review and a save
@@ -2458,7 +2462,7 @@ On the person's PC, once OneDrive has synced the record and the draft, the block
 python workbench.py save --root <record> --by "<name>" [--cycle C###]
 ```
 
-- **`save`** compares the uploaded files with `transfer-files.json`, asks about sync and access if needed, imports or resumes the working copy, shows a short summary and asks for CP8. Without a person at a terminal it stops before the import. A draft without a verified review is only staged.
+- **`save`** compares the uploaded files with `transfer-files.json`, asks about sync and access if needed, imports or resumes the working copy, shows the two lines and the complete list of open points, and asks for CP8. Without a person at a terminal it stops before the import. A draft without a verified review is only staged.
 - It keeps the evidence, the working copy and `last-save.json` in `%LOCALAPPDATA%\ArchWorkbench\<slug>`. The same block resumes an interrupted run or partial commit there, within the recovery rules of §23.
 - Its last line, such as `C001 saved, 54 files, check 7f3a9c`, goes back to Cowork. The check value comes from the uploaded list, so a line of another upload doesn't match. The line is a report; the record is the proof.
 
@@ -2854,7 +2858,7 @@ This re-review no longer raises these. The orchestrator marks the major, minor, 
 | Approvals, new sources, views, next meeting | From the cycle record and the registers |
 | Questions and review | The `question budget` statement, the review outcome, findings resolved by re-review |
 
-`short_summary` in the helper gives the same state in a few lines: contradictions, open questions, decisions, requirements and the next meeting. It uses neither the date of today nor a path, so Cowork and the PC show the same words.
+`short_summary` in the helper gives the same state in two lines: what the cycle brings and what is open. `open_points` is the complete list: what was switched on, contradictions, open questions, decisions, experiments and demos, requirements and the next meeting. Both use neither the date of today nor a path, so Cowork and the PC show the same words.
 
 ### 28.7 Verification backlog template
 

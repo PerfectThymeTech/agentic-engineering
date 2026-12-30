@@ -16,12 +16,17 @@ from test_final_decisions import EarlyCase
 from test_technology_decisions import DecisionCase, PERSON
 
 TARGET = "Documents/tool-library/Architecture-drafts/C001"
-LABELS = ("Your sources disagree", "Still open", "Decisions", "Required", "Next")
+LABELS = ["Your sources disagree", "Still open", "Decisions", "Required", "Next"]
 
 
 def points(text):
     """The labelled paragraphs of a card or summary, in their order."""
     return [(label, value) for label, colon, value in (part.partition(": ") for part in text.split("\n\n")) if colon]
+
+
+def listed(text):
+    """The complete list of open points, one entry per label."""
+    return {label: value.strip() for label, _, value in (part.partition(":") for part in text.split("\n\n"))}
 
 
 class PageCase(DecisionCase):
@@ -66,65 +71,62 @@ class PageCase(DecisionCase):
         return self.summary("--upload-to", folder)["card"]
 
 
-class ShortSummary(PageCase):
+class OpenPoints(PageCase):
     def test_the_points_come_in_order_with_references_last(self):
         conflict, settles = self.conflict()
         open_question = self.question("How do members find out that a tool is back?")
         dp = self.point()
         self.decide(dp)
         self.meet()
-        shown = points(wb.short_summary(self.work))
-        self.assertEqual([label for label, _ in shown], list(LABELS))
-        text = dict(shown)
+        text = listed(wb.open_points(self.work))
+        self.assertEqual(list(text), LABELS)
         self.assertEqual(text["Your sources disagree"],
-                         'Library board, 2026-11-03: "A loan lasts 7 days." / Henrik Solberg, 2026-12-18: '
+                         '- Library board, 2026-11-03: "A loan lasts 7 days." / Henrik Solberg, 2026-12-18: '
                          f'"Loans last 14 days." (Business owner can settle it; {conflict})')
         self.assertIn("How do members find out that a tool is back? (End-user representative; "
                       f"{open_question})", text["Still open"])
-        self.assertNotIn(settles, wb.short_summary(self.work), "a contradiction is named once")
-        self.assertEqual(text["Decisions"], f"Runtime: Power Automate (not accepted yet; {dp})")
+        self.assertNotIn(settles, wb.open_points(self.work), "a contradiction is named once")
+        self.assertEqual(text["Decisions"], f"- Runtime: Power Automate (not accepted yet; {dp})")
         must = next(d for d in self.work.items("DRV") if d["priority"] == "must")
         self.assertIn(f"{must['statement'].rstrip('.')} ({must['id']})", text["Required"])
         self.assertEqual(text["Next"], "Planning meeting, 2027-01-14.")
 
     def test_each_state_of_a_decision_is_named(self):
         dp = self.point()
-        self.assertIn(f"Runtime: not decided yet ({dp})", wb.short_summary(self.work))
+        self.assertIn(f"Runtime: not decided yet ({dp})", wb.open_points(self.work))
         self.advise(dp, conditional=True, conditions=[self.fact(dp)])
         self.assertEqual(self.decide(dp)[0], 0)
-        self.assertIn(f"Runtime: Power Automate (provisional; {dp})", wb.short_summary(self.work))
+        self.assertIn(f"Runtime: Power Automate (provisional; {dp})", wb.open_points(self.work))
 
-    def test_long_lists_are_cut_and_what_blocks_a_decision_comes_first(self):
+    def test_the_list_is_complete_and_what_blocks_a_decision_comes_first(self):
         for question in self.work.items("Q"):
             question.update(status="obsolete")
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
         others = [self.question(f"Which rule applies to case {n}?") for n in range(5)]
         blocker = self.fact(self.point())
-        text = dict(points(wb.short_summary(self.work)))["Still open"]
-        self.assertTrue(text.startswith("Who maintains it?"), text)
-        self.assertTrue(text.endswith("and 1 more"), text)
-        self.assertEqual([ref in text for ref in (blocker, *others)], [True] * 5 + [False])
+        text = listed(wb.open_points(self.work))["Still open"]
+        self.assertTrue(text.startswith("- Who maintains it?"), text)
+        self.assertEqual([text.count(ref) for ref in (blocker, *others)], [1] * 6)
 
-    def test_nothing_open_is_said_in_one_line(self):
+    def test_nothing_open_has_no_list(self):
         for question in self.work.items("Q"):
             question.update(status="obsolete")
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
         self.meet("TBD")
-        text = dict(points(wb.short_summary(self.work)))
-        self.assertEqual(text["Still open"], "nothing.")
-        self.assertNotIn("Your sources disagree", text)
+        text = listed(wb.open_points(self.work))
+        self.assertFalse({"Still open", "Your sources disagree"} & set(text))
         self.assertEqual(text["Next"], "the date of the next meeting isn't known yet.")
 
     def test_it_depends_on_neither_the_date_nor_the_folder(self):
         self.conflict()
-        before = wb.short_summary(self.work)
+        before = wb.open_points(self.work)
         with mock.patch.object(wb, "today", return_value="2031-05-05"):
-            self.assertEqual(wb.short_summary(self.work), before)
+            self.assertEqual(wb.open_points(self.work), before)
         self.assertNotIn(str(self.tmp), before)
         self.assertNotIn(wb.today(), before)
 
     def test_it_works_without_an_open_cycle(self):
-        self.assertIn("Required: ", wb.short_summary(self.project))
+        self.assertIn("Required:\n- ", wb.open_points(self.project))
 
 
 class UploadCard(PageCase):
@@ -134,7 +136,7 @@ class UploadCard(PageCase):
         title, *rest = card["question"].split("\n\n")
         self.assertEqual((title, card["header"]), ("Should Cowork upload the files of cycle C001?",) * 2)
         self.assertIn(wb.short_summary(self.work), card["question"])
-        self.assertEqual(points("\n\n".join(rest))[0][0], "Your sources disagree")
+        self.assertEqual([label for label, _ in points("\n\n".join(rest))], ["New", "Open", "Target", "Good to know"])
         self.assertIn(("Target", TARGET), points(card["question"]))
         self.assertIn("Cowork's own prompt shows only file names", card["question"])
         self.assertIn("doesn't save anything in the project record", card["question"])
@@ -142,9 +144,9 @@ class UploadCard(PageCase):
         self.assertEqual(set(card["descriptions"]), {"Upload", "Not now"})
 
     def test_it_shows_the_state_of_now(self):
-        self.assertNotIn("2027-01-14", self.card()["question"])
+        self.assertNotIn("2027-01-14", self.summary("--upload-to", TARGET)["details"])
         self.meet()
-        self.assertIn("Next: Planning meeting, 2027-01-14.", self.card()["question"])
+        self.assertIn("Next: Planning meeting, 2027-01-14.", self.summary("--upload-to", TARGET)["details"])
 
     def test_a_round_that_ended_by_itself_gets_the_same_card(self):
         self.conflict()
@@ -157,7 +159,7 @@ class UploadCard(PageCase):
             self.assertEqual(code, 0, result)
         self.assertIsNone(self.summary()["decision"], "no Stop or Continue")
         self.fresh()
-        self.assertEqual(points(self.card()["question"])[0][0], "Your sources disagree")
+        self.assertIn("Open: your sources disagree on 1 point", self.card()["question"])
 
     def test_it_needs_an_open_cycle_and_a_folder(self):
         self.summary("--upload-to", " ", ok=False)
@@ -173,8 +175,8 @@ class UploadCard(PageCase):
             self.cli("question", "answer", "--root", root, "--id", ref, "--by", PERSON, "--choice", "2",
                      "--response-source", "human")
         decision = self.summary()["decision"]
-        self.assertEqual(points(decision["question"])[0][0], "Your sources disagree")
-        self.assertNotIn(settles, decision["question"])
+        self.assertTrue(dict(points(decision["question"]))["Open"].startswith("your sources disagree on 1 point; "))
+        self.assertNotIn(settles, decision["question"] + decision["details"])
 
 
 class SameOnThePC(blocks.SaveMixin, UploadCase):
@@ -193,7 +195,7 @@ class SameOnThePC(blocks.SaveMixin, UploadCase):
         work = wb.Project(work.root)
         self.write_pages(work)
         deliver_review(work)
-        self.shown = wb.short_summary(wb.Project(work.root))
+        self.shown, self.list = wb.short_summary(wb.Project(work.root)), wb.open_points(wb.Project(work.root))
         return work
 
     def test_an_import_on_another_day_shows_the_same_words(self):
@@ -202,18 +204,19 @@ class SameOnThePC(blocks.SaveMixin, UploadCase):
         self.transfer("import", "--work", str(self.tmp / "pc"))
         with mock.patch.object(wb, "today", return_value="2031-05-05"):
             self.assertEqual(wb.short_summary(wb.Project(self.tmp / "pc")), self.shown)
-        self.assertIn("Your sources disagree", self.shown)
-        self.assertIn("2027-01-14", self.shown)
+            self.assertEqual(wb.open_points(wb.Project(self.tmp / "pc")), self.list)
+        self.assertIn("your sources disagree on 1 point", self.shown)
+        self.assertIn("2027-01-14", self.list)
 
     def test_the_terminal_shows_the_same_words_as_the_card(self):
         output, _ = self.handoff()
-        card = wb.upload_card(wb.Project(self.tmp / "cowork"), TARGET)["card"]["question"]
+        card = wb.upload_card(wb.Project(self.tmp / "cowork"), TARGET)
         upload(output, self.target())
         code, text = self.save(self.project.root, "no", cycle="C001")
         self.assertNotEqual(code, 0)
-        self.assertIn(self.shown, card)
-        self.assertIn(self.shown, text[:text.index(self.prompts[0])])
-        self.assertEqual(text.count("Your sources disagree"), 1)
+        self.assertIn(self.shown, card["card"]["question"])
+        self.assertEqual(card["details"], self.list)
+        self.assertIn(f"{self.shown}\n\n{self.list}\n", text[:text.index(self.prompts[0])])
 
 
 OWN_AGENDA = "# Agenda\n\n| # | Item | Minutes |\n| --- | --- | --- |\n| 1 | Loan period | 15 |\n"

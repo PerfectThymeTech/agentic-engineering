@@ -1970,24 +1970,6 @@ NAMED_GAPS = 5
 PRIVATE_ONLY = "{} saved in the work folder, but not yet in the project record."
 
 
-def _listed(points: list[str]) -> str:
-    return "; ".join(points[:NAMED_GAPS]) + (f"; and {len(points) - NAMED_GAPS} more" if len(points) > NAMED_GAPS else "")
-
-
-def _named_gaps(gaps: list[dict], roles: dict[str, str] | None = None) -> str:
-    named = []
-    for gap in gaps:
-        who = ""
-        if roles is not None:
-            role, owner = roles.get(gap["id"]), gap["owner"]
-            who = role or owner or UNASSIGNED_ROLE
-            if role and owner and owner != role:
-                who += f", assigned to {owner}"
-            who += "; "
-        named.append(f"{gap['question']} ({who}{gap['id']})")
-    return _listed(named)
-
-
 def _knows(question: dict) -> str:
     """Who can answer: the person it was deferred to, otherwise the role."""
     return ((question.get("deferral") or {}).get("owner") or (question.get("verifyWith") or {}).get("stakeholderRole")
@@ -2014,44 +1996,138 @@ def _open_conflicts(project: Project) -> list[dict]:
     return found
 
 
-def _named_conflicts(conflicts: list[dict]) -> str:
-    return _listed([f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts])
-
-
-def _decision_state(project: Project, dp: dict) -> str:
+def _decision_state(project: Project, dp: dict, *, brief: bool = False) -> str:
+    """The state of a decision in one line. `brief` leaves out the ID and shortens long names."""
+    shown, ref = (_brief, "") if brief else (str, dp["id"])
     choice, replacement = dp.get("selection"), dp.get("pendingSelection")
     if not choice:
         state = "not decided yet" if is_technology_decision(project, dp) else "waits for a person's choice"
-        return f"{dp['title']}: {state} ({dp['id']})"
+        return f"{shown(dp['title'])}: {state}" + (f" ({ref})" if ref else "")
     state = ("provisional" if is_provisional(project, dp) else "in force" if dp["status"] == "decided"
              else "not accepted yet")
     if replacement:
-        state += f"; proposed instead: {project.item(replacement['option'])['name']}"
-    return f"{dp['title']}: {project.item(choice['option'])['name']} ({state}; {dp['id']})"
+        label = "provisional replacement" if brief and is_provisional(project, dp, pending=True) else "proposed instead"
+        state += f"; {label}: {shown(project.item(replacement['option'])['name'])}"
+    return f"{shown(dp['title'])}: {shown(project.item(choice['option'])['name'])} ({'; '.join(filter(None, [state, ref]))})"
+
+
+CARD_NAMES, CARD_NAME_LENGTH = 3, 40
+
+
+def _brief(name: str) -> str:
+    name = " ".join(name.split())
+    return name if len(name) <= CARD_NAME_LENGTH else f"{name[:CARD_NAME_LENGTH - 1].rstrip()}…"
+
+
+def _names(names: list[str]) -> str:
+    shown, more = list(map(_brief, names[:CARD_NAMES])), len(names) - CARD_NAMES
+    if more > 0:
+        shown.append(f"{more} more")
+    return " and ".join(filter(None, [", ".join(shown[:-1]), shown[-1]]))
+
+
+def _new_line(project: Project) -> str:
+    """What the current cycle brings."""
+    cycle = project.current_cycle()
+    approved = {ref for approval in (project.cycle_record(cycle) or {}).get("approvals", [])
+                if approval["decision"].lower() in OPTIONAL_DECISIONS.get(approval["checkpoint"], ())
+                for ref in approval.get("refs") or []}
+
+    def tried(prefix: str) -> list[dict]:
+        return [item for item in project.items(prefix) if item["status"] not in ("cancelled", "rejected")
+                and (item["id"] in approved or item.get("createdCycle") == cycle)]
+
+    def changed(item: dict) -> bool:
+        return any(entry.get("cycle") == cycle for entry in item.get("history", []))
+
+    answers = [q for q in project.items("Q") if not checkpoint_card(q) and not q.get("supersededBy")
+               and (q.get("answerEvents") or [{}])[-1].get("cycle") == cycle and answered(project, q["id"])]
+    sources = [s for s in project.items("SRC") if s["status"] == "included"
+               and (s.get("includedBy") or {}).get("cycle") == cycle]
+    counts = [_count(items, one, more) for items, one, more in (
+        (answers, "answer", "answers"), (sources, "source", "sources"), (tried("SPK"), "experiment", "experiments"),
+        (tried("DEM"), "demo", "demos")) if items]
+    records = {adr.get("decisionPoint") for adr in project.items("ADR") if changed(adr)}
+    decisions = [_decision_state(project, dp, brief=True) for dp in project.items("DP")
+                 if dp.get("selection") and (changed(dp) or dp["id"] in records)]
+    topic = project.depth_map().get("TOP-ai") or {}
+    enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(cycle) or {})]
+    parts = [f"{_names(enabled)} are switched on for this project" if enabled else "", ", ".join(counts), "The solution uses no AI" if topic.get("applies") is False
+             and topic.get("updatedCycle") == cycle else "",
+             "; ".join(decisions[:CARD_NAMES]) + (f"; and {len(decisions) - CARD_NAMES} more"
+                                                  if len(decisions) > CARD_NAMES else "")]
+    return f"{'. '.join(filter(None, parts)) or 'no answer, source or decision'}."
+
+
+def _open_line(project: Project, waiting: list[str] | None = None) -> str:
+    """What is open, without a question or a statement. With `waiting`, what the lead can be asked next, the questions
+    for the lead and for others are counted apart."""
+    conflicts = _open_conflicts(project)
+    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    undecided, provisional, rules, covered = [], [], [], set()
+    no_ai, families = (project.depth_map().get("TOP-ai") or {}).get("applies") is False, [dp.get("technology") for dp in project.items("DP")]
+    for dp in project.items("DP"):
+        technology, name = is_technology_decision(project, dp), dp.get("technology")
+        if no_ai and name == "AI platform" or dp.get("selection") and not (technology and is_provisional(project, dp)):
+            continue
+        covered.add(name)
+        name = name if name in DECIDING_FACTS and families.count(name) == 1 else dp["title"]
+        (provisional if dp.get("selection") else undecided if technology else rules).append(name)
+    undecided += [entry["technology"] for entry in _undecided(project) if entry["technology"] not in covered]
+    parts = []
+    if conflicts:
+        parts.append(f"your sources disagree on {_count(conflicts, 'point', 'points')}")
+    if undecided:
+        parts.append(f"{_names(undecided)} {'isn' if len(undecided) == 1 else 'aren'}'t decided yet")
+    if provisional:
+        parts.append(f"{_names(provisional)} {'is' if len(provisional) == 1 else 'are'} provisional")
+    if rules:
+        parts.append(_count(rules, "rule waits", "rules wait") + " for a person")
+    questions = [q for q in _open_information(project) if q["id"] not in settling]
+    if waiting is None:
+        numbers = [_count(questions, "question", "questions")] if questions else []
+    else:
+        mine = set(waiting) - settling | {q["id"] for q in questions if _lead_question(q)}
+        others = [q for q in questions if q["id"] not in mine]
+        numbers = [_count(mine, "question", "questions") + " for you" + (f", {len(others)} for others" if others else "") if mine
+                   else _count(others, "question", "questions") + " for others"] if mine or others else []
+    parts += numbers
+    return f"{'; '.join(parts) or 'nothing'}."
 
 
 def short_summary(project: Project) -> str:
-    """What a person needs before an upload or a save. It reads only stored data, never the clock or a path,
+    """The two lines that a card and the terminal have in common. They read only stored data, never the clock or a path,
     so the same state gives the same words in Cowork and on the PC."""
+    return _labelled(("New", _new_line(project)), ("Open", _open_line(project)))
+
+
+def open_points(project: Project) -> str:
+    """Everything a person may want to know before an upload or a save, one point per line."""
     conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
     settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
     blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
     questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
                        key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
     required = [d for d in project.items("DRV") if d["priority"] == "must" and d.get("status") != "obsolete"]
-    meeting = _meeting(project)
+    meeting, no_ai = _meeting(project), _no_ai(project)
+
+    def who(q: dict) -> str:
+        role, owner = (q.get("verifyWith") or {}).get("stakeholderRole"), (q.get("deferral") or {}).get("owner")
+        return f"{role}, assigned to {owner}" if role and owner and role != owner else _knows(q)
+
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
-    enabled = _enabled(project.cycle_record(project.current_cycle()) or {})
-    return _labelled(("Switched on for this project", _listed([OPTIONAL_WORK[name] for name in enabled])),
-                     ("Your sources disagree", _named_conflicts(conflicts)), *undecided,
-                     ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
-                      or ("" if conflicts or undecided[0][1] else "nothing.")),
-                     ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
-                     ("Tried and shown", _listed([f"{what.rstrip('.')} ({kind.lower()}; {state}; {item['id']})"
-                                                  for kind, what, state, item in _shown_work(project)])),
-                     ("Required", _listed([f"{d['statement'].rstrip('.')} ({d['id']})" for d in required])),
-                     ("Next", following))
+    enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
+    lists = (("Switched on for this project", enabled),
+             ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it; {c['id']})" for c in conflicts]),
+             ("Not decided yet", undecided),
+             ("Still open", [f"{q['title']} ({who(q)}; {q['id']})" for q in questions]),
+             ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
+             ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state}; {item['id']})"
+                                  for kind, what, state, item in _shown_work(project)]),
+             ("Required", [f"{d['statement'].rstrip('.')} ({d['id']})" for d in required]))
+    return "\n\n".join([*(_listed_part(name, entries) for name, entries in lists if entries),
+                        *([f"No AI: {no_ai}"] if no_ai else []), f"Next: {following}"])
 
 
 def upload_card(project: Project, folder: str) -> dict:
@@ -2072,12 +2148,13 @@ def upload_card(project: Project, folder: str) -> dict:
         note += f" {count} files need {_upload_steps(count)} approvals, one after the other."
     note += (" If nothing happens for two minutes after you approved, press Stop and write: "
              "upload the missing files.")
-    return {"card": {"question": "\n\n".join([title, short_summary(project),
+    return {"details": open_points(project),
+            "card": {"question": "\n\n".join([title, short_summary(project),
                                               _labelled(("Target", folder), ("Good to know", note))]),
                      "header": title, "message": "Nothing is approved or saved by this choice.",
                      "options": ["Upload", "Not now"],
                      "descriptions": {"Upload": "Cowork uploads the files to this folder.",
-                                      "Not now": "The files stay here. Name what should change first."}}}
+                                      "Not now": "The files stay here. You get every open point and say what should change."}}}
 
 
 def round_summary(project: Project, access: str) -> dict:
@@ -2093,14 +2170,11 @@ def round_summary(project: Project, access: str) -> dict:
     asked = {q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
-    # A longer list is cut in the decision, so questions nobody has answered yet lead it.
+    # In a longer list, questions nobody has answered yet come first.
     lead, customers, touched = [], [], set()
-    roles = {}
     for q in _open_information(project):
         gaps = lead if _lead_question(q) else customers
         role = (q.get("verifyWith") or {}).get("stakeholderRole")
-        if gaps is customers and role:
-            roles[q["id"]] = role
         gaps.append({"id": q["id"], "question": q["title"], "status": _shown_status(project, q),
                      "owner": (q.get("deferral") or {}).get("owner") or role})
         if q["status"] in ("unknown-verify", "deferred") or proposal(q):
@@ -2112,21 +2186,34 @@ def round_summary(project: Project, access: str) -> dict:
     saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
-        settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
-        mine, theirs = ([gap for gap in gaps if gap["id"] not in settling] for gaps in (lead, customers))
-        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)), *undecided,
-                                             ("Open for you", _named_gaps(mine)),
-                                             ("Open for others", _named_gaps(theirs, roles)), ("Saved", saved)),
-                    "header": title, "message": "Nothing is approved or closed by this choice.",
+        waiting, limit = _waiting_questions(project, budget), budget["cap"]
+        number = (f"{limit} of {len(waiting)} questions" if len(waiting) > limit
+                  else _count(waiting, "question", "questions"))
+        if manifest["project"].get("testRecord"):
+            root = manifest["locations"]["sharepointRoot"] or ""
+            target = f"test record, {root if root.startswith('https://') else manifest['locations'].get('localPath') or root}"
+        else:
+            target = destination
+        decision = {"question": _dialog_text(
+                        title, ("Open", _open_line(project, waiting)),
+                        ("Continue", f"{number}. Your answers can lead to more." if waiting
+                         else "no question can come in this cycle."),
+                        ("Stop", "the review comes next. Nothing is uploaded or saved without asking you."),
+                        ("Target", target), ("Saved", saved)),
+                    "details": open_points(project), "header": title,
+                    "message": "Nothing is approved or closed by this choice.",
                     "options": ["Stop", "Continue"],
                     "descriptions": {"Stop": "No more questions in this cycle. Open points stay open.",
-                                     "Continue": f"Up to {budget['cap']} more questions for you."}}
+                                     "Continue": f"{number} for you." if waiting else "No question can come in this cycle."}}
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
             "proposals": proposals, "leadGaps": lead, "customerGaps": customers,
             "undecided": undecided_text(project, own_block=False), "decision": decision,
             "saveStatus": f"pending: {saved}"}
+
+
+def _last_review_done(project: Project) -> bool:
+    return bool(project.open_cycle() and (reviews := review_iterations(project)) and reviews >= review_limit(project))
 
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
@@ -2175,7 +2262,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
-    reviewed = bool(project.open_cycle() and (reviews := review_iterations(project)) and reviews >= review_limit(project))
+    reviewed = _last_review_done(project)
     if reviewed:
         cap = 0
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -2206,6 +2293,20 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                      "Prerequisites remain; defer the decision and carry the gaps to the meeting." if blockers else
                      "Nothing blocks the next step: don't ask; carry `forMeeting` to the question sheet and "
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
+
+
+def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
+    """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
+    return [q["id"] for q in _open_information(project) if _lead_question(q)
+            and (q["status"] == "open" or _lapsed(project, q))
+            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+            and not depth_check(project, q, sparse)]
+
+
+def _waiting_questions(project: Project, budget: dict) -> list[str]:
+    """What the lead can still be asked in this cycle, each question or missing fact once."""
+    return [] if _last_review_done(project) else list(dict.fromkeys([
+        *budget["deciding"], *budget["factsWithoutQuestion"], *_lead_questions_left(project, budget["cycle"], budget["sparse"])]))
 
 
 def question_budget(project: Project, cycle: str | None = None, *, entry: dict | None = None) -> dict:
@@ -2243,11 +2344,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         # As long as something that decides is open, nothing else uses up a question.
-        eligible = deciding or [
-            q["id"] for q in outstanding if not unasked and _lead_question(q)
-            and (q["status"] == "open" or _lapsed(project, q))
-            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-            and not depth_check(project, q, sparse)]
+        eligible = deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
                  else "complete" if not (eligible or unasked) else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
@@ -5958,13 +6055,11 @@ def undecided_text(project: Project, own_block: bool = True) -> list[str]:
     return blocks
 
 
-def _undecided_points(project: Project) -> tuple[list[tuple[str, str]], set[str]]:
-    """The same for a card, in one line, and the questions that it names."""
+def _undecided_points(project: Project) -> tuple[list[str], set[str]]:
+    """The same in one line per technology, and the questions that they name."""
     undecided = _undecided(project, own_block=False)
-    line = "; ".join(entry["technology"] + (f" ({'; '.join(fact['short'] for fact in entry['missing'])})"
-                                            if entry["missing"] else "") for entry in undecided)
-    return ([("Not decided yet", line), ("No AI", _no_ai(project))],
-            {fact["id"] for entry in undecided for fact in entry["missing"] if fact["id"]})
+    return ([entry["technology"] + (f" ({'; '.join(fact['short'] for fact in entry['missing'])})" if entry["missing"] else "")
+             for entry in undecided], {fact["id"] for entry in undecided for fact in entry["missing"] if fact["id"]})
 
 
 def shown_decision(project: Project, dp: dict) -> str:
@@ -8958,6 +9053,12 @@ def _upload_steps(count: int) -> int:
     return -(-count // UPLOAD_MAX)
 
 
+def _continue_with(project_id: str | None, first: bool = False) -> str | None:
+    """The sentence for the next or the first cycle. It needs a new conversation, because an old one keeps its copies of the files."""
+    return (f"{'Run' if first else 'Continue'} architecture design for {project_id.removeprefix('PRJ-')}."
+            if project_id else None)
+
+
 def _next_upload(count: int, commands: dict, new_project: bool = False) -> str:
     """What Cowork reads right before the upload; a rule read earlier gets lost in a long conversation."""
     rule = UPLOAD_RULE.format(count)
@@ -9070,6 +9171,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
     return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
+            "continueWith": _continue_with(entry["projectId"]),
             "status": "reviewed private handoff, pending: not committed",
             "next": _next_upload(len(files), commands)}
 
@@ -12564,11 +12666,13 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
+          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000"),
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 
 
 SAVE_LABEL = "Copy this line into Cowork:"
+NO_IMAGE = re.compile(r"no[- ]current[- ]render|renderer-unavailable")
 
 
 class _SaveRun:
@@ -12627,6 +12731,8 @@ def cmd_save(args: argparse.Namespace) -> int:
         run = _SaveRun(root, Path(local) / "ArchWorkbench" / slug, subject)
         record = Project(root, run.access)
         line = _save_cycle(run, record, args.by, cycle) if cycle else _save_project(run, record, args.by)
+        run.say(f"For the {'next' if cycle else 'first'} cycle, open a new conversation in Cowork and write: "
+                f"{_continue_with(slug, first=not cycle)}")
         run.finish("saved", line)
         return EXIT_OK
     except (WorkbenchError, OSError) as exc:
@@ -12727,7 +12833,7 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
     closed = [f"- {finding['id']}: {finding['note']}" for finding in summary["autoResolved"]]
     run.say(rendered, f"{_count(changed, 'project file changes', 'project files change')}.",
             *(["\n".join(["Closed by the last review:", *closed])] if closed else []),
-            *(f"Warning: {warning}" for warning in summary["warnings"]))
+            *(f"Warning: {warning}" for warning in summary["warnings"] if not NO_IMAGE.search(warning)))
     run.keep(status="waiting for the answer", line=None, summary=summary)
     run.name_file()
     name = record.require_manifest()["project"]["name"]
@@ -12770,7 +12876,7 @@ def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dic
         blockers = summary["openBlockingFindings"]
         problem = (f"{_count(blockers, 'blocking finding is', 'blocking findings are')} open ({', '.join(blockers)})"
                    if blockers else _commit_blocker(work, summary))
-        rendered = short_summary(work) if not problem else ""
+        rendered = f"{short_summary(work)}\n\n{open_points(work)}" if not problem else ""
         if shown_snapshot != _snapshot(work, cycle):
             raise WorkbenchError("the working copy changed while preparing the summary. Run the block again")
         return summary, shown_snapshot, rendered, problem

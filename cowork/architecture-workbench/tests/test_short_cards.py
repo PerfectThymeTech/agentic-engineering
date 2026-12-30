@@ -1,0 +1,404 @@
+"""Short cards, a complete list on request and the right next step (#514)."""
+
+from __future__ import annotations
+
+import unittest
+from unittest import mock
+
+import golden
+from support import wb
+from test_direct_upload import UploadCase
+from test_missing_facts import MissingCase
+from test_readable_pages import PageCase, TARGET, points
+from test_technology_decisions import PERSON, SUCCESSOR_REASON
+
+
+class CardCase(PageCase, MissingCase):
+    """A cycle to which nothing happened yet; each test adds what it needs."""
+
+    def setUp(self):
+        super().setUp()
+        for question in self.work.items("Q"):
+            question.update(status="obsolete")
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+
+    def lines(self):
+        shown = points(wb.short_summary(self.work))
+        self.assertEqual([label for label, _ in shown], ["New", "Open"])
+        return dict(shown)
+
+    def new(self):
+        return self.lines()["New"]
+
+    def open(self):
+        return self.lines()["Open"]
+
+    def item(self, prefix, **fields):
+        ref = wb._add_item(self.work, prefix, fields)
+        self.change(ref, createdCycle="C000", updatedCycle="C000")
+        return ref
+
+    def spike(self, **fields):
+        return self.item("SPK", question="Does the first yes win?", status="proposed", timeboxHours=2,
+                         dataPolicy="synthetic-only", **fields)
+
+    def demo(self, **fields):
+        return self.item("DEM", type="storyboard", status="requested", dataPolicy="synthetic-only", requestedBy={
+            "question": "Q-999", "by": PERSON, "at": "2026-12-10T10:00:00Z", "cycle": "C000"}, **fields)
+
+    def approve(self, checkpoint, ref, decision=None):
+        decision = decision or wb.OPTIONAL_DECISIONS.get(checkpoint, ["included"])[0]
+        entry = self.work.cycle_record("C001")
+        entry["approvals"].append({"checkpoint": checkpoint, "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": decision,
+                                   "refs": [ref]})
+        self.work.save_cycle_record(entry)
+
+
+class New(CardCase):
+    """What this cycle brings."""
+
+    def test_nothing_new(self):
+        self.question("How long does a loan last?")
+        self.spike()
+        self.assertEqual(self.new(), "no answer, source or decision.")
+
+    def test_only_an_answer_that_counts_is_an_answer(self):
+        for number, (choice, extra, counts) in enumerate((
+                (2, {"response_source": "human", "from_request": True}, True),
+                (1, {"from_request": True}, False),
+                (2, {"response_source": "delegated", "from_request": True}, False),
+                (6, {"text": "Probably", "classification": "assumption", "response_source": "human", "from_request": True}, False))):
+            with self.subTest(number):
+                before = self.new()
+                text = extra.pop("text", None)
+                wb.apply_answer(self.work, self.question(f"What about case {number}?"), choice, text, PERSON, **extra)
+                self.assertEqual(self.new() != before, counts, self.new())
+        self.assertEqual(self.new(), "1 answer.")
+        self.assertEqual(self.from_file(self.question("Who runs it?"), self.statement("The board runs it."))[0], 0)
+        self.assertEqual(self.new(), "2 answers.")
+        gate = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include?",
+                                                       "whyItMatters": "Only approved sources count."})["id"]
+        wb.mark_asked(self.work, gate)
+        wb.apply_answer(self.work, gate, 2, None, PERSON)
+        self.assertEqual(self.new(), "2 answers.", "a checkpoint is a permission")
+
+    def test_sources_experiments_demos_and_no_ai(self):
+        rules = self.statement()
+        for source in self.work.items("SRC")[:2]:
+            source.update(status="included", includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        self.work.save_register(wb.PREFIX_REGISTER["SRC"])
+        self.assertEqual(self.new(), "2 sources.")
+        self.approve("CP4", self.spike())
+        demo = self.demo()
+        for checkpoint in ("CP7a", "CP7b"):
+            self.approve(checkpoint, demo)
+        self.assertEqual(self.new(), "2 sources, 1 experiment, 1 demo.")
+        wb.set_depth(self.work, "TOP-ai", None, False, [rules], "Fixed rules are enough")
+        self.assertEqual(self.new(), "2 sources, 1 experiment, 1 demo. The solution uses no AI.")
+
+    def test_only_what_was_really_tried_or_included(self):
+        spike, demo = self.spike(), self.demo()
+        self.approve("CP4", spike, "rejected")
+        self.approve("CP7a", demo, "rejected")
+        self.approve("CP1", spike)
+        source = self.work.items("SRC")[0]
+        source.update(status="excluded", includedBy={"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
+        self.assertEqual(self.new(), "no answer, source or decision.")
+        self.change(spike, createdCycle="C001")
+        self.assertEqual(self.new(), "1 experiment.")
+        self.change(spike, status="cancelled")
+        self.assertEqual(self.new(), "no answer, source or decision.")
+
+    def test_what_was_switched_on_for_the_project(self):
+        entry = self.work.cycle_record("C001")
+        for names, line, listed in ((["spike"], "experiments are switched on for this project.", "- experiments"),
+                                    (["spike", "demo"], "experiments and demos are switched on for this project.", "- experiments\n- demos")):
+            self.work.save_cycle_record({**entry, "enabled": names})
+            card = wb.upload_card(self.work, TARGET)
+            self.assertEqual(self.new(), line)
+            self.assertIn(f"New: {line}", card["card"]["question"])
+            self.assertIn(f"Switched on for this project:\n{listed}\n\n", card["details"] + "\n\n")
+        self.say(self.question("Who runs it?"))
+        self.assertEqual(self.new(), f"{line} 1 answer.")
+
+    def test_a_handed_over_question_counts_once(self):
+        skipped, asked = self.question("Who runs it?", "Technical lead", "technical-lead"), self.question("Who will run it?")
+        root, evidence = str(self.work.root), self.statement("The board runs it.")
+        for argv in (("start", "--decision", "none"), ("card", "--id", skipped, "--mark-asked"),
+                     ("answer", "--id", skipped, "--skip", "--by", PERSON), ("follow-up", "--id", skipped, "--follow-up", asked)):
+            code, result = self.cli("question", argv[0], "--root", root, *argv[1:])
+            self.assertEqual(code, 0, result)
+        self.fresh()
+        self.assertEqual(self.from_file(asked, evidence)[0], 0)
+        self.assertEqual(self.new(), "1 answer.")
+
+    def test_decisions_with_their_state(self):
+        dp, missing = self.point(), self.unlinked()
+        self.assertEqual(self.new(), "no answer, source or decision.", "a comparison isn't a decision")
+        self.routes(dp, missing, other=missing)
+        self.decided(dp)
+        self.assertEqual(self.new(), "Runtime: Power Automate (provisional).")
+        self.say(missing)
+        self.advise(dp)
+        self.decided(dp)
+        self.assertEqual(self.new(), "1 answer. Runtime: Power Automate (not accepted yet).")
+
+    def test_a_record_that_is_only_accepted(self):
+        dp = self.point()
+        self.decided(dp)
+        adr = self.adr(dp)
+        self.change(dp, history=[{**entry, "cycle": "C000"} for entry in self.work.item(dp)["history"]])
+        self.assertEqual(self.new(), "no answer, source or decision.")
+        wb.accept_adr(self.work, adr, PERSON)
+        self.assertEqual(self.new(), "Runtime: Power Automate (in force).")
+
+    def test_a_provisional_replacement_does_not_displace_the_accepted_choice(self):
+        dp = self.point()
+        self.decided(dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.waiting(self.unlinked(), dp=dp, rec=1, reason=SUCCESSOR_REASON)
+        self.assertEqual(self.new(), "Runtime: Power Automate (in force; provisional replacement: Azure Logic Apps).")
+
+    def test_long_names_and_many_decisions(self):
+        for number in range(4):
+            self.decided(self.point(("Power Automate cloud flow with standard connectors and a very long name indeed", "B", "C"),
+                                    title=f"Where and how the part with the number {number} of the whole finder runs every day"))
+        text = self.new()
+        self.assertTrue(text.endswith("; and 1 more."), text)
+        self.assertEqual(text.count("…"), 6)
+        self.assertLess(len(wb.upload_card(self.work, TARGET)["card"]["question"].split()), 130, "the longest possible one")
+
+
+class Open(CardCase):
+    """What is open, without a question or a statement."""
+
+    def test_nothing_is_open(self):
+        self.assertEqual(self.open(), "nothing.")
+
+    def test_contradictions_come_first_and_each_question_counts_once(self):
+        _, self.conflicting = self.conflict()
+        self.assertEqual(self.open(), "your sources disagree on 1 point.")
+        self.question("How long does it take?")
+        self.change(self.conflicting, title="How long does the first loan last?")
+        self.conflict()
+        self.assertEqual(self.open(), "your sources disagree on 2 points; 1 question.")
+
+    def test_technologies_without_a_final_decision(self):
+        self.point(title="Where the data lives")
+        self.assertEqual(self.open(), "Where the data lives isn't decided yet.")
+        self.point(technology="Runtime")
+        self.assertEqual(self.open(), "Where the data lives and Runtime aren't decided yet.")
+        wb.technical_round(self.work, "start", "", None, wb._round_scope(self.work, ["Runtime", "Integration"], []))
+        self.assertEqual(self.open(), "Where the data lives, Runtime and Integration aren't decided yet.")
+        dp = self.point(title="How people are asked", technology="other")
+        missing = self.unlinked()
+        self.routes(dp, missing, other=missing)
+        self.decided(dp)
+        self.assertEqual(self.open(), "Where the data lives, Runtime and Integration aren't decided yet; "
+                                      "How people are asked is provisional; 1 question.")
+
+    def test_two_decisions_about_one_technology_keep_their_names(self):
+        first, _ = (self.point(technology="Runtime", title=f"Runtime of the {part}") for part in ("finder", "import"))
+        self.assertEqual(self.open(), "Runtime of the finder and Runtime of the import aren't decided yet.")
+        self.decided(first)
+        self.assertEqual(self.open(), "Runtime of the import isn't decided yet.")
+
+    def test_without_ai_its_platform_is_not_open(self):
+        rules = self.statement()
+        self.point(technology="AI platform")
+        self.assertEqual(self.open(), "AI platform isn't decided yet.")
+        wb.set_depth(self.work, "TOP-ai", None, False, [rules], "Fixed rules are enough")
+        self.assertEqual(self.open(), "nothing.")
+
+    def test_a_rule_waits_for_a_person(self):
+        self.point(("Keep it", "Delete it", "Archive it"), title="Retention", kind="rule")
+        self.assertEqual(self.open(), "1 rule waits for a person.")
+
+
+class TheCard(CardCase):
+    """The card before the upload, and everything that it no longer has."""
+
+    def test_the_card_is_short_and_the_list_is_complete(self):
+        conflict, _ = self.conflict()
+        questions = [self.question(f"Which rule applies to case {number} of the loans?") for number in range(7)]
+        dp = self.point()
+        self.decided(dp)
+        wb.write_json(self.work.path(wb.WORK_MARKER), {**wb.read_json(self.work.path(wb.WORK_MARKER)), "uploadFiles": 82})
+        result = wb.upload_card(self.work, TARGET)
+        text = result["card"]["question"]
+        title, *rest = text.split("\n\n")
+        self.assertEqual([label for label, _ in points("\n\n".join(rest))], ["New", "Open", "Target", "Good to know"])
+        self.assertLess(len(text.split()), 120)
+        self.assertNotRegex(text.replace(TARGET, "").replace(title, ""), r"[A-Z]{1,4}-\d{3}|\?|A loan lasts")
+        details = result["details"]
+        self.assertEqual(details, wb.open_points(self.work))
+        for ref in (conflict, *questions, dp):
+            self.assertEqual(details.count(ref), 1, ref)
+        for words in ("A loan lasts 7 days.", "(Business owner can settle it;", "(End-user representative;", "Required:", "Next: "):
+            self.assertIn(words, details)
+        self.assertNotIn("more", details.split("Required:")[0])
+        self.assertIn(f"\n- Which rule applies to case 6 of the loans? (End-user representative; {questions[6]})", details)
+
+    def test_the_list_names_the_facts_of_an_undecided_technology(self):
+        facts = {code: self.statement() for code in wb.DECIDING_FACTS["Runtime"] if code != "QB-DLV-13"}
+        wb.technical_round(self.work, "start", "", None, wb._round_scope(
+            self.work, ["Runtime"], [f"{code}={ref}" for code, ref in facts.items()]))
+        self.assertIn("Not decided yet:\n- Runtime (whether the network must be closed: Security / compliance officer, nobody was asked)",
+                      wb.open_points(self.work))
+        self.assertEqual(self.open(), "Runtime isn't decided yet.")
+
+    def test_both_depend_on_neither_the_date_nor_the_folder(self):
+        self.conflict()
+        for text in (wb.short_summary(self.work), wb.open_points(self.work)):
+            self.assertNotIn(str(self.tmp), text)
+            self.assertNotIn(wb.today(), text)
+
+class RoundEnd(CardCase):
+    """The card for Stop or Continue."""
+
+    def round(self, count, *, limit="5", customers=0, decision="none"):
+        lead = [self.question(f"Which case is number {n}?", "Technical lead", "technical-lead") for n in range(count)]
+        for number in range(customers):
+            self.question(f"Who owns part {number}?")
+        root = str(self.work.root)
+        self.assertEqual(self.cli("question", "start", "--decision", decision, "--round-size", limit, "--root", root)[0], 0)
+        for ref in lead[:int(limit)]:
+            for argv in (("card", "--mark-asked", "--format", "native"),
+                         ("answer", "--by", PERSON, "--choice", "2", "--response-source", "human")):
+                self.assertEqual(self.cli("question", argv[0], "--root", root, "--id", ref, *argv[1:])[0], 0)
+        self.fresh()
+        return lead
+
+    def shown(self):
+        decision = self.summary()["decision"]
+        self.assertEqual(decision["question"].split("\n\n")[0], "Stop here or continue with another technical round?")
+        self.assertLess(len(decision["question"].split()), 120)
+        self.assertEqual([label for label, _ in points(decision["question"])], ["Open", "Continue", "Stop", "Target", "Saved"])
+        return dict(points(decision["question"])), decision
+
+    def test_the_numbers_are_those_of_the_questions_that_wait(self):
+        self.round(6, customers=4)
+        text, decision = self.shown()
+        self.assertEqual(text["Open"], "1 question for you, 4 for others.")
+        self.assertEqual(text["Continue"], "1 question. Your answers can lead to more.")
+        self.assertEqual(text["Stop"], "the review comes next. Nothing is uploaded or saved without asking you.")
+        self.assertEqual(decision["details"], wb.open_points(self.work))
+        self.assertEqual(decision["details"].count("Who owns part 3? (End-user representative; "), 1)
+        self.assertEqual(decision["options"], ["Stop", "Continue"])
+
+    def test_more_than_a_round_takes(self):
+        self.round(14)
+        self.assertEqual(self.shown()[0]["Continue"], "5 of 9 questions. Your answers can lead to more.")
+
+    def test_deciding_facts_count_once_with_and_without_a_question(self):
+        wb.add_item_with_rules(self.work, "Q", {
+            "topic": "TOP-business", "depthLevel": "L0", "title": "Must the network be closed?", "whyItMatters": "Test.",
+            "audience": "technical-lead", "verifyWith": {"stakeholderRole": "Security officer", "targetMeeting": "TBD"},
+            "forward": [{"label": x} for x in "ABC"], "decides": "QB-DLV-13"})
+        entry = self.work.cycle_record("C001")
+        wb.technical_round(self.work, "start", "", None, wb._round_scope(self.work, ["Runtime"], [
+            f"{code}={self.statement()}" for code in ("QB-DLV-06", "QB-INT-11")]))
+        self.question("Is there a fixed date?", "Technical lead", "technical-lead")
+        with mock.patch.object(wb, "SPARSE_MAX_QUESTIONS", 8):
+            budget = wb.question_budget(self.work)
+            self.assertEqual(len(wb._waiting_questions(self.work, budget)), 3, entry["id"])
+            self.assertNotIn("waiting", budget, "only the card needs it")
+
+    def test_after_the_last_review_no_question_can_come(self):
+        self.round(6)
+        with mock.patch.object(wb, "review_iterations", return_value=3), \
+                mock.patch.object(wb, "review_limit", return_value=3):
+            text = dict(points(wb.round_summary(self.work, "unverified")["decision"]["question"]))
+        self.assertEqual(text["Continue"], "no question can come in this cycle.")
+
+    def test_contradictions_and_technologies_stay_first(self):
+        self.conflict()
+        self.point()
+        self.round(6)
+        self.assertEqual(self.shown()[0]["Open"],
+                         "your sources disagree on 1 point; Runtime isn't decided yet; 1 question for you.")
+
+    def test_the_question_of_a_contradiction_counts_once(self):
+        _, question = self.conflict()
+        self.change(question, audience="technical-lead", customerAnswerable=False)
+        self.round(5)
+        self.assertEqual(self.shown()[0]["Open"], "your sources disagree on 1 point.")
+
+    def test_the_target_of_a_shared_and_of_a_test_record(self):
+        self.round(6)
+        manifest = self.work.require_manifest()
+        for test, root, expected in ((False, "https://contoso.sharepoint.com/sites/a/Shared%20Documents/x", "https://contoso.sharepoint.com/"),
+                                     (True, "file:///C:/Projects/x", "test record, C:\\Projects\\x"),
+                                     (True, "https://contoso-my.sharepoint.com/personal/x/Documents/y", "test record, https://contoso-my")):
+            with self.subTest(root):
+                manifest["project"]["testRecord"] = test
+                manifest["locations"].update(sharepointRoot=root, localPath="C:\\Projects\\x")
+                self.work.save_manifest(manifest)
+                text = wb.round_summary(self.work, "unverified")["decision"]["question"]
+                self.assertTrue(dict(points(text))["Target"].startswith(expected), text)
+
+
+class NextConversation(UploadCase):
+    """The sentence that a person copies after a save."""
+
+    def expected(self):
+        slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
+        return f"Continue architecture design for {slug}."
+
+    def test_the_handoff_returns_it(self):
+        self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
+
+    def test_the_preparation_of_a_draft_returns_it(self):
+        draft = self.manual_draft()
+        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["continueWith"], self.expected())
+        path = draft / "11-Cycle-History/C001/cycle.json"
+        wb.write_json(path, {key: value for key, value in wb.read_json(path).items() if key != "projectId"})
+        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["continueWith"])
+
+
+class SkillTexts(unittest.TestCase):
+    """What the skills say about cards, typed text and the next conversation."""
+
+    ROOT = golden.WORKBENCH_ROOT / "skills"
+
+    def words(self, name):
+        return " ".join((self.ROOT / name).read_text("utf-8").split())
+
+    def test_an_answer_ends_the_turn_and_the_card_comes_back(self):
+        text = (self.ROOT / "_shared/interaction-standard.md").read_text("utf-8")
+        rule = next(" ".join(part.split()) for part in text.split("\n\n") if part.startswith("**Text typed into"))
+        for card in ("Stop / Continue", "Upload / Not now"):
+            with self.subTest(card=card):
+                self.assertIn(card, rule.split("**")[1])
+        for part in ("never the choice", "last message of your turn, without a card", 'Write "go on"', "from the current state"):
+            self.assertIn(part, rule)
+
+    def test_the_upload_step(self):
+        step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
+        for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
+                     'End with "Write go on"', "what is new, what is open and the target",
+                     "without the helper, every open point of the registers with who can settle it",
+                     '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
+            self.assertIn(part, step)
+        self.assertNotRegex(step, "names contradictions, open questions and decisions")
+
+    def test_every_closing_message_names_the_new_conversation(self):
+        for name, word in (("arch-orchestrator/SKILL.md", "Continue"), ("arch-onboarding/SKILL.md", "Run")):
+            self.assertIn(f'"Open a new conversation and write: {word} architecture design for ', self.words(name), name)
+
+    def test_a_pending_draft_stays_in_its_conversation(self):
+        last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]
+        self.assertRegex(last, "^ after a save .*Before that: .*last line")
+
+    def test_the_design_describes_both_texts(self):
+        text = (self.ROOT.parent / "docs/implementation-design.md").read_text("utf-8")
+        line = next(line for line in text.splitlines() if line.startswith("`short_summary` in the helper"))
+        for part in ("in two lines", "`open_points` is the complete list"):
+            self.assertIn(part, line)
+
+    def test_a_cycle_starts_with_a_sentence(self):
+        self.assertIn("Before the first command, say in one sentence", self.words("arch-orchestrator/SKILL.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()

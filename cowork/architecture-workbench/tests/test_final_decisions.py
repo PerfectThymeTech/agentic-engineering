@@ -1088,7 +1088,7 @@ class ShownWork(FactCase):
         self.assertEqual(self.page(wb.CURRENT_STATUS).count("media/demo.txt)"), 1)
         self.assertIn("Keep one queue.", self.page(wb.BRIEF))
         self.assertLess(self.page(wb.BRIEF).index(wb.SHOWN_WORK), self.page(wb.BRIEF).index("## 1. "))
-        line = next(x for x in wb.short_summary(self.work).splitlines() if "Tried and shown" in x)
+        line = wb.open_points(self.work).split("Tried and shown:\n")[1].split("\n\n")[0]
         for part in (f"Can X do Y? (experiment; partially confirmed; {spike})", f"(demo; approved; {demo})"):
             self.assertIn(part, line)
         self.change(spike, status="cancelled")

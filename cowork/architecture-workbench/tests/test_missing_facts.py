@@ -699,7 +699,7 @@ class StateOnThePages(MissingCase):
                     self.change(conflict, question=question)
                 shown = wb._open_conflicts(self.work)[0]
                 self.assertEqual((shown["questions"], shown["owner"]), ([rest], "Records manager"))
-                summary = wb.short_summary(self.work)
+                summary = wb.open_points(self.work)
                 self.assertNotIn("How long are the others kept?", summary)
                 self.assertIn("Records manager can settle it", summary)
 

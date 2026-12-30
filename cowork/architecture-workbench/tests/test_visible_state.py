@@ -107,13 +107,14 @@ class VisibleState(ProjectCase):
             self.ask(qid)
             self.answer(qid, "2")
         summary = self.question("summary")
-        title, lead, others, saved = summary["decision"]["question"].split("\n\n")
+        title, opened, more, _, _, saved = summary["decision"]["question"].split("\n\n")
         self.assertEqual(title, "Stop here or continue with another technical round?")
-        self.assertTrue(lead.startswith(f"Open for you: Which option fits scenario 5? ({mine[5]})"), lead)
-        self.assertEqual([qid in lead for qid in mine[5:]], [True] * 5 + [False] * 2)
-        self.assertTrue(lead.endswith("and 2 more"), lead)
-        self.assertEqual(others, f"Open for others: How long are records kept? (Compliance lead; {theirs}); "
-                         f"Where are records kept? (Records manager, assigned to Alex Smith; {deferred})")
+        self.assertTrue(opened.endswith("7 questions for you, 2 for others."), opened)
+        self.assertEqual(more, "Continue: 5 of 7 questions. Your answers can lead to more.")
+        listed = summary["decision"]["details"]
+        self.assertEqual([listed.count(qid) for qid in mine[5:]], [1] * 7)
+        self.assertIn(f"- How long are records kept? (Compliance lead; {theirs})\n"
+                      f"- Where are records kept? (Records manager, assigned to Alex Smith; {deferred})", listed)
         self.assertEqual(summary["customerGaps"][1]["owner"], "Alex Smith")
         self.assertEqual(saved, "Saved: Your answers are saved in the work folder, but not yet in the project record.")
         self.assertEqual((summary["decision"]["header"], summary["decision"]["options"]), (title, ["Stop", "Continue"]))

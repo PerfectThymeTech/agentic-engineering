@@ -166,8 +166,8 @@ Only proceed below for a verified empty, writable new destination.
    Ask again on any mismatch. The block needs `transfer-files.json`.
    R8 isn't part of it: a named verifier with the evidence records it later
    with the command from step 5.
-10. **Report.** Summarize the readiness result, every exception, and the next
-    step: the first cycle ("Run architecture design for {slug}").
+10. **Report.** Summarize the readiness result and every exception. End with:
+    "Open a new conversation and write: Run architecture design for {slug}."
 
 ## User interactions
 

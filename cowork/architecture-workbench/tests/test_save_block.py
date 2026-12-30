@@ -18,6 +18,7 @@ from test_direct_upload import LIST, PERSON, files_of, upload
 REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
 LABEL = "Copy this line into Cowork:"
 SAVED = r"C001 saved, \d+ files, check [0-9a-f]{6}"
+NEXT = "For the {} cycle, open a new conversation in Cowork and write: {} architecture design for "
 
 
 class Closed(BaseException):
@@ -50,6 +51,10 @@ class SaveMixin:
         text = out.getvalue()
         self.assertNotIn("invalid choice: 'save'", text)
         self.assertNotRegex(text, r'^\s*[{}]|": ')
+        # Every way to a saved cycle or project names the next conversation, and no other one does.
+        sentence = NEXT.format("next", "Continue") if cycle else NEXT.format("first", "Run")
+        self.assertEqual(text.count(sentence), int(code == wb.EXIT_OK), text)
+        self.assertEqual(text.count("open a new conversation"), text.count(sentence), text)
         return code, text
 
     @staticmethod
@@ -129,6 +134,21 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.uploaded()
         _, text = self.run_save("no")
         self.assertRegex(text[:text.index(self.prompts[0])], r"\d+ project files? change")
+
+    def test_only_a_missing_image_is_no_warning(self):
+        self.uploaded()
+        real = wb._save_cycle_summary
+        image = ["DIA-001: source-only, no current render", "arch-visualize: renderer-unavailable: DIA-001 is stored source only",
+                 "arch-visualize: no-current-render: DIA-001 is stored source only"]
+
+        def with_warnings(*args):
+            summary, *rest = real(*args)
+            return {**summary, "warnings": [*image, "ADR-001: its title differs"]}, *rest
+
+        with mock.patch.object(wb, "_save_cycle_summary", side_effect=with_warnings):
+            _, text = self.run_save("yes")
+        self.assertEqual(re.findall("Warning: (.*)", text), ["ADR-001: its title differs"])
+        self.assertEqual(self.details()["summary"]["warnings"][:3], image)
 
     def test_yes_cannot_confirm_a_summary_from_another_window(self):
         self.uploaded()

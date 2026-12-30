@@ -167,12 +167,14 @@ project follow `arch-onboarding`, steps 4 to 9.
    empty folder. Never overwrite a file. If the cycle folder already exists
    before the upload, don't upload into it: name it and ask the person to
    delete it.
-3. **Ask on a card.** Text before a tool call is folded away; the text of a card
-   stays visible. Directly before each upload of a cycle, show the card from
+3. **Ask on a card.** Never ask on a card of your own whether to save or
+   upload. Directly before each upload of a cycle, show the card from
    `question summary --root <work> --upload-to "<full target folder>"`
-   unchanged. It names contradictions, open questions and decisions. Without the
-   helper, write the same points yourself. For a new project, ask with
-   `fileCount` and the folder. Upload only after **Upload**.
+   unchanged. Without the helper, write yourself what is new, what is open and
+   the target. For a new project, ask with `fileCount` and the folder. Upload only
+   after **Upload**. On **Not now** show `details` or, without the helper, every open
+   point of the registers with who can settle it, as the last message of your turn,
+   without a card. End with "Write go on".
 4. **Upload** as `next` in the last result says: directly, once per file, all
    in one step, never from a script. If `next` names several steps, finish each
    before the next.
@@ -194,16 +196,17 @@ project follow `arch-onboarding`, steps 4 to 9.
    a save report, don't show the expected line. If you have `savedLine`,
    require an exact match; ask for the line again on any difference. Without
    `savedLine`, compare only the cycle (or new project) and file count; ask
-   again if either differs. Only the project itself is proof: read it before
-   the next cycle. Delete only what the terminal says can go; everybody with
+   again if either differs. After a match end with: "Open a new conversation and
+   write: {`continueWith`}", because this one keeps the old copies. Only the
+   project itself is proof: read it there before the next cycle. Delete only what
+   the terminal says can go, and say nothing else about deleting; everybody with
    access to the project can read the upload until the person removes it.
 
 ### Choose a mode
 
 Prefer a confirmed local commit on a verified synced library over per-file
-connector requests. SharePoint REST `$batch` does not support uploading
-multiple files. Graph JSON batching is not a Cowork upload connector or
-one approval. Never invent a batch call. If Cowork actually shows **Approve
+connector requests. Never invent a batch call: neither SharePoint REST `$batch`
+nor Graph JSON batching uploads files with one approval. If Cowork actually shows **Approve
 All**, the person may use it only after checking that every pending action
 belongs to this intended operation and is safe to run independently.
 Do not queue unrelated actions, dependent writes or the manifest together.
@@ -260,8 +263,8 @@ write the record:
    write it to your task's output folder as
    `<project-slug>/Architecture-drafts/<cycle>/` and follow *Upload the files*.
    In a Cowork task that synced folder is
-   `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`
-   (the C001 test run's layout). Before the first file, post the full target
+   `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`.
+   Before the first file, post the full target
    path and the file names: Cowork's own prompt shows neither. The draft
    has the record's layout; write only the files you create or change, each
    in full, at its record path.

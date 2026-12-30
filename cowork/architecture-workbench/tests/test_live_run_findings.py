@@ -477,7 +477,7 @@ class ShownAsTheyAre(LiveRunCase):
             self.command("question", "answer", "--root", root, "--id", qid, "--by", PERSON, *answer)
         summary = self.command("question", "summary", "--root", root)
         self.assertEqual([gap["id"] for gap in summary["leadGaps"]], [*mine[5:], *mine[:3], mine[4]])
-        shown = summary["decision"]["question"]
+        shown = summary["decision"]["details"]
         self.assertTrue(all(qid in shown for qid in mine[5:]), shown)
         others = [gap["id"] for gap in summary["customerGaps"]]
         self.assertLessEqual(len(others), 5)
