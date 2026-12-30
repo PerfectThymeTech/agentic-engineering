@@ -71,6 +71,9 @@ never reinterprets a stored one. What changes is what `option select` accepts:
 - **A linked open question** (`blocks`, `blockedBy`) that isn't a condition must
   be named after `Check before acceptance:`. Today the command demands a condition
   for it, which is how the runtime of `claims-check` became provisional.
+- **A condition in words**, for which no page could be read, has the form
+  "{fact} ({role} can know it)", and the route to another option repeats the
+  fact. Stored ones without this form stay as they are.
 - **An open condition** isn't repeated in the reason, because *Missing* shows it
   with the technology that would win otherwise.
 
@@ -112,9 +115,11 @@ A thin project has no recorded decision, so nothing changes there.
 - **Missing:** one line per fact: the question, who can know it, and "*{option}*
   wins if: *{when}*" from the route.
 - **Check before acceptance:** the skill's words, then one line per linked
-  question that they don't name.
+  question that they don't name. A check goes away once all questions that it
+  names are answered.
 - **Objection:** "Outcome: Copilot Studio." The reasoning follows only if the shown
-  decision has another one, for example when an accepted decision stays.
+  decision has another one, for example when an accepted decision stays. If the
+  choice changed since, the line says so instead of the old reasoning.
 
 `_with_decisions`, the option pages and the records show the lists as lists and
 escape each line. `technology-decisions.md` says to name only facts without which
@@ -123,10 +128,11 @@ another option could win.
 ### 4. Pages (FR-009, FR-010)
 
 - `technology-decisions.md` lets a first conversation write "Provisional, no
-  decision yet: {technology}", as Cowork already did in the live test. As soon as
-  one decision has a choice, `_with_decisions` leaves out the paragraph below
-  *Written earlier* that starts with these words, and the labelled parts right
-  after it (`Why:`, `Missing:` and so on). Everything else stays.
+  decision yet: {technology}", as Cowork already did in the live test, between two
+  comment lines that mark its start and end. As soon as one technology is
+  decided, `_with_decisions` leaves out what stands between them. Without these
+  lines only the line that starts with the words goes away, because a "Why:"
+  below it may be a person's. Everything else stays.
 - The status page lists the decisions with `_decision_state`, which the short
   summary already uses. Records without a decision point are listed with their
   status. The start page calls the folder "decision records".
@@ -155,9 +161,11 @@ headings of `meeting-outcome.md`.
 - `facts.md` of `claims-check` gets the approved model and its region. The model is
   named, because without a name nobody can look up whether it's offered; it isn't
   one of the candidates. T006 checks on the public model page that it is offered.
-- `expected.json` gets `"waitsFor": {"AI platform": "{region}"}`: words that occur
+- `expected.json` gets `"waitsFor": {"AI platform": "{approved model}"}`: words that occur
   only in this answer. So `evaluate` knows without guessing whether the project
   has the fact: they are in a valid answer or statement, or not.
+- `conditionMatches` is a pattern for the question or statement that the decision
+  waits for, so that waiting for another fact fails.
 - With `waitsFor`, the decision must be provisional while the words are missing and
   final once they are there. Every other expected decision must be final. A
   provisional decision of any kind fails if one of its questions was never asked,

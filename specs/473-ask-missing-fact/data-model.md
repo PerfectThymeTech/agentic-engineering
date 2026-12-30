@@ -4,7 +4,7 @@ No field, register or file is added. No saved project needs a conversion.
 
 | Stored data | Change |
 | --- | --- |
-| `recommendation.conditions[]` | Existing, same meaning. A new decision needs each ID here in `routes[].when` of another option. Words without an ID as today |
+| `recommendation.conditions[]` | Existing, same meaning. A new decision needs each ID here in `routes[].when` of another option. A condition in words has the form "{fact} ({role} can know it)"; stored ones in another form stay valid |
 | `recommendation.routes[]` | Existing `{when, option}`. The text shows the route to the other option next to the missing fact |
 | `selection.facts[]` | Unchanged, also in wording. Only the display leaves out the question |
 | `blockedBy`, `blocks` | Unchanged. They no longer make a decision provisional; they are checks before the acceptance, unless the question is also a condition |
@@ -32,4 +32,5 @@ finished with the package it was started with, as before.
 
 Expected state in the example projects: `waitsFor` in the check
 `technology-decisions` of `expected.json` names, per decision, words that occur
-only in the answer that it waits for. It's test data, not part of a project.
+only in the answer that it waits for, and `conditionMatches` a pattern for the
+question. It's test data, not part of a project.
