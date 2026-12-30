@@ -7250,28 +7250,31 @@ NOT_DONE_BEFORE = re.compile(r"\b(?:be|being|not|never|no|must|needs?|requires?|
                              r"before|without|unless|if|once|when)\W+(?:\w+\W+){0,2}$", re.I)
 HABIT = re.compile(r"\b(?:is|are)\W+(?:\w+\W+){0,2}$", re.I)  # "The storyboard is approved by … (CP7a)" isn't one.
 NOT_DONE_AFTER = re.compile(r"^\W*(?:(?:is|was|are)\W+)?(?:still\W+)?(?:needed|pending|required|missing|open|outstanding)\b", re.I)
+APPROVING = ("approved", "accepted", "approval")
+NO_ACT = ("owner", "speakerOrAuthor", "primaryOwner", "secondaryOwner", "deciders", "reviewers")
+APPROVED_BY = ("acceptedBy", "approval", "storyboardApproval", "finalApproval")
 NOT_A_PERSON = re.compile(r"\b(?:the|team|council|board|committee|office|department|unit|group|security|protection|"
                           r"operations|management|architecture|service|support|lead|owner|officer|manager|head|director|"
                           r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc)\b", re.I)
 
 
 def _names_of(value: object, key: str = "") -> Iterator[str]:
-    """The people that a record names for asking, choosing or approving. Its owner has done none of these."""
+    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
     if isinstance(value, dict):
         for name, inner in value.items():
             yield from _names_of(inner, name)
     elif isinstance(value, list):
         for inner in value:
             yield from _names_of(inner, key)
-    elif isinstance(value, str) and key in PERSON_KEYS and key not in ("owner", "speakerOrAuthor"):
+    elif isinstance(value, str) and key in PERSON_KEYS and key not in NO_ACT:
         yield value
 
 
-def _all_text(value: object, key: str = "") -> Iterator[str]:
+def _all_text(value: object, key: str = "", skip: tuple[str, ...] = ("owner",)) -> Iterator[str]:
     if isinstance(value, (dict, list)):
         for name, inner in value.items() if isinstance(value, dict) else ((key, v) for v in value):
-            yield from _all_text(inner, name)
-    elif isinstance(value, str) and key != "owner":
+            yield from _all_text(inner, name, skip)
+    elif isinstance(value, str) and key not in skip:
         yield value
 
 
@@ -7280,7 +7283,7 @@ class _Names:
 
     def __init__(self, project: Project) -> None:
         self.project, self.test = project, _is_test_project(project)
-        self.approvals = [entry for cycle in project.cycle_dirs()
+        self.approvals = [(cycle, entry) for cycle in project.cycle_dirs()
                           for entry in (project.cycle_record(cycle) or {}).get("approvals", [])]
         self._mentioned: str | None = None
 
@@ -7288,24 +7291,33 @@ class _Names:
         """What a question's evidence and its sources say: a name from there is a fact, not an approval."""
         found, todo = [], [item]
         seen: set[str] = set()
+        fields = tuple(key for key in PERSON_KEYS if key != "speakerOrAuthor")
         while todo:
             current = todo.pop()
-            found += _all_text(current)
+            found += _all_text(current, skip=fields)
             if prefix_of(current.get("id", "")) == "EVD":
                 found.append(_evidence_source_text(self.project, current) or "")
             for ref in {r for text in _all_text(current) for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
                 seen.add(ref)
                 todo += filter(None, [self.project.item(ref)])
-        return " ".join(found).casefold()
+        return "\n".join(found).casefold()
 
-    def _recorded(self, refs: list[str], act: str, rel: str) -> tuple[list[str], str]:
-        """Who did it according to the record, and all other text that may name the person."""
+    def _recorded(self, refs: list[str], act: str, rel: str, cycles: set[str] | None) -> tuple[list[str], str]:
+        """Who did it according to the record, and all other text that may name the person.
+
+        A gate may get a new answer for the same item in a later cycle: that one counts, or the one of the `cycles` that
+        the line names. None: all."""
         gates = [r for r in refs if r.startswith("CP")]
         nearby = set(refs) | set(re.findall(r"\b(?:DEM|SPK|ADR)-\d{3,}(?!\d)", rel))
-        people, text = [], []
+        people, text, answered = [], [], set()  # The items that a gate of this line is about.
         for gate in gates:
-            entries = [a for a in self.approvals if a.get("checkpoint") == gate]
-            people += [a["by"] for a in [a for a in entries if nearby & set(a.get("refs", []))] or entries]
+            entries = [(c, a) for c, a in self.approvals if a.get("checkpoint") == gate]
+            entries = [(c, a) for c, a in entries if nearby & set(a.get("refs", []))] or entries
+            latest = {tuple(a.get("refs", [])): c for c, a in entries}
+            for c, a in entries:
+                answered |= {*a.get("refs", [])}
+                if cycles is None or c in (cycles or {latest[tuple(a.get("refs", []))]}):
+                    people.append(a["by"])
         for ref in set(refs) - set(gates):
             item = self.project.item(ref)
             if not item or act in ("asked", "confirmed"):
@@ -7314,8 +7326,15 @@ class _Names:
             if prefix_of(ref) == "Q" and not checkpoint_card(item) and act in ("requested", "request", "accepted",
                                                                               "approved", "approval"):
                 continue
-            people += _names_of(item)
-            people += [a["by"] for a in self.approvals if ref in a.get("refs", [])]
+            if act not in APPROVING:
+                people += _names_of(item)
+            else:  # Who only asked for it hasn't approved it.
+                people += ([*_names_of({key: item.get(key) for key in APPROVED_BY})]
+                           or [*_names_of(item if ref not in answered else {})])
+            if act in ("decided", "decision"):
+                people += item.get("deciders") or []
+            if ref not in answered:
+                people += [a["by"] for _, a in self.approvals if ref in a.get("refs", [])]
             text.append(self._source_text(item))
         return list(dict.fromkeys(filter(is_named_person, people))), " ".join(text)
 
@@ -7331,7 +7350,9 @@ class _Names:
             self._mentioned = " ".join(parts).casefold()
         return not _is_test_agent(name) and name.casefold() not in self._mentioned
 
-    def problems(self, rel: str, text: str) -> list[str]:
+    def problems(self, rel: str, text: str, old: str = "") -> list[str]:
+        """The wrong names in a text. `old` is the page before this cycle: its lines may tell of an earlier one."""
+        unchanged = set(old.splitlines())
         found: dict[tuple[int, str], str] = {}
         owners: set[int] = set()
         for number, line in enumerate(text.splitlines(), 1):
@@ -7353,7 +7374,8 @@ class _Names:
                         done = not (NOT_DONE_BEFORE.search(before)
                                     or HABIT.search(before) and not any(r.startswith("CP") for r in refs)
                                     or NOT_DONE_AFTER.search(part[match.end():]))
-                        people, other = self._recorded(refs, act.lower(), rel) if done else ([], "")
+                        cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
+                        people, other = self._recorded(refs, act.lower(), rel, cycles) if done else ([], "")
                         same = any(p.casefold() in name.casefold() or name.casefold() in p.casefold() for p in people)
                         if people and not same and name.casefold() not in other:
                             found[number, name] = (f"{place}: names {name} for {', '.join(dict.fromkeys(refs))}, but the "
@@ -7385,7 +7407,9 @@ def _name_problems(record: Project, work: Project) -> list[str]:
     for rel in changed_files(record, work):
         if (rel.endswith(".md") and rel not in keep and not rel.endswith("/meeting-outcome.md") and not rel.startswith(
                 (SOURCE_FILES + "/", "01-Evidence/snapshots/", REVIEWS_DIR + "/", "11-Cycle-History/"))):
-            problems += names.problems(rel, work.path(rel).read_text(encoding="utf-8", errors="replace"))
+            old = record.path(rel)
+            problems += names.problems(rel, *(p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+                                              for p in (work.path(rel), old)))
     return problems
 
 
@@ -10218,7 +10242,6 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         # The meeting folder may have a new name since the finding was written: keep the finding's own spelling.
         own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
         refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
-    _add_test_note(project)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
@@ -10230,6 +10253,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         base = Project(marker["record"])
     if base and base.exists(MANIFEST):
         _check_names(base, project)
+    _add_test_note(project)
     if previous == most - 1:
         if not base:
             raise WorkbenchError("provide --record with the actual base before spending the last review")

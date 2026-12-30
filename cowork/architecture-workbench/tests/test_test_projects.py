@@ -206,13 +206,46 @@ class NamesOnPages(CycleCase):
             self.assertEqual(self.found(project, line.format(self.ACCOUNT)), [])
         self.assertIn("this is a real project", self.found(project, "Approved by Test agent")[0])
 
+    def test_somebody_else_in_the_record_is_not_the_approver(self):
+        """Several people work on a real project: a decider, somebody consulted, the approver of the last cycle."""
+        self.set_kind(test=False)
+        adr = {"id": "ADR-001", "status": "accepted", "deciders": ["Kim Berg", self.ACCOUNT],
+               "acceptedBy": {"by": "Kim Berg"}}
+        approvals = [("C001", {"checkpoint": "CP7a", "by": self.ACCOUNT, "refs": ["DEM-001"]}),
+                     ("C001", {"checkpoint": "CP7a", "by": "Vera Lang", "refs": ["DEM-002"]}),
+                     ("C002", {"checkpoint": "CP7a", "by": "Ada Example", "refs": ["DEM-001"]})]
+        names = wb._Names(wb.Project(self.root))
+        names.approvals = approvals
+        page = "02-Current/architecture-brief.md"
+        with mock.patch.object(names.project, "item", {"ADR-001": adr}.get):
+            for line, by in (("Accepted by {} (ADR-001)", "Kim Berg"),
+                             ("Storyboard approved by {} (CP7a)", "Ada Example"),
+                             ("Storyboard approved by {} (CP7a, DEM-001)", "Ada Example"),
+                             ("C002: storyboard approved by {} (CP7a)", "Ada Example")):
+                with self.subTest(line):
+                    self.assertIn("but the record says", names.problems(page, line.format(self.ACCOUNT))[0])
+                    self.assertEqual(names.problems(page, line.format(by)), [])
+            for line, old in (("Decided by Robin Vale and Kim Berg (ADR-001)", ""),
+                              ("Storyboard approved by Vera Lang (CP7a)", ""),
+                              ("Storyboard approved by Vera Lang (CP7a) and ADR-001 accepted by Kim Berg", ""),
+                              ("C001: storyboard approved by Robin Vale (CP7a)", ""),
+                              ("Storyboard approved by Robin Vale (CP7a)", "Storyboard approved by Robin Vale (CP7a)")):
+                with self.subTest(line, old=old):
+                    self.assertEqual(names.problems(page, line, old), [])
+            adr["context"] = "Robin Vale gave the go for the budget."
+            self.assertEqual(names.problems(page, "Budget approved by Robin Vale (ADR-001)"), [])
+
     def stopped(self, by):
         self.approve_storyboard(by)
         evidence = self.real() if by == ASKED else ()
         work = self.started(*evidence)
         page = self.write_pages(work) / "agenda.md"
-        wb.write_text(page, page.read_text("utf-8") + f"\nStoryboard approved by {self.ACCOUNT} (CP7a)\n")
-        before = pages(self.root)
+        wb.write_text(page, page.read_text("utf-8").replace(wb.TEST_RECORD_BANNER, "")
+                      + f"\nStoryboard approved by {self.ACCOUNT} (CP7a)\n")
+        before, draft = pages(self.root), page.read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person"):
+            wb.write_review(work, "full", None, wb.VERSION, base=self.project)
+        self.assertEqual(page.read_bytes(), draft)  # A refused review changes nothing.
         for step in (lambda: deliver_review(work), lambda: wb._check_names(self.project, work)):
             with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person") as failed:
                 step()
