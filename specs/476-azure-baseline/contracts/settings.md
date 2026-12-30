@@ -42,6 +42,7 @@ The example is `int` with a network from the platform team:
 | --- | --- | --- |
 | `name` | Short name of the project, part of all names | 3 to 10 lowercase letters or digits |
 | `stage` | `int`, `dev`, `tst` or `prd` | Same as the file name |
+| `location` | Azure region of everything in this stage | Same region as the network |
 | `github_subject` | How GitHub names this repository when it signs in to Azure | Only needed with previews. The guide shows how to read it |
 | `state_account` | Storage account for Terraform's state, in the base resource group | Exists before the first run |
 | `public` | Whether the app is reachable from the internet | `false` by default. Changing it later replaces the container environment |
@@ -58,6 +59,7 @@ The example is `int` with a network from the platform team:
 | `network.blob_dns_zone_id` | Private DNS zone for storage | Empty if the platform team registers addresses by itself. Not with `create` |
 | `network.registry_dns_zone_id` | Private DNS zone for the registry | Same, and only with `Premium` |
 | `network.preview_role_id` | The narrow network role for preview places: create private endpoints, join a subnet, join a DNS zone | Only needed with previews. The guide has the command that creates it |
+| `tags` | Labels that the company requires on every resource | Optional |
 
 With `existing-subnets`, every subnet is an ID instead of an address range. Terraform
 can't check its size then.

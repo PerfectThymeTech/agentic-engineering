@@ -7,7 +7,7 @@ clarify_rounds: 1
 plan: done
 tasks: done
 analyze: in-progress
-analyze_passes: 2
+analyze_passes: 3
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -57,3 +57,5 @@ as a person's answer or approval.
 - 2026-12-30 — spec changed by Q9: clarify, plan, tasks and analyze reopened and scanned again; no new question
 - 2026-12-30 — analyze pass 2 at d28fe285a1b111d54e5dd23bb2cb634103d63ae6: 1 finding. F9 LOW T002 doesn't check the private DNS zones of create
 - 2026-12-30 — agent decision Q13 (F9, LOW): added to the check of T002 — acceptance scenario 3 of user story 2 asks for it
+- 2026-12-30 — analyze pass 3 at d735a690cd2d2cc209a4bdb19db0117543d16cad: 1 finding. F10 LOW the contract doesn't explain location and tags
+- 2026-12-30 — agent decision Q14 (F10, LOW): added both rows — the settings were in the example already
