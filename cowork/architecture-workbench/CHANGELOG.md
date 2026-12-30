@@ -61,8 +61,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   which checks the files, asks about sync and access, shows a short summary and
   asks for the final Yes in the terminal, without a card in Cowork. It prints
   one line with a check value to copy back. The same block picks up an
-  interrupted run. It waits out a short OneDrive lock, and says that it can't
-  finish a save only when an announced write is really open.
+  interrupted run. It waits several seconds for a file that OneDrive holds, and
+  otherwise says to run the same block again. It says that it can't finish a
+  save only when an announced write is really open.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,
@@ -231,10 +232,17 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the finished ones under "What we tried and what we showed".
 - Fill the risk table of the brief from `risks.json`. A demo or an accepted risk that
   follows the last review doesn't ask for another review of the brief.
-- Shorten the card before an upload and the card for Stop or Continue to five lines
-  (#514): what the cycle brings, what is open, how many questions wait, what comes
-  next and the target. The complete list of open points is in `details`, comes after
-  "Not now", and stands in the terminal before the save.
+- Ask in at most two sentences before an upload and at the end of a round (#514,
+  #547): what the cycle brings, what is open and how many questions wait, in
+  numbers. `message` stands directly above the card with the names, the full folder
+  and the hints. The complete list of open points is in `details`, comes after "Not
+  now", and stands in the terminal before the save.
+- Don't take products and patterns for people when a save checks the names on the
+  pages (#557): "Private Endpoints selected for all data stores" passes.
+- Say it plainly (#539): no IDs in the list of open points and in the open facts of a
+  conversation, no default on an approval, the site instead of the address of a
+  public source on a card, and no internal notes in the terminal. Notes that a person
+  named for a new project aren't asked about again in its first cycle.
 - Answer text that somebody types into one of these cards in a visible message.
 - Name the sentence for a new conversation after every save (`continueWith`), and
   leave out the terminal's warnings about a missing image.

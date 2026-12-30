@@ -50,7 +50,7 @@ one (gap 15).
 
    | Choice | Effect |
    | --- | --- |
-   | 1 I don't know yet (default) | The finding stays open and is carried into the meeting pack |
+   | 1 I don't know yet | The finding stays open and is carried into the meeting pack |
    | 2 Fix now (route back) | `finding dispose --disposition open`; route it (step 3), not resolution |
    | 3 Accept as documented risk | `finding dispose --disposition accepted-risk --by "<decider>"` creates an accepted RSK-### |
    | 4 Defer to next cycle with owner | `finding dispose --disposition deferred --owner "<name>" --until C###` |

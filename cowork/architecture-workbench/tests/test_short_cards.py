@@ -1,4 +1,4 @@
-"""Short cards, a complete list on request and the right next step (#514)."""
+"""Short cards, a complete list on request and the right next step (#514, #547)."""
 
 from __future__ import annotations
 
@@ -21,6 +21,13 @@ class CardCase(PageCase, MissingCase):
         for question in self.work.items("Q"):
             question.update(status="obsolete")
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
+
+    def assert_readable(self, question):
+        """Cowork drops line breaks in the question of a card. One of its lines has about 70 characters; five are enough."""
+        self.assertNotIn("\n", question)
+        self.assertLessEqual(len(question), 350, question)
+        self.assertLessEqual(question.count(". ") + question.count("? ") + 1, 2, question)
+        self.assertNotRegex(question, r"[A-Z]{2,4}-\d{3}|https?:|/|\\\\")
 
     def lines(self):
         shown = points(wb.short_summary(self.work))
@@ -116,7 +123,7 @@ class New(CardCase):
             self.work.save_cycle_record({**entry, "enabled": names})
             card = wb.upload_card(self.work, TARGET)
             self.assertEqual(self.new(), line)
-            self.assertIn(f"New: {line}", card["card"]["question"])
+            self.assertIn(f"New: {line}", card["card"]["message"])
             self.assertIn(f"Switched on for this project:\n{listed}\n\n", card["details"] + "\n\n")
         self.say(self.question("Who runs it?"))
         self.assertEqual(self.new(), f"{line} 1 answer.")
@@ -166,7 +173,10 @@ class New(CardCase):
         text = self.new()
         self.assertTrue(text.endswith("; and 1 more."), text)
         self.assertEqual(text.count("…"), 6)
-        self.assertLess(len(wb.upload_card(self.work, TARGET)["card"]["question"].split()), 130, "the longest possible one")
+        card = wb.upload_card(self.work, TARGET)["card"]
+        self.assertIn("It brings 4 proposed decisions; nothing is open.", card["question"])
+        self.assert_readable(card["question"])
+        self.assertLess(len(card["message"].split()), 130, "the longest possible one")
 
 
 class Open(CardCase):
@@ -219,25 +229,44 @@ class TheCard(CardCase):
     """The card before the upload, and everything that it no longer has."""
 
     def test_the_card_is_short_and_the_list_is_complete(self):
-        conflict, _ = self.conflict()
-        questions = [self.question(f"Which rule applies to case {number} of the loans?") for number in range(7)]
-        dp = self.point()
-        self.decided(dp)
+        self.conflict()
+        for number in range(7):
+            self.question(f"Which rule applies to case {number} of the loans?")
+        self.decided(self.point())
         wb.write_json(self.work.path(wb.WORK_MARKER), {**wb.read_json(self.work.path(wb.WORK_MARKER)), "uploadFiles": 82})
         result = wb.upload_card(self.work, TARGET)
-        text = result["card"]["question"]
-        title, *rest = text.split("\n\n")
-        self.assertEqual([label for label, _ in points("\n\n".join(rest))], ["New", "Open", "Target", "Good to know"])
+        self.assertEqual(result["card"]["question"], 'Should Cowork upload cycle C001 to the folder "tool-library"? '
+                         "It brings 1 proposed decision; still open: 1 contradiction and 7 questions.")
+        self.assertIn("82 files need 2 approvals", result["card"]["descriptions"]["Upload"])
+        text = result["card"]["message"]
+        self.assertEqual([label for label, _ in points(text)], ["New", "Open", "Target", "Good to know"])
         self.assertLess(len(text.split()), 120)
-        self.assertNotRegex(text.replace(TARGET, "").replace(title, ""), r"[A-Z]{1,4}-\d{3}|\?|A loan lasts")
+        self.assertNotRegex(text.replace(TARGET, ""), r"[A-Z]{1,4}-\d{3}|\?|A loan lasts")
         details = result["details"]
         self.assertEqual(details, wb.open_points(self.work))
-        for ref in (conflict, *questions, dp):
-            self.assertEqual(details.count(ref), 1, ref)
-        for words in ("A loan lasts 7 days.", "(Business owner can settle it;", "(End-user representative;", "Required:", "Next: "):
+        for number in range(7):
+            self.assertIn(f"\n- Which rule applies to case {number} of the loans? (End-user representative)", details)
+        for words in ("A loan lasts 7 days.", "(Business owner can settle it)", "Required:", "Next: "):
             self.assertIn(words, details)
         self.assertNotIn("more", details.split("Required:")[0])
-        self.assertIn(f"\n- Which rule applies to case 6 of the loans? (End-user representative; {questions[6]})", details)
+
+    def test_the_longest_question_of_the_card(self):
+        many, most = [f"{n} of these" for n in range(12)], list(range(12))
+        with mock.patch.object(wb, "_brought", return_value=(
+                ["12 answers", "12 sources", "2 experiments", "2 demos"], [{"status": "decided"}, {"status": "proposed"}] * 2, True)), \
+                mock.patch.object(wb, "_open_state", return_value=(most, many, many, many, [{"id": f"Q-{n}"} for n in most])), \
+                mock.patch.object(wb, "short_summary", return_value=""):
+            question = wb.upload_card(self.work, "Projects/" + "long name " * 9)["card"]["question"]
+        self.assert_readable(question)
+        self.assertIn("2 decisions, 2 proposed decisions and the choice to use no AI; still open: 12 contradictions, 12 undecided technologies", question)
+
+    def test_the_folder_has_its_short_name(self):
+        for folder in ("https://contoso.sharepoint.com/sites/a/Shared%20Documents/Tool%20library/Architecture-drafts/C001",
+                       "https://contoso.sharepoint.com/sites/a/Shared%20Documents/Tool%20library/Architecture/",
+                       "C:\\Projects\\Tool library\\Architecture\\Architecture-drafts\\C001", "Documents/Tool library", "Tool library"):
+            with self.subTest(folder):
+                name = "Architecture" if "Architecture\\Architecture-drafts" in folder else "Tool library"
+                self.assertEqual(wb._folder_name(folder), name)
 
     def test_the_list_names_the_facts_of_an_undecided_technology(self):
         facts = {code: self.statement() for code in wb.DECIDING_FACTS["Runtime"] if code != "QB-DLV-13"}
@@ -252,6 +281,7 @@ class TheCard(CardCase):
         for text in (wb.short_summary(self.work), wb.open_points(self.work)):
             self.assertNotIn(str(self.tmp), text)
             self.assertNotIn(wb.today(), text)
+
 
 class RoundEnd(CardCase):
     """The card for Stop or Continue."""
@@ -271,24 +301,31 @@ class RoundEnd(CardCase):
 
     def shown(self):
         decision = self.summary()["decision"]
-        self.assertEqual(decision["question"].split("\n\n")[0], "Stop here or continue with another technical round?")
-        self.assertLess(len(decision["question"].split()), 120)
-        self.assertEqual([label for label, _ in points(decision["question"])], ["Open", "Continue", "Stop", "Target", "Saved"])
-        return dict(points(decision["question"])), decision
+        self.assert_readable(decision["question"])
+        self.assertEqual([label for label, _ in points(decision["message"])], ["Open", "Target", "Saved"])
+        return dict(points(decision["message"])), decision
+
+    def shown_now(self):
+        question = wb.round_summary(self.work, "unverified")["decision"]["question"]
+        self.assert_readable(question)
+        return question
 
     def test_the_numbers_are_those_of_the_questions_that_wait(self):
         self.round(6, customers=4)
         text, decision = self.shown()
         self.assertEqual(text["Open"], "1 question for you, 4 for others.")
-        self.assertEqual(text["Continue"], "1 question. Your answers can lead to more.")
-        self.assertEqual(text["Stop"], "the review comes next. Nothing is uploaded or saved without asking you.")
+        self.assertEqual(decision["question"], "Stop here, or continue with 1 more question for you? Also open: 4 other questions.")
+        self.assertEqual(decision["descriptions"], {
+            "Stop": "The review comes next. Nothing is uploaded or saved without asking you.",
+            "Continue": "Your answers can lead to more questions."})
         self.assertEqual(decision["details"], wb.open_points(self.work))
-        self.assertEqual(decision["details"].count("Who owns part 3? (End-user representative; "), 1)
+        self.assertEqual(decision["details"].count("Who owns part 3? (End-user representative)"), 1)
         self.assertEqual(decision["options"], ["Stop", "Continue"])
 
     def test_more_than_a_round_takes(self):
         self.round(14)
-        self.assertEqual(self.shown()[0]["Continue"], "5 of 9 questions. Your answers can lead to more.")
+        self.assertEqual(self.shown()[1]["question"],
+                         "Stop here, or continue with the next 5 of 9 questions for you? Nothing else is open.")
 
     def test_deciding_facts_count_once_with_and_without_a_question(self):
         wb.add_item_with_rules(self.work, "Q", {
@@ -308,15 +345,16 @@ class RoundEnd(CardCase):
         self.round(6)
         with mock.patch.object(wb, "review_iterations", return_value=3), \
                 mock.patch.object(wb, "review_limit", return_value=3):
-            text = dict(points(wb.round_summary(self.work, "unverified")["decision"]["question"]))
-        self.assertEqual(text["Continue"], "no question can come in this cycle.")
+            question = self.shown_now()
+        self.assertEqual(question, "Stop here or continue? No more questions can come in this cycle; still open: 1 question.")
 
     def test_contradictions_and_technologies_stay_first(self):
         self.conflict()
         self.point()
         self.round(6)
-        self.assertEqual(self.shown()[0]["Open"],
-                         "your sources disagree on 1 point; Runtime isn't decided yet; 1 question for you.")
+        text, decision = self.shown()
+        self.assertEqual(text["Open"], "your sources disagree on 1 point; Runtime isn't decided yet; 1 question for you.")
+        self.assertTrue(decision["question"].endswith("Also open: 1 contradiction and 1 undecided technology."))
 
     def test_the_question_of_a_contradiction_counts_once(self):
         _, question = self.conflict()
@@ -334,8 +372,55 @@ class RoundEnd(CardCase):
                 manifest["project"]["testRecord"] = test
                 manifest["locations"].update(sharepointRoot=root, localPath="C:\\Projects\\x")
                 self.work.save_manifest(manifest)
-                text = wb.round_summary(self.work, "unverified")["decision"]["question"]
+                text = wb.round_summary(self.work, "unverified")["decision"]["message"]
                 self.assertTrue(dict(points(text))["Target"].startswith(expected), text)
+
+
+class Approvals(CardCase):
+    """A card that asks for a permission."""
+
+    def gate(self):
+        source = self.item("SRC", type="web-public", title="Batching", status="proposed",
+                           location="https://learn.microsoft.com/en-us/graph/json-batching")
+        card = wb.add_item_with_rules(self.work, "Q", {"variant": "source-inclusion", "title": "Include it?",
+                                                       "whyItMatters": "Only approved sources count."})["id"]
+        return source, card
+
+    def shown(self, ref, fmt="native"):
+        return wb.render_card(self.work, self.work.item(ref), fmt)
+
+    def test_an_approval_has_no_default_and_a_fact_has_one(self):
+        _, gate = self.gate()
+        for ref, default in ((gate, False), (self.question("Who runs it?"), True)):
+            with self.subTest(ref):
+                shown = self.shown(ref, "json")
+                self.assertEqual((shown["default"], shown["choices"][0]["default"]), (1 if default else None, default))
+                self.assertTrue(shown["choices"][0]["label"].startswith("I don't know yet"))
+                for fmt in ("native", "text", "markdown"):
+                    self.assertEqual("(default)" in str(self.shown(ref, fmt)), default, fmt)
+                self.assertEqual("Skip approves nothing" in self.shown(ref, "text"), not default)
+
+    def test_sources_have_their_site_on_the_card_and_the_address_above_it(self):
+        _, gate = self.gate()
+        card = self.shown(gate)
+        self.assertTrue(card["question"].endswith("Public sources: Batching (learn.microsoft.com)"), card["question"])
+        self.assertIn("https://learn.microsoft.com/en-us/graph/json-batching", card["message"])
+
+    def test_an_approval_that_an_earlier_build_showed_can_still_be_answered(self):
+        source, gate = self.gate()
+        wb.mark_asked(self.work, gate)
+        card = self.shown(gate)
+        first = card["options"][0]
+        old = {**card, "question": card["question"].split("Public sources:")[0] + card["sourceText"],
+               "options": [{**first, "label": f"{first['label']} (default)"}, *card["options"][1:]]}
+        self.change(gate, presentationDigest=wb._fingerprint(old))
+        self.assertEqual(self.shown(gate), card)
+        self.change(source, title="Another page")
+        with self.assertRaisesRegex(wb.WorkbenchError, "presentation changed"):
+            self.shown(gate)
+        self.change(source, title="Batching")
+        wb.apply_answer(self.work, gate, 2, None, PERSON, response_source="human")
+        self.assertEqual(self.work.item(gate)["status"], "answered")
 
 
 class NextConversation(UploadCase):
@@ -381,6 +466,19 @@ class SkillTexts(unittest.TestCase):
                      '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
+
+    def test_small_points_of_the_live_run(self):
+        for name, words in (
+                ("arch-onboarding/SKILL.md", "put their name and words in `rationale`"),
+                ("arch-context/SKILL.md", "`rationale` has the name and the words"),
+                ("arch-context/SKILL.md", "in this request or when the project was created, and sources an earlier cycle"),
+                ("arch-orchestrator/commit-modes.md", "Never say that the cycle has to be discarded"),
+                ("_shared/interaction-standard.md", "Don't announce or number facts and questions"),
+                ("_shared/interaction-standard.md", 'IDs ("DP-002"), counters')):
+            self.assertIn(words, self.words(name), name)
+        self.assertNotIn("word for word", self.words("arch-orchestrator/SKILL.md"))
+        for text in (self.words("arch-review/SKILL.md"), (golden.WORKBENCH_ROOT / "tools/workbench.py").read_text("utf-8")):
+            self.assertNotIn("discard uncommitted work", text)
 
     def test_every_closing_message_names_the_new_conversation(self):
         for name, word in (("arch-orchestrator/SKILL.md", "Continue"), ("arch-onboarding/SKILL.md", "Run")):

@@ -810,9 +810,9 @@ class TechnicalRounds(ProjectCase):
             self.ask(qid)
             self.answer(qid)
         summary = self.command("summary")
-        self.assertEqual(summary["decision"]["descriptions"]["Continue"], "1 question for you.")
+        self.assertIn("continue with 1 more question for you?", summary["decision"]["question"])
         saved = "Your answers are saved in the work folder, but not yet in the project record."
-        self.assertTrue(summary["decision"]["question"].endswith(f"Saved: {saved}"), summary)
+        self.assertTrue(summary["decision"]["message"].endswith(f"Saved: {saved}"), summary)
         self.assertEqual(summary["saveStatus"], f"pending: {saved}")
 
     def test_skip_early_stop_volunteered_fact_and_checkpoint_are_distinct(self):

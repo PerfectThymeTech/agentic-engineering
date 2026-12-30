@@ -118,9 +118,9 @@ Only proceed below for a verified empty, writable new destination.
 6. **Initial sources (R9).** Ask for the Teams channel, key mail threads,
    meeting series, and files, unless the request or the attached Workspace
    already names them. Register each with
-   `add --prefix SRC` (`status: proposed`; `arch-context` asks
-   CP1 later, or records it without asking when the person named or
-   attached the source in their request). A document without a SharePoint
+   `add --prefix SRC` (`status: proposed`). If the person named or attached it
+   here, put their name and words in `rationale`: then `arch-context` doesn't
+   ask CP1 again in the first cycle. A document without a SharePoint
    URL (an attached file, a test fixture) is copied to
    `01-Evidence/sources/<file>` and registered with that path, so the record
    is self-contained; lint flags a registered path that doesn't exist. If
