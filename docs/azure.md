@@ -358,7 +358,7 @@ decision about security, so a person should read it.
 | **passed** | Deployed, and the check of the app passed | No |
 | **failed** | The image, the deployment or the check failed. The comment links to the log | **Yes** |
 | **not testable here** | Only the shared part or the settings changed. They reach `int` after the merge | No |
-| **not run** | The place or the sign-in didn't work | No, a person looks at the log |
+| **not run** | The place or the sign-in didn't work, or the place couldn't be emptied afterwards | No, a person looks at the log |
 
 No result blocks the merge. If a pull request also changes the shared part in `infra/base`, the
 preview still uses the shared part of `main`.
@@ -474,7 +474,8 @@ real test. They are in the order in which that test meets them:
    preview without them. If that works, they go.
 9. **Emptying a place:** does it always finish, how long does it take, and can the same names be
    used again at once?
-10. **Start by an agent:** does the preview start without a click after a push by Copilot?
+10. **Start by an agent:** does the preview start without a click after a push by Copilot? Does
+    GitHub name the newest commit of the pull request when CI ends? Without it, no preview starts.
 11. **Time:** how long does it take from the push to the comment? A preview starts after each
     green CI, also if the newest commit didn't change the app.
 12. **Access from the company network:** an app with `public` set to `false` needs an entry in

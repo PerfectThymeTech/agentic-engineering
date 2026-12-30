@@ -167,6 +167,11 @@ run "the_permissions_of_a_place_are_exactly_these" {
   }
 
   assert {
+    condition     = !anytrue([for file in fileset(path.module, "*.tf") : strcontains(file("${path.module}/${file}"), "azurerm_storage_container")])
+    error_message = "The state of a round stays on GitHub's machine, so the base layer has no container for it."
+  }
+
+  assert {
     condition     = length(azurerm_role_assignment.stage) == 2 + 2 * 13
     error_message = "Every permission belongs to the app or to one of the two places."
   }

@@ -14,7 +14,7 @@ No application data. This names what a round leaves behind, and who may do what.
 | **Passed** | Deployed, and the check of the app ended with success | No |
 | **Failed** | The image can't be built, Terraform refuses the plan, the deployment fails, or the check fails | **Yes** |
 | **Not testable here** | Only the shared part, settings or scripts in `infra/` changed | No |
-| **Not run** | A GitHub environment, the sign-in, emptying or the image import failed | No, a person looks at the log |
+| **Not run** | A GitHub environment, the sign-in, emptying (before or after the round) or the image import failed | No, a person looks at the log |
 
 If a pull request changes the app and the shared part, the round runs with the shared part of
 `main`. The guide says so.

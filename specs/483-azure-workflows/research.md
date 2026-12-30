@@ -45,7 +45,8 @@ In this order, because each step needs the one before:
 5. **Emptying:** does it finish, how long does it take, and can the same names be used again
    at once?
 6. **Start by an agent:** does CI, and so the preview, start without a click after a push by
-   Copilot?
+   Copilot? Does `pull_requests[0].head.sha` in the event name the newest commit? The API shows it
+   for old runs, too. If the list is empty, no preview starts.
 7. **Time:** how long does a round take from the push to the comment?
 
 ## Remaining risks

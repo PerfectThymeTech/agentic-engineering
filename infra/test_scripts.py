@@ -37,7 +37,8 @@ class CheckStageTest(unittest.TestCase):
     def az(self, *command: str):
         words = [word for word in command[: next((i for i, word in enumerate(command) if word.startswith("--")), None)]]
         self.assertIn(words[-1], ("show", "list"), "the check may only read")
-        return self.azure[" ".join(words)]
+        answer = self.azure[" ".join(words)]
+        return [item for item in answer if item["roleDefinitionName"] == command[command.index("--role") + 1]] if "--role" in command else answer
 
     def check(self, *arguments: str) -> tuple[int, str]:
         output = StringIO()
@@ -51,6 +52,7 @@ class CheckStageTest(unittest.TestCase):
         self.assertEqual((code, output.count("MISSING")), (0, 0), output)
         self.assertIn("ok       Storage public network access: allowed by default", output)
         self.assertIn("whether GitHub reaches the storage", output)
+        self.assertIn("compare its condition with the guide", output)
         self.assertNotIn("GitHub's machines can reach it", output)
 
     def test_storage_public_network_access(self) -> None:
@@ -80,7 +82,8 @@ class CheckStageTest(unittest.TestCase):
             ("resource show", None, "In the network: /subscriptions/"),
             ("role definition list", [], "narrow role"),
             ("role assignment list", reader, "Contributor for the identity on"),
-            ("role assignment list", full[:2] + [{**full[2], "condition": None}], "with a condition"),
+            ("role assignment list", full[:2] + [{**full[2], "condition": None}], "always with a condition"),
+            ("role assignment list", [{**full[2], "condition": None}, *full], "always with a condition"),
             ("role assignment list", full[:1] + full[2:], "Storage Blob Data Contributor"),
         ):
             with self.subTest(sentence=sentence), patch.dict(self.azure, {question: answer}):
@@ -218,11 +221,11 @@ class DeployTest(unittest.TestCase):
             self.assertNotIn("docker", self.calls.read_text(encoding="utf-8"))
 
     def test_empty(self) -> None:
-        self.assertEqual(self.run_script("./deploy.sh empty preview-1", LEFT="2")[0], 0)
+        self.assertEqual((self.run_script("./deploy.sh empty preview-1", LEFT="2")[0], self.result()), (0, "result="))
         self.assertEqual(self.called(), ["delete"] * 2)
         self.assertEqual(set(self.calls.read_text(encoding="utf-8").split("--resource-group ")[1].split()[:1]), {"rg-demo-int-preview-1"})
         code, output = self.run_script("./deploy.sh empty preview-1", LEFT="9")
-        self.assertEqual((code, self.called()), (1, ["delete"] * 5))
+        self.assertEqual((code, self.called(), self.result()), (1, ["delete"] * 5, "result=not run"))
         self.assertIn("/some/resource", output)
         self.assertEqual(self.run_script("./deploy.sh empty app")[0], 1)
         self.assertEqual(self.called(), [])

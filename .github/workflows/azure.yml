@@ -15,12 +15,13 @@ on:
 permissions: {}
 
 # A newer commit replaces the run of its pull request. For int, the running deployment ends
-# first. Runs that do nothing get their own group, so that they replace nobody.
+# first. Runs that do nothing, also for an older commit, get their own group and replace nobody.
 concurrency:
   group: >-
     azure-${{ github.event_name == 'workflow_dispatch' && 'int'
     || github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
-    && (github.event.workflow_run.event == 'pull_request' && format('pr-{0}', github.event.workflow_run.head_branch)
+    && (github.event.workflow_run.event == 'pull_request'
+    && github.event.workflow_run.head_sha == github.event.workflow_run.pull_requests[0].head.sha && format('pr-{0}', github.event.workflow_run.head_branch)
     || github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha && 'int')
     || github.run_id }}
   cancel-in-progress: ${{ github.event.workflow_run.event == 'pull_request' }}
@@ -36,7 +37,7 @@ jobs:
     if: >-
       vars.AZURE == 'on' && github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch'
       || github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
-      && (github.event.workflow_run.event == 'pull_request'
+      && (github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.head_sha == github.event.workflow_run.pull_requests[0].head.sha
       || github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -131,7 +132,7 @@ jobs:
       pull-requests: read
     outputs:
       closed: ${{ steps.app.outputs.closed }}
-      result: ${{ steps.app.outputs.result }}
+      result: ${{ steps.cleanup.outputs.result || steps.app.outputs.result }}
     env:
       COPY: ${{ needs.start.outputs.copy }}
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -156,14 +157,13 @@ jobs:
           PR: ${{ needs.start.outputs.pr }}
           SOURCE: source
         run: |
-          if [[ -n "${PR}" && "$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq .state)" == closed ]]; then
-            echo "closed=true" >>"${GITHUB_OUTPUT}"
-            exit
-          fi
+          state="$([[ -z "${PR}" ]] || gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq .state)"
+          if [[ "${state}" == closed ]]; then echo "closed=true" >>"${GITHUB_OUTPUT}"; exit; fi
           infra/deploy.sh sign_in
           if [[ "${COPY}" == app ]]; then infra/deploy.sh base; else infra/deploy.sh empty "${COPY}"; fi
           infra/deploy.sh app "${COPY}" "${IMAGE}"
       - name: Empty the preview place again
+        id: cleanup
         if: always() && env.COPY != 'app' && steps.app.outputs.closed != 'true'
         run: infra/deploy.sh empty "${COPY}"
 

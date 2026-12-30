@@ -39,3 +39,10 @@ request could make `infra` a link to other files of GitHub's machine, for exampl
 of `az`, and its container would get them. 6 lines are for the exception in Q9.
 
 **Answer:** [Yes, on #492](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212764999). It does not cover the merge.
+
+## Q11: Findings of the first review
+
+**Answer:** [Decided on #492](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8213409344):
+the build of the image may use root inside its container; the check of a stage says that a
+condition exists, not that it is right; a place that can't be emptied afterwards gives *not
+run*; an older commit never replaces a newer round. Spec and plan don't change.

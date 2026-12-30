@@ -140,14 +140,15 @@ check() {
 }
 
 # Looks at Azure and not at Terraform's state: code of a pull request can remove
-# something from the state without deleting it.
+# something from the state without deleting it. If it fails, a person has to look: "not run".
 empty() {
   local target left
   [[ "$1" == preview-* ]] || { echo "Only a preview place can be emptied." >&2; return 1; }
+  result "not run"
   target="$(group_of "$1")"
   for attempt in {1..6}; do
     left="$(az resource list --resource-group "${target}" --query '[].id' --output tsv)"
-    if [[ -z "${left}" ]]; then return 0; fi
+    if [[ -z "${left}" ]]; then result ""; return 0; fi
     if ((attempt == 6)); then break; fi
     mapfile -t left <<<"${left}"
     az resource delete --ids "${left[@]}" --output none || true

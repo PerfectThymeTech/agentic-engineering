@@ -16,6 +16,7 @@ SERVICES = ("Microsoft.App", "Microsoft.ContainerRegistry", "Microsoft.ManagedId
 ADMINISTRATOR = "Role Based Access Control Administrator"
 NOT_VISIBLE = """
 This check can't see:
+- whether the condition for passing on permissions is the one in the guide
 - whether the address ranges are free, and the size and the rules of given subnets
 - rules of your company (Azure Policy) that refuse a resource or register names in DNS
 - whether the network lets the outgoing traffic of the containers through
@@ -42,11 +43,8 @@ def check_basics(settings: dict, group_ids: dict):
     if account:
         yield account.get("allowSharedKeyAccess") is False, "Its storage account key access is disabled"
         access = account.get("publicNetworkAccess")
-        action = (account.get("networkRuleSet") or {}).get("defaultAction")
-        if access == "Enabled":
-            status = {"Allow": "allowed by default", "Deny": "restricted"}.get(action, "unknown")
-        else:
-            status = {"Disabled": "disabled", "SecuredByPerimeter": "restricted"}.get(access, "unknown")
+        rule = (account.get("networkRuleSet") or {}).get("defaultAction") if access == "Enabled" else access
+        status = {"Allow": "allowed by default", "Deny": "restricted", "SecuredByPerimeter": "restricted", "Disabled": "disabled"}.get(rule, "unknown")
         yield status == "allowed by default", f"Storage public network access: {status}"
 
 
@@ -69,9 +67,9 @@ def check_roles(settings: dict, group_ids: dict, identity: str):
     network = settings["network"]
     base = group_ids[settings["resource_groups"]["base"]]
 
-    def roles(scope: str) -> dict:
-        found = az("role", "assignment", "list", "--assignee", identity, "--scope", scope, "--include-inherited") or []
-        return {item["roleDefinitionName"]: item.get("condition") for item in found}
+    def conditions(role: str, scope: str) -> list:  # one entry for each time that it has this role: the condition, or None
+        found = az("role", "assignment", "list", "--assignee", identity, "--role", role, "--scope", scope, "--include-inherited")
+        return [item.get("condition") for item in found or []]
 
     administered = list(group_ids.values())
     if settings.get("previews"):
@@ -81,12 +79,13 @@ def check_roles(settings: dict, group_ids: dict, identity: str):
         administered += filter(None, [given, network.get("blob_dns_zone_id")])
 
     for scope in administered:
-        found = roles(scope)
         if scope in group_ids.values():
-            yield "Contributor" in found, f"Contributor for the identity on {scope}"
-        yield found.get(ADMINISTRATOR), f"{ADMINISTRATOR} with a condition for the identity on {scope}"
+            yield conditions("Contributor", scope), f"Contributor for the identity on {scope}"
+        found = conditions(ADMINISTRATOR, scope)
+        limited = bool(found) and all(found)
+        yield limited, f"{ADMINISTRATOR} for the identity on {scope}: " + ("compare its condition with the guide" if limited else "always with a condition")
     state = f"{base}/providers/Microsoft.Storage/storageAccounts/{settings['state_account']}"
-    yield "Storage Blob Data Contributor" in roles(state), "Storage Blob Data Contributor for the identity on the storage for the state"
+    yield conditions("Storage Blob Data Contributor", state), "Storage Blob Data Contributor for the identity on the storage for the state"
 
 
 def main(arguments: list[str]) -> int:
