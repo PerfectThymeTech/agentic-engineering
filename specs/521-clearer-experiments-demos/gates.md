@@ -5,8 +5,8 @@ awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
-tasks: done
-analyze: passed
+tasks: pending
+analyze: pending
 analyze_passes: 6
 accepted_risks: 0
 approval: pending
@@ -73,3 +73,4 @@ as a person's answer or approval.
 - 2026-12-31 — analyze pass 5, independent on the corrected design: the four findings are closed; 1 new finding (HIGH), fixed: the gates also refuse an imported answer that was transferred from another chat
 - 2026-12-31 — analyze pass 6, independent on the final design: no finding
 - 2026-12-31 — waiting for approval of the design at a608feaa (Q3)
+- 2026-12-31 — reset recorded for the fix of analyze pass 5, which changed plan.md and tasks.md at a608feaa
