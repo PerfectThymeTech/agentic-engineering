@@ -7,7 +7,7 @@
 - **Status:** {proposed}
 - **Date:** {yyyy-mm-dd} · **Cycle:** {C###}
 - **Deciders:** {names} · **Consulted:** {names} · **Informed:** {names}
-- **Accepted by:** {name, date (CP5); empty while proposed}
+- **Accepted by:** {leave empty; the helper fills it}
 - **Decision point:** {DP-###} · **Confidence:** {low | medium | high}
 - **Origin:** AI-generated draft by arch-adr
 
@@ -21,7 +21,7 @@
 
 ## Decision
 {Chosen option and short justification tied to the criteria of DP-###.}
-{Chosen by: the Workbench from the facts Q-###, EVD-### | <name> at CP3.}
+{Chosen by: the Workbench from the facts Q-###, EVD-### | the name in the record, at CP3.}
 
 ## Consequences
 - Positive: {…}

@@ -2119,7 +2119,7 @@ def round_summary(project: Project, access: str) -> dict:
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
             "proposals": proposals, "leadGaps": lead, "customerGaps": customers,
-            "undecided": undecided_text(project), "decision": decision,
+            "undecided": undecided_text(project, own_block=False), "decision": decision,
             "saveStatus": f"pending: {saved}"}
 
 
@@ -3320,6 +3320,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             question = project.item(request.get("question") or "") or {}
             if (question.get("answer") or {}).get("by") == TEST_AGENT:
                 item["requestedBy"] = {**request, "by": TEST_AGENT}
+        # What somebody types in the chat comes from the test agent. People in invented notes keep their names.
+        if prefix == "EVD" and item.get("speakerOrAuthor") and "user" in (
+                item.get("sourceType"), (project.item(item.get("sourceId") or "") or {}).get("type")):
+            item["speakerOrAuthor"] = TEST_AGENT
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
         item = dict(item)
@@ -3341,6 +3345,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item = normalize_question(item)
         if (code := item.get("decides")) and not any(code in facts for facts in DECIDING_FACTS.values()):
             raise WorkbenchError(f"decides: {code} is no deciding fact of technology-decisions.md", EXIT_USAGE)
+        if item.get("decides") and checkpoint_card(item):
+            raise WorkbenchError("a checkpoint card asks for a permission: put `decides` on a question about the fact",
+                                 EXIT_USAGE)
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
             for old in project.items("Q"):
@@ -3716,6 +3723,13 @@ def record_approval(project: Project, checkpoint: str, by: str, decision: str, r
     if checkpoint in OPTIONAL_DECISIONS and decision.lower() in OPTIONAL_DECISIONS[checkpoint]:
         item = project.item(refs[0])
         media = None
+        # A correction after the approval would need the approval again.
+        folder = project.path(item["plan"]).parent if item.get("plan") else _demo_dir(project, item["id"])
+        if wrong := [problem for path in sorted(folder.glob("*.md") if folder else [])
+                     for problem in _Names(project).problems(path.relative_to(project.root).as_posix(),
+                                                             path.read_text(encoding="utf-8", errors="replace"))]:
+            raise WorkbenchError("a page of this approval names the wrong person; correct it and show it again",
+                                 EXIT_FAIL, wrong)
         if checkpoint == "CP7b":
             if not demo_gate(project, item, "prototype")["allowed"]:
                 raise WorkbenchError("CP7b requires a valid storyboard approval and opt-in")
@@ -4477,9 +4491,46 @@ def _display_meeting(meeting: dict) -> dict:
 
 
 def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
-    """Move the next meeting in the open cycle. A pack that exists keeps its folder and pages."""
+    """Move the next meeting in the open cycle. An existing pack keeps its pages; its folder gets the new name."""
     with _local_writer(project):
-        return _set_meeting(project, date, title)
+        meeting = _set_meeting(project, date, title)
+        _name_pack(project)
+        return meeting
+
+
+def _name_pack(project: Project) -> None:
+    """Name the meeting folder after its date and title. The record changes between the copy and the clean-up,
+    so repeating the command finishes what a locked file stopped."""
+    folder = latest_meeting_pack(project)
+    if not folder:
+        return
+    cycle = project.open_cycle()
+    entry = project.cycle_record(cycle)
+    rel = _pack_rel(read_json(folder / "meeting.json"), cycle, entry["meetingInstance"])
+    target = project.path(rel)
+    retry = "the date and title are saved, but the meeting folder keeps {}; run the same command again"
+    if entry["nextMeetingPack"] != rel:
+        try:
+            if target.exists():
+                _remove_tree(target)
+            shutil.copytree(folder, target)
+            project.save_cycle_record({**entry, "nextMeetingPack": rel})
+        except OSError as exc:
+            _discard_folder(target)
+            raise WorkbenchError(retry.format("its old name") + f" ({exc.strerror or exc})", EXIT_PARTIAL) from exc
+    for old in target.parent.glob(f"*-{cycle}-{entry['meetingInstance'][:12]}"):
+        if old != target and (reason := _discard_folder(old)):
+            raise WorkbenchError(retry.format(f"a copy with the old name, {old.name}") + f" ({reason})", EXIT_PARTIAL)
+
+
+def _pack_rel(meeting: dict, cycle: str, instance: str) -> str:
+    title = slugify(meeting["title"] or "")[:48] or "meeting"
+    return f"09-Meeting-Packs/{meeting['date']}-{title}-{cycle}-{instance[:12]}"
+
+
+def _pack_ref(ref: str) -> str:
+    """The same page of a meeting pack, whatever date and title its folder had when somebody named it."""
+    return re.sub(r"^09-Meeting-Packs/[^/]*-(C\d{3,}-[0-9a-f]{12})(?=/|$)", r"09-Meeting-Packs/\1", ref)
 
 
 def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
@@ -4572,7 +4623,7 @@ def _meeting_pack(project: Project) -> Path:
     if meeting["date"] != "TBD" and not _format_ok(meeting["date"], "date"):
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
     instance = uuid.uuid4().hex
-    rel = f"09-Meeting-Packs/{meeting['date']}-{slugify(meeting['title'])[:48] or 'meeting'}-{cycle}-{instance[:12]}"
+    rel = _pack_rel(meeting, cycle, instance)
     folder = project.path(rel)
     folder.mkdir(parents=True, exist_ok=False)
     write_json(folder / "meeting.json", {**meeting, "instance": instance, "cycle": cycle})
@@ -4613,8 +4664,8 @@ def _bound_pack(project: Project) -> Path | None:
 
 
 def _finding_key(finding: dict) -> tuple:
-    return (finding.get("checkId"), tuple(sorted(finding.get("affectedArtifacts", []))),
-            tuple(sorted(finding.get("evidence", []))))
+    return (finding.get("checkId"), tuple(sorted(map(_pack_ref, finding.get("affectedArtifacts", [])))),
+            tuple(sorted(map(_pack_ref, finding.get("evidence", [])))))
 
 
 DETERMINISTIC_CHECKS = frozenset("EV-01 EV-03 EV-04 EV-05 EV-06 CV-01 CV-02 CV-03 CS-02 CS-03 "
@@ -4721,13 +4772,13 @@ def _current_page(project: Project, ref: str) -> bool:
     if not ref.startswith("09-Meeting-Packs/") or name not in ("agenda.md", "question-sheet.md"):
         return False
     pack = latest_meeting_pack(project)
-    return bool(pack and ref == (pack / name).relative_to(project.root).as_posix())
+    return bool(pack and _pack_ref(ref) == _pack_ref((pack / name).relative_to(project.root).as_posix()))
 
 
 def _resolution_content(project: Project, identifier: str) -> dict:
     if _current_page(project, identifier):
-        path = project.path(identifier)
-        if not path.is_file() or path.resolve() != project.root.resolve() / identifier:
+        path = latest_meeting_pack(project) / identifier.rpartition("/")[2]
+        if not path.is_file() or path.resolve() != project.root.resolve() / path.relative_to(project.root):
             raise WorkbenchError("missing or redirected resolving question sheet or agenda")
         # Generated counts and prompts are checked separately; they cannot prove a prose fix.
         authored = _authored_text(path.read_text(encoding="utf-8"))
@@ -5859,11 +5910,12 @@ def _no_ai(project: Project) -> str:
     return f"{topic['note'].strip().rstrip('.')}{basis}."
 
 
-def undecided_text(project: Project) -> list[str]:
-    """What the conversation and the brief say about technologies without a final decision, one block each."""
+def undecided_text(project: Project, own_block: bool = True) -> list[str]:
+    """What the conversation and the brief say about technologies without a final decision, one block each. Without
+    `own_block`, also what the text of a provisional decision names itself."""
     blocks = [f"No AI: {reason}"] if (reason := _no_ai(project)) else []
-    for entry in _undecided(project):
-        first = f"Also open for {entry['technology']}" if entry["decision"] else f"Not decided yet: {entry['technology']}"
+    for entry in _undecided(project, own_block):
+        first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
         lines = [fact["line"] for fact in entry["missing"]]
         blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
     return blocks
@@ -6328,7 +6380,7 @@ def _with_notice(project: Project, docs: dict[str, str]) -> dict[str, str]:
 def _page_text(project: Project, original: str, state: str, rel: str) -> str:
     if TEST_RECORD_BANNER in state:
         # The managed section now carries the notice that stood under the title.
-        original = re.sub(rf"(\r?\n){re.escape(TEST_RECORD_BANNER)}\r?\n\r?\n", r"\1", original, count=1)
+        original = TEST_NOTE_LINE.sub("", original)
     text = _managed_text(original, state, rel)
     return _with_decisions(project, text) if rel == BRIEF else text
 
@@ -7163,6 +7215,11 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     folder_url = _folder_url(args.sharepoint_url) if args.sharepoint_url else root.resolve().as_uri()
     build = build_info()
     test_record = bool(getattr(args, "test_record", False)) or backend == "local"
+    owner, second, deciders, reviewers = (args.primary_owner, args.secondary_owner,
+                                          args.decider or [args.primary_owner], args.reviewer or [])
+    if test_record:
+        owner, second, deciders, reviewers = (TEST_AGENT, second and TEST_AGENT, [TEST_AGENT],
+                                              [TEST_AGENT] if reviewers else [])
     if not test_record:
         _group_folder(folder_url)
         if _check_mapping_path(root):
@@ -7181,8 +7238,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                       "sharepointRoot": folder_url,
                       "localPath": _real_pc_path(root), "teamChannel": args.team_channel,
                       "codeRepository": args.code_repository},
-        "people": {"primaryOwner": args.primary_owner, "secondaryOwner": args.secondary_owner,
-                   "deciders": args.decider or [args.primary_owner], "reviewers": args.reviewer or [],
+        "people": {"primaryOwner": owner, "secondaryOwner": second, "deciders": deciders, "reviewers": reviewers,
                    "customerStakeholders": []},
         "governance": {"allowedSourceTypes": list(SOURCE_TYPES), "excludedSources": [],
                        "customerDataInSpikes": False, "customerDataInDemos": False,
@@ -7217,7 +7273,7 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
     manifest["onboarding"]["readinessChecks"] = readiness["checks"]
     manifest["onboarding"]["evaluatedAt"] = stamp
     c000 = {"id": "C000", "startedAt": stamp, "committedAt": stamp,
-            "startedBy": TEST_AGENT if test_record else args.primary_owner,
+            "startedBy": owner,
             "mode": "onboarding", "trigger": "project onboarding", "inputs": {"newSources": [], "openFindings": []},
             "skillsRun": [{"skill": "arch-onboarding", "version": manifest["skillVersions"].get(
                 "arch-onboarding", VERSION), "result": "ok"}],
@@ -7289,6 +7345,21 @@ TEST_RECORD_BANNER = ("> **Test record:** not a system of record. Use it for tes
                       "group-owned Team site library.")
 
 
+TEST_NOTE_LINE = re.compile(r"^> \*\*Test record:\*\*[^\r\n]*(?:\r?\n|\Z)(?:[ \t]*\r?\n)?", re.M)
+
+
+def _one_test_note(text: str) -> str:
+    """The page with the helper's note exactly once. A skill may have typed its own, also in other words."""
+    notes = list(TEST_NOTE_LINE.finditer(text))
+    kept = next((n for n in notes if n[0].strip() == TEST_RECORD_BANNER), None)
+    if len(notes) == 1 and kept:
+        return text
+    for note in reversed(notes):
+        if note is not kept:
+            text = text[:note.start()] + text[note.end():]
+    return text if kept else _with_test_note(text)
+
+
 def _banner(manifest: dict) -> list[str]:
     return [TEST_RECORD_BANNER, ""] if manifest.get("project", {}).get("testRecord") else []
 
@@ -7314,11 +7385,13 @@ def _add_test_note(project: Project) -> None:
     """Put the note below the first heading of each page of a test project that lacks it. Saved history stays."""
     if _is_test_project(project):
         for path, text in _unmarked_test_pages(project, project.current_cycle()):
-            _write_test_note(path, text)
+            _write_bytes(path, text.encode("utf-8"))
 
 
 def _unmarked_test_pages(project: Project, cycle: str) -> Iterator[tuple[Path, str]]:
+    """Pages without exactly one note, with their corrected text. A second note doesn't make a reviewed page stale."""
     keep = _pages_to_keep(project)
+    reviewed = _reviewed_pages(project, cycle)
     for path in sorted(project.root.rglob("*.md")):
         rel = path.relative_to(project.root).as_posix()
         top, _, rest = rel.partition("/")
@@ -7332,15 +7405,212 @@ def _unmarked_test_pages(project: Project, cycle: str) -> Iterator[tuple[Path, s
             text = path.read_bytes().decode("utf-8")
         except UnicodeDecodeError:
             continue
-        if TEST_RECORD_BANNER not in text:
-            yield path, text
+        marked = _one_test_note(text)
+        if marked != text and not (TEST_RECORD_BANNER in text and reviewed.get(rel) == _digest(path)):
+            yield path, marked
 
 
-def _write_test_note(path: Path, text: str) -> None:
+def _reviewed_pages(project: Project, cycle: str) -> dict[str, str]:
+    rel = f"{REVIEWS_DIR}/{cycle}/review.json"
+    review = read_json(project.path(rel)) if project.exists(rel) else {}
+    return review.get("reviewedInputs") or {} if isinstance(review, dict) else {}
+
+
+def _with_test_note(text: str) -> str:
     line = "\r\n" if "\r\n" in text else "\n"
     heading = re.search(r"^#{1,6} [^\r\n]*(?:\r?\n)*", text, re.M)
     before, after = (text[:heading.end()].rstrip("\r\n") + line * 2, text[heading.end():]) if heading else ("", text)
-    _write_bytes(path, f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}".encode("utf-8"))
+    return f"{before}{TEST_RECORD_BANNER}{line}{line if after else ''}{after}"
+
+
+_NAME_WORD = r"[A-ZÀ-ÖØ-Þ][^\W\d_]+(?:[-’'][^\W\d_]+)*"
+_NAME = rf"(?P<name>Test agent\b|{_NAME_WORD}(?: (?:(?:van|von|de|der|den|di|da|la) )*{_NAME_WORD}){{1,3}})"
+_ACT = r"(?P<act>approved|accepted|chosen|selected|decided|requested|asked|confirmed)"
+# How a page says who asked, chose or approved. A name in front of the verb needs an object behind it: "Spike Plan
+# approved" isn't a person.
+ACT_BY_NAME = (
+    re.compile(rf"\b(?i:{_ACT})\b(?:\s*\([^()]*\))?\s*(?:\w+\s)?(?i:by)\b[:*\s]*{_NAME}"),
+    re.compile(rf"{_NAME}\s+(?:has\s+|have\s+)?(?:(?P<act>chose)\b|(?P<verb>approved|accepted|selected|decided|requested|"
+               r"asked|confirmed)\s+(?:the|it|this|that|an?|both|option|choice|revision|to|for|on|[A-Z]{2,4}-?\d)\b)"),
+    re.compile(rf"{_NAME}(?:[’']s|[’'])\s+(?P<act>request|choice|approval|decision|answer)\b"),
+    re.compile(rf"\b(?i:(?P<act>choice|option|answer)\s\d[^|;.]*?|(?P<noun>choice|answer|request|approval|decision)\s+)"
+               rf"\bby\s+{_NAME}"),
+)
+OWNER_LABEL = re.compile(rf"\b(?i:owner|responsible|accountable)(?::\**|\**:)\s*{_NAME}")
+OWNER_COLUMN = re.compile(r"\W*(?:owner|responsible|accountable)\W*", re.I)
+GATE_REF = re.compile(r"\bCP\d+[a-c]?\b|\b(?:Q|DEM|SPK|ADR|DP|F)-\d{3,}\b")
+# Still to come, or how somebody's process works: no statement about who did it here.
+NOT_DONE_BEFORE = re.compile(r"\b(?:be|being|not|never|no|must|needs?|requires?|pending|awaiting|await|wait\w*|until|"
+                             r"before|without|unless|if|once|when)\W+(?:\w+\W+){0,2}$", re.I)
+HABIT = re.compile(r"\b(?:is|are)\W+(?:\w+\W+){0,2}$", re.I)  # "The storyboard is approved by … (CP7a)" isn't one.
+NOT_DONE_AFTER = re.compile(r"^\W*(?:(?:is|was|are)\W+)?(?:still\W+)?(?:needed|pending|required|missing|open|outstanding)\b", re.I)
+APPROVING = ("approved", "accepted", "approval")
+NO_ACT = ("owner", "speakerOrAuthor", "primaryOwner", "secondaryOwner", "deciders", "reviewers")
+APPROVED_BY = ("acceptedBy", "approval", "storyboardApproval", "finalApproval")
+NOT_A_PERSON = re.compile(r"\b(?:the|team|council|board|committee|office|department|unit|group|security|protection|"
+                          r"operations|management|architecture|service|support|lead|owner|officer|manager|head|director|"
+                          r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc)\b", re.I)
+
+
+def _names_of(value: object, key: str = "") -> Iterator[str]:
+    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
+    if isinstance(value, dict):
+        for name, inner in value.items():
+            yield from _names_of(inner, name)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from _names_of(inner, key)
+    elif isinstance(value, str) and key in PERSON_KEYS and key not in NO_ACT:
+        yield value
+
+
+def _all_text(value: object, key: str = "", skip: tuple[str, ...] = ("owner",)) -> Iterator[str]:
+    if isinstance(value, (dict, list)):
+        for name, inner in value.items() if isinstance(value, dict) else ((key, v) for v in value):
+            yield from _all_text(inner, name, skip)
+    elif isinstance(value, str) and key not in skip:
+        yield value
+
+
+class _Names:
+    """Compare the people whom pages name for a request, a choice or an approval with the record."""
+
+    def __init__(self, project: Project) -> None:
+        self.project, self.test = project, _is_test_project(project)
+        self.approvals = [(cycle, entry) for cycle in project.cycle_dirs()
+                          for entry in (project.cycle_record(cycle) or {}).get("approvals", [])]
+        self._mentioned: str | None = None
+
+    def _source_text(self, item: dict) -> str:
+        """What a question's evidence and its sources say: a name from there is a fact, not an approval."""
+        found, todo = [], [item]
+        seen: set[str] = set()
+        fields = tuple(key for key in PERSON_KEYS if key != "speakerOrAuthor")
+        while todo:
+            current = todo.pop()
+            found += _all_text(current, skip=fields)
+            if prefix_of(current.get("id", "")) == "EVD":
+                found.append(_evidence_source_text(self.project, current) or "")
+            for ref in {r for text in _all_text(current) for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
+                seen.add(ref)
+                todo += filter(None, [self.project.item(ref)])
+        return "\n".join(found).casefold()
+
+    def _recorded(self, refs: list[str], act: str, rel: str, cycles: set[str] | None) -> tuple[list[str], str]:
+        """Who did it according to the record, and all other text that may name the person.
+
+        A gate may get a new answer for the same item in a later cycle: that one counts, or the one of the `cycles` that
+        the line names. None: all."""
+        gates = [r for r in refs if r.startswith("CP")]
+        nearby = set(refs) | set(re.findall(r"\b(?:DEM|SPK|ADR)-\d{3,}(?!\d)", rel))
+        people, text, answered = [], [], set()  # The items that a gate of this line is about.
+        for gate in gates:
+            entries = [(c, a) for c, a in self.approvals if a.get("checkpoint") == gate]
+            entries = [(c, a) for c, a in entries if nearby & set(a.get("refs", []))] or entries
+            latest = {tuple(a.get("refs", [])): c for c, a in entries}
+            for c, a in entries:
+                answered |= {*a.get("refs", [])}
+                if cycles is None or c in (cycles or {latest[tuple(a.get("refs", []))]}):
+                    people.append(a["by"])
+        for ref in set(refs) - set(gates):
+            item = self.project.item(ref)
+            if not item or act in ("asked", "confirmed"):
+                continue
+            # "Reports are requested by Kim Berg (Q-003)" tells what an answer says, not who gave it.
+            if prefix_of(ref) == "Q" and not checkpoint_card(item) and act in ("requested", "request", "accepted",
+                                                                              "approved", "approval"):
+                continue
+            if act not in APPROVING:
+                people += _names_of(item)
+            else:  # Who only asked for it hasn't approved it.
+                people += ([*_names_of({key: item.get(key) for key in APPROVED_BY})]
+                           or [*_names_of(item if ref not in answered else {})])
+            if act in ("decided", "decision"):
+                people += item.get("deciders") or []
+            if ref not in answered:
+                people += [a["by"] for _, a in self.approvals if ref in a.get("refs", [])]
+            text.append(self._source_text(item))
+        return list(dict.fromkeys(filter(is_named_person, people))), " ".join(text)
+
+    def _unknown(self, name: str) -> bool:
+        """In a test project: nobody whom its notes, registers or manifest mention."""
+        if self._mentioned is None:
+            parts = [*_all_text(self.project.require_manifest())]
+            for rel in REGISTERS:
+                for item in self.project.register(rel)["items"]:
+                    parts += [*_all_text(item), str(item.get("owner") or "")] if isinstance(item, dict) else []
+            for item in self.project.items("EVD"):
+                parts.append(_evidence_source_text(self.project, item) or "")
+            self._mentioned = " ".join(parts).casefold()
+        return not _is_test_agent(name) and name.casefold() not in self._mentioned
+
+    def problems(self, rel: str, text: str, old: str = "") -> list[str]:
+        """The wrong names in a text. `old` is the page before this cycle: its lines may tell of an earlier one."""
+        unchanged = set(old.splitlines())
+        found: dict[tuple[int, str], str] = {}
+        owners: set[int] = set()
+        for number, line in enumerate(text.splitlines(), 1):
+            cells = line.strip().strip("|").split("|") if line.lstrip().startswith("|") else []
+            if not cells:
+                owners = set()
+            elif not owners:
+                owners = {n for n, cell in enumerate(cells) if OWNER_COLUMN.fullmatch(cell)}
+            place = f"{rel} line {number}"
+            for part in re.split(r" · |(?<=[.;]) (?=\S)", line):
+                refs = GATE_REF.findall(part) or ([] if re.search(r"\b(?:EVD|SRC)-\d{3,}\b", part) else GATE_REF.findall(line))
+                for pattern in ACT_BY_NAME:
+                    for match in pattern.finditer(part):
+                        name, groups = match["name"], match.groupdict()
+                        if NOT_A_PERSON.search(name) or names_technology(name) or PLATFORM_RE.search(name):
+                            continue
+                        act = groups.get("act") or groups.get("verb") or groups.get("noun")
+                        before = part[:match.start()]
+                        done = not (NOT_DONE_BEFORE.search(before)
+                                    or HABIT.search(before) and not any(r.startswith("CP") for r in refs)
+                                    or NOT_DONE_AFTER.search(part[match.end():]))
+                        cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
+                        people, other = self._recorded(refs, act.lower(), rel, cycles) if done else ([], "")
+                        same = any(p.casefold() in name.casefold() or name.casefold() in p.casefold() for p in people)
+                        if people and not same and name.casefold() not in other:
+                            found[number, name] = (f"{place}: names {name} for {', '.join(dict.fromkeys(refs))}, but the "
+                                                   f"record says {' and '.join(people)}")
+                        elif self.test and self._unknown(name):
+                            found.setdefault((number, name), self._stranger(place, name))
+                        elif not self.test and _is_test_agent(name):
+                            found.setdefault((number, name), f"{place}: names {name}, but this is a real project")
+            if self.test:
+                named = [m["name"] for m in OWNER_LABEL.finditer(line)]
+                named += [m["name"] for n in owners if n < len(cells)
+                          and (m := re.fullmatch(rf"\W*{_NAME}\W*", cells[n]))]
+                for name in named:
+                    if not NOT_A_PERSON.search(name) and self._unknown(name):
+                        found.setdefault((number, name), self._stranger(place, name))
+        return list(found.values())
+
+    @staticmethod
+    def _stranger(place: str, name: str) -> str:
+        return (f"{place}: names {name}, whom nothing in this test project mentions; "
+                f"\"{TEST_AGENT}\" asks, chooses, approves and is responsible here")
+
+
+def _name_problems(record: Project, work: Project) -> list[str]:
+    """Wrong people on the pages that this cycle writes. Sources, reviews and saved history stay as they are."""
+    names, problems = _Names(work), []
+    keep = {source["location"].replace("\\", "/") for source in work.items("SRC")
+            if is_project_path(source.get("location"))}
+    for rel in changed_files(record, work):
+        if (rel.endswith(".md") and rel not in keep and not rel.endswith("/meeting-outcome.md") and not rel.startswith(
+                (SOURCE_FILES + "/", "01-Evidence/snapshots/", REVIEWS_DIR + "/", "11-Cycle-History/"))):
+            old = record.path(rel)
+            problems += names.problems(rel, *(p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+                                              for p in (work.path(rel), old)))
+    return problems
+
+
+def _check_names(record: Project, work: Project) -> None:
+    if problems := _name_problems(record, work):
+        raise WorkbenchError("a page names the wrong person; nothing is saved. Write the name from the record, or only "
+                             "its question or checkpoint", EXIT_FAIL, problems)
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -9563,6 +9833,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     lint = lint_tree(work, before_review=stage_only or before_review)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
+    _check_names(record, work)
     if entry["reviewIterations"]:
         outcome = latest_review(work)
         if outcome and outcome.get("cycle") == cycle:
@@ -10166,7 +10437,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         missing = [r for r in given if r != BRIEF and not _current_page(project, r) and not project.item(r)]
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
-    _add_test_note(project)
+        # The meeting folder may have a new name since the finding was written: keep the finding's own spelling.
+        own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
+        refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
@@ -10174,9 +10447,12 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         raise WorkbenchError("missing previous review; restore the history, never reset the round count")
     if previous:
         _verify_rounds(project, old, preparing=True)
+    if base is None and marker.get("record"):
+        base = Project(marker["record"])
+    if base and base.exists(MANIFEST):
+        _check_names(base, project)
+    _add_test_note(project)
     if previous == most - 1:
-        if base is None and marker.get("record"):
-            base = Project(marker["record"])
         if not base:
             raise WorkbenchError("provide --record with the actual base before spending the last review")
         _preflight(base, project, cycle, before_review=True)
@@ -10483,7 +10759,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
-    result = lint_tree(_project(args))
+    project = _project(args)
+    result = lint_tree(project)
+    marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
+    if marker.get("record") and (record := Project(marker["record"])).exists(MANIFEST):
+        result["problems"] += _name_problems(record, project)
+        result["ok"] = not result["problems"]
     emit(result)
     return EXIT_OK if result["ok"] else EXIT_FAIL
 
@@ -10524,6 +10805,7 @@ def cmd_research(args: argparse.Namespace) -> int:
     project, people = manifest["project"], manifest["people"]
     names = [project["customer"], people["primaryOwner"], people.get("secondaryOwner"), *people["deciders"],
              *people.get("reviewers", []), *(s.get("name") for s in people.get("customerStakeholders", []))]
+    names = [n for n in names if not _is_test_agent(n)]  # "Agent" is also a word of many product names.
     private = [project["name"], project["initiative"], project["id"], project.get("recordId"),
                manifest["locations"].get("workspace"), *names]
     query = f"{args.product} {args.capability}"
@@ -10752,6 +11034,10 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     project = _project(args)
     envelope = _load_input(args.file)
     result = check_envelope(project, envelope)
+    if result["ok"]:
+        # Only here: a stored result can't be corrected any more.
+        result["problems"] = _Names(project).problems("summary", envelope.get("summary") or "")
+        result["ok"] = not result["problems"]
     if args.record and isinstance(envelope, dict):
         if result["ok"]:
             result["recorded"] = record_envelope(project, envelope, result)
@@ -11743,7 +12029,9 @@ def reconcile_base(record: Project, backup: Project, owner: str) -> dict:
         raise WorkbenchError("inconsistent recovery checkpoint; verify the complete backup with the owner", EXIT_LOCKED)
     base = backup.require_manifest()
     owners = base["people"]
-    if not is_named_person(owner) or owner not in (owners["primaryOwner"], owners.get("secondaryOwner")):
+    if not is_named_person(owner) or (
+            owner not in (owners["primaryOwner"], owners.get("secondaryOwner"))
+            and not (base["project"].get("testRecord") and _is_test_agent(owners["primaryOwner"]))):
         raise WorkbenchError("reconciliation requires the named project owner", EXIT_LOCKED)
     restored = copy.deepcopy(current)
     restored["state"]["lock"] = base["state"]["lock"]
@@ -11982,7 +12270,7 @@ def _prepare_test_upload(project: Project, cycle: str, entry: dict) -> list[Path
         raise WorkbenchError(f"test notice missing from reviewed pages ({_listed_names(blocked)}); add it before "
                              "reviewing again and prepare a fresh draft")
     for path, text in pages:
-        _write_test_note(path, text)
+        _write_bytes(path, text.encode("utf-8"))
     return [path for path, _ in pages]
 
 
@@ -12736,7 +13024,7 @@ def _name_test_agent(args: argparse.Namespace) -> None:
             return
     except (WorkbenchError, OSError, KeyError, TypeError, AttributeError):
         return  # The command itself reports a missing or broken manifest.
-    for key in ("by", "user", "confirmed_by"):
+    for key in ("by", "user", "confirmed_by", "owner", "defer_owner"):
         if getattr(args, key, None):
             setattr(args, key, TEST_AGENT)
     if getattr(args, "response_source", None) == "human":

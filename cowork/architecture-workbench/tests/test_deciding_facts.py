@@ -38,6 +38,7 @@ class SkillTexts(unittest.TestCase):
                             ("arch-options/SKILL.md", ("`technology`", *(f"`{name}`" for name in wb.DECIDING_FACTS)))):
             text = (golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8")
             self.assertEqual([word for word in words if word not in text], [], name)
+            self.assertFalse(re.search(r'--decision "?AI platform|--known QB-', text), f"{name}: the example isn't a placeholder")
 
 
 class DecidingCase(MissingCase):
@@ -388,6 +389,10 @@ class FromTheReview(DecidingCase):
         self.start("AI platform", known=self.all_but("QB-DLV-06"))
         with self.assertRaisesRegex(wb.WorkbenchError, "QB-AI-21"):
             self.question("Which skills does the team have?", "QB-AI-21")
+        with self.assertRaisesRegex(wb.WorkbenchError, "checkpoint"):
+            wb.add_item_with_rules(self.work, "Q", {
+                "variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Do we need an experiment?",
+                "whyItMatters": "Test.", "decides": "QB-DLV-06"})
         old = self.question("Which skills does the team have?")
         with self.assertRaisesRegex(wb.WorkbenchError, f"{old}.*question follow-up"):
             self.question("Which skills does the team have?", "QB-DLV-06")
@@ -559,6 +564,17 @@ class NamedEverywhere(DecidingCase):
         summary = self.ok("summary")
         self.assertIsNone(summary["decision"])
         self.assertIn(f"- {MODEL} (Security officer can know it;", "".join(summary["undecided"]))
+
+    def test_the_summary_names_what_a_provisional_technology_waits_for(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-13", technology="Runtime"))
+        dp, network = self.point(technology="Runtime"), self.question("Must the network be closed?", "QB-DLV-13")
+        self.routes(dp, network, other=network)
+        self.decided(dp)
+        self.answer(network, "1")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertEqual(self.ok("summary")["undecided"], [
+            f"Not decided yet: Runtime\n\nMissing:\n- Must the network be closed? (Security officer can know it; {network})"])
+        self.assertEqual(wb.undecided_text(self.work), [], "the brief has it in the block of the decision")
 
     def test_a_decided_technology_is_not_named_and_a_provisional_one_names_the_rest(self):
         self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-DLV-10", technology="Runtime"))

@@ -107,7 +107,7 @@ solution, and the customer where data must stay. Do not put an audience or round
 on checkpoint cards. Before
 any live information question run `question budget --root <work>`. If this
 cycle has no `round` and a technology is undecided or a question is new, run
-`question start --root <work> --decision "AI platform" --known QB-USR-01=EVD-004`
+`question start --root <work> --decision "<technology>" --known <code>=<ID>`
 once, as `technology-decisions.md` says (default five, `--round-size` up to 10).
 Do not restart on resume. Unmarked legacy cycles keep their existing
 limits; never reset a live interview by changing modes.
