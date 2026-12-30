@@ -84,6 +84,7 @@ STOP_REASONS = ("no-blocking-questions", "person-stopped", "cap-reached")
 FROM_REQUEST = "answered in the person's request"
 PERSON_REQUESTED = "the person asked to go through open questions"
 TECHNICAL_ROUND = "technical lead discovery round"
+DECIDING_QUESTION = "needed for a provisional technology decision"
 SPARSE_EVIDENCE_PER_TOPIC = 3
 MAX_WRITE_ATTEMPTS = 3
 SUGGEST_UNKNOWN_AFTER_EXPLAINS = 2
@@ -265,6 +266,13 @@ CONSEQUENCES = {
                             "Keep an owner and due date for follow-up."),
     "conflict": ("Use the first account.", "Use the second account.", "Keep both accounts and clarify the difference."),
 }
+
+# The answers for a blocking finding that the last review no longer raises: code, label and consequence.
+RESOLVED_ANSWERS = (("resolved", "Yes, it's resolved", "Close it under your name."),
+                    ("fix-now", "No, fix it now", "Route the fix and re-review."),
+                    ("defer", "Defer to next cycle with owner", "Keep an owner and due date for follow-up."))
+RESOLVED_WORDS_RE = re.compile(r"yes|(?:yes[,.!]?\s+)?(?:(?:it|this|that|F-\d{3,})(?:['’]s|\s+is|\s+has been)\s+)?resolved|"
+                               r"confirm resolved F-\d{3,}", re.I)
 
 # Finding type -> route targets (§18.4). "sequence" runs the targets in order;
 # "either" lets the reviewer's suggestedRoute pick one.
@@ -1134,8 +1142,9 @@ def _linked_conditions(project: Project, dp: dict) -> list[str]:
 
 
 def missing_facts(project: Project, dp: dict) -> list[str]:
-    """What a technology decision or its proposed replacement still waits for, as IDs, or words without a page."""
-    missing = unresolved(project, dp)
+    """What can still change a technology decision or its proposed replacement, as IDs, or words without a page. A question
+    that is only linked is checked before the acceptance; earlier builds stored no facts and didn't tell the two apart."""
+    missing = [] if "facts" in dp else unresolved(project, dp)
     missing += [_leaf(project, ref) if prefix_of(ref) == "Q" else ref
                 for ref in dp.get("facts", []) if _fact_problem(project, ref)]
     for ref in _conditions(dp):
@@ -1155,6 +1164,29 @@ def _decide_again(project: Project) -> list[str]:
             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection"))) and not missing_facts(project, dp)]
 
 
+def _was_asked(project: Project, ref: str, cycle: str) -> bool:
+    """Whether this question was asked in the cycle or handed to somebody else after an earlier card."""
+    question = project.item(ref) or {}
+    return (question.get("askedInCycle") == cycle and question.get("askedBecause") != FROM_REQUEST) or any(
+        q.get("supersededBy") and q.get("askedInCycle") and q["status"] in ("unknown-verify", "deferred")
+        and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
+
+
+def _deciding_questions(project: Project, entry: dict) -> list[str]:
+    """Questions that a provisional decision waits for and that can still be asked in this cycle. Only the person's Stop,
+    or the used-up limit of a first conversation, ends this."""
+    cycle = entry.get("id")
+    if (not cycle or project.open_cycle() != cycle
+            or (entry.get("clarification") or {}).get("stopReason") in ("person-stopped", "cap-reached")):
+        return []
+    found = [ref for dp in project.items("DP") if is_technology_decision(project, dp)
+             and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
+             for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
+    return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
+            and (_lapsed(project, q) and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+                 or q["status"] == "open" and not _was_asked(project, ref, cycle))]
+
+
 def _fact_texts(project: Project, dp: dict) -> list[dict]:
     texts = []
     for ref in dp.get("facts", []):
@@ -1168,17 +1200,106 @@ def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> boo
     return "facts" in selection and selection["facts"] != _fact_texts(project, dp)
 
 
+def _reason_parts(reason: str) -> dict[str, str]:
+    split = re.split(rf"(?:^|(?<=\s))({'|'.join((*DECISION_PARTS, *GENERATED_PARTS))}):\s*", reason.strip())
+    parts = {"Why": split[0].strip()} if split[0].strip() else {}
+    for name, text in zip(split[1::2], split[2::2]):
+        name = "Deciding facts" if name == "Deciding fact" else name
+        parts[name] = f"{parts[name]} {text.strip()}" if name in parts else text.strip()
+    # Earlier builds stored the whole block. Its last sentence comes at the end again.
+    return {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
+
+
+def _word_condition(ref: str) -> re.Match[str] | None:
+    return re.fullmatch(r"(.+?)\s+\(([^()\r\n]+) can know it\)", ref)
+
+
+def _mentions_condition(text: str, refs: set[str]) -> bool:
+    ids = set(re.findall(ITEM_ID, text))
+    for ref in refs:
+        if FULL_ID_RE.match(ref):
+            if ref in ids:
+                return True
+        else:
+            fact = match[1] if (match := _word_condition(ref)) else ref
+            words = " ".join(fact.split()).rstrip(".?!").casefold()
+            if words and re.search(rf"(?<!\w){re.escape(words)}(?!\w)", " ".join(text.split()).casefold()):
+                return True
+    return False
+
+
+def _check_conditions(project: Project, dp: dict, missing: list[str], reason: str) -> None:
+    """What is open is a condition that leads to another option, or a check before the acceptance. Only the skill can tell
+    which, so the helper asks for it instead of guessing."""
+    advice, parts = dp.get("recommendation") or {}, _reason_parts(reason)
+    elsewhere = [r["when"] for r in advice.get("routes", []) if r["option"] != advice.get("option")]
+    for ref in _conditions(dp):
+        named = FULL_ID_RE.match(ref)
+        names = {ref, _leaf(project, ref)} if named else {ref}
+        if not names.intersection(missing):
+            continue
+        if not any(_mentions_condition(when, names) for when in elsewhere):
+            raise WorkbenchError(f"{ref} leads to no other option: name in the route to another option which answer leads "
+                                 "there. If none does, take it out of the conditions and name it after "
+                                 "`Check before acceptance:`")
+        if not named and (not (words := _word_condition(ref)) or not words[2].strip()):
+            raise WorkbenchError(f"{ref}: say who can verify the fact: write `<fact> (<role> can know it)` in the condition")
+        if _mentions_condition(reason, names):
+            raise WorkbenchError(f"the helper writes what is missing: leave {ref} out of the reason")
+    checks = re.findall(ITEM_ID, parts.get("Check before acceptance", ""))
+    if linked := [ref for ref in unresolved(project, dp) if ref not in missing and ref not in checks]:
+        raise WorkbenchError(f"{', '.join(linked)} is open: make it a condition if an answer leads to another option, "
+                             "otherwise name it after `Check before acceptance:`")
+
+
 def _missing_text(project: Project, ref: str) -> str:
     item = project.item(ref) if FULL_ID_RE.match(ref) else None
     if not item:
         return ref
     if prefix_of(ref) == "Q":
-        role = (item.get("verifyWith") or {}).get("stakeholderRole")
-        return f"{item['title']} ({ref}{', ' + role if role else ''})"
+        who = _knows(item)
+        return f"{item['title']} ({'' if who == UNASSIGNED_ROLE else f'{who} can know it; '}{ref})"
     if item.get("research"):
         return (f"{item['statement']} Looked for: {item['research']['scope']}, in {item.get('sourceTitle')}, "
                 f"{item['research']['consulted']} ({ref})")
     return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
+
+
+def _fact_line(project: Project, fact: dict) -> str:
+    """A stored fact without the question in front of its answer, if the answer says enough alone."""
+    text = fact["text"]
+    for ref in _question_chain(project, fact["ref"]) if prefix_of(fact["ref"]) == "Q" else ():
+        title = " ".join((project.item(ref) or {}).get("title", "").split())
+        if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
+            text = text[len(title):].strip()
+    return f"{text} ({fact['ref']})"
+
+
+def _otherwise(project: Project, advice: dict, ref: str) -> str:
+    """Which other option wins depending on a missing fact, in the words of the comparison."""
+    names = {ref}
+    if FULL_ID_RE.match(ref):
+        names.add(_leaf(project, ref))
+        names.update(c for c in _conditions({"recommendation": advice}) if FULL_ID_RE.match(c) and _leaf(project, c) == ref)
+    return "".join(
+        f" {project.item(route['option'])['name']} wins if: "
+        + re.sub(rf"\s*\({ITEM_ID}(?:, {ITEM_ID})*\)", "", route["when"]).strip().rstrip(".") + "."
+        for route in advice.get("routes", [])
+        if route["option"] != advice.get("option") and _mentions_condition(route["when"], names))
+
+
+def _is_done(project: Project, check: str) -> bool:
+    """A check is done when every part is tracked by answered questions."""
+    # A comma or conjunction can end a check after its reference; before it, it can just be part of the wording.
+    check = re.sub(rf"({ITEM_ID}\)?)(?:\s*,\s*(?:and\s+)?|\s+and\s+)", r"\1; ", check)
+    parts = re.split(r"(?m:^[ \t]*\d+[.)][ \t]+)|(?:;\s*|\.\s+)(?![^()\n]*\))", check)
+    tracked = [re.findall(ITEM_ID, part) for part in parts if part.strip()]
+    return bool(tracked) and all(refs and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
+                                 for refs in tracked)
+
+
+def _listed_part(name: str, entries: list[str]) -> str:
+    return "\n".join([f"{name}:", *(f"- {' '.join(entry.split())}" for entry in entries)])
 
 
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
@@ -1186,28 +1307,32 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     selection = dp["pendingSelection" if pending else "selection"]
     waiting = dp.get("status") != "decided" or pending
     missing = missing_facts(project, dp) if waiting else []
-    split = re.split(rf"(?:^|(?<=\s))({'|'.join((*DECISION_PARTS, *GENERATED_PARTS))}):\s*", selection["reason"].strip())
-    parts = {"Why": split[0].strip()} if split[0].strip() else {}
-    for name, text in zip(split[1::2], split[2::2]):
-        name = "Deciding facts" if name == "Deciding fact" else name
-        parts[name] = f"{parts[name]} {text.strip()}" if name in parts else text.strip()
-    # Earlier builds stored the whole block. Its last sentence comes at the end again.
-    parts = {name: text.replace(OBJECTION_NOTE, "").strip() for name, text in parts.items()}
+    parts = _reason_parts(selection["reason"])
     if "facts" in selection:
         # Until the acceptance the text shows the facts of today; a changed one makes the decision provisional.
         shown = _fact_texts(project, dp) if waiting else selection["facts"]
-        parts["Deciding facts"] = "; ".join(f"{fact['text']} ({fact['ref']})" for fact in shown
-                                            if fact["ref"] not in missing)
-    parts["Missing"] = "; ".join(_missing_text(project, ref) for ref in missing)
+        facts = [_fact_line(project, fact) for fact in shown if not {fact["ref"], _leaf(project, fact["ref"])} & set(missing)]
+    else:
+        facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
+    words, checks = parts.get("Check before acceptance", ""), []
     if waiting:
-        later = [ref for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-                 and adr.get("chosenOption") == selection["option"] for ref in unresolved(project, adr) if ref not in missing]
-        parts["Check before acceptance"] = "; ".join(filter(None, [
-            parts.get("Check before acceptance"), *(_missing_text(project, ref) for ref in dict.fromkeys(later))]))
+        named = re.split(r"(?m)^[ \t]*[-*] ", words) if re.match(r"[-*] ", words) else [words]
+        checks = [entry.strip() for entry in named if entry.strip() and not _is_done(project, entry)]
+        records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
+                   and adr.get("chosenOption") == selection["option"]]
+        later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
+                              if ref not in missing and ref not in re.findall(ITEM_ID, words))
+        checks += [_missing_text(project, ref) for ref in later]
+    advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
-    order = ("Why", "Deciding facts", "Missing", "This would change it", "Check before acceptance")
-    return "\n\n".join([f"{first}: {project.item(selection['option'])['name']}",
-                         *(f"{name}: {parts[name]}" for name in order if parts.get(name)), OBJECTION_NOTE])
+    return "\n\n".join(filter(None, [
+        f"{first}: {project.item(selection['option'])['name']}",
+        parts.get("Why") and f"Why: {' '.join(parts['Why'].split())}",
+        facts and _listed_part("Deciding facts", facts),
+        missing and _listed_part("Missing", [_missing_text(project, ref) + _otherwise(project, advice, ref)
+                                             for ref in missing]),
+        parts.get("This would change it") and f"This would change it: {' '.join(parts['This would change it'].split())}",
+        checks and _listed_part("Check before acceptance", checks), OBJECTION_NOTE]))
 
 
 def _decision_digest(project: Project, dp: dict, facts: list | None = None) -> str:
@@ -1396,11 +1521,15 @@ def _ready_for_decision(project: Project, dp: dict) -> bool:
                    and unresolved(project, adr) for adr in project.items("ADR"))
 
 
-def _waits_for(project: Project, dp: dict) -> list[str]:
-    """A choice that a person made waits for its linked questions only, as when they made it."""
+def _own_decision(project: Project, dp: dict) -> bool:
     choice = dp.get("pendingSelection") or dp.get("selection") or {"by": WORKBENCH}
-    own = choice["by"] == WORKBENCH and is_technology_decision(project, dp)
-    return missing_facts(project, dp) if own else unresolved(project, dp)
+    return choice["by"] == WORKBENCH and is_technology_decision(project, dp)
+
+
+def _waits_for(project: Project, dp: dict) -> list[str]:
+    """What has to be settled before the acceptance. A choice that a person made waits for its linked questions only."""
+    linked = unresolved(project, dp)
+    return list(dict.fromkeys(linked + missing_facts(project, dp))) if _own_decision(project, dp) else linked
 
 
 def _matching_answer(card: dict) -> dict | None:
@@ -1682,6 +1811,11 @@ def blocking_reason(project: Project, question: dict, mode: str | None = None) -
     return None
 
 
+def _no_round_deciding(budget: dict, ref: str) -> bool:
+    return ("round" not in budget and bool(budget["asked"]) and ref in budget["deciding"]
+            and ref in budget["liveBlockers"])
+
+
 def _lead_question(question: dict) -> bool:
     return question.get("audience") == "technical-lead" and not checkpoint_card(question)
 
@@ -1692,7 +1826,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
         raise WorkbenchError("technical rounds require an open cycle")
     entry = project.cycle_record(cycle)
     budget = question_budget(project, cycle, entry=entry)
-    if entry.get("clarification") or any(q["status"] in ("asked", "explained") for q in project.items("Q")):
+    if budget["stopReason"] or any(q["status"] in ("asked", "explained") for q in project.items("Q")):
         raise WorkbenchError("clarification stopped or a card is pending; do not start another round")
     if action == "start":
         if "technicalRounds" in entry or budget["asked"]:
@@ -1704,6 +1838,7 @@ def technical_round(project: Project, action: str, by: str, size: int | None) ->
         if size is not None or budget.get("roundState") != "decision" or not is_named_person(by):
             raise WorkbenchError("continue only at a round boundary with a named lead's explicit decision")
         entry["technicalRounds"]["boundaries"].append({"after": budget["asked"], "by": by, "at": iso(now_utc())})
+    _reopen_clarification(entry)
     entry["questions"] = _question_counts(project, cycle, entry=entry)
     project.save_cycle_record(entry)
     return question_budget(project, cycle, entry=entry)
@@ -1740,14 +1875,18 @@ def _knows(question: dict) -> str:
 def _open_conflicts(project: Project) -> list[dict]:
     """Contradictions between sources: both statements, their open questions and who can settle them."""
     found = []
+    open_questions = _open_information(project)
     for conflict in project.items("CFL"):
         if conflict["status"] != "open":
             continue
         sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
         if len(sides) < 2:
             raise WorkbenchError(f"{conflict['id']}: retain both source statements")
-        questions = [q for q in _open_information(project) if q["id"] == conflict.get("question")
-                     or (q.get("variant") == "conflict" and q.get("ref") == conflict["id"])]
+        roots = [q["id"] for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") == conflict["id"]]
+        if conflict.get("question"):
+            roots.append(conflict["question"])
+        leaves = {_leaf(project, ref) for ref in roots}
+        questions = [q for q in open_questions if q["id"] in leaves]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
     return found
@@ -1816,8 +1955,7 @@ def round_summary(project: Project, access: str) -> dict:
     manifest = project.require_manifest()
     destination = ("Test record: not a system of record" if manifest["project"].get("testRecord")
                    else _folder_url(manifest["locations"]["sharepointRoot"]))
-    asked = {q["id"] for q in project.items("Q") if _lead_question(q) and q.get("askedInCycle") == cycle
-             and q.get("technicalRound") == budget["round"]}
+    asked = {q["id"] for q in project.items("Q") if q.get("askedInCycle") == cycle and q.get("technicalRound") == budget["round"]}
     findings = [a for a in current_answers(project) if a["id"] in asked]
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
     # A longer list is cut in the decision, so questions nobody has answered yet lead it.
@@ -1857,7 +1995,7 @@ def round_summary(project: Project, access: str) -> dict:
 
 def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = False) -> dict:
     """Return one eligible lead card, or use legacy blocking rules for unmarked
-    interviews. Explicit customer questions always stay on the meeting sheet."""
+    interviews. Deciding questions can be asked even if it's too late to start a round."""
     cycle = project.current_cycle()
     mode = select_mode(project)
     sparse = bool(mode.get("sparse"))
@@ -1874,17 +2012,18 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
-        if reason:
+        if reason and question["id"] not in budget["deciding"]:
             allowed = allowed_level(project, question.get("topic", ""), sparse)
             filtered.append({"id": question["id"], "depthLevel": question.get("depthLevel"),
                              "allowed": level_str(allowed) if allowed is not None else "topic closed",
                              "reason": reason})
             continue
         ranked.append((priority(project, question, cycle, sparse), question))
-    ranked.sort(key=lambda pair: (-pair[0]["score"], id_number(pair[1]["id"])))
+    ranked.sort(key=lambda pair: (pair[1]["id"] not in budget["deciding"], -pair[0]["score"], id_number(pair[1]["id"])))
     entries = []
     for score, question in ranked:
-        why = blocking_reason(project, question, mode["mode"])
+        why = (DECIDING_QUESTION if _no_round_deciding(budget, question["id"])
+               else blocking_reason(project, question, mode["mode"]))
         entries.append({"id": question["id"], "title": question.get("title"), "topic": question.get("topic"),
                         "depthLevel": question.get("depthLevel"), "priority": score, "blocking": bool(why),
                         "blockingReason": why,
@@ -1895,7 +2034,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         if round_state != "active":
             cap = 0
     else:
-        live = [e for e in entries if not project.item(e["id"]).get("audience")
+        live = [e for e in entries if _no_round_deciding(budget, e["id"])
+                or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
@@ -1940,7 +2080,8 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     repeats = [sum(h.get("cycle") == cycle and h.get("change", "").startswith("explained (")
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
-    stop = entry.get("clarification") or {}
+    deciding = _deciding_questions(project, entry)
+    stop = {} if deciding else entry.get("clarification") or {}
     # A stop at the sparse limit stays true when the answers end the sparse context.
     cap = SPARSE_MAX_QUESTIONS if sparse or stop.get("stopReason") == "cap-reached" else None
     remaining = max(0, cap - len(asked)) if cap is not None else None
@@ -1957,22 +2098,26 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         number = len(rounds["boundaries"]) + 1
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
-        eligible = [q["id"] for q in outstanding if _lead_question(q) and (q["status"] == "open" or _lapsed(project, q))
-                    and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
-                    and not depth_check(project, q, sparse)]
+        eligible = deciding + [
+            q["id"] for q in outstanding if _lead_question(q) and q["id"] not in deciding
+            and (q["status"] == "open" or _lapsed(project, q))
+            and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
+            and not depth_check(project, q, sparse)]
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
                  else "complete" if not eligible else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
-        live = [q["id"] for q in blockers if _lead_question(q) and q["status"] in ("asked", "explained")]
     elif stop.get("stopReason") != "person-stopped":
-        live.extend(q["id"] for q in queued[:remaining])
+        # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
+        ready = deciding if asked else []
+        live.extend(list(dict.fromkeys([*ready, *(q["id"] for q in queued)]))[:remaining])
     meeting = [q for q in outstanding if q["id"] not in live and not _lead_question(q)]
     not_asked = [q for q in meeting if q.get("status") == "open" and not q.get("askedInCycle")]
     checkpoints = [q for q in questions if checkpoint_card(q) and q.get("askedInCycle") == cycle]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
+        "deciding": deciding,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
-        "unresolvedBlockers": [q["id"] for q in blockers],
+        "unresolvedBlockers": list(dict.fromkeys([*deciding, *(q["id"] for q in blockers)])),
         "pendingGates": [q["id"] for q in _pending_gates(project)],
         "answered": sum(q.get("status") == "answered" and answered(project, q["id"]) for q in asked),
         "unknown": sum(q.get("status") in ("unknown-verify", "deferred") for q in asked),
@@ -2050,14 +2195,19 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
     return question_budget(project, cycle)
 
 
+def _reopen_clarification(entry: dict) -> None:
+    if entry.get("clarification"):
+        entry.setdefault("clarificationHistory", []).append(entry.pop("clarification"))
+
+
 def _save_interaction(project: Project, question: dict, *, asking: bool = False) -> None:
     project.save_register(PREFIX_REGISTER["Q"])
     cycle = project.open_cycle()
     if not cycle:
         return
     entry = project.cycle_record(cycle)
-    if asking and not checkpoint_card(question) and entry.get("clarification"):
-        entry.setdefault("clarificationHistory", []).append(entry.pop("clarification"))
+    if asking and not checkpoint_card(question):
+        _reopen_clarification(entry)
     entry["questions"] = _question_counts(project, cycle, entry=entry)
     project.save_cycle_record(entry)
     if not asking and not checkpoint_card(question):
@@ -2127,6 +2277,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")
             why = TECHNICAL_ROUND
             question["technicalRound"] = budget["round"]
+        elif _no_round_deciding(budget, question_id):
+            why = DECIDING_QUESTION
         elif _lead_question(question):
             raise WorkbenchError("start technical rounds before asking the lead")
         elif question.get("audience") == "customer":
@@ -2718,7 +2870,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
                 "supersededBy": None, "conflictsWith": []}, cycle)
             question.setdefault("currentEvidence", []).append(created)
             result["created"].append(created)
-            if (_lead_question(question) and not from_request
+            if (question.get("technicalRound") and not from_request
                     and (project.cycle_record(cycle) or {}).get("technicalRounds")):
                 # The same lead card stays pending, now showing the new fact, so the
                 # original question can still be answered without using another slot.
@@ -2817,7 +2969,8 @@ def reopen_gate(project: Project, identifier: str) -> dict:
         raise WorkbenchError("only a skipped or deferred active gate can be reopened")
     return add_item_with_rules(project, "Q", {k: q[k] for k in (
         "title", "topic", "variant", "purpose", "depthLevel", "whyItMatters", "ref", "options", "blocks",
-        "verifyWith", "whatWeKnow") if k in q} | {"supersedes": identifier})
+        "verifyWith", "whatWeKnow") if k in q and (k != "options" or q.get("variant") != "finding-disposition")}
+        | {"supersedes": identifier})
 
 
 def defer_question(project: Project, question_id: str, owner: str, until: str, by: str) -> dict:
@@ -3591,6 +3744,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         if advice.get("conditional") and not missing and not kept:
             raise WorkbenchError("nothing is missing any more: make the recommendation unconditional and decide again")
         if not kept:
+            _check_conditions(project, proposed, missing, reason)
             if not proposed.get("facts"):
                 raise WorkbenchError("name the facts that decide this technology with --fact")
             dp.update(facts=proposed["facts"], blockedBy=proposed.get("blockedBy", []))
@@ -3625,6 +3779,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     project.save_register(PREFIX_REGISTER["DP"])
     _refresh_decisions(project)
     return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing and not kept,
+            "ask": _deciding_questions(project, project.cycle_record(cycle) or {}),
             "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing,
             "text": decision_text(project, dp, pending=replacing and not kept)}
 
@@ -3937,7 +4092,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   f"{_named(dp)} doesn't have three options with criteria that were set first.",
                                   [dp["id"]], [dp["id"]], "The decision can't be compared fairly."))
         rec = dp.get("recommendation") or {}
-        unanswered = _waits_for(project, dp)
+        unanswered = missing_facts(project, dp) if _own_decision(project, dp) else unresolved(project, dp)
         if rec.get("option") and ((unanswered and not rec.get("conditional"))
                                   or (rec.get("conditional") and not rec.get("conditions"))):
             found.append(_finding("DQ-03", "UNSUPPORTED_RECOMMENDATION", "minor", "decision",
@@ -3966,7 +4121,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   [question["id"]], [question["id"]],
                                   "Nobody is asked, so the question stays open."))
         reason = depth_check(project, question, bool(mode.get("sparse")), maturity)
-        if question.get("status") in ("asked", "explained") and reason:
+        if question.get("status") in ("asked", "explained") and reason and not question.get("technicalRound"):
             found.append(_finding("QQ-03", "QUESTION_QUALITY", "minor", "question",
                                   f"{_named(question)} was asked too early: {reason}.",
                                   [question["id"]], [question["id"]],
@@ -4621,7 +4776,15 @@ def _reviewed_finding(finding: dict) -> dict:
         "updatedAt", "updatedCycle", "history", "disposition", "dispositionNote", "dispositionRef", "dispositionBy")}
 
 
+def _finding_answers(review: dict, fid: str) -> tuple[tuple[str, str, str], ...]:
+    if fid in review.get("noLongerDetected", []):
+        return RESOLVED_ANSWERS
+    return tuple((*answer, meaning) for answer, meaning in zip(VARIANTS["finding-disposition"],
+                                                               CONSEQUENCES["finding-disposition"]))
+
+
 def _cp6_context(project: Project, fid: str | None) -> dict:
+    """What binds the card to the current review, with the answers that fit it."""
     cycle = project.open_cycle()
     finding = project.item(fid or "") or {}
     review = latest_review(project)
@@ -4633,7 +4796,10 @@ def _cp6_context(project: Project, fid: str | None) -> dict:
     digest = _fingerprint(_reviewed_finding(finding))
     if digest != review.get("findingDigests", {}).get(fid):
         raise WorkbenchError("CP6 finding changed since review")
-    return {"findingDigest": digest, "reviewIteration": review["iteration"],
+    answers = [{"code": code, "label": label, "consequence": meaning}
+               for code, label, meaning in _finding_answers(review, fid)]
+    return {"options": normalize_question({"forward": answers})["options"],
+            "findingDigest": digest, "reviewIteration": review["iteration"],
             "reviewDigest": _digest(project.path(f"{REVIEWS_DIR}/{cycle}/review.json"))}
 
 
@@ -4663,12 +4829,25 @@ def _cp6_response(project: Project, card: dict, fid: str, cycle: str) -> tuple[d
             or parse_ts(event["at"]) < parse_ts(revision["reviewedAt"])):
         raise WorkbenchError(f"CP6 {fid}: answer does not match the reviewed subject")
     if event["pos"] in (2, 3, 4):
-        code, label = VARIANTS["finding-disposition"][event["pos"] - 2]
         row = card["options"][event["pos"] - 1]
-        if (row.get("code") != code or row["label"] != label or event["text"] != label
+        # Earlier builds showed the answers for an unresolved finding on every card.
+        offered = {answers[event["pos"] - 2][:2] for answers in (_finding_answers(revision, fid), _finding_answers({}, fid))}
+        if ((row.get("code"), row["label"]) not in offered or event["text"] != row["label"]
                 or not is_named_person(event.get("by")) or event["by"].strip().casefold() == PROCESS_ROLE.casefold()):
             raise WorkbenchError(f"CP6 {fid}: answer differs from the displayed disposition or lacks an actor")
     return event, revision
+
+
+def _cp6_answer(card: dict, event: dict, revision: dict) -> str | None:
+    """What the person chose, by code. A plain yes in words counts only for a finding that the review no longer raises."""
+    if event["pos"] in (2, 3, 4):
+        return card["options"][event["pos"] - 1]["code"]
+    words = (event.get("text") or "").strip().rstrip(".!")
+    if (event["pos"] == 6 and event.get("classification") == "direct" and RESOLVED_WORDS_RE.fullmatch(words)
+            and card["ref"] in revision.get("noLongerDetected", [])
+            and all(ref == card["ref"] for ref in re.findall(ITEM_ID, words.upper()))):
+        return "resolved"
+    return None
 
 
 def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str, ref: str | None) -> dict:
@@ -4676,13 +4855,10 @@ def _cp6_binding(project: Project, card: dict, fid: str, by: str, decision: str,
     if (card["status"] != "answered" or card.get("supersededBy") or event["by"] != by
             or not is_named_person(by) or by.strip().casefold() == PROCESS_ROLE.casefold()):
         raise WorkbenchError(f"CP6 {fid}: the named actor must match the answer")
-    pos = event["pos"]
-    expected = {2: "open", 3: "accepted-risk", 4: "deferred"}.get(pos)
-    if pos == 6 and event.get("classification") == "direct":
-        text = (event.get("text") or "").strip().casefold()
-        if text == f"confirm resolved {fid}".casefold() and fid in revision.get("noLongerDetected", []):
-            expected = "resolved"
-        elif ref and text == f"convert {fid} to {ref}".casefold() and project.item(ref):
+    expected = {"fix-now": "open", "accept-risk": "accepted-risk", "defer": "deferred",
+                "resolved": "resolved"}.get(_cp6_answer(card, event, revision))
+    if not expected and event["pos"] == 6 and event.get("classification") == "direct" and ref and project.item(ref):
+        if (event.get("text") or "").strip().casefold() == f"convert {fid} to {ref}".casefold():
             expected = {"Q": "converted-question", "SPK": "converted-spike"}.get(prefix_of(ref))
     if expected != decision:
         raise WorkbenchError(f"CP6 {fid}: disposition does not match the prompted answer")
@@ -4697,9 +4873,10 @@ def _check_cp6(project: Project, entry: dict) -> list[str]:
     for card in project.items("Q"):
         if (card.get("variant") == "finding-disposition" and card.get("askedInCycle") == cycle
                 and (card.get("status") not in ("open", "asked", "explained") or _cp6_proposal(card))):
-            event, _ = _cp6_response(project, card, card.get("ref"), cycle)
+            event, revision = _cp6_response(project, card, card.get("ref"), cycle)
             # A scripted fix route without an approval lasts until this card is answered or replaced.
-            if (event["responseSource"] == "scripted" and event["pos"] == 2 and card["id"] not in approved
+            if (event["responseSource"] == "scripted" and _cp6_answer(card, event, revision) == "fix-now"
+                    and card["id"] not in approved
                     and (_cp6_proposal(card) or card.get("status") == "answered") and not card.get("supersededBy")):
                 scripted.add(card["ref"])
     latest = {}
@@ -4758,8 +4935,9 @@ def dispose_finding(project: Project, finding_id: str, disposition: str, by: str
                      and q.get("ref") == finding_id and q.get("askedInCycle") == cycle), {})
         if any(card.get(k) != v for k, v in context.items()):
             raise WorkbenchError(f"CP6 {finding_id}: ask for this finding and current review first")
-        event, _ = _cp6_response(project, card, finding_id, cycle)
-        if _cp6_proposal(card) and disposition == "open" and event["pos"] == 2 and event["by"] == by:
+        event, revision = _cp6_response(project, card, finding_id, cycle)
+        if (_cp6_proposal(card) and disposition == "open" and event["by"] == by
+                and _cp6_answer(card, event, revision) == "fix-now"):
             return {"finding": finding_id, "disposition": "open", "scripted": True, "risk": None, "approval": None}
         binding = _cp6_binding(project, card, finding_id, by, disposition, ref)
         if any(a.get("answerEvent") == binding["answerEvent"] for a in approvals_for(project, "CP6", finding_id)):
@@ -5434,7 +5612,11 @@ def _refs(value: object, key: str | None = None):
 def live_reason_valid(project: Project, q: dict) -> bool:
     reason = q.get("askedBecause") or ""
     if reason == TECHNICAL_ROUND:
-        return _lead_question(q) and bool(q.get("technicalRound"))
+        return bool(q.get("technicalRound"))
+    if reason == DECIDING_QUESTION:
+        # The decision may no longer need the fact after the card is answered and the option is selected again.
+        return any(h.get("cycle") == q.get("askedInCycle") and h.get("change") == f"asked ({reason})"
+                   for h in q.get("history", []))
     if reason == PERSON_REQUESTED:
         return True
     if reason == FROM_REQUEST:
@@ -5470,6 +5652,15 @@ OPTION_PAGE = "<!-- workbench:generated-option -->"
 DECISIONS_START = "<!-- workbench:decisions -->"
 DECISIONS_END = "<!-- /workbench:decisions -->"
 EARLIER = "**Written earlier**"
+DIRECTION = "Provisional, no decision yet"
+DIRECTION_START = "<!-- workbench:direction -->"
+DIRECTION_END = "<!-- /workbench:direction -->"
+DIRECTION_BLOCK = re.compile(
+    rf"(?m)^{re.escape(DIRECTION_START)}\r?\n"
+    rf"(?:(?!{re.escape(DIRECTION_START)}|{re.escape(DIRECTION_END)})[^\r\n]*\r?\n)*"
+    rf"{re.escape(DIRECTION_END)}(?:\r?\n|\Z)"
+)
+LEGACY_DIRECTION = re.compile(rf"(?m)^ {{0,3}}(?:\*\*)?{DIRECTION}(?=[:.]|\*\*|[ \t]*\r?$)[^\r\n]*(?:\r?\n|\Z)")
 DECISIONS_BLOCK = re.compile(
     rf"(?ms)^(?:\r?\n)?{re.escape(DECISIONS_START)}\r?\n.*?^{re.escape(DECISIONS_END)}(?=\r?\n|\Z)"
     rf"(?:\r?\n\r?\n{re.escape(EARLIER)}\r?\n\r?\n)?"
@@ -5496,12 +5687,17 @@ def shown_decision(project: Project, dp: dict) -> str:
     if choice:
         text = chosen(choice)
     else:
-        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp))
+        waits = [_missing_text(project, ref) for ref in _waits_for(project, dp)]
         text = ("Not decided yet." if technology else "Waits for a person's choice (CP3).") + (
-            f"\n\nMissing: {waits}" if waits else "")
+            f"\n\n{_listed_part('Missing', waits)}" if waits else "")
     if replacement:
         text += f"\n\nProposed replacement, not effective yet:\n\n{chosen(replacement, pending=True)}"
     return text
+
+
+def _without_direction(text: str) -> str:
+    """Remove bounded direction text. In older briefs, only the marked line is unambiguous."""
+    return LEGACY_DIRECTION.sub("", DIRECTION_BLOCK.sub("", text))
 
 
 def _with_decisions(project: Project, text: str) -> str:
@@ -5513,9 +5709,9 @@ def _with_decisions(project: Project, text: str) -> str:
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
-        strategy += [f"### {title}", *map(_plain, shown_decision(project, dp).split("\n\n"))]
+        strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
         if dp.get("objections"):
-            strategy.append(_objection_line(dp))
+            strategy.append(_objection_line(project, dp))
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
@@ -5525,6 +5721,8 @@ def _with_decisions(project: Project, text: str) -> str:
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
         rest = text[found.end():] if found else ""
+        if number == 4 and any(dp.get("selection") and is_technology_decision(project, dp) for dp in points):
+            written = _without_direction(written)
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
             section += f"\n\n{EARLIER}\n\n{written}"
@@ -5588,10 +5786,18 @@ def _comparison(project: Project, dp: dict) -> str:
     return "\n".join(rows)
 
 
-def _objection_line(dp: dict) -> str:
+def _objection_line(project: Project, dp: dict) -> str:
+    """The last objection and what applies. The reason stands above it, unless an accepted decision stayed as it was."""
     last = dp["objections"][-1]
-    return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(last['text'])}. "
-            f"Outcome: {last['option']}. {_plain(last['reason'])}")
+    choices = [dp.get(key) or {} for key in ("selection", "pendingSelection")]
+    words, name = last["text"].strip(), _plain(project.item(last["option"])["name"])
+    if last["option"] not in [choice.get("option") for choice in choices]:
+        outcome = f"Outcome then: {name}, decided again since."
+    else:
+        outcome = f"Outcome: {name}." + ("" if last["reason"] in [choice.get("reason") for choice in choices]
+                                         else f" {_plain(last['reason'])}")
+    return (f"Objection by {_plain(last['by'])}, {last['at'][:10]}: {_plain(words)}{'' if words[-1:] in '.!?' else '.'} "
+            f"{outcome}")
 
 
 def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
@@ -5621,7 +5827,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
         if replacement["by"] == WORKBENCH:
             lines += _decision_lines(decision_text(project, dp, pending=True))
     if dp.get("objections"):
-        lines.append(f"  - {_objection_line(dp)}")
+        lines.append(f"  - {_objection_line(project, dp)}")
     advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
     if not legacy and dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
         _, totals = _weighted_scores(project, dp)
@@ -5633,7 +5839,7 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
     if waits and not technology:
         lines.append("  - CP3 waits for " + ", ".join(waits))
     elif waits and not choice:
-        lines.append("  - Missing: " + "; ".join(_plain(_missing_text(project, ref)) for ref in waits))
+        lines += _decision_lines(shown_decision(project, dp))
     for adr in project.items("ADR"):
         if adr.get("decisionPoint") == dp["id"]:
             link = _local_link(source, adr["file"], adr["id"])
@@ -5653,9 +5859,15 @@ def _plain(value: object) -> str:
     return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
 
 
+def _plain_block(text: str) -> str:
+    """A part of the decision text; its lists stay lists."""
+    return "\n".join(f"- {_plain(line[2:])}" if line.startswith("- ") else _plain(line) for line in text.splitlines())
+
+
 def _decision_lines(text: str) -> list[str]:
     """The decision text below the line that names the state and the technology."""
-    return [f"  - {_plain(line)}" for line in text.splitlines()[1:] if line.strip()]
+    return [f"    {line}" if line.startswith("- ") else f"  - {line}"
+            for line in _plain_block(text).splitlines()[1:] if line.strip()]
 
 
 def _answer_lines(project: Project) -> list[str]:
@@ -6142,7 +6354,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         variant = question.get("variant", "standard")
         if variant in VARIANTS:
             codes = [o.get("code") for o in question["options"][1:4]]
-            if codes != [c for c, _ in VARIANTS[variant]]:
+            resolved = variant == "finding-disposition" and codes == [code for code, *_ in RESOLVED_ANSWERS]
+            if not resolved and codes != [c for c, _ in VARIANTS[variant]]:
                 problems.append(f"{question['id']}: {variant} variant needs codes {[c for c, _ in VARIANTS[variant]]}")
         if question.get("status") == "unknown-verify" and (question.get("answer") or {}).get("pos") == 1:
             linked = [a["id"] for a in project.items("ASM") if a.get("validationQuestion") == question["id"]
@@ -6285,12 +6498,12 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
     if open_cycle and open_cycle != "C000":
         budget = question_budget(project, open_cycle)
         entry = project.cycle_record(open_cycle) or {}
-        stop = (entry.get("clarification") or {}).get("stopReason")
+        stop = budget["stopReason"]
         rounds = entry.get("technicalRounds")
         if rounds:
             issued = [q for q in project.items("Q") if q.get("askedInCycle") == open_cycle
                       and not checkpoint_card(q) and q.get("askedBecause") != FROM_REQUEST]
-            if any(not _lead_question(q) or q.get("askedBecause") != TECHNICAL_ROUND
+            if any(q.get("askedBecause") != TECHNICAL_ROUND
                    or not 1 <= q.get("technicalRound", 0) <= budget["round"] for q in issued):
                 problems.append(f"{open_cycle}: invalid technical round membership")
             for n, boundary in enumerate(rounds["boundaries"], 1):
@@ -6301,7 +6514,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                     or stop and entry["clarification"].get("askedAtStop") != budget["asked"]):
                 problems.append(f"{open_cycle}: inconsistent technical round counts or decision")
         elif any(_lead_question(q) and q.get("askedInCycle") == open_cycle and q.get("askedBecause") != FROM_REQUEST
-                 for q in project.items("Q")):
+                 and q.get("askedBecause") != DECIDING_QUESTION
+                 and not (q.get("askedBecause") or "").startswith("blocks ") for q in project.items("Q")):
             problems.append(f"{open_cycle}: missing technical round history")
         elif budget["cap"] is not None and budget["asked"] > budget["cap"]:
             problems.append(f"{open_cycle}: live question cap exceeded")
@@ -6935,7 +7149,7 @@ def render_start_here(project: Project) -> str:
         "what changed last",
         "4. [../06-Questions-Assumptions-Risks/verification-backlog.md]"
         "(../06-Questions-Assumptions-Risks/verification-backlog.md) – what we still need to know",
-        "5. [../05-Decisions/](../05-Decisions/) – accepted ADRs", "",
+        "5. [../05-Decisions/](../05-Decisions/) – decision records", "",
         "## How to continue",
         f"{where}In Cowork, run: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
@@ -6987,13 +7201,11 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     count = len(_open_information(project))
     lines += ["", f"{count or 'No'} question{'s are' if count != 1 else ' is'} open"
               + (": see the [backlog](../06-Questions-Assumptions-Risks/verification-backlog.md)." if count else ".")]
-    adrs: dict[str, int] = {}
-    for adr in project.items("ADR"):
-        adrs[adr["status"]] = adrs.get(adr["status"], 0) + 1
-    lines += ["", "## Decisions", "",
-              ", ".join(f"{v} {k}" for k, v in sorted(adrs.items())) or (
-                  "No decision record yet. The [brief](architecture-brief.md) has the decisions."
-                  if project.items("DP") else "No ADRs yet."),
+    states = {"proposed": "not accepted yet", "accepted": "in force"}
+    decisions = [_decision_state(project, dp) for dp in project.items("DP")]
+    decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
+                  if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
+    lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
               "", "## Next meeting", ""]
     meeting = state.get("nextMeeting") or {}
     lines.append(" – ".join(x for x in (meeting.get("date"), meeting.get("title")) if x) or "TBD")
@@ -7744,8 +7956,7 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
     marker = read_json(work.root / WORK_MARKER)
     if pending:
         phase, action = "awaiting-answer", "Wait for the pending card; repeat only that card."
-    elif entry.get("technicalRounds") and not entry.get("clarification"):
-        state = question_budget(work, entry=entry)["roundState"]
+    elif (state := question_budget(work, entry=entry).get("roundState", "stopped")) != "stopped":
         phase = "round-decision" if state == "decision" else "technical-round"
         action = next_batch(work)["next"]
     elif marker.get("shownSnapshot") == _snapshot(work, entry["id"]):
@@ -8927,7 +9138,12 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
-    if entry.get("technicalRounds") and not entry.get("clarification"):
+    budget = question_budget(work, entry=entry)
+    if budget["deciding"] and ("round" in budget or budget["remaining"] != 0):
+        raise WorkbenchError(f"a decision waits for {', '.join(budget['deciding'])}, and nobody was asked: ask with "
+                             "`question next` (first `question start` if nothing was asked yet), or record that the person "
+                             "stopped")
+    if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")
     for q in work.items("Q"):
         if (q.get("purpose") == "CP3" and q.get("askedInCycle") == cycle and not q.get("supersededBy")
@@ -10132,7 +10348,7 @@ def cmd_question(args: argparse.Namespace) -> int:
         mode = select_mode(project)
         if question.get("status") == "open":
             reason = depth_check(project, question, bool(mode.get("sparse")))
-            if reason:
+            if reason and question["id"] not in question_budget(project)["deciding"]:
                 raise WorkbenchError(f"don't ask {question['id']} yet: {reason} (depth gating, CT-07)")
         if args.mark_asked:
             mark_asked(project, question["id"], args.person_requested)

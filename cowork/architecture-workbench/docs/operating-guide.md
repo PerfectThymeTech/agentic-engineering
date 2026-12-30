@@ -614,11 +614,14 @@ shows the decision, why, the deciding facts and what would change it.
 
 - **Final** as soon as its own facts are there, also when other topics are still
   open. It doesn't matter whether you said a fact, answered a card or gave a file.
-- **Provisional** means that a fact is missing; the text names it and who can
-  know it. If little is known in a first conversation, it is only a direction in
+- **Provisional** means that a fact is missing that can lead to another
+  technology. The text names it, who can know it and which technology would win
+  otherwise. You are asked for it, too, before the cycle ends; "I don't know yet"
+  leaves it with that role. If little is known in a first conversation, it is only a direction in
   the brief. When the last fact arrives, the Workbench decides again.
 - **Check before acceptance** lists what doesn't change the decision but should
-  be clear before you accept its record.
+  be clear before you accept its record. The record can't be accepted while a
+  question there is open.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and
@@ -631,7 +634,9 @@ python tools/workbench.py option select --root WORK --dp DP-001 --option OPT-001
 python tools/workbench.py option text --root WORK
 ```
 
-The helper adds the first line, the deciding facts and what is missing.
+The helper adds the first line, the deciding facts and what is missing. It
+refuses a condition that leads to no other option, and an open linked question
+that is neither a condition nor named after `Check before acceptance:`.
 `option text` prints the stored text, the same as in the conversation and in
 section 4 of the brief.
 
@@ -649,7 +654,8 @@ CP5; preserve the earlier decision and its history.
 For blocking findings (CP6) record the actual respondent, prompted choice,
 finding and review together. `question answer --response-source human`
 records a named person's response; `finding dispose` checks it before
-acting. A fresh review requires a fresh response. A recorded name and matching hashes do
+acting. A fresh review requires a fresh response. Once a review no longer raises
+the finding, its card offers yes, no and later, and a plain yes closes it. A recorded name and matching hashes do
 not authenticate someone's identity.
 
 **Normal manual fallback, without a helper receipt:** use `cycle stage`
@@ -705,7 +711,7 @@ that card without spending another slot or starting a new round.
 | Spike (CP4) | Only if feasibility is uncertain and spikes are enabled | Approve the plan and timebox, or not |
 | Diagrams | Context, container, Microsoft solution view, with a status legend | Nothing; say if something looks wrong |
 | ADRs (CP5) | ADRs as `proposed` | A decider accepts, keeps proposed, or rejects |
-| Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; confirm a blocking one is resolved |
+| Review (CP6) | Findings with severity and route; non-blocking findings a re-review no longer detects are "resolved by re-review" | Fix now, accept as a risk, or defer blocking findings; answer yes if a blocking one is resolved |
 | Demo (CP7) | Only if you ask for one and demos are enabled | Approve the storyboard, then the final media |
 | Meeting pack | Agenda, question sheet, slide outline | Reorder if needed |
 | Upload | Contradictions between your sources first, open questions with who can answer them, decisions, the next meeting and the target folder | Upload, or not now |

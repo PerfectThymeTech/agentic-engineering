@@ -9,7 +9,7 @@
 - **Deciders:** {names} · **Consulted:** {names} · **Informed:** {names}
 - **Accepted by:** {name, date (CP5); empty while proposed}
 - **Decision point:** {DP-###} · **Confidence:** {low | medium | high}
-- **Origin:** AI-generated draft by arch-adr; content reviewed by {name or "not yet"}
+- **Origin:** AI-generated draft by arch-adr
 
 ## Context
 {Problem, forces, relevant drivers DRV-### and quality scenarios QAS-###.}
