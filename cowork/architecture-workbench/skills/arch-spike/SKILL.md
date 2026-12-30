@@ -106,10 +106,9 @@ The spike flow of §17.1:
    `07-Technical-Spikes/SPK-###-<slug>/spike-plan.md` from
    `templates/spike-plan.template.md`: success and failure criteria,
    timebox, environment, data, access, non-goals, cleanup.
-5. **CP4: approval.** Show the plan and ask a named person to approve the
-   plan and timebox (approve · revise · cancel). On approval, set the spike's
-   `approval` (`by`, `at`, `cycle`) and `status: approved`, and record it:
+5. **CP4.** Show the plan; ask a named person to approve it and the timebox (approve · revise · cancel). On approval:
    `workbench.py approve --root <work> --checkpoint CP4 --by "<name>" --decision "plan and timebox approved" --ref SPK-###`.
+   Copy its `by`, `at`, `cycle` into `approval`; set `status: approved`.
 6. **Gate.** `workbench.py gate spike --root <work> --id SPK-###`. Run only
    when it returns `allowed: true`. The orchestrator's envelope check refuses
    spike results written before the gate opens.

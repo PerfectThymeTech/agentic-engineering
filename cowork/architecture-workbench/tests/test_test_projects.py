@@ -63,7 +63,14 @@ class Names(CycleCase):
         source = self.add(work, "SRC", {"type": "workspace", "title": "Notes", "location": uploads.NOTES,
                                         "status": "proposed"})["id"]
         self.command("approve", "--root", str(work.root), "--checkpoint", "CP1", "--by", ASKED,
-                     "--decision", "include", "--ref", source)
+                     "--decision", "included as requested", "--ref", source, "--basis", "explicit-request",
+                     "--quote", "Use the notes")
+        work = wb.Project(work.root)
+        row = work.item(source)
+        self.assertEqual(row["includedBy"]["by"], wb.TEST_AGENT)
+        row["status"] = "included"
+        work.save_register(wb.PREFIX_REGISTER["SRC"])
+        wb._source_permission(self.project, work, row, "C001")
         self.command("readiness", "--root", str(work.root), "--attest", "R6=pass", "--by", ASKED, "--write")
         entry = wb.Project(work.root).cycle_record("C001")
         self.assertEqual((entry["startedBy"], entry["approvals"][-1]["by"]), (wb.TEST_AGENT,)*2)

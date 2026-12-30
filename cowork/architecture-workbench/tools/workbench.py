@@ -3021,6 +3021,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     if _is_test_project(project):
         item = {**item, **{key: {**item[key], "by": TEST_AGENT} for key in ("includedBy", "approval")
                            if isinstance(item.get(key), dict)}}
+        if prefix == "DEM" and isinstance(request := item.get("requestedBy"), dict):
+            question = project.item(request.get("question") or "") or {}
+            if (question.get("answer") or {}).get("by") == TEST_AGENT:
+                item["requestedBy"] = {**request, "by": TEST_AGENT}
     if prefix == "SRC" and item.get("type") == "web-public":
         _public_reference(item)
         item = dict(item)
@@ -10197,8 +10201,26 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
-    emit(record_approval(_project(args), args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
-                         args.quote, scope=OFFICIAL_DOCS if args.official_docs else None))
+    project = _project(args)
+    entry = record_approval(project, args.checkpoint, args.by, args.decision, args.ref or [], args.basis,
+                            args.quote, scope=OFFICIAL_DOCS if args.official_docs else None)
+    if _is_test_project(project):
+        stamp = {key: entry[key] for key in ("by", "at", "cycle")}
+        if args.checkpoint == "CP1" and args.basis != "prior-decision" and _includes(args.decision):
+            changed = False
+            for ref in entry["refs"]:
+                source = project.item(ref)
+                if not source.get("includedBy") or source["status"] == "proposed":
+                    source["includedBy"] = stamp
+                    changed = True
+            if changed:
+                project.save_register(PREFIX_REGISTER["SRC"])
+        elif args.decision.lower() in OPTIONAL_DECISIONS.get(args.checkpoint, ()):
+            field = {"CP4": "approval", "CP7a": "storyboardApproval", "CP7b": "finalApproval"}[args.checkpoint]
+            ref = entry["refs"][0]
+            project.item(ref)[field] = stamp
+            project.save_register(PREFIX_REGISTER[prefix_of(ref)])
+    emit(entry)
     return EXIT_OK
 
 

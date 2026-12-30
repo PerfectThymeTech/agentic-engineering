@@ -297,7 +297,14 @@ class TestProjects(FactCase):
             for name in ("spike", "demo"):
                 manifest["capabilities"][name]["enabled"] = True
             work.save_manifest(manifest)
-        now = {"by": "Test agent", "at": wb.iso(wb.now_utc()), "cycle": "C001"}
+        supplied = "Kim Berg"
+
+        def approve(checkpoint, decision, ref, field):
+            code, result = self.cli("approve", "--root", str(self.work.root), "--checkpoint", checkpoint,
+                                    "--by", supplied, "--decision", decision, "--ref", ref)
+            self.assertEqual(code, 0, result)
+            self.assertEqual(self.fresh().item(ref)[field]["by"], self.agent)
+
         asked = self.ask({"variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?",
                           "whyItMatters": "Test."}, 3)["id"]
         plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
@@ -305,17 +312,26 @@ class TestProjects(FactCase):
         spike = wb.add_item_with_rules(self.work, "SPK", {
             "question": "Can X do Y?", "gateQuestion": asked, "timeboxHours": 4, "environment": "repo",
             "dataPolicy": "synthetic-only", "plan": plan})["id"]
-        self.change(spike, status="approved", approval=now)
-        wb.record_approval(self.work, "CP4", "Test agent", "plan approved", [spike])
+        approve("CP4", "plan approved", spike, "approval")
+        self.change(spike, status="approved")
         self.assertTrue(wb.spike_gate(self.fresh(), spike)["allowed"], wb.spike_gate(self.work, spike))
-        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3, "Test agent")["id"]
+        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3, supplied)["id"]
         demo = wb.add_item_with_rules(self.work, "DEM", {
             "type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only",
-            "requestedBy": {"question": asked, **now}})["id"]
-        wb.write_text(self.work.path(f"10-Demonstrations/{demo}-journey/storyboard.md"), "Scene 1")
-        self.change(demo, status="storyboard-approved", storyboardApproval=now)
-        wb.record_approval(self.work, "CP7a", "Test agent", "storyboard approved", [demo])
+            "requestedBy": {"question": asked, "by": supplied, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        folder = self.work.path(f"10-Demonstrations/{demo}-journey")
+        wb.write_text(folder / "storyboard.md", "Scene 1")
+        approve("CP7a", "storyboard approved", demo, "storyboardApproval")
+        self.change(demo, status="storyboard-approved")
         gate = wb.demo_gate(self.work, self.work.item(demo), "prototype")
+        self.assertTrue(gate["allowed"], gate)
+        wb.write_text(folder / "disclosures.md", "".join(f"## {text}\n" for text in wb.DEMO_DISCLOSURES))
+        wb.write_text(self.work.root / ".workbench-preview" / demo / "demo.txt", "Approved synthetic media")
+        asset = folder / "media/demo.txt"
+        self.change(demo, status="recorded", media=[asset.relative_to(self.work.root).as_posix()])
+        approve("CP7b", "final media approved", demo, "finalApproval")
+        self.change(demo, status="final-approved")
+        gate = wb.demo_gate(self.work, self.work.item(demo), "publish")
         self.assertTrue(gate["allowed"], gate)
 
     def test_the_test_note_leaves_approved_pages_alone(self):
