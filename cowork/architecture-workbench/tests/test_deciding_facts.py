@@ -269,5 +269,116 @@ class TheRound(DecidingCase):
         self.assertRegex(self.ok("next")["next"], "QB-DLV-10")
 
 
+class NamedEverywhere(DecidingCase):
+    """What stays open is named with who can know it and which technology it decides."""
+
+    def brief(self):
+        wb.render_handoff(self.work)
+        text = self.work.path(wb.BRIEF).read_text("utf-8")
+        return text.partition("## 4. Solution strategy\n")[2].partition("\n## 5.")[0]
+
+    def option_text(self, *flags):
+        code, text = self.cli("option", "text", "--root", str(self.work.root), *flags)
+        self.assertEqual(code, 0, text)
+        return text
+
+    def unknown(self):
+        """Every open fact of claims-check, answered with "I don't know yet"."""
+        self.start("AI platform", known=self.all_but("QB-AI-04", "QB-AI-12"))
+        model, steps = self.question(MODEL, "QB-AI-04"), self.lead("How predictable are the steps?", "QB-AI-12")
+        self.answer(model, "1")
+        self.answer(steps, "1")
+        return model, steps
+
+    def test_an_answer_that_nobody_knows_is_named_with_its_role(self):
+        model, steps = self.unknown()
+        block = (f"Not decided yet: AI platform\n\nMissing:\n- How predictable are the steps? (Technical lead can know it; {steps})"
+                 f"\n- {MODEL} (Security officer can know it; {model})")
+        self.assertIn(block, self.brief())
+        self.assertIn(block, self.option_text())
+        card = wb.upload_card(self.work, "Documents/x")["card"]["question"]
+        for text in (card, wb.short_summary(self.work)):
+            self.assertIn("Not decided yet: AI platform (how predictable the steps are: Technical lead, "
+                          f"{steps}; which AI model, region and network are approved: Security officer, {model})", text)
+            self.assertEqual(text.count(model), 1, "nothing twice")
+            self.assertNotIn("nothing.", text)
+        for number in range(3):
+            self.answer(self.lead(f"What about part {number}?"))
+        self.lead("Is there a fixed date?")
+        decision = wb.round_summary(self.work, "unverified")["decision"]["question"]
+        self.assertIn(f"approved: Security officer, {model})", decision)
+        self.assertEqual(decision.count(model), 1)
+
+    def test_after_a_stop_the_facts_without_a_question_are_named_too(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-10", technology="Runtime"))
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.assertIn("- Whether an Azure foundation exists (Platform / infrastructure owner can know it; nobody was asked)",
+                      self.brief())
+        self.assertIn("Runtime (whether an Azure foundation exists: Platform / infrastructure owner, nobody was asked)",
+                      wb.short_summary(self.work))
+
+    def test_a_decided_technology_is_not_named_and_a_provisional_one_names_the_rest(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-DLV-10", technology="Runtime"))
+        network = self.question("Must the network be closed?", "QB-DLV-13")
+        dp = self.point(technology="Runtime")
+        self.routes(dp, network, other=network)
+        self.decided(dp)
+        text = self.brief()
+        self.assertEqual((text.count("Must the network be closed?"), text.count("Not decided yet")), (1, 0))
+        self.assertIn("Also open for Runtime\n\nMissing:\n- Whether an Azure foundation exists", text)
+        self.answer(network)
+        self.advise(dp)
+        self.decided(dp)
+        for text in (self.brief(), self.option_text(), wb.short_summary(self.work)):
+            self.assertNotIn("Also open", text)
+            self.assertNotIn("Azure foundation", text)
+
+    def test_nothing_missing_any_more(self):
+        self.start("Runtime", known=self.all_but(technology="Runtime"))
+        self.assertIn("Not decided yet: Runtime\n\nEvery deciding fact is known.", self.brief())
+
+    def test_the_text_stays_after_the_save_until_another_round(self):
+        model, _ = self.unknown()
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+        self.assertIn(model, wb._with_decisions(self.project, "## 4. Solution strategy\n"))
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.assertIn(model, self.brief())
+        self.start("none")
+        self.assertIn(model, self.brief())
+        code, result = self.helper("answer", "--id", model, "--choice", "2", "--by", PERSON, "--from-request",
+                                   "--response-source", "human")
+        self.assertEqual(code, 0, result)
+        self.assertNotIn(model, self.brief())
+
+    def test_no_ai_is_said_with_the_recorded_reason(self):
+        self.start("AI platform", known=self.all_but("QB-AI-01"))
+        fixed = self.lead("Are fixed rules enough?", "QB-AI-01")
+        self.answer(fixed, "4")
+        for note in ("Fixed rules are enough.", "Not part of the first release"):
+            code, result = self.cli("depth", "--root", str(self.work.root), "--topic", "TOP-ai", "--applies", "no",
+                                    "--basis", fixed, "--note", note)
+            self.assertEqual(code, 0, result)
+            self.fresh()
+            line = f"No AI: {note.rstrip('.')} ({fixed})."
+            for text in (self.brief(), self.option_text(), wb.short_summary(self.work)):
+                self.assertEqual(text.count(line), 1)
+                self.assertNotIn("Not decided yet", text)
+
+    def test_text_of_a_person_stays_once(self):
+        path = self.work.path(wb.BRIEF)
+        text = path.read_text("utf-8")
+        mine = "We prefer something small.\n\n    indented"
+        before, _, rest = text.partition("## 4. Solution strategy\n")
+        wb.write_text(path, f"{before}## 4. Solution strategy\n\n{mine}\n\n{rest[rest.index('## 5.'):]}")
+        self.unknown()
+        first = self.brief()
+        for _ in range(3):
+            self.assertEqual(self.brief(), first)
+        self.assertEqual((first.count(mine), first.count("Not decided yet")), (1, 1))
+        self.assertNotIn("Written earlier", first, "without a decision it is the current text")
+        self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
+
+
 if __name__ == "__main__":
     unittest.main()

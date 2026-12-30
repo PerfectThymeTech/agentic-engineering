@@ -1268,7 +1268,8 @@ def _fact_states(project: Project, entry: dict) -> dict[str, dict[str, dict]]:
     for q in project.items("Q"):
         if q.get("decides"):
             leaf = project.item(_leaf(project, q["id"])) or q
-            if leaf not in questions.setdefault(q["decides"], []) and leaf["status"] != "obsolete":
+            unused = leaf["status"] == "obsolete" and not leaf.get("askedInCycle")
+            if leaf not in questions.setdefault(q["decides"], []) and not unused:
                 questions[q["decides"]].append(leaf)
     for technology in scope.get("decisions") or []:
         if _settled(project, technology):
@@ -2008,8 +2009,8 @@ def _decision_state(project: Project, dp: dict) -> str:
 def short_summary(project: Project) -> str:
     """What a person needs before an upload or a save. It reads only stored data, never the clock or a path,
     so the same state gives the same words in Cowork and on the PC."""
-    conflicts = _open_conflicts(project)
-    settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+    conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
+    settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
     blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
     questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
                        key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
@@ -2017,9 +2018,9 @@ def short_summary(project: Project) -> str:
     meeting = _meeting(project)
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
-    return _labelled(("Your sources disagree", _named_conflicts(conflicts)),
+    return _labelled(("Your sources disagree", _named_conflicts(conflicts)), *undecided,
                      ("Still open", _listed([f"{q['title']} ({_knows(q)}; {q['id']})" for q in questions])
-                      or ("" if conflicts else "nothing.")),
+                      or ("" if conflicts or undecided[0][1] else "nothing.")),
                      ("Decisions", _listed([_decision_state(project, dp) for dp in project.items("DP")])),
                      ("Required", _listed([f"{d['statement'].rstrip('.')} ({d['id']})" for d in required])),
                      ("Next", following))
@@ -2074,10 +2075,10 @@ def round_summary(project: Project, access: str) -> dict:
     saved = PRIVATE_ONLY.format("Your answers are")
     if budget["roundState"] == "decision":
         title = "Stop here or continue with another technical round?"
-        conflicts = _open_conflicts(project)
-        settling = {ref for conflict in conflicts for ref in conflict["questions"]}
+        conflicts, (undecided, deciding) = _open_conflicts(project), _undecided_points(project)
+        settling = deciding | {ref for conflict in conflicts for ref in conflict["questions"]}
         mine, theirs = ([gap for gap in gaps if gap["id"] not in settling] for gaps in (lead, customers))
-        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)),
+        decision = {"question": _dialog_text(title, ("Your sources disagree", _named_conflicts(conflicts)), *undecided,
                                              ("Open for you", _named_gaps(mine)),
                                              ("Open for others", _named_gaps(theirs, roles)), ("Saved", saved)),
                     "header": title, "message": "Nothing is approved or closed by this choice.",
@@ -3488,7 +3489,9 @@ def set_depth(project: Project, topic: str, level: str | None, applies: bool | N
         entry["level"] = level
         if entry.get("applies") is None:
             entry["applies"] = True
-    entry["basis"] = sorted(set(entry.get("basis", [])) | set(basis), key=lambda x: (prefix_of(x), id_number(x)))
+    # That a topic doesn't apply has its own basis; what supported its depth before says nothing about that.
+    earlier = [] if applies is False and basis else entry.get("basis", [])
+    entry["basis"] = sorted({*earlier, *basis}, key=lambda x: (prefix_of(x), id_number(x)))
     if note:
         entry["note"] = note
     entry["updatedCycle"] = cycle
@@ -5785,6 +5788,55 @@ def _authored_text(text: str, *, keep_lines: bool = False) -> str:
     return text
 
 
+def _undecided(project: Project) -> list[dict]:
+    """The technologies of the newest round about one that have no final decision, each with the facts that are missing."""
+    entry = next((e for c in reversed(project.cycle_dirs()) if (e := project.cycle_record(c))
+                  and (e.get("technicalRounds") or {}).get("decisions")), None)
+    result = []
+    for technology, facts in (_fact_states(project, entry) if entry else {}).items():
+        own = [dp for dp in project.items("DP") if dp.get("technology") == technology]
+        named, missing = {ref for dp in own for ref in _waits_for(project, dp)}, []
+        for code, fact in facts.items():
+            words, role = DECIDING_FACTS[technology][code]
+            if fact["state"] == "no question":
+                missing.append({"id": None, "line": f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)",
+                                "short": f"{words}: {role}, nobody was asked"})
+            for ref in fact["questions"]:
+                if not answered(project, ref) and ref not in named:
+                    missing.append({"id": ref, "line": _missing_text(project, ref),
+                                    "short": f"{words}: {_knows(project.item(ref))}, {ref}"})
+        if missing or not own:
+            result.append({"technology": technology, "decision": bool(own), "missing": missing})
+    return result
+
+
+def _no_ai(project: Project) -> str:
+    topic = project.depth_map().get("TOP-ai") or {}
+    if topic.get("applies") is not False or not (topic.get("note") or "").strip():
+        return ""
+    basis = f" ({', '.join(topic['basis'])})" if topic.get("basis") else ""
+    return f"{topic['note'].strip().rstrip('.')}{basis}."
+
+
+def undecided_text(project: Project) -> list[str]:
+    """What the conversation and the brief say about technologies without a final decision, one block each."""
+    blocks = [f"No AI: {reason}"] if (reason := _no_ai(project)) else []
+    for entry in _undecided(project):
+        first = f"Also open for {entry['technology']}" if entry["decision"] else f"Not decided yet: {entry['technology']}"
+        lines = [fact["line"] for fact in entry["missing"]]
+        blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
+    return blocks
+
+
+def _undecided_points(project: Project) -> tuple[list[tuple[str, str]], set[str]]:
+    """The same for a card, in one line, and the questions that it names."""
+    undecided = _undecided(project)
+    line = "; ".join(entry["technology"] + (f" ({'; '.join(fact['short'] for fact in entry['missing'])})"
+                                            if entry["missing"] else "") for entry in undecided)
+    return ([("Not decided yet", line), ("No AI", _no_ai(project))],
+            {fact["id"] for entry in undecided for fact in entry["missing"] if fact["id"]})
+
+
 def shown_decision(project: Project, dp: dict) -> str:
     """The state of one decision in words: the conversation and the brief show this text unchanged."""
     choice, replacement = dp.get("selection") or {}, dp.get("pendingSelection") or {}
@@ -5813,21 +5865,25 @@ def _without_direction(text: str) -> str:
 
 def _with_decisions(project: Project, text: str) -> str:
     """The brief with its sections about decisions. Text that somebody wrote there stays below its label."""
-    points = project.items("DP")
-    if not points:
-        return text
-    strategy = []
+    points, open_blocks, strategy = project.items("DP"), undecided_text(project), []
+    if not points and not open_blocks:
+        if DECISIONS_START not in text:
+            return text
+        open_blocks = ["Nothing is decided yet."]
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
         strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
         if dp.get("objections"):
             strategy.append(_objection_line(project, dp))
+    strategy += [_plain_block(part) for block in open_blocks for part in block.split("\n\n")]
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
     for number, content in ((4, "\n\n".join(strategy)),
                             (9, table if records else "No decision record yet. Section 4 has the decisions.")):
+        if number == 9 and not points:
+            continue
         heading = f"## {number}. {BRIEF_SECTIONS[number - 1]}"
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
         written = DECISIONS_BLOCK.sub("", found[2], count=1) if found else ""
@@ -5836,7 +5892,8 @@ def _with_decisions(project: Project, text: str) -> str:
             written = _without_direction(written)
         section = (found[1] if found else f"{heading}\n") + f"\n{DECISIONS_START}\n\n{content}\n\n{DECISIONS_END}"
         if written.strip() not in ("", "_Not yet known._"):
-            section += f"\n\n{EARLIER}\n\n{written}"
+            # Without a decision the text is still the current one, for example the direction of a first conversation.
+            section += f"\n\n{EARLIER}\n\n{written}" if points else "\n\n" + written.lstrip("\r\n")
         else:
             section += "\n\n" if rest else "\n"
         text = (text[:found.start()] if found else f"{text}\n\n") + section + rest
@@ -10525,6 +10582,7 @@ def cmd_option(args: argparse.Namespace) -> int:
             raise WorkbenchError("unknown decision point", EXIT_USAGE)
         texts = [shown_decision(project, dp) if args.dp else f"{dp['id']} {dp['title']}\n\n{shown_decision(project, dp)}"
                  for dp in points]
+        texts += [] if args.dp else undecided_text(project)
         emit("\n\n".join(texts) or "Nothing is decided yet.", "text")
         return EXIT_OK
     if not args.dp:

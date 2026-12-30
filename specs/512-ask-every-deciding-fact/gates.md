@@ -52,3 +52,4 @@ as a person's answer or approval.
 - 2026-12-30 — scope compared before implementation: issue #512, the design at 3f136852 and the current artifacts agree; the base with #504 is taken in
 - 2026-12-30 — T001: 7 new tests failed first and pass now. The calls of question start in six older test files state that the round is about none
 - 2026-12-30 — T002: 6 new tests failed first and pass now, with test_missing_facts (61), test_discovery_answers (80), test_research_saves (56), test_contracts (68), test_live_run_findings (27), test_readable_pages (54) and test_visible_state (14). In one commit with T001, because both change the same functions
+- 2026-12-30 — T003 done: 7 new tests in NamedEverywhere failed first and pass now; test_deciding_facts (20), test_visible_state (14), test_readable_pages (54), test_direct_upload (49), test_sparse_handoff (22), test_workbench (57), test_final_decisions (90) pass
