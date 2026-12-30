@@ -1,7 +1,6 @@
 # Review checklist
 
-The full checklist behind design §18.3. **Helper** means `workbench.py review
-checks` raises a candidate finding; **you** means the reviewer judges it. The
+The full checklist behind design §18.3. **Helper** means `review checks` raises a candidate finding; **you** means the reviewer judges it. The
 type column is the finding type to use (see `finding-types.md`).
 
 ## Evidence

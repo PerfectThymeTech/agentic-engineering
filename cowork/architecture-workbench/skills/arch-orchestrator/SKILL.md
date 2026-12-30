@@ -136,7 +136,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    Does the person ask for an experiment or a demo that is off in the manifest?
    Ask once before the start, **Yes** or **No**, whether to switch it on for this
    project. On Yes add `--enable spike` or `--enable demo` (in a draft by hand:
-   `"enabled": ["demo"]` in `cycle.json`).
+   `"enabled": ["demo"]` in `cycle.json`, which then counts like the manifest).
    - Exit 3 (lock held): tell the person who holds it and since when, and
      offer a read-only status (`render current-status`). A lock older than
      8 hours may be taken over only after the person confirms
@@ -225,7 +225,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
     Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,
-    run `workbench.py cycle delta`, then show the CP8 summary from
+    run `workbench.py cycle delta --record <record> --work <work>`, then show the CP8 summary from
     `workbench.py cycle summary --record <record> --work <work>`: changed
     artifacts, new IDs, status changes, findings resolved by re-review
     (`autoResolved`), the question statement, maturity before and after,
@@ -257,7 +257,7 @@ pending under "What is open" in `current-status.md`.
 
 ## Modes
 
-`workbench.py assess` applies these rules in order (details in `modes.md`):
+`assess` applies these rules in order (details in `modes.md`):
 
 | Condition | Mode |
 | --- | --- |

@@ -78,7 +78,7 @@ The spike flow of §17.1:
    substitute a spike for customer requirements or a settings check.
    If the uncertainty doesn't affect a decision, record a
    low risk and stop.
-2. **Spike question.** Are spikes off? They can be switched on only at the
+2. **Spike question.** Are spikes off in the manifest and the cycle's `enabled`? They can be switched on only at the
    start of a cycle (`--enable spike`): say so, record the uncertainty as a
    risk (`add --prefix RSK`), keep the decision conditional, and go on.
    Otherwise create the spike question (`question add` with
@@ -103,8 +103,9 @@ The spike flow of §17.1:
    `templates/spike-plan.template.md`: success and failure criteria,
    timebox, environment, data, access, non-goals, cleanup.
 4. **CP4.** Show the plan as a table of four rows directly above the card:
-   the question, when it fails, how and how long, what it can't show. Ask a
-   named person to approve it and the timebox
+   the question, when it fails, how and how long, what it can't show. The
+   card repeats the question and the limits in one sentence, because Cowork can
+   fold away the text above it. Ask a named person to approve it and the timebox
    (approve · revise · cancel). On approval:
    `workbench.py approve --root <work> --checkpoint CP4 --by "<name>" --decision "plan and timebox approved" --ref SPK-###`.
    Copy its `by`, `at`, `cycle` into `approval`; set `status: approved`.

@@ -155,7 +155,7 @@ traceability links (`DRV → DP` as `depends-on`).
    A missing, skipped, partial or deferred fact keeps the recommendation
    conditional. Don't ask for a selection until the prerequisites are
    resolved. Create the selection question with `purpose: CP3`
-   (`workbench.py question add`): `topic` = the main topic, `depthLevel` =
+   (`question add`): `topic` = the main topic, `depthLevel` =
    the topic's current level, `title` "Which option should we take for
    DP-### {title}?", `ref` and `blocks` = the decision point. The helper
    generates each visible choice with the registered ID and name. Never

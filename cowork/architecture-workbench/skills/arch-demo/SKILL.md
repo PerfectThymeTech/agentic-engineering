@@ -27,7 +27,7 @@ simulated, what's synthetic, and what isn't a commitment (design §19).
   is true **and** a person chose choice 2, 3, or 4 in the demo question this
   cycle. `add --prefix DEM` refuses otherwise. Demos can be
   switched on only at the start of a cycle (`--enable demo`). If they're off
-  now, say so and go on without one.
+  in the manifest and the cycle's `enabled`, say so and go on without one.
 - **Two approvals.** The storyboard is approved (CP7a) before any prototype
   work; the final media is approved (CP7b) before anything goes into
   `media/`. Check each stage with
@@ -109,7 +109,8 @@ one that exists.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Set `status: storyboard-draft`.
 4. **CP7a.** Show the scenes as a short table directly above the card: who
-   does what, and what happens. Ask for storyboard approval (approve · revise ·
+   does what, and what happens. The card repeats the story in one sentence,
+   because Cowork can fold away the text above it. Ask for storyboard approval (approve · revise ·
    stop). On approval, record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
    "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
    `storyboardApproval` and set `status: storyboard-approved`.
@@ -127,9 +128,9 @@ one that exists.
    tried or saw. Look at frames from the whole video, and repair it
    before you show it. Set `status: recorded`.
 7. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`).
-8. **CP7b.** Until then, prototype and video lie only in
-   `<work>/.workbench-preview/<demo ID>/`, with nothing else in there and no
-   subfolders. Ask for final media approval (approve · revise · stop). On
+8. **CP7b.** Until then, all files for `media/`, also diagrams and slides, lie
+   only in `<work>/.workbench-preview/<demo ID>/`, with nothing else in there
+   and no subfolders. Ask for final media approval (approve · revise · stop). On
    approval, list each final project-relative `media/<filename>` path in
    `media`. If one is a prototype, set `prototypeLink` to its path. Then record
    `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.

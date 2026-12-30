@@ -45,7 +45,7 @@ Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
 If this environment can't run Python (platform assumption A8), ask the
-person to run `workbench.py init` (and later `readiness --write`) on their PC
+person to run `init` (and later `readiness --write`) on their PC
 against the OneDrive-synced folder, with the values you collected. Don't
 hand-write the manifest and registers: `init` creates them valid.
 

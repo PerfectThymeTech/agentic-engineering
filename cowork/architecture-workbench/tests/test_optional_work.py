@@ -144,6 +144,17 @@ class SavedWithTheCycle(uploads.UploadCase):
         capabilities = wb.Project(root or self.root).require_manifest()["capabilities"]
         return [name for name in BOTH if capabilities[name]["enabled"]]
 
+    def write_pages(self, work, **kwargs):
+        """The person asked for a demo right after the Yes, so its request is in the same draft."""
+        asked = wb.add_item_with_rules(work, "Q", {"variant": "demo", "title": "Which demo?", "whyItMatters": "Test."})["id"]
+        wb.mark_asked(work, asked)
+        answer = wb.apply_answer(work, asked, 2, None, PERSON, response_source="human")
+        self.assertEqual(answer["status"], "answered")
+        wb.add_item_with_rules(work, "DEM", {
+            "type": "diagram-walkthrough", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
+                "question": asked, "by": work.item(asked)["answer"]["by"], "at": wb.iso(wb.now_utc()), "cycle": "C001"}})
+        return super().write_pages(work, **kwargs)
+
     def test_a_direct_save_switches_them_on(self):
         work = self.tmp / "direct"
         self.command("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", PERSON)
@@ -153,7 +164,7 @@ class SavedWithTheCycle(uploads.UploadCase):
         self.assertEqual(wb.summarize_cycle(self.project, work)["switchedOn"], ["spike", "demo"])
         self.assertEqual(self.on(), [])
         self.commit(work)
-        self.assertEqual(self.on(), ["spike", "demo"])
+        self.assertEqual((self.on(), self.project.items("DEM")[0]["status"]), (["spike", "demo"], "requested"))
 
     def test_an_upload_switches_them_on(self):
         output, _ = self.handoff()
@@ -171,6 +182,8 @@ class SavedWithTheCycle(uploads.UploadCase):
         self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(staged),
                      "--user", PERSON)
         self.assertEqual((self.on(), self.on(staged)), ([], ["spike", "demo"]))
+        demo = wb.Project(staged).items("DEM")[0]
+        self.assertEqual(wb.demo_gate(wb.Project(staged), demo, "request")["reasons"], [])
         entry = draft / "11-Cycle-History/C001/cycle.json"
         shutil.rmtree(staged)
         manifest = self.project.require_manifest()
@@ -197,6 +210,37 @@ class TheDemoCard(ProjectCase):
         return wb.add_item_with_rules(self.work, "Q", {"variant": variant, "title": f"Which {variant}?",
                                                        "whyItMatters": "Test.", **extra})["id"]
 
+    def test_a_diagram_walkthrough_needs_no_prototype(self):
+        """Its diagrams lie in the preview until the final approval, like every other file for `media/`."""
+        asked = self.question("demo")
+        wb.mark_asked(self.work, asked)
+        by = wb.TEST_AGENT
+        wb.apply_answer(self.work, asked, 2, None, by, response_source="scripted")
+        demo = wb.add_item_with_rules(self.work, "DEM", {
+            "type": "diagram-walkthrough", "status": "requested", "dataPolicy": "synthetic-only",
+            "requestedBy": {"question": asked, "by": by, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        folder = f"10-Demonstrations/{demo}-x"
+        item = self.work.item(demo)
+
+        def approve(checkpoint, decision, field, status):
+            entry = wb.record_approval(self.work, checkpoint, by, decision, [demo])
+            item.update({field: {k: entry[k] for k in ("by", "at", "cycle")}, "status": status})
+            self.work.save_register(wb.PREFIX_REGISTER["DEM"])
+
+        wb.write_text(self.work.path(f"{folder}/storyboard.md"), "Scene 1")
+        approve("CP7a", "storyboard approved", "storyboardApproval", "storyboard-approved")
+        wb.write_text(self.work.path(f"{folder}/disclosures.md"), "".join(f"## {x}\n" for x in wb.DEMO_DISCLOSURES))
+        item["media"] = [f"{folder}/media/overview.png"]
+        with self.assertRaises(wb.WorkbenchError):
+            wb.record_approval(self.work, "CP7b", by, "final media approved", [demo])
+        for place in (self.work.root / ".workbench-preview" / demo, self.work.path(f"{folder}/media")):
+            if place.name == "media":
+                approve("CP7b", "final media approved", "finalApproval", "final-approved")
+            wb.write_text(place / "overview.png", "Synthetic diagram")
+        self.assertEqual(wb.demo_gate(self.work, item, "publish")["reasons"], [])
+        self.assertIsNone(item.get("prototypeLink"))
+        self.assertTrue(wb.validate_tree(self.work)["ok"], wb.validate_tree(self.work)["problems"])
+
     def test_prototype_and_video_are_one_choice(self):
         asked = self.question("demo")
         options = self.work.item(asked)["options"][1:4]
@@ -215,7 +259,7 @@ class TheDemoCard(ProjectCase):
 
 
 class CommandsRun(unittest.TestCase):
-    """What a skill writes out with `workbench.py` and options runs as it stands. A short mention names what exists."""
+    """What a skill writes out with `workbench.py` runs as it stands. A short mention, without it, names what exists."""
 
     parser = wb.build_parser()
 
@@ -239,7 +283,7 @@ class CommandsRun(unittest.TestCase):
         action = next((a for a in parser._actions if not a.option_strings and a.choices), None)
         if unknown or action and words[level:] and words[level] not in action.choices:
             return f"doesn't exist: {unknown or words[level]}"
-        if not full or "--help" in words or not any(w.startswith("--") for w in words):
+        if not full or "--help" in words:
             return None
         for i, word in enumerate(words[1:], 1):
             option = options.get(words[i - 1])
@@ -274,10 +318,11 @@ class CommandsRun(unittest.TestCase):
                 ('workbench.py approve --checkpoint CP4 --by "<name>" --decision "x" --ref SPK-###', "--root"),
                 ("workbench.py gate demo --root <work> --id DEM-### --stage draft", "draft"),
                 ("workbench.py aprove --root <work> --checkpoint CP4", "aprove"), ("workbench.py cycle begin", "begin"),
+                ("workbench.py cycle delta", "--record"), ("workbench.py next-id <PREFIX>", "--root"),
                 ("cycle start --switch demo", "--switch"), ("cycle begin --user <name>", "begin")):
             with self.subTest(text):
                 self.assertIn(expected, self.problem(text) or "")
-        for text in ("cycle start --enable demo", "workbench.py <command>", "tools/workbench.py", "render", "workbench.py gate demo", "workbench.py gate demo --root <work> --id DEM-### --stage request|publish"):
+        for text in ("cycle start --enable demo", "workbench.py <command>", "tools/workbench.py", "render", "gate demo", "workbench.py gate demo --root <work> --id DEM-### --stage request|publish"):
             self.assertIsNone(self.problem(text), text)
 
 

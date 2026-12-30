@@ -26,7 +26,7 @@ when a diagram needs something the registers don't have, you report the gap.
   in the artifacts.
 - **Legend, status, ID, cycle.** Every diagram source names its `DIA-###`
   and cycle, contains a legend, and tags every element with exactly one
-  status (`legend-and-status-styles.md`). `workbench.py lint` checks this.
+  status (`legend-and-status-styles.md`). `lint` checks this.
 - **Status comes from evidence.** `confirmed`: confirmed evidence or an
   accepted ADR. `proposed`: recommended, not decided. `assumed`: rests on an
   assumption (name the ASM-###). `unresolved`: depends on an open question
