@@ -309,7 +309,9 @@ a real test in Azure:
 ## Remove Azure
 
 You don't have to: without changes in `infra/`, nothing runs. If you still want to, delete
-`infra/`, `docs/azure.md` and `.github/workflows/azure-check.yml`. Then remove the
-two links to this guide, in `README.md` and in [setup](setup.md#deploy-to-azure). Nothing
-else uses them. At each later upgrade, leave out the two files that you deleted, as step 2 of
-the [upgrade](versioning.md#upgrade-a-repository-created-from-the-template) describes.
+`infra/`, `docs/azure.md` and `.github/workflows/azure-check.yml`. Then remove the Azure row
+in `README.md`, the Azure pointer in [setup](setup.md#deploy-to-azure), and the Azure
+instructions in the [upgrade notes](versioning.md#upgrade-notes). If you keep a copy of
+`CHANGELOG.md`, keep the entry but remove its link to this guide. At each later
+[upgrade](versioning.md#upgrade-a-repository-created-from-the-template), leave out the
+guide and the workflow in step 2, and keep their references out of the files above.
