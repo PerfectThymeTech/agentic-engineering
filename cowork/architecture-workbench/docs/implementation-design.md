@@ -1293,7 +1293,7 @@ stateDiagram-v2
     Spike --> Visualize
     Visualize --> Decide
     Decide --> Review
-    Review --> Route: findings to route and iterations < 3
+    Review --> Route: findings to route and iterations < limit
     Route --> Collect
     Route --> Clarify
     Route --> Options

@@ -122,8 +122,8 @@ duplicate them as customer evidence.
    `workbench.py approve --checkpoint CP1 --by "<name>" --decision "include" --ref SRC-###`
    for each included source, or decision `exclude` for an excluded one.
    Then set its status; for inclusion, use the recorded `by` and `cycle` with the
-   inclusion time in `includedBy`. Preserve prior inclusions. Then read,
-   save snapshots and create evidence for this cycle with current timestamps.
+   inclusion time (with zone) in `includedBy`. Preserve prior inclusions. Only then
+   read, save snapshots and create evidence for this cycle with current timestamps.
    Choice 1 ("I don't know yet") includes nothing new, continues with the
    evidence already recorded, and leaves the checkpoint pending in
    `current-status.md`.
