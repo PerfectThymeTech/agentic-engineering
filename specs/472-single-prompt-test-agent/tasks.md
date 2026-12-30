@@ -24,7 +24,7 @@ Observed results go to the ledger history, not here.
 
 ## Phase 3: Texts
 
-- [ ] T012 Shorten the skills as planned in design items 4, 6 and 10 (AC-001, AC-004, AC-005, AC-006). Verify: no changed skill file gets longer, and the text cases pass.
+- [X] T012 Shorten the skills as planned in design items 4, 6 and 10 (AC-001, AC-004, AC-005, AC-006). Verify: no changed skill file gets longer, and the text cases pass.
 - [ ] T013 Change `docs/`, the READMEs of the examples and `CHANGELOG.md` as planned in design item 10 (AC-001, AC-005, AC-008). Verify: no text names a fixed limit of three reviews per cycle, and all links work.
 
 ## Phase 4: Finish

@@ -134,9 +134,9 @@ Review the brief normally; this is not a waiver of any finding or approval.
 5. **Outcome.** `workbench.py review outcome --root <work> --write
    --scope <scope> --trigger "<why>" [--no-longer-detected F-###=Q-###,EVD-### ...]
    [--rechecked F-### ...]` writes
-   `review.json` for the next iteration (at most three per cycle) with the
-   outcome (§18.6), the counts, and the routes. It refuses a fourth
-   iteration. `noLongerDetected` lists the open findings this re-review no
+   `review.json` for the next iteration (at most three after the
+   newest approved source) with the outcome (§18.6), the counts and the
+   routes. `noLongerDetected` lists the open findings this re-review no
    longer raises: the helper adds the deterministic ones itself; you pass
    the judgement findings (EV-02, CS-01, CP-01, ...) you re-checked and no
    longer see, each with what resolved it (`F-###=Q-###,EVD-###`: the
@@ -177,7 +177,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    the original correction still holds.
 7. **Return** the envelope with the exact `review.json` routes and version,
    declaring both `review.json` and `review-report.md`. The report names the
-   cycle, outcome, iteration (`n/3`), each finding ID and its consequence.
+   cycle, outcome, iteration, each finding ID and its consequence.
    The orchestrator records the envelope with `envelope check --record`
    immediately, **before** settling or beginning another review. The helper
    archives both files in `11-Cycle-History/<cycle>/reviews/<iteration>/`
@@ -192,8 +192,8 @@ The orchestrator records a named CP6 disposition separately. CP8 shows
 the original outcome, the person's disposition, remaining routes and
 reconciled outcome. This never approves a material change. At the cap,
 back up any additional edits outside the record, restore reviewed bytes
-or explicitly discard uncommitted work and begin a new cycle. No fourth
-iteration and no resetting the counter.
+or explicitly discard uncommitted work and begin a new cycle. Never
+reset the counter; only a newly approved source allows more.
 
 ## Outcomes (§18.6)
 
@@ -229,7 +229,7 @@ orchestrator asks the finding-disposition question for blocking findings
   "version": "2.0.0",
   "cycle": "C004",
   "status": "ok",
-  "summary": "Iteration 1/3, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",
+  "summary": "Iteration 1, outcome return-to-stage: 1 blocking, 2 major, 1 minor.",
   "writes": [
     { "path": "08-Reviews/findings.json", "op": "update" },
     { "path": "08-Reviews/C004/review.json", "op": "create" },

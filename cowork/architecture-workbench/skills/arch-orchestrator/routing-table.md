@@ -46,8 +46,7 @@ one (gap 15).
    project owner, role, reviewer or task initiator. `approve --checkpoint
    CP6` cannot replace a card. A new review requires a fresh answer.
 
-   A test agent answers this card in a test project (`checkpoints.md`). Show
-   `scriptedRoutes`, if any: these findings still need a disposition.
+   Show `scriptedRoutes`, if any: these findings still need a disposition.
 
    | Choice | Effect |
    | --- | --- |
@@ -83,9 +82,9 @@ one (gap 15).
 
 ## Loop guard
 
-At most **3** review → route iterations per cycle (§9.1, §18.7). The
-review's `iteration` in `08-Reviews/<cycle>/review.json` counts them, and
-`route --root` returns `action: carry-forward` at the limit. Then:
+At most **3** reviews after the newest source that a person approved (§18.7):
+a new note continues the same cycle. `iteration` in `review.json` counts all,
+and `route --root` returns `action: carry-forward` at the limit. Then:
 
 - Don't route again in this cycle.
 - Carry the remaining findings into the next cycle (they keep their IDs).

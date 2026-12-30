@@ -179,7 +179,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    say so and show the short text card (`--format text`): "Reply with a
    number from 1 to 6. Skip means 1. Without a reply this stays pending."
 5. **Apply the answer.**
-   `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" --response-source <human|delegated|scripted> [--text "<verbatim>" --classification <class>]`
+   `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" --response-source <human|delegated> [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
    - **Who answered:** if they asked you to choose, that is `delegated` and
      stays a proposal: say so and ask a person to confirm.

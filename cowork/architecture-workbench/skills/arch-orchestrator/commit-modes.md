@@ -173,11 +173,9 @@ project follow `arch-onboarding`, steps 4 to 9.
    unchanged. It names contradictions, open questions and decisions. Without the
    helper, write the same points yourself. For a new project, ask with
    `fileCount` and the folder. Upload only after **Upload**.
-4. **Upload.** Call the OneDrive upload tool directly, once per file, with all
-   N calls in parallel in one single step. Don't call it from a script, and
-   don't create folders first: the upload creates them. If the tool can't take
-   all files in one step, upload the rest the same way and say that one more
-   prompt follows.
+4. **Upload** as `next` in the last result says: directly, once per file, all
+   in one step, never from a script. If the tool can't take all files in one
+   step, upload the rest the same way and say that one more prompt follows.
 5. **Compare.** Read the target folder and compare the names with `files`. If
    some are missing, name them and offer only the missing files again, in one
    step. Don't guess why they are missing. Never name a number of prompts,

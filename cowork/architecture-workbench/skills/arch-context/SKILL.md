@@ -111,9 +111,9 @@ duplicate them as customer evidence.
    proposed source, ask the source-inclusion question (variant
    `source-inclusion`: include all proposed · include selected only · exclude
    all and continue with what I provide), once for all of them. It's a
-   checkpoint question: leave out `topic` and the helper files it under
-   `TOP-process`, L0, for the project owner, so it never reaches the customer
-   question sheet or the verification backlog. The card's question
+   checkpoint question for the project owner: leave out `topic`, so it never
+   reaches the customer question sheet or the backlog. If `add` returned
+   `next`, put that text on the card. The card's question
    names the title and address of every proposed public source; don't post
    them again. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with

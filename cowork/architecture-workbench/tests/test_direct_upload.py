@@ -22,8 +22,7 @@ BASE = golden.WORKBENCH_ROOT
 FOLDER = "https://example.sharepoint.com/sites/design/Shared%20Documents/Example/Architecture"
 LIST = "transfer-files.json"
 NOTES = "01-Evidence/sources/notes.md"
-UPLOAD = ("Call the OneDrive upload tool directly, once per file, with all N calls in parallel in one single step. "
-          "Don't call it from a script, and don't create folders first: the upload creates them.")
+UPLOAD = "as `next` in the last result says: directly, once per file, all in one step, never from a script."
 
 RULE = ("Call the OneDrive upload tool directly, once per file, with all {} calls in parallel in one single step. "
         "Don't call it from a script: a script needs one prompt per file. "
