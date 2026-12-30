@@ -11,7 +11,9 @@ from collections import defaultdict
 from pathlib import Path
 
 
-INPUTS = {"spec", "plan", "tasks", "constitution", "implementation", "tests", "config"}
+DESIGN_INPUTS = {"spec", "plan", "tasks", "constitution"}
+# Only a focused pass compares these with an earlier one. Otherwise `tree` identifies them.
+INPUTS = DESIGN_INPUTS | {"implementation", "tests", "config"}
 SOURCES = {
     "requirements": r"FR-[0-9]+",
     "acceptance": r"US[0-9]+/AC[0-9]+",
@@ -25,7 +27,8 @@ SOURCES = {
 OPTIONAL_SOURCES = {"success", "constitution"}
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW")
 OUTCOMES = ("success", "failure", "skipped", "cancelled", "pending", "unavailable")
-CHECK_ID = {"environment", "run", "attempt"}
+LOCAL = {"environment": "local", "run": None, "attempt": None}
+CHECK_ID = LOCAL.keys()
 RULESET = "tooling/repo/rulesets/main.json"
 WORKING_RULES = ".github/copilot-instructions.md"
 HASH_LABEL_RE = re.compile(r"\A(?:commit:(?=[0-9a-f]{40}\Z)|sha256:(?=[0-9a-f]{64}\Z))")
@@ -62,7 +65,7 @@ def _snapshot(snapshot):
     revisions = {"approval", "head", "base", "tree"}
     _record(snapshot, revisions | {"feature", "inputs"}, "snapshot")
     _text(snapshot["feature"], "feature")
-    _record(snapshot["inputs"], INPUTS, "snapshot input")
+    _record(snapshot["inputs"], DESIGN_INPUTS, "snapshot input", optional=INPUTS)
     versions = [snapshot[key] for key in revisions]
     versions.extend(snapshot["inputs"].values())
     for revision in versions:
@@ -98,14 +101,17 @@ def _inventory(sources, inventory, checks):
 
 def _validate_inputs(record):
     _snapshot(record["snapshot"])
+    _source_keys(record["sources"])
     checks = _references(record["checks"], "check", required=True)
-    _inventory(record["sources"], record["inventory"], checks)
+    if "inventory" in record:
+        _inventory(record["sources"], record["inventory"], checks)
 
 
 def _full(request, reason):
     return {
         "type": "full", "reason": reason,
-        "selected": list(request["inventory"]), "omitted": [], "checks": request["checks"],
+        "selected": [key for group in request["sources"].values() for key in group], "omitted": [],
+        "checks": request["checks"],
     }
 
 
@@ -147,6 +153,7 @@ def _outstanding(history, current):
         _record(record, {"ordinal", "type", "snapshot", "sources", "inventory", "checks",
                          "checked", "unresolved"}, "pass")
         _validate_inputs(record)
+        _record(record["snapshot"]["inputs"], INPUTS, "snapshot input")
         if type(record["ordinal"]) is not int or record["ordinal"] < 1 or record["type"] not in ("full", "focused"):
             raise ValueError("invalid comparison identity")
         if index and record["ordinal"] != history[index - 1]["ordinal"] + 1:
@@ -170,7 +177,7 @@ def _intermediate(request):
     impact = request.get("impact", {})
     if not isinstance(history, list) or not isinstance(impact, dict):
         raise ValueError("invalid comparison context")
-    if not history or not impact:
+    if not history or not impact or "inventory" not in request:
         return _full(request, "missing baseline or impact evidence")
 
     _record(impact, {"from", "scope", "reason", "changed", "affected", "regressions"},
@@ -182,6 +189,7 @@ def _intermediate(request):
     if "bookkeeping" in impact:
         _text(impact["bookkeeping"], "bookkeeping evidence")
     current = request["snapshot"]
+    _record(current["inputs"], INPUTS, "snapshot input")
     seeds = _outstanding(history, current)
     seeds.update(_references(impact["affected"], "affected use"))
     seeds.update(_references(impact["regressions"], "risk"))
@@ -220,8 +228,8 @@ def _intermediate(request):
 
 def select(request):
     """Return required coverage, never a verdict on the supplied feature."""
-    _record(request, {"operation", "purpose", "snapshot", "sources", "inventory", "checks"},
-            "request", optional={"history", "impact"})
+    _record(request, {"operation", "purpose", "snapshot", "sources", "checks"},
+            "request", optional={"inventory", "history", "impact"})
     if request["operation"] != "select" or request["purpose"] not in ("initial", "intermediate", "final"):
         raise ValueError("unsupported operation or purpose")
     _validate_inputs(request)
@@ -311,22 +319,26 @@ def _check_identity(record, awaited=False):
 
 
 def _check_outcomes(request, selection, awaited):
-    """Compare observations with the independently supplied current check inventory."""
+    """Compare observations with the independently supplied current checks. A result names only what differs."""
     inputs = request["selection"]
-    expected, results = request["applicable"], request["results"]
-    _record(expected, set(inputs["checks"]), "applicable checks")
-    _record(results, set(), "results", optional=expected)
+    remote, results = request["applicable"], request["results"]
+    _record(remote, set(), "applicable checks", optional=inputs["checks"])
+    _record(results, set(), "results", optional=inputs["checks"])
+    for identity in remote.values():
+        _record(identity, {"environment"}, "check identity", optional=CHECK_ID)
+    expected = {name: {**LOCAL, **remote.get(name, {})} for name in inputs["checks"]}
     pending = isinstance(results.get(awaited), dict) and results[awaited].get("outcome") == "pending"
     for name, identity in expected.items():
-        _record(identity, CHECK_ID, "check identity")
         _check_identity(identity, pending and name == awaited)
 
     outcomes = dict.fromkeys(selection["checks"], "missing")
     for name, result in results.items():
-        _record(result, CHECK_ID | {"ordinal", "snapshot", "scope", "outcome", "reference"}, "result")
+        same = {**expected[name], "ordinal": request["ordinal"], "snapshot": inputs["snapshot"], "scope": selection["type"]}
+        # Older records also name a `reference`.
+        _record(result, {"outcome"}, "result", optional=same.keys() | {"reference"})
+        result = {**same, **result}
         _check_identity(result, pending and name == awaited)
         _snapshot(result["snapshot"])
-        _text(result["reference"], "evidence reference")
         if not _positive(result["ordinal"]) or result["scope"] not in ("focused", "full"):
             raise ValueError("invalid pass or scope")
         if result["outcome"] not in OUTCOMES:
@@ -368,8 +380,8 @@ def awaited_check(ruleset, instructions):
 
 def assess(request, awaited=None):
     """Recompute required coverage. Eligibility is not approval or a substitute for CI."""
-    _record(request, {"operation", "selection", "ordinal", "current", "checked", "open_tasks",
-                      "gaps", "matches", "applicable", "results"}, "assessment")
+    _record(request, {"operation", "selection", "ordinal", "open_tasks", "gaps", "matches", "applicable", "results"},
+            "assessment", optional={"current", "checked"})
     if request["operation"] != "assess" or not _positive(request["ordinal"]):
         raise ValueError("invalid assessment")
     inputs = request["selection"]
@@ -383,12 +395,14 @@ def assess(request, awaited=None):
             raise ValueError("invalid or reused comparison ordinal")
         if request["ordinal"] != last["ordinal"] + 1 and selection["type"] == "focused":
             selection = _full(inputs, "missing intervening comparison")
-    _snapshot(request["current"])
-    checked = _references(request["checked"], "checked key")
-    if not checked <= inputs["inventory"].keys():
+    current = request.get("current", inputs["snapshot"])
+    _snapshot(current)
+    checked = _references(request.get("checked", selection["selected"]), "checked key")
+    keys = _full(inputs, "")["selected"]
+    if not checked <= set(keys):
         raise ValueError("unknown checked key")
     missing = [key for key in selection["selected"] if key not in checked]
-    omitted = [key for key in inputs["inventory"] if key not in checked]
+    omitted = [key for key in keys if key not in checked]
     outcomes = _check_outcomes(request, selection, awaited)
     failed = [name for name, outcome in outcomes.items() if outcome == "failure"]
     unproven = [name for name, outcome in outcomes.items() if outcome != "success" and not (
@@ -397,7 +411,7 @@ def assess(request, awaited=None):
 
     if repairs["action"] == "reopen_gates":
         step = "reopen_gates"
-    elif request["current"] != inputs["snapshot"]:
+    elif current != inputs["snapshot"]:
         step = "restart"
         repairs = {"action": "none"}
     elif repairs["action"] != "none":
@@ -415,7 +429,7 @@ def assess(request, awaited=None):
 
     return {
         "type": selection["type"], "reason": selection["reason"],
-        "checked": request["checked"], "omitted": omitted, "missing": missing,
+        "checked": [key for key in keys if key in checked], "omitted": omitted, "missing": missing,
         "checks": outcomes, "failed": failed, "repairs": repairs,
         "next": step, "eligible": step == "eligible",
     }
