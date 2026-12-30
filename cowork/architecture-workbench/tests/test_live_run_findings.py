@@ -458,7 +458,7 @@ class ShownAsTheyAre(LiveRunCase):
     # AC-005
     def test_the_brief_lists_the_open_risks_of_the_record(self):
         step = words("skills/arch-discovery/SKILL.md").split("7. **Brief.**")[1].split("8. **")[0]
-        for part in ("11 risks", "`risks.json`", "RSK-###", '"Not yet known" only'):
+        for part in ("Register risks (RSK-###)", "the helper fills section 11"):
             with self.subTest(part=part):
                 self.assertIn(part, step)
 

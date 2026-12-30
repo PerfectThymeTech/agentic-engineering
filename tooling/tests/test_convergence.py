@@ -668,7 +668,7 @@ class AssessmentTest(unittest.TestCase):
         self.assertFalse(convergence.assess(request)["eligible"])
 
     def test_malformed_or_inconsistent_evidence_is_not_a_valid_assessment(self):
-        for field, value in (("attempt", True), ("scope", "draft"), ("reference", ""),
+        for field, value in (("attempt", True), ("scope", "draft"),
                              ("environment", "unknown"), ("outcome", "ok"), ("ordinal", True)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 request = final_assessment()
@@ -679,15 +679,55 @@ class AssessmentTest(unittest.TestCase):
                 request = final_assessment()
                 request[field]["unknown"] = request[field]["lint"]
                 convergence.assess(request)
-        request = final_assessment()
-        del request["applicable"]["lint"]
-        with self.assertRaises(ValueError):
-            convergence.assess(request)
         for key in ("FR-001", "T999"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 request = final_assessment()
                 request["checked"].append(key)
                 convergence.assess(request)
+
+    def test_a_record_names_only_what_differs(self):
+        """#528: the same snapshot stood in the ledger once per check, with a map that only focused passes read."""
+        def short(selection, **change):
+            return {"operation": "assess", "selection": selection, "ordinal": 2, "open_tasks": [], "gaps": [], "matches": [],
+                    "applicable": {}, "results": {name: {"outcome": "success"} for name in selection["checks"]}, **change}
+
+        full = final_assessment()
+        selection = deepcopy(full["selection"])
+        for name in ("inventory", "history", "impact"):
+            del selection[name]
+        for name in ("implementation", "tests", "config"):
+            del selection["snapshot"]["inputs"][name]
+        self.assertEqual(full["ordinal"], 2)
+        expected = convergence.assess(full)
+        self.assertTrue(expected["eligible"])
+        self.assertEqual(convergence.assess(short(selection)), expected)
+
+        old = {**selection["snapshot"], "head": "0" * 40}
+        for change, step in (
+                ({"checked": list(UNCHANGED)}, "collect_evidence"),
+                ({"current": old}, "restart"),
+                ({"applicable": {"lint": {"environment": "merge", "run": 9, "attempt": 2}}}, "eligible"),
+                ({"applicable": {"lint": {"environment": "merge"}}}, None),
+                *(({"results": {**short(selection)["results"], "lint": {"outcome": "success", **own}}}, "collect_evidence")
+                  for own in ({"snapshot": old}, {"ordinal": 1}, {"scope": "focused"}, {"environment": "restored"},
+                              {"environment": "merge", "run": 9, "attempt": 2})),
+                ({"results": {"lint": {"outcome": "success"}}}, "collect_evidence"),
+                ({"results": {"lint": {}}}, None)):
+            with self.subTest(change=change):
+                if step:
+                    self.assertEqual(convergence.assess(short(selection, **change))["next"], step)
+                else:
+                    self.assertRaises(ValueError, convergence.assess, short(selection, **change))
+
+    def test_a_focused_pass_still_needs_its_relationships_and_all_inputs(self):
+        self.assertEqual(convergence.select(intermediate_request())["type"], "focused")
+        for leave_out in (lambda request: request.pop("inventory"),
+                          lambda request: request["history"][-1].pop("inventory"),
+                          lambda request: request["snapshot"]["inputs"].pop("tests"),
+                          lambda request: request["history"][0]["snapshot"]["inputs"].pop("tests")):
+            request = intermediate_request()
+            leave_out(request)
+            self.assertEqual(convergence.select(request)["type"], "full")
 
     def test_cli_recomputes_final_coverage_without_trusting_or_echoing_claims(self):
         request = final_assessment()

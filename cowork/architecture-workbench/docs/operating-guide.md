@@ -628,7 +628,7 @@ shows the decision, why, the deciding facts and what would change it.
   technology. The text names it, who can know it and which technology would win
   otherwise. You are asked for it, too, before the cycle ends; "I don't know yet"
   leaves it with that role. If little is known in a first conversation, it is only a direction in
-  the brief. When the last fact arrives, the Workbench decides again.
+  the brief. The other pages name it as a direction, not as "nothing decided". When the last fact arrives, the Workbench decides again.
 - **Not decided yet** names each fact that is still missing and who can know it. You
   see it in the brief, in the list of open points and before the save, also after a
   Stop. The cards name only the technology.
@@ -653,6 +653,13 @@ refuses a condition that leads to no other option, and an open linked question
 that is neither a condition nor named after `Check before acceptance:`.
 `option text` prints the stored text, the same as in the conversation and in
 section 4 of the brief.
+
+**Experiments, demos and risks.** The start page, the status page and the cycle
+summary name each experiment and each demo with its state and links to its files.
+The card before the save names them in one line. Once an experiment is closed or
+a demo is approved, the brief shows it under "What we tried and what we showed".
+The risk table in section 11 of the brief comes from `risks.json`. Change a risk
+there, not in the table. Your own text in both sections stays.
 
 Add `--objection "<words>" --objection-by "<name>"` for an objection. An open
 question of an earlier cycle that asks for a technology is replaced with
