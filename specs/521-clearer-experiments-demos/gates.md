@@ -1,13 +1,13 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 0
 plan: done
 tasks: done
-analyze: pending
-analyze_passes: 0
+analyze: passed
+analyze_passes: 2
 accepted_risks: 0
 approval: pending
 approved_by:
@@ -46,3 +46,4 @@ as a person's answer or approval.
 - 2026-12-30 — clarify passed without a question: a scan of scope, data, interaction, edge cases and wording found nothing that issue #521 doesn't settle
 - 2026-12-30 — analyze pass 1, independent and read-only against the code: 2 findings (1 HIGH, 1 MEDIUM). HIGH: an entry edited in after the start would switch a capability on within a cycle; fixed in the design with the list in the marker. MEDIUM: answers from a request were counted as shown cards; fixed in design item 2 and T002
 - 2026-12-30 — analyze pass 2, independent and on the corrected design: no finding. Every FR and SC has a task; no conflict with the constitution
+- 2026-12-30 — analyze passed after 2 passes; waiting for approval of the design at 72f95c92
