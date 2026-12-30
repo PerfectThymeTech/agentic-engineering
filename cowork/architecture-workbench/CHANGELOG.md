@@ -208,6 +208,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Enter "Test agent" in a test project also for owners, deciders and statements
   that somebody typed. Every page has the test note exactly once.
 - Give the meeting folder its new name when the date or title changes.
+- Name a provisional decision or a direction with its technology and what it waits
+  for on every page: brief, agenda, slides, cycle summary and status page. No page
+  says any more that nothing is decided while a direction is recorded.
+- Name each experiment and each demo with its state and links on the start page, the
+  status page, in the cycle summary and on the card before a save. The brief shows
+  the finished ones under "What we tried and what we showed".
+- Fill the risk table of the brief from `risks.json`. A demo or an accepted risk that
+  follows the last review doesn't ask for another review of the brief.
 
 ### Workbench 1.3.1 candidate
 
