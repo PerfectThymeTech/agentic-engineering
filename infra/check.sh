@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Checks the Azure baseline with mocked services: no sign-in, nothing reaches Azure.
+# Checks the Azure baseline and its scripts with stand-ins: no sign-in, nothing reaches Azure.
 # Run it from anywhere. It needs Terraform in the version of base/versions.tf and
 # Python 3.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 terraform fmt -check -diff -recursive .
+if command -v shellcheck >/dev/null; then shellcheck ./*.sh; fi
 
 if ! cmp base/stage.tf app/stage.tf; then
   echo "base/stage.tf and app/stage.tf must be identical: copy your change to the other layer." >&2
@@ -36,3 +37,4 @@ PY
 done
 
 python3 -m unittest discover -s example
+python3 -m unittest discover -s . -p test_scripts.py

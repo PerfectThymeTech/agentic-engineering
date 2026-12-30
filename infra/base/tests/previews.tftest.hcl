@@ -1,5 +1,5 @@
 # The borders of a preview place. The lists here are complete on purpose: they are
-# the ones in specs/476-azure-baseline/data-model.md, and a new entry must fail.
+# the borders that docs/azure.md promises, and a new entry must fail.
 mock_provider "azurerm" {
   source          = "./tests/mocks"
   override_during = plan
@@ -162,13 +162,17 @@ run "the_permissions_of_a_place_are_exactly_these" {
       "deploy gives the app its identity | Managed Identity Operator | userAssignedIdentities/id-mock",
       "deploy copies images | Container Registry Data Importer and Data Reader | registries/crmock",
       "deploy reads logs | Log Analytics Reader | workspaces/log-mock",
-      "deploy uses its Terraform state | Storage Blob Data Contributor | containers/state-mock",
     ])
-    error_message = "A place got another permission. Read data-model.md of #476 before you change this list."
+    error_message = "A place got another permission. Read the permissions in docs/azure.md before you change this list."
   }
 
   assert {
-    condition     = length(azurerm_role_assignment.stage) == 2 + 2 * 14
+    condition     = !anytrue([for file in fileset(path.module, "*.tf") : strcontains(file("${path.module}/${file}"), "azurerm_storage_container")])
+    error_message = "The state of a round stays on GitHub's machine, so the base layer has no container for it."
+  }
+
+  assert {
+    condition     = length(azurerm_role_assignment.stage) == 2 + 2 * 13
     error_message = "Every permission belongs to the app or to one of the two places."
   }
 
@@ -211,14 +215,6 @@ run "only_the_environment_of_a_place_can_sign_in" {
       preview-2 = "repo:octo/demo:environment:preview-2"
     }
     error_message = "Each place has its own sign-in, bound to its GitHub environment."
-  }
-
-  assert {
-    condition = (
-      { for copy, container in azurerm_storage_container.state : copy => container.name } == { preview-1 = "preview-1", preview-2 = "preview-2" } &&
-      endswith(azurerm_storage_container.state["preview-1"].storage_account_id, "/storageAccounts/${var.state_account}")
-    )
-    error_message = "Each place has its own Terraform state."
   }
 }
 

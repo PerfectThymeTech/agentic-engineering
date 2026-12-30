@@ -66,9 +66,3 @@ mock_resource "azurerm_container_app_environment" {
     id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.App/managedEnvironments/cae-mock"
   }
 }
-
-mock_resource "azurerm_storage_container" {
-  defaults = {
-    id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-mock/providers/Microsoft.Storage/storageAccounts/stmock/blobServices/default/containers/state-mock"
-  }
-}

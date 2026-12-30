@@ -201,3 +201,8 @@ output "app_url" {
 output "check_job" {
   value = azurerm_container_app_job.check.name
 }
+
+output "registry" {
+  description = "deploy.sh reads it from the plan, to import the image before it is used."
+  value       = local.registry_name
+}

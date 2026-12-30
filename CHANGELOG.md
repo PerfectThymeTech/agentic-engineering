@@ -19,10 +19,12 @@ and how to upgrade a repository created from the template.
 - **A start for projects in Azure**, switched off. The [Azure guide](docs/azure.md)
   explains the stages `int`, `dev`, `tst` and `prd`, has the list for your platform team,
   and names what isn't tested yet. The new folder `infra/` has the Terraform for it, one
-  settings file per stage and a small example app. Nothing is deployed: the workflows for
-  that follow (#483). `REVIEW.md` has a new point *Infrastructure* (#476).
-  - **Without Azure,** you have nothing to do. The upgrade brings the guide and a check that
-    starts only when `infra/` changes.
+  settings file per stage and a small example app. `REVIEW.md` has a new point
+  *Infrastructure* (#476).
+  - **Deployment:** one workflow tests a pull request in a preview place, writes the result into
+    the pull request, and deploys `main` to `int`. A command that only reads tells you what is
+    missing in Azure. Nobody has tried it in Azure yet; `dev`, `tst` and `prd` follow (#483).
+  - **Without Azure,** you have nothing to do. You see one grey, skipped run after each CI run.
   - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
     folder ([upgrade notes](docs/versioning.md#270-to-the-next-release)).
 
