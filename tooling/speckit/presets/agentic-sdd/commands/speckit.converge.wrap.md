@@ -246,3 +246,5 @@ expected outcome. Do not invent a command or waive other checks.
 ## Core converge procedure (one pass)
 
 {CORE_TEMPLATE}
+
+Trial of the sync for issue 544.
