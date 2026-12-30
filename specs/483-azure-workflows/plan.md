@@ -45,8 +45,8 @@ for it:
 **Language/Version**: GitHub Actions, Bash, Python 3 (standard library only), Terraform in
 the pinned version of `infra/`
 
-**Primary Dependencies**: `azure/login` and `docker/login-action`, pinned by commit; Terraform's
-official image, pinned by digest; Azure CLI, Docker and `jq` of GitHub's Linux machine
+**Primary Dependencies**: Terraform's official image, pinned by digest; Azure CLI, Docker and
+`jq` of GitHub's Linux machine
 
 **Storage**: Terraform's state of `int` in the storage account from the settings. None in
 Azure for previews
@@ -85,10 +85,10 @@ No violation.
 
 | File | Task | Lines, about |
 | --- | --- | --- |
-| `.github/workflows/azure.yml` | Decide, build, preview, report, `int` | 170 |
-| `infra/deploy.sh` | Empty a place; plan, import, apply and check a copy | 130 |
-| `infra/check_stage.py` | What is missing in Azure? Reads only | 140 |
-| `infra/test_scripts.py` | Tests of both scripts with stand-ins, one with the real container | 190 |
+| `.github/workflows/azure.yml` | Decide, build, deploy, report | 195 |
+| `infra/deploy.sh` | Sign in; empty a place; plan, import, apply and check a copy | 165 |
+| `infra/check_stage.py` | What is missing in Azure? Reads only | 115 |
+| `infra/test_scripts.py` | Tests of both scripts with stand-ins, one with the real container | 265 |
 | `infra/base/`, `infra/app/`, `infra/check.sh`, `.github/actionlint.yaml` | Remove the state of the places; outputs; run the new tests; allow `queue: max` | -10 |
 | `docs/azure.md`, `docs/versioning.md`, `CHANGELOG.md` | Turn on, read the result, what is untested | 90 |
 
@@ -116,14 +116,15 @@ are in `infra/`, because they belong to the Terraform that a project makes its o
 | --- | --- | --- |
 | `start` | No | Read. Finds the pull request; stops if an environment accepts more than `main` |
 | `image` | Builds it, inside Docker | Write packages |
-| `preview` | Terraform, inside a container; the app in Azure | Sign in as the preview place, read |
+| `deploy`, for a pull request | Terraform, inside a container; the app in Azure | Sign in as the preview place, read |
+| `deploy`, for `main` | - | Sign in as `int`, read |
 | `report` | No | Write one comment |
-| `int` | - | Sign in as `int`, read |
 
 - **`start`** checks every Azure environment that exists in GitHub, and the one that this run
   needs must exist. So `int` can run before `preview-1` is prepared.
 - **`image`** says which step failed: a failed build is *failed*, a failed upload *not run*.
-- **`preview`** has its own waiting line, `queue: max`, and ends after 45 minutes. When its turn
+- **`deploy`** gets its GitHub environment only from the event of the CI run: a pull request
+  can never get `int`. For previews, it has its own waiting line, `queue: max`, and ends after 45 minutes. When its turn
   comes, it first looks whether the pull request is still open.
 - **`report`** gets only the name of the result, never text from the log. So a pull request
   can't put words into a comment of the workflow. It accepts exactly the four names and treats
@@ -152,7 +153,8 @@ The Terraform of a pull request may start any program. So each Terraform command
   few minutes.
 
 While it runs, GitHub ignores commands in its output (`::stop-commands::`), so a program can't
-give the runner orders. It doesn't get GitHub's token or the right to request more proofs. With that right, a program
+give the runner orders. It doesn't get GitHub's token or the right to request more proofs. A folder that is a link to another
+place of the machine is refused, because the container would get those files. With that right, a program
 could get a proof that names `azure.yml` on `main`, and sign images with it later. Everything
 else stays outside, with the script from `main`: emptying, importing, checking the app, naming
 the result.
@@ -165,9 +167,10 @@ A filter for programs would be own code that is easy to trick (Q5).
 
 `python3 infra/check_stage.py int --identity <object ID>`, for example in Azure Cloud Shell.
 It asks `az` and prints one line per point: resource groups, registered services, storage for
-the state, network and free address ranges or given subnets, DNS zones, the narrow role, the
-roles of the stage's identity. It ends with what it can't see: rules of the company, outgoing
-traffic, and whether GitHub reaches the storage.
+the state, the network or given subnets with their delegation, DNS zones, the narrow role, the
+roles of the stage's identity. It ends with what it can't see: free address ranges, size and
+rules of given subnets, rules of the company, outgoing traffic, and whether GitHub reaches the
+storage. Azure reports most of these clearly itself (Q9).
 
 ### The agent
 

@@ -24,3 +24,16 @@ Why it matters: Implementation starts once you approve. Nothing is deployed, and
 **Answer:** [Approved on #492](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212223524),
 including the agent decisions, with two small additions: commands in the output of the
 container are ignored, and the wording of links to answers. It does not cover the merge.
+
+## Q9: What the check of a stage leaves out
+
+**Answer:** [Yes, with one exception, on #492](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212504300).
+The matching sentences in the plan and the data model are approved with it.
+
+## Q10: Size
+
+**Question:** May workflow and scripts have up to 480 lines instead of 450 (SC-004)? They have 475.
+
+Why it matters: About 11 lines are for a gap that was found during the implementation: a pull
+request could make `infra` a link to other files of GitHub's machine, for example the sign-in
+of `az`, and its container would get them. 6 lines are for the exception in Q9.

@@ -66,6 +66,13 @@ Answers in [P483a](https://github.com/PerfectThymeTech/agentic-engineering/pull/
   for the sign-in of its place. Otherwise, a program could request a proof from GitHub that
   names `azure.yml` on `main` (FR-010).
 
+Answers during the implementation:
+
+- [Q9](https://github.com/PerfectThymeTech/agentic-engineering/pull/492#issuecomment-8212504300):
+  May the check of a stage leave out what Azure reports clearly itself, and the comment the
+  remark about the shared part? → A: Yes. It doesn't compare address ranges and says so. For
+  given subnets, it still checks the delegation, because only the platform team can change it.
+
 ## User Scenarios & Testing *(mandatory)*
 
 Acceptance scenarios: Each user story below has numbered ones, ten in total.
@@ -200,7 +207,7 @@ they appear one at a time as errors of Terraform.
   with three values each and no secret.
 - **SC-002**: After a green CI, nobody has to click for a preview or for `int`.
 - **SC-003**: With `AZURE` off, a pull request has the same checks as before.
-- **SC-004**: Workflow and scripts together have at most 450 lines without their tests.
+- **SC-004**: Workflow and scripts together have at most 480 lines without their tests.
 - **SC-005**: Each part that nobody has tested in Azure is named in the guide, in the order
   in which the first test goes through it.
 

@@ -16,8 +16,8 @@ No application data. This names what a round leaves behind, and who may do what.
 | **Not testable here** | Only the shared part, settings or scripts in `infra/` changed | No |
 | **Not run** | A GitHub environment, the sign-in, emptying or the image import failed | No, a person looks at the log |
 
-If a pull request changes the app and the shared part, the round runs. The comment then adds
-that Azure still has the shared part of `main`.
+If a pull request changes the app and the shared part, the round runs with the shared part of
+`main`. The guide says so.
 
 ## What is stored where
 
@@ -33,9 +33,9 @@ that Azure still has the shared part of `main`.
 
 | Identity | Used by | Rights |
 | --- | --- | --- |
-| Stage `int` | Job `int`, only from `main` | As in the guide, unchanged |
-| Preview place | Job `preview`, only from `main` | As in the guide, **without** the storage for its state |
-| Terraform of a pull request | The container in `preview` | Its files, and one short-lived proof for the sign-in of the place |
+| Stage `int` | Job `deploy` for `main`, only from `main` | As in the guide, unchanged |
+| Preview place | Job `deploy` for a pull request, only from `main` | As in the guide, **without** the storage for its state |
+| Terraform of a pull request | The container in `deploy` | Its files, and one short-lived proof for the sign-in of the place |
 | GitHub's token in `image` | After the build | Write packages |
 | GitHub's token in `report` | No code of the pull request | Write comments |
 | GitHub's token elsewhere | - | Read |
