@@ -27,7 +27,8 @@ or token. See the [upgrade notes from 2.7.0](docs/versioning.md#270-to-280).
   - **Deployment:** once you [turn it on](docs/azure.md#turn-it-on), one workflow tests a
     pull request in a preview place, writes the result into the pull request, and deploys
     `main` to `int`. A command that only reads tells you what is missing in Azure.
-    Deployments to `dev`, `tst` and `prd` follow (#483).
+    Deployments to `dev`, `tst` and `prd` are not included in v2.8.0 and are planned
+    separately in #493. The preview and `int` workflow was added in #483.
   - **Without Azure,** you have nothing to do. You see one grey, skipped run after each CI
     run. It starts no machine.
   - **With Azure,** bring in `infra/` once after the upgrade: an upgrade doesn't copy that
