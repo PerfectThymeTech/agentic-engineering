@@ -6892,7 +6892,9 @@ def build_info() -> dict:
     if bundle.is_file():
         docs = read_json(bundle)
         info = docs["common.schema.json"].pop("x-workbench-build", {})
-        files, actual = info.get("files") or {}, package_files(here.parent)
+        files, actual = info.get("files"), package_files(here.parent)
+        if not isinstance(files, dict):
+            files = {}
         wrong = sorted(name for name, digest in files.items() if actual.get(name) != digest)
         if (wrong or not files or info.get("schemaDigest") != _fingerprint(docs)
                 or set(info.get("skillVersions", {})) != set(SKILLS) or info.get("version") != VERSION

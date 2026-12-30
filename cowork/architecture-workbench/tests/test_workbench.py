@@ -760,6 +760,15 @@ class Tools(unittest.TestCase):
             code, output = build_info()
             self.assertEqual((code, json.loads(output)), (0, {
                 **wb.build_info(), "additionalFiles": ["templates/question-sheet.template.md"]}))
+            bundle = package / "scripts" / "schemas.bundle.json"
+            original_bundle = bundle.read_text(encoding="utf-8")
+            docs = json.loads(original_bundle)
+            docs["common.schema.json"]["x-workbench-build"]["files"] = ["not a mapping"]
+            bundle.write_text(json.dumps(docs), encoding="utf-8")
+            code, output = build_info()
+            self.assertNotEqual(code, 0)
+            self.assertIn("package content or version mismatch", json.loads(output)["error"])
+            bundle.write_text(original_bundle, encoding="utf-8")
             page = package / "templates" / "agenda.template.md"
             original = page.read_bytes()
             for case, change in (("changed", lambda: page.write_bytes(original + b"x")), ("missing", page.unlink)):
