@@ -50,7 +50,7 @@ folder() {
 container() {
   local files
   files="$(folder infra)" || return # "set -e" is off inside untrusted
-  docker run --rm --volume "${files}:/infra" "${mounts[@]}" --workdir "/infra/${layer}" \
+  docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --volume "${files}:/infra" "${mounts[@]}" --workdir "/infra/${layer}" \
     --env ARM_USE_OIDC=true --env ARM_OIDC_TOKEN --env ARM_CLIENT_ID --env ARM_TENANT_ID --env ARM_SUBSCRIPTION_ID \
     "${TERRAFORM}" "$@"
 }

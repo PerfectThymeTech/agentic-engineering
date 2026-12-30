@@ -68,8 +68,8 @@ jobs:
           # Without this rule, any branch could sign in to Azure as int.
           names="$(gh api --paginate "${repo}/environments?per_page=100" --jq '.environments[].name | select(test("^(int|preview-[0-9]+)$"))')"
           for name in ${names} "${environment}"; do
-            rule="$(gh api "${repo}/environments/${name}/deployment-branch-policies" --jq '[.branch_policies[].name] | join(" ")' || true)"
-            if [[ "${rule}" != "${GITHUB_REF_NAME}" ]]; then
+            rule="$(gh api "${repo}/environments/${name}/deployment-branch-policies" --jq '[.branch_policies[] | .type + " " + .name] | join(", ")' || true)"
+            if [[ "${rule}" != "branch ${GITHUB_REF_NAME}" ]]; then
               echo "::error::The GitHub environment ${name} must exist and accept only the branch ${GITHUB_REF_NAME} (docs/azure.md)."
               exit 1
             fi

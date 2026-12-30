@@ -103,7 +103,7 @@ IMAGE = "ghcr.io/octo/demo/app@sha256:" + "0" * 64
 
 class DeployTest(unittest.TestCase):
     def setUp(self) -> None:
-        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # the container writes as root
+        folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.calls = self.folder / "calls"
