@@ -8,6 +8,25 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- Reviews no longer report a required check that is queued, running or failed as a finding,
+  because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
+  about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
+
+## [2.9.0] - 2026-12-30
+
+The merge queue no longer repeats the harness tests either, if the pull request has just
+passed them with exactly the same files. The daily dashboard shows scheduled workflows that
+fail, which nobody notices otherwise. Answering an agent's questions and finishing a feature
+need fewer extra rounds.
+
+**If you adapted `ci.yml`, the upgrade pull request must contain two new lines there.**
+Without them, `Harness checks` fails. If you adapted `sdd-dashboard.md` or
+`sdd-review-triage.md`, take over their changes, too. Otherwise the usual upgrade steps are
+enough. You need no new repository setting, secret, label or token. See the
+[upgrade notes from 2.8.0](docs/versioning.md#280-to-290).
+
 ### Added
 
 - The daily dashboard lists scheduled workflows whose last run on the default branch
@@ -16,30 +35,26 @@ and how to upgrade a repository created from the template.
 ### Changed
 
 - `Harness checks` is skipped like `Project checks` if only `specs/` changed or the same
-  files were already tested, also in the merge queue and on `main`. If you adapted
-  `ci.yml`, see the [upgrade notes](docs/versioning.md#280-to-the-next-release) (#503).
+  files were already tested, also in the merge queue and on `main` (#503).
 
 ### Removed
 
 - `enable-agentic-workflows.sh` no longer looks for old Copilot Automations, which
-  stopped it in public repositories. `--delete-automations` is gone.
-  `--skip-automations` is still accepted in the next release, but does nothing (#502).
+  stopped it in public repositories. The option `--delete-automations` is gone.
+  `--skip-automations` is still accepted in 2.9.0, but does nothing (#502).
 
 ### Fixed
 
-- Converge no longer needs the number of the CI run that it doesn't wait for. Code and
-  ledger go out in one push, so the run isn't cancelled (#498).
 - An answer without the list's ID, such as `@copilot Q1: A`, counts if the pull request
   has had only one list of questions. After an earlier list, the refusal shows the
   complete answer to copy (#497).
+- Converge no longer needs the number of the CI run that it doesn't wait for. Code and
+  ledger go out in one push, so the run isn't cancelled (#498).
 - Azure without previews, or before you have created the GitHub environment `preview-1`:
   a pull request no longer gets a failed run and a comment (#501).
 - The [Azure guide](docs/azure.md) names two more rights to ask the platform team for, says
   how agents get Terraform, and what to do if your CI workflow isn't called `CI`. The check of
   a stage says that it can't see the rights on the network (#501).
-- Reviews no longer report a required check that is queued, running or failed as a finding,
-  because the merge waits for it anyway. If you adapted `REVIEW.md`, take over the point
-  about required checks in *SDD pull requests* and remove "A failed check is a finding" (#518).
 
 ## [2.8.0] - 2026-12-30
 
@@ -1282,7 +1297,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...HEAD
+[2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.6.0...v2.6.1

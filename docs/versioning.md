@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.8.0
+   to=refs/template/tags/v2.9.0
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -109,26 +109,53 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
-### 2.8.0 to the next release
+### 2.8.0 to 2.9.0
 
-**The merge queue can skip `Harness checks`, too.** If you adapted
-`.github/workflows/ci.yml`, add the same two lines to the job `harness` that
-`Project checks` has in the template:
+A minor release. The merge queue can skip `Harness checks`, too, and the daily dashboard
+lists scheduled workflows that fail.
 
-```yaml
-  harness:
-    name: Harness checks
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-```
+> [!IMPORTANT]
+> **Did you adapt `.github/workflows/ci.yml`? Then the job `harness` needs two new lines,**
+> `needs` and `if`:
+>
+> ```yaml
+>   harness:
+>     name: Harness checks
+>     needs: changes
+>     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+> ```
+>
+> They are required, in exactly these words: the harness tests look for them, so without
+> them `Harness checks` fails in the upgrade pull request and in every one after it.
 
-Take exactly this condition: the check is required, so it has to run whenever
-*Changed files* fails or is skipped. Your job *Changed files* and the last two steps of
-`Project checks` stay as they are since 2.7.0. Without the two lines, `Harness checks`
-always runs, as before.
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template). You need no
+new repository setting, secret, label or token, so you can skip `setup-repo.sh`. Run
+`gh aw compile`: two agentic workflows changed. The constitution and `REVIEW.md` didn't
+change.
 
-**If you adapted `sdd-dashboard.md` or `sdd-review-triage.md`,** take over the changes
-and run `gh aw compile`.
+**In the upgrade pull request:**
+
+1. **`ci.yml`, if you adapted it.** The upgrade often adds the two lines by itself. Check that
+   they are there, and add them if not. *Changed files* and the last two steps of
+   `Project checks` stay as they are since 2.7.0. Then look at what depends on this job:
+   - A job of yours with `harness` in its `needs` is now skipped together with it. If it has
+     to run anyway, give it
+     [a condition of its own](setup.md#skip-your-expensive-jobs-when-only-specs-changed).
+   - A test of yours that expects `harness` to run always needs a change, too.
+2. **`sdd-dashboard.md` or `sdd-review-triage.md`, if you adapted them.** Take over the
+   changes before you run `gh aw compile`.
+3. **Spec Kit files.** The commands for start, clarify, analyze and converge changed. They
+   need the same care as in [step 3 of 2.4.0 to 2.5.0](#240-to-250).
+4. **Your own scripts.** If one calls `enable-agentic-workflows.sh --delete-automations`,
+   remove the option: the script now stops there. Remove `--skip-automations`, too. It does
+   nothing any more.
+
+**After the upgrade is merged:** you don't have to update open pull requests. An agent
+merges the default branch the next time it resumes there. No gate reopens. If the
+dashboard is on, its next update shows whether a scheduled workflow fails.
+
+**With Azure,** also take over the small change in the check of a stage, because an
+upgrade doesn't copy `infra/`: `git diff "$from" "$to" -- infra`.
 
 ### 2.7.0 to 2.8.0
 
