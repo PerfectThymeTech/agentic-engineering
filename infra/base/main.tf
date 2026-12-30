@@ -1,8 +1,8 @@
 # The shared services of a stage. The app layer uses them but can't change them.
 
 locals {
-  # One container environment per copy. Preview places add theirs in previews.tf.
-  environments = { app = { public = var.public } }
+  # One container environment per copy. Preview places are never public.
+  environments = { for copy in keys(local.copies) : copy => { public = copy == "app" && var.public } }
 
   # Every permission of the stage is in this list. The app layer has none.
   permissions = {

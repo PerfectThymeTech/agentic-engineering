@@ -5,7 +5,7 @@
 
 locals {
   new_subnets = var.network.mode == "existing-subnets" ? {} : merge(
-    { app = { address_range = var.network.subnets.containers, containers = true } },
+    { for copy, settings in local.copies : copy => { address_range = settings.subnet, containers = true } },
     var.network.subnets.private_endpoints == null ? {} : {
       private-endpoints = { address_range = var.network.subnets.private_endpoints, containers = false }
     },
@@ -15,7 +15,6 @@ locals {
   subnet_ids = {
     for copy, settings in local.copies : copy =>
     var.network.mode == "existing-subnets" ? settings.subnet : azapi_resource.subnet[copy].id
-    if copy == "app"
   }
 
   new_private_endpoints_subnet_id = (
@@ -40,8 +39,9 @@ resource "azurerm_virtual_network" "stage" {
   tags                = var.tags
 }
 
-# Without own rules, Azure's default rules apply: traffic inside the network and
-# to the internet is allowed, traffic from the internet isn't.
+# Only preview places have own rules (previews.tf). Otherwise, Azure's default rules
+# apply: traffic inside the network and to the internet is allowed, traffic from the
+# internet isn't.
 resource "azurerm_network_security_group" "stage" {
   for_each = local.new_subnets
 
@@ -49,6 +49,23 @@ resource "azurerm_network_security_group" "stage" {
   resource_group_name = var.resource_groups.base
   location            = var.location
   tags                = var.tags
+
+  dynamic "security_rule" {
+    for_each = try(local.preview_rules[each.key], [])
+
+    content {
+      name                         = security_rule.value.name
+      direction                    = security_rule.value.direction
+      priority                     = security_rule.value.priority
+      access                       = security_rule.value.access
+      protocol                     = "*"
+      source_port_range            = "*"
+      destination_port_range       = security_rule.value.port
+      source_address_prefix        = security_rule.value.from[0]
+      destination_address_prefix   = length(security_rule.value.to) == 1 ? security_rule.value.to[0] : null
+      destination_address_prefixes = length(security_rule.value.to) == 1 ? null : security_rule.value.to
+    }
+  }
 }
 
 # azurerm_subnet would create the subnet first and add the security group in a

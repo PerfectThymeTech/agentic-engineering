@@ -42,7 +42,7 @@ T001 on.
 
 **Goal**: The borders of a preview place exist in the base layer.
 
-- [ ] T006 [US3] Add the container environment, subnet and security rules of each
+- [X] T006 [US3] Add the container environment, subnet and security rules of each
   preview place in `infra/base/previews.tf` and `infra/base/network.tf` with
   `infra/base/tests/previews.tftest.hcl` (FR-007).
   Check: the tests compare the complete list of outgoing rules with

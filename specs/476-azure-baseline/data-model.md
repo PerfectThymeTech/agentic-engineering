@@ -87,6 +87,7 @@ Outgoing, checked from top to bottom:
 | Rule | Destination | Port |
 | --- | --- | --- |
 | Allow | Own subnet | All |
+| Allow | `100.100.0.0/16`, reserved by Container Apps for the inside of an environment | All |
 | Allow | Subnet of the private endpoints | 443 |
 | Allow | `dns_servers`, if set | 53 |
 | Deny | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` | All |
@@ -94,3 +95,7 @@ Outgoing, checked from top to bottom:
 
 Subnets of other places are private addresses, too, so they are blocked. Incoming from
 other subnets is denied, except the load balancer of Azure.
+
+The rule for `100.100.0.0/16` was added during the implementation. Without it, the last
+rule would block traffic inside the own environment. A company network can't use these
+addresses there, because Azure doesn't accept such a subnet for Container Apps.

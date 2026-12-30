@@ -67,3 +67,4 @@ as a person's answer or approval.
 - 2026-12-30 — T003 done: 37 tests pass for each stage; an open Premium registry and an open environment each make a test fail
 - 2026-12-30 — T004 done: 8 tests pass for each stage; open storage and storage with a key each make a test fail; the layer creates no identity and no permission
 - 2026-12-30 — T005 done: 3 tests pass on Python 3.10 and 3.13, also 15 times under load; the check fails for a lost value and for missing permission; the image is built in CI only, because Docker does not run on this PC
+- 2026-12-30 — T006 done: 43 tests pass for each stage; an allowed company network, a missing range and a public place each make a test fail. Added one rule to data-model.md: 100.100.0.0/16, which Container Apps uses inside an environment (Microsoft: rules of the subnet also apply to such traffic)
