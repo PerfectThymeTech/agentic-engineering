@@ -11,7 +11,7 @@ analyze_passes: 2
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
+implement: done
 converge: pending
 converge_passes: 0
 converge_gap_passes: 0
@@ -67,3 +67,5 @@ as a person's answer or approval.
 - 2026-12-30 — T012: ten skill files shortened, none longer than before; the skill lint and package check pass, and the text cases pass (test_contracts 68, test_direct_upload SaveTexts 11, test_discovery_answers 80, test_readable_pages 54, test_visible_state 14).
 - 2026-12-30 — T013: guide, design, vision, contract test, four example READMEs and CHANGELOG updated; no current text names a fixed limit of three reviews per cycle (implementation-design-v2.md is kept as history and unchanged). A check of all relative links and anchors found only the placeholders of page templates, which resolve in a generated project.
 - 2026-12-30 — T014: all 18 test modules run on the T013 code: 822 tests, 1 skipped, one failing text case that pinned the sentence T012 replaced. The case now expects the new sentence; its module was rerun completely (89 tests, no failure), no other file changed. Lint of skills, schemas and packages passes.
+- 2026-12-30 — scope reassessed before converge: spec.md and plan.md unchanged since the approved revision b2d54983, tasks.md differs by ticks only, the diff stays within cowork/architecture-workbench and this directory; the same evidence applies
+- 2026-12-30 — implementation complete: T001 to T014
