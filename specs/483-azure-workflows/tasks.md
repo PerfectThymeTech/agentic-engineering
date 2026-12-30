@@ -42,7 +42,7 @@ Each task is one commit with its test written first. The commands are in
 
 ## Phase 4: User Story 4 - A repository without Azure notices nothing (P1)
 
-- [ ] T007 [US4] Update `docs/azure.md`: *Turn it on*, how agents test, what isn't tested, how
+- [X] T007 [US4] Update `docs/azure.md`: *Turn it on*, how agents test, what isn't tested, how
   to remove it; adjust `docs/versioning.md` and `CHANGELOG.md` (FR-001, FR-011).
   Check by hand: each step for the first test says who does it and what they see. After the
   merge, name the first skipped run and a pull request without a new check as the proof.

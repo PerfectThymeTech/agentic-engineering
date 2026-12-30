@@ -3,24 +3,24 @@
 This guide is for projects that run in Azure. If yours doesn't, you can ignore it:
 nothing starts, and you can [remove it](#remove-azure).
 
-> **What exists today:** the settings of the stages, the Terraform for them, a small
-> example app and a check in CI. **Nothing is deployed yet.** The workflows for that
-> come with [#483](https://github.com/PerfectThymeTech/agentic-engineering/issues/483).
-> Parts that need them are marked with **(later)**.
+> **What exists today:** the Terraform for all four stages, and a workflow for `int` and one
+> preview place. It's **switched off** until you [turn it on](#turn-it-on). Deployments to
+> `dev`, `tst` and `prd` follow with [#493](https://github.com/PerfectThymeTech/agentic-engineering/issues/493)
+> and are marked with **(later)**.
 > Nobody has tried any of this in Azure so far: see [What isn't tested](#what-isnt-tested).
 
 ## How a change travels
 
-This is the whole way, as it will be **(later)**. Today, you can prepare the stages for it.
+This is the whole way. Today it ends with `int`; you can already prepare the other stages.
 
 ```mermaid
 flowchart LR
     PR["Pull request"] --> P["Preview place<br/>tests one pull request"]
     P --> M["main"]
     M --> I["int<br/>newest version"]
-    I --> D["dev"]
-    D -->|"a person approves"| T["tst"]
-    T -->|"a person approves"| R["prd"]
+    I --> D["dev<br/>(later)"]
+    D -->|"a person approves"| T["tst<br/>(later)"]
+    T -->|"a person approves"| R["prd<br/>(later)"]
 ```
 
 | Stage | What it is for |
@@ -166,16 +166,16 @@ With the other two kinds of networks, Terraform sets these rules.
 
 ## Prepare a stage
 
-**A repository that already exists** gets this guide and the check with an upgrade of the
-template, but not the folder `infra/`. After the [upgrade](versioning.md#upgrade-a-repository-created-from-the-template),
+**A repository that already exists** gets this guide and the two workflows with an upgrade of
+the template, but not the folder `infra/`. After the [upgrade](versioning.md#upgrade-a-repository-created-from-the-template),
 bring it in once, for example `git checkout refs/template/tags/v<version> -- infra`. A new
 repository has it from the start. If you already have a folder `infra/` with other
 content, rename one of the two first.
 
 1. **Fill in the settings** in `infra/stages/<stage>.tfvars.json`. The files contain
    examples for all four stages. They hold no secrets, so they can be public.
-2. **Only for previews: the name of your repository.** This command prints the value for
-   `github_subject`. Don't guess it: for newer repositories, it also contains two numbers.
+2. **The name of your repository for Azure.** This command prints it. You need it to turn the
+   deployment on, and with previews also as `github_subject` in the settings. Don't guess it: for newer repositories, it also contains two numbers.
 
    ```bash
    gh api repos/<owner>/<repository>/actions/oidc/customization/sub --jq .sub_claim_prefix
@@ -206,8 +206,7 @@ content, rename one of the two first.
 4. **Open a pull request.** The check *Azure baseline* tells you if settings don't fit
    together. It names the setting and doesn't sign in to Azure. You can also run it on
    your computer: `bash infra/check.sh`.
-5. **Deploy (later).** The workflows, and the variable `AZURE` that turns them on, come
-   with #483. Until then, there is no supported way to deploy.
+5. **For `int`:** [turn it on](#turn-it-on).
 
 ### All settings
 
@@ -231,6 +230,101 @@ content, rename one of the two first.
 | `network.preview_role_id` | Step 3 above |
 | `tags` | Labels for every resource, if your company requires them |
 
+## Turn it on
+
+Do this once, in this order. Before you start, the settings of `int` must be on `main`, and the
+platform team must have prepared [its part](#what-to-ask-the-platform-team-for). You need
+somebody who may read `int` in Azure, the owner of the identity of `int`, and an administrator
+of your repository on GitHub. This can be one person.
+
+### In Azure
+
+Open [Azure Cloud Shell](https://shell.azure.com): a command line in your browser that is
+already signed in. Copy each command into it, with your own values for the parts in `<…>`.
+
+1. **Look up the four values** that you need below.
+
+   ```bash
+   az account show --query '{subscription: id, tenant: tenantId}'
+   az identity show --name <identity of int> --resource-group <its resource group> \
+     --query '{client: clientId, object: principalId}'
+   ```
+
+   *You see* four long IDs. Keep them. They aren't secret.
+2. **Get a copy of your repository:** `gh repo clone <owner>/<repository>`, then
+   `cd <repository>`.
+
+   *You see* the name of your repository before the cursor.
+3. **Check what is missing.**
+
+   ```bash
+   python3 infra/check_stage.py int --identity <object ID from step 1>
+   ```
+
+   *You see* one line for each thing that `int` needs. A line that starts with
+   `MISSING` means: it isn't there, or you can't see it. Ask the platform team, and repeat this
+   step until nothing is missing. The command only reads.
+4. **Let GitHub sign in as `int`.** The name of the repository is from
+   [Prepare a stage](#prepare-a-stage), step 2.
+
+   ```bash
+   az identity federated-credential create --name github \
+     --identity-name <identity of int> --resource-group <its resource group> \
+     --issuer https://token.actions.githubusercontent.com --audiences api://AzureADTokenExchange \
+     --subject "<name of the repository>:environment:int"
+   ```
+
+   *You see* these values again as the answer. There is no password: from now on, Azure trusts
+   the jobs of your repository that use the GitHub environment `int`.
+
+### On GitHub
+
+5. **Create the environment.** In your repository, open **Settings**, then **Environments**.
+   Click **New environment**, enter `int` and click **Configure environment**.
+
+   *You see* the page of the environment. If **Environments** is missing, your repository is
+   private and needs a paid GitHub plan.
+6. **Allow only `main`.** Under **Deployment branches**, choose **Selected branches and tags**.
+   Click **Add deployment branch or tag rule**, choose **Branch** and enter `main`.
+
+   *You see* `main` as the only rule. **Don't skip this step:** without it, any pull request
+   could sign in to Azure as `int`. The workflow checks the rule and stops without it.
+7. **Enter three values.** Under **Environment variables**, click **Add environment variable**
+   for each of them.
+
+   | Name | Value from step 1 |
+   | --- | --- |
+   | `AZURE_CLIENT_ID` | client |
+   | `AZURE_TENANT_ID` | tenant |
+   | `AZURE_SUBSCRIPTION_ID` | subscription |
+
+   *You see* three variables.
+8. **Switch it on.** Open **Settings**, then **Secrets and variables**, **Actions** and the tab
+   **Variables**. Click **New repository variable**, enter the name `AZURE` and the value `on`.
+
+   *You see* the variable in the list. From now on, `int` follows `main` after each merge.
+9. **Deploy `int` for the first time.** Open **Actions**, choose **Azure** on the left, click
+   **Run workflow**, and click it again in the small window that opens.
+
+   *You see* a new run with the jobs *Decide*, *Image* and *int*. If all are green, `int` runs.
+   The summary of the run lists what was created. If one is red, open it: the last lines of its
+   log give the reason.
+
+### For previews
+
+10. **Create a second environment.** Repeat steps 5 to 7 with the name `preview-1`. Its
+    `AZURE_CLIENT_ID` is another one: open the job *int* from step 9 and look for
+    `preview_client_ids` in the log of *Deploy and check*. The other two values are the same.
+
+    *You see* the result at the next pull request that changes the app: some minutes after its
+    CI is green, it has a comment that starts with **Azure preview**.
+
+**Turn it off again:** change the variable `AZURE` to `off`. What exists in Azure stays there.
+
+**If `int` fails later,** the run is red, and GitHub tells the person who merged. The next merge
+or step 9 tries again. A merge that deletes or replaces something in `int` does so without
+asking; the summary of the run lists it.
+
 ## How the Terraform is built
 
 - **`infra/base`** is the shared part of a stage: subnets, container environment,
@@ -244,7 +338,8 @@ content, rename one of the two first.
 
 **Put your own app in:** replace `infra/example`, and adjust the port, the addresses of
 the health check and the storage in `infra/app/main.tf`. Your check ends with exit code
-0 if the app works.
+0 if the app works. If the `Dockerfile` is in another folder, enter it as `APP` at the top of
+`.github/workflows/azure.yml`.
 
 **Use another Azure service in the app:** add it in `infra/app`. If previews should be
 able to create it, also add its role to the list in `infra/base/previews.tf`. That is a
@@ -254,13 +349,32 @@ decision about security, so a person should read it.
 
 1. **In their session,** without Azure: they build the app, run its tests and check the
    Terraform with mocked services.
-2. **In a preview place (later).** The agent pushes its change. A workflow deploys it,
-   tests it and writes the result into the pull request. The agent itself never signs in
-   to Azure. Before and after each test, the workflow empties the place.
+2. **In a preview place.** The agent pushes its change. After a green CI, a workflow deploys
+   it, runs its check and writes the result into the pull request. The agent itself never
+   signs in to Azure. Before and after each test, the workflow empties the place.
 
-Several sessions can work at the same time: one preview place belongs to one pull
-request at a time, and the others wait. `int` and the other stages only change from
-`main`.
+| Result in the pull request | What it means | Work for the agent |
+| --- | --- | --- |
+| **passed** | Deployed, and the check of the app passed | No |
+| **failed** | The image, the deployment or the check failed. The comment links to the log | **Yes** |
+| **not testable here** | Only the shared part or the settings changed. They reach `int` after the merge | No |
+| **not run** | The place or the sign-in didn't work | No, a person looks at the log |
+
+No result blocks the merge. If a pull request also changes the shared part in `infra/base`, the
+preview still uses the shared part of `main`.
+
+Several sessions can work at the same time: the preview place belongs to one pull request at a
+time, and the others wait. `int` only changes from `main`.
+
+**Should the agent wait for the result?** By default, it doesn't, and the comment is there for
+the next session or for you. Waiting costs time in the session. If your project wants the
+result before a pull request is ready, add this line to *This project's working rules* in
+`.github/copilot-instructions.md`:
+
+```markdown
+- After a push that changes the app and a green CI, wait up to 20 minutes for the comment
+  "Azure preview" that names this commit. Repair only "failed".
+```
 
 ## Who may do what
 
@@ -272,12 +386,18 @@ request at a time, and the others wait. `int` and the other stages only change f
 
 The roles of a preview place are *Reader*, *Container Apps Contributor*, *Container Apps
 Jobs Contributor*, *Storage Account Contributor*, *Managed Identity Operator*,
-*Container Registry Data Importer and Data Reader*, *Log Analytics Reader*, *Storage Blob
-Data Contributor* for its own state, and the narrow role from step 3.
+*Container Registry Data Importer and Data Reader*, *Log Analytics Reader*, and the narrow
+role from step 3.
 
 A preview place can't change `int`, the network or a permission. It can't open
 connections into the company network. It can reach the internet and read the logs of
 `int`, so **use only made-up data in `int`.**
+
+**Code of a pull request runs before anybody has read it.** On GitHub's machines, it runs only
+inside containers. There it finds its files and a proof for the sign-in of its place, valid
+for a few minutes, but no secret and no right to write to GitHub. A green CI is no protection,
+because a pull request can change its own CI. What protects Azure are the borders of the place
+and the rule that only `main` may use the GitHub environments.
 
 Stages in the same network aren't separated from each other by this Terraform. If you
 need that, ask the platform team for rules between the subnets.
@@ -316,8 +436,9 @@ those pull requests. If you use Azure, add this to `.github/dependabot.yml`:
       interval: weekly
 ```
 
-The version of Terraform itself is in three places: both `versions.tf` and
-`.github/workflows/azure-check.yml`. Change them together.
+The version of Terraform itself is in four places: both `versions.tf`,
+`.github/workflows/azure-check.yml`, and `infra/deploy.sh` with the digest of the image.
+Change them together.
 
 **Make the check required.** *Azure baseline* runs only when `infra/` changes, and GitHub
 can't require such a check. If you use Azure, copy its steps *Set up Terraform* and *Check
@@ -331,31 +452,42 @@ names from the upgrade steps.
 
 ## What isn't tested
 
-Everything here is checked only on paper and with mocked services. These questions need
-a real test in Azure:
+Everything here is checked only on paper and with stand-ins for Azure. These questions need a
+real test. They are in the order in which that test meets them:
 
-1. **Permissions:** are the listed roles enough? Most uncertain is the narrow role:
-   Microsoft names a broader one for entries in a private DNS zone. The condition for the
-   identity of a stage is untested, too.
-2. **Network rules for previews:** do they let everything through that Container Apps
-   needs? And are the rules for the four `100.100.…` ranges needed at all? The first test
-   starts a preview without them. If that works, they go.
-3. **Subnets:** does the platform team's Azure Policy accept them, also with a route to a
+1. **The check of a stage:** does it find what is missing? Which error comes that it didn't
+   announce?
+2. **Subnets:** does the platform team's Azure Policy accept them, also with a route to a
    central firewall?
-4. **Closed registry:** does Azure copy images into it, and can the containers read them?
-5. **Closed storage:** does the app reach it through the private endpoint right after a
+3. **State:** can GitHub's machines reach the storage for it in a company network?
+4. **Permissions of a stage:** are the roles enough, and does the condition for passing them on
+   accept every one? Is a proof for the sign-in that is valid for a few minutes enough for each
+   Terraform command?
+5. **Images:** does Azure accept GitHub's short-lived password to copy them, also into a closed
+   registry, and can the containers read them there?
+6. **Closed storage:** does the app reach it through the private endpoint right after a
    deployment?
-6. **State:** can GitHub's machines reach the storage for it in a company network?
-7. **Access from the company network:** an app with `public` set to `false` needs an entry
-   in your company's DNS before people can open it. This baseline doesn't create one.
-8. **Cost:** the numbers above are list prices, not a bill.
+7. **Permissions of a preview place:** is the narrow role enough? Microsoft names a broader one
+   for entries in a private DNS zone.
+8. **Network rules for previews:** do they let everything through that Container Apps needs?
+   And are the rules for the four `100.100.…` ranges needed at all? The first test starts a
+   preview without them. If that works, they go.
+9. **Emptying a place:** does it always finish, how long does it take, and can the same names be
+   used again at once?
+10. **Start by an agent:** does the preview start without a click after a push by Copilot?
+11. **Time:** how long does it take from the push to the comment? A preview starts after each
+    green CI, also if the newest commit didn't change the app.
+12. **Access from the company network:** an app with `public` set to `false` needs an entry in
+    your company's DNS before people can open it. This baseline doesn't create one.
+13. **Cost:** the numbers above are list prices, not a bill. Old images stay in both registries
+    until you delete them.
 
 ## Remove Azure
 
-You don't have to: without changes in `infra/`, nothing runs. If you still want to, delete
-`infra/`, `docs/azure.md` and `.github/workflows/azure-check.yml`. Then remove the Azure row
+You don't have to: it's switched off. If you still want to, delete `infra/`, `docs/azure.md`,
+`.github/workflows/azure.yml` and `.github/workflows/azure-check.yml`. Then remove the Azure row
 in `README.md`, the Azure pointer in [setup](setup.md#deploy-to-azure), and the Azure
 instructions in the [upgrade notes](versioning.md#upgrade-notes). If you keep a copy of
 `CHANGELOG.md`, keep the entry but remove its link to this guide. At each later
 [upgrade](versioning.md#upgrade-a-repository-created-from-the-template), leave out the
-guide and the workflow in step 2, and keep their references out of the files above.
+guide and the workflows in step 2, and keep their references out of the files above.
