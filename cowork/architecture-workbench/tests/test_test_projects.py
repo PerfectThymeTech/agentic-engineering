@@ -246,6 +246,30 @@ class NamesOnPages(CycleCase):
             with self.subTest(line):  # Still to come. In a test project nobody else will approve anything.
                 self.assertEqual(self.found(project, line), [])
 
+    def test_names_of_products_and_patterns_are_no_people(self):
+        """Issue #557: a correct sentence of a design stopped the save."""
+        lines = ("{} selected for all data stores (DP-001).", "{} accepted to keep traffic private (DP-001).",
+                 "{} approved on 2026-12-30 (DP-001).", "Option 2 replaces the old way by {} (DP-001).",
+                 "Option 1: the traffic is routed by {} (DP-001).")
+        acting = ("Tokens requested by {} (DP-001).", "Each request by {} is logged (DP-001).",
+                  "{}'s approval takes a minute (DP-001).", "{} selected the nearest region (DP-001).")
+        listed = ("Private Endpoints", "Private Link", "Managed Identity", "Event Grid", "Event Sourcing", "Front Door",
+                  "Blue Green", "Key Vault", "Conditional Access", "Application Gateway", "Azure Functions")
+        cases = [(line, name) for line in lines for name in (*listed, "Strangler Fig")]
+        cases += [(line, name) for line in acting for name in listed]
+        dp = {"id": "DP-001", "status": "decided", "selection": {"by": ASKED, "option": "OPT-001"}}
+        for test in (True, False):
+            self.set_kind(test)
+            names = wb._Names(wb.Project(self.root))
+            with mock.patch.object(names.project, "item", {"DP-001": dp}.get):
+                found = [line.format(name) for line, name in cases if names.problems(wb.BRIEF, line.format(name))]
+                self.assertEqual(found, [], f"test project: {test}")
+                for line in (*acting, "Decided by {} (DP-001).", "Option 2 by {} (DP-001).", "Option 2 (by {}, DP-001)",
+                             "Answer 2, given by {} (DP-001)", "{} chose option 2 (DP-001)."):
+                    with self.subTest(line, test=test):
+                        self.assertIn("names Robin Vale for DP-001, but the record says Kim Berg",
+                                      str(names.problems(wb.BRIEF, line.format(self.ACCOUNT))))
+
     def test_a_real_project_may_name_any_owner_and_a_test_project_only_known_people(self):
         table = "| Action | Owner | Due |\n|---|---|---|\n| Delete the spike | {} | TBD |"
         for line in (table, "**Owner:** {}"):
