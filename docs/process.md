@@ -546,7 +546,7 @@ The first two run the individual stages (`/speckit-specify`,
 | Triage didn't start, or a `triage:` reply got no answer | Add `sdd:re-triage`. If the branch is behind `main`, update it first |
 | Triage escalates fixes that it couldn't verify, or was denied a command | [Allow your project's commands](setup.md#let-review-triage-run-your-checks-and-read-sources), then answer the threads |
 | Triage couldn't finish a round, or a rerun says that it found an earlier attempt's snapshot | Read the reason in triage's comment, or open the failed step. Fix what it names, then add `sdd:re-triage` instead of rerunning failed jobs |
-| `sdd:review-triage` stays on the pull request, but no triage runs | Remove the label and add `sdd:re-triage` |
+| `sdd:review-triage` stays on the pull request, but no triage runs | The next triage sweep removes it. To go on at once, remove it yourself. For a new round, add `sdd:re-triage` |
 | Triage opened a `[review]` pull request into your branch | Its safety check stopped the push. Merge that pull request if the changes are right. Otherwise close it and answer the threads again |
 | Triage says *automatic push unavailable* on a test pull request | Name test branches and titles like real work. The push tool refuses those that look like experiments |
 

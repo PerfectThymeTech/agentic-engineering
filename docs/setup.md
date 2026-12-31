@@ -581,6 +581,8 @@ AI, starts review triage instead. It runs:
 - when `SDD gates` finds something for it to do on Copilot's branch: a Copilot
   finding without a triage reply, or a finished session for
   [automatic continuation](#automatic-continuation);
+- when `SDD gates` failed because review triage was running, and that round is
+  over by now, on any branch;
 - when the [next review](process.md#the-next-review-after-fixes) is due, on any
   branch of this repository;
 - when you run it from the Actions tab with a pull request number.
@@ -591,7 +593,9 @@ one; GitHub shows the replaced one as cancelled.
 It starts triage for unresolved Copilot findings that have no triage reply,
 and refreshes `SDD gates` when a review has none. While a spec-conformance
 review still runs, it starts no triage: the round after that review handles the
-findings of both, also when the review fails or is cancelled. There's no schedule: if a
+findings of both, also when the review fails or is cancelled. If a cancelled round left
+`sdd:review-triage` behind, the sweep removes the label and reruns the failed
+`SDD gates`. There's no schedule: if a
 review came late and nothing happens, add `sdd:re-triage` or run the sweep.
 After you dismiss a Copilot change request, rerun `SDD gates` yourself. In a
 private repository, the wait uses Actions minutes, usually 2 to 5 per review.

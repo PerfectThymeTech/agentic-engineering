@@ -12,6 +12,14 @@ and how to upgrade a repository created from the template.
 
 - *Spec Kit sync* records the right hash of a skill that it has just changed, so
   `specify integration status` no longer reports the skill as modified (#544).
+- A cancelled triage round no longer blocks its pull request until someone removes
+  `sdd:review-triage`: the next triage sweep removes the label and reruns the failed
+  `SDD gates` (#558).
+- Labels other than `sdd:re-review` no longer start a job of the spec-conformance review.
+  Each one waited for a runner only to find that it had nothing to do (#558).
+- The last job of review triage waits at most a minute for a running `SDD gates` instead of
+  six, and not at all for a queued one. If the gates fail later on a round that is over, they
+  start the sweep, which reruns them once (#558).
 
 ## [2.10.0] - 2026-12-30
 

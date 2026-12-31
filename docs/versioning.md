@@ -109,6 +109,21 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.10.0 to the next release
+
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new repository setting, secret or label.
+
+**If you adapted one of these workflows,** take over its changes in the upgrade pull request:
+
+- `sdd-spec-review.md`: `labels: [sdd:re-review]` under `on:`. The label condition of the
+  step with the ID `same_repo` is gone. The rest of its condition stays.
+- `sdd-review-triage.md`: the part of the `finish` job that reruns `SDD gates`.
+- `sdd-gates.yml`: the two lines with `triage_running`. Without them, gates that failed on a
+  triage round can stay red after the round until the next sweep.
+
+**After the upgrade is merged:** you don't have to update open pull requests.
+
 ### 2.9.1 to 2.10.0
 
 A minor release. The record that converge leaves in `gates.md` is about a tenth of its size,
