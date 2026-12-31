@@ -1748,7 +1748,7 @@ class TriageSweepTest(unittest.TestCase):
 
     def test_a_left_over_lock_is_removed_and_its_red_gates_rerun_once(self):
         locked = {"labels": ["sdd:review-triage"], "timeline": self.timeline()[:1]}
-        remove = ["api", "-X", "DELETE", "repos/octo/repo/issues/14/labels/sdd:review-triage"]
+        remove = ["api", "-X", "DELETE", "repos/octo/repo/issues/14/labels/sdd:review-triage", "--silent"]
         rerun = ["run", "rerun", "7", "--repo", "octo/repo"]
 
         def gates(started):

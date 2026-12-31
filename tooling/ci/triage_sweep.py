@@ -542,7 +542,7 @@ def release_stale_lock(repo: str, pr: dict, dry_run: bool) -> str:
     try:
         if pr.get("state") != "open" or not stale_lock(repo, pr):
             return ""
-        run_gh(["api", "-X", "DELETE", f"repos/{repo}/issues/{pr['number']}/labels/{LOCK_LABEL}"], dry_run)
+        run_gh(["api", "-X", "DELETE", f"repos/{repo}/issues/{pr['number']}/labels/{LOCK_LABEL}", "--silent"], dry_run)
     except (subprocess.CalledProcessError, json.JSONDecodeError) as err:
         print(f"::warning::PR #{pr['number']}: couldn't check or remove a left-over `{LOCK_LABEL}`: "
               f"{(getattr(err, 'stderr', None) or '').strip() or err}")
