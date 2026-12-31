@@ -5770,9 +5770,10 @@ def check_envelope(project: Project, envelope: object) -> dict:
 
 
 def record_render(project: Project, cycle: str, identifier: str, names: list[str],
-                  source_digest: str) -> dict:
+                  source_digest: str, *, staged: Path | None = None) -> dict:
     diagram = project.item(identifier)
-    if not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names:
+    if (not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names
+            or (staged is not None and names != [staged.name])):
         raise WorkbenchError("register the diagram and provide the successful renderer outputs")
     source = project.path(diagram["source"])
     if source_digest != _digest(source) or cycle_number(cycle) < cycle_number(diagram["cycle"]):
@@ -5782,9 +5783,13 @@ def record_render(project: Project, cycle: str, identifier: str, names: list[str
         if name not in (source.stem + ".png", source.stem + ".svg"):
             raise WorkbenchError("output filename must match the registered source")
         rel = f"04-Diagrams/rendered/{cycle}/{name}"
-        if not project.path(rel).is_file() or not project.path(rel).stat().st_size:
+        destination = project.path(rel)
+        image = staged if staged is not None else destination
+        if not image.is_file() or not image.stat().st_size:
             raise WorkbenchError(f"missing renderer output: {rel}")
-        outputs[rel] = {"source": source_digest, "image": _digest(project.path(rel))}
+        outputs[rel] = {"source": source_digest, "image": _digest(image)}
+        if staged is not None:
+            staged.replace(destination)
     diagram.setdefault("renderProof", {}).update(outputs)
     project.save_register(PREFIX_REGISTER["DIA"])
     return {"id": identifier, "outputs": outputs}
@@ -6112,11 +6117,14 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> str:
         text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
         page.write_text(DRAWING_PAGE % (script.as_uri(), text), encoding="utf-8")
         with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
-            run = subprocess.Popen(
-                [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
-                 "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
-                 f"--screenshot={shot}", page.as_uri()],
-                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                run = subprocess.Popen(
+                    [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
+                     "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
+                     f"--screenshot={shot}", page.as_uri()],
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError as exc:
+                return f"cannot launch browser: {exc.strerror or exc}"
             try:
                 run.wait(DRAWING_SECONDS)
             except subprocess.TimeoutExpired:
@@ -6150,11 +6158,18 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
                          "message": "The diagrams are saved without pictures, because this environment can't draw them."}]
             break
         digest, picture = _digest(source), f"{source.stem}.png"
-        problem = _draw(browser, script, source, project.path(f"04-Diagrams/rendered/{cycle}/{picture}"))
+        folder = project.path(f"04-Diagrams/rendered/{cycle}")
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            staged = Path(temp, picture)
+            problem = _draw(browser, script, source, staged)
+            if not problem:
+                try:
+                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged)
+                except WorkbenchError as exc:
+                    problem = str(exc)
         if problem:
             warnings.append({"code": "render-failed", "message": f"{diagram['id']} has no picture: {problem}"})
-        else:
-            record_render(project, cycle, diagram["id"], [picture], digest)
     return {**sync_rendered(project, cycle), "warnings": warnings}
 
 
