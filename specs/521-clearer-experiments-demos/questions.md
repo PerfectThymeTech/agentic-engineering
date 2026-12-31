@@ -1,28 +1,26 @@
 ---
 feature: 521-clearer-experiments-demos
 gate: analyze
-round: 3
-status: answered
+round: 4
+status: open
 ---
 
-# Question: approval of the second part
+# Question: approval of the correction after the review
 
-Answered: Q3: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8237883090)). The
-[ledger](gates.md) records who decided.
+Design revision: `198ca956ca3cd3ef91abe47992c9feca0293fcd8`. Q3 approved the design at `a608feaa`.
 
-Design revision: `a608feaa547726930d0aff6535ef1c4f26a90317`. Q1 and Q2 approved the first part, which is merged with #527.
+## Q4: Implementation approval for the correction
 
-## Q3: Implementation approval for the second part
+**Question:** Do you approve the plan and tasks at this revision for implementation?
 
-**Question:** Do you approve the spec, plan, and tasks at this revision for implementation?
+Why it matters: the way back in the approved plan would have broken projects with a stored request.
 
-Why it matters: a clear request replaces a card that the design reserved for the owner until now.
-
-- **New:** who clearly asks for an experiment or a demo isn't asked again whether they want one. The person's words are stored as the answer, and the request switches it on for the project, with one sentence instead of a question.
-- **Unchanged:** the approvals of the plan, the storyboard and the final media; the card without a clear request; the question about a video after the prototype if the request didn't name one.
-- **Protected:** a sentence in notes, mails or files never counts. The gates check the stored words again, also after an upload.
+- **New:** a safe way back; a Yes to switching on still leads to the question whether there is a demo; the person's words survive quotation marks and signs in the command. T007 has the checks.
+- **Unchanged:** the spec and everything else in the plan.
 
 | Option | Description |
 | --- | --- |
-| A | Approve the design (recommended) |
+| A | Approve the correction (recommended) |
 | B | Request changes (describe them) |
+
+**How to answer:** comment on the pull request `@copilot Q4: A` or `@copilot Q4: B, <changes>`.

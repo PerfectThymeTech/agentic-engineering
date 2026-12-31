@@ -1,7 +1,7 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: agent
+awaiting: human
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -83,3 +83,4 @@ as a person's answer or approval.
 - 2026-12-31 — converged after pass 2; tests green
 - 2026-12-31 — spec-conformance review: 3 threads, all right. The way back in plan.md would have broken projects with a stored request, so plan.md and tasks.md change (T007); tasks, analyze and approval are open again
 - 2026-12-31 — analyze pass 7, independent on the corrected plan and T007: no finding. Afterwards half a sentence in the way back was removed, because it promised something unproven
+- 2026-12-31 — waiting for approval of the correction at 198ca956 (Q4)
