@@ -762,6 +762,21 @@ class AnsweredChecks(MissingCase):
             self.assertNotIn("The app is allowed", page)
             self.assertIn("Keys are rotated (RSK-001)", page)
 
+    def test_the_review_sees_what_left_the_page_for_the_same_evidence(self):
+        question = self.asked(self.licence, title="Who owns the flow?")
+        def removed():
+            return [entry for entry in self.compared() if "goneBecauseOf" in entry]
+
+        gone = [{"where": self.dp, "text": f"The licence covers flows ({self.licence})", "goneBecauseOf": [question]}]
+        self.assertEqual(removed(), gone, "an open question replaces the check, too")
+        self.say(question)
+        self.assertNotIn("The licence covers flows", self.text(self.dp))
+        self.assertEqual(removed(), gone)
+        path = self.work.path(self.work.item(self.record)["file"])
+        wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: Ask the owner ({question})\n")
+        self.assertNotIn("Ask the owner", self.text(self.dp))
+        self.assertEqual(removed(), gone, "a check that names its question needs no second look")
+
     def test_a_partial_answer_leaves_only_the_rest(self):
         question, rest = self.asked(self.licence, self.app), self.asked(title="Is the app allowed?")
         wb.apply_answer(self.work, question, 6, "The licence covers them", PERSON, classification="partial", from_request=True,

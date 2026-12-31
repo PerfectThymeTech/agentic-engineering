@@ -1466,10 +1466,11 @@ def _open_records(project: Project, dp: dict, selection: dict) -> list[dict]:
             and adr.get("chosenOption") == selection["option"]]
 
 
-def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str]]]:
-    """The checks that somebody wrote for a decision or in its record, whether each is settled, and the later answers about
-    the same evidence or the same decision. Only IDs count, never the words. A question of this decision about all evidence
-    of a check replaces it: once it's answered, or while it's open, because then it stands in the list itself."""
+def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str], list[str]]]:
+    """The checks that somebody wrote for a decision or in its record, whether each is settled, the questions that replace
+    it, and the later answers about the same evidence or the same decision. Only IDs count, never the words. A question of
+    this decision about all evidence of a check replaces it: once it's answered, or while it's open, because then it stands
+    in the list itself. The same evidence can carry two topics, so the review sees what was replaced."""
     records = _open_records(project, dp, selection)
     linked = {ref for subject in (dp, *records) for ref in prerequisites(project, subject, historical=True)}
     since = _answered_since(project, selection)
@@ -1484,9 +1485,10 @@ def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool
     result = []
     for check, alone in found.items():
         refs = set(re.findall(ITEM_ID, check))
-        settled = alone and (_is_done(project, check) or "\n" not in check and bool(refs) and any(
-            refs <= set(q.get("currentEvidence", [])) for q in replacing if q))
-        result.append((check, settled, [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))]))
+        done = alone and _is_done(project, check)
+        by = [q["id"] for q in replacing if q and refs <= set(q.get("currentEvidence", []))] if (
+            alone and not done and refs and "\n" not in check) else []
+        result.append((check, done or bool(by), by, [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))]))
     return result
 
 
@@ -1505,7 +1507,7 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     checks = []
     if waiting:
         records = _open_records(project, dp, selection)
-        checks = [check for check, settled, _ in _checks(project, dp, selection) if not settled]
+        checks = [check for check, settled, *_ in _checks(project, dp, selection) if not settled]
         shown_refs = {ref for check in checks for ref in re.findall(ITEM_ID, check)}
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
                               if ref not in missing and ref not in shown_refs)
@@ -4611,8 +4613,8 @@ def _to_compare(project: Project) -> list[dict]:
     for dp in project.items("DP"):
         selection = dp.get("pendingSelection") or (dp.get("selection") if dp["status"] != "decided" else None)
         if selection:
-            result += [{"where": dp["id"], "text": check, "answered": since}
-                       for check, settled, since in _checks(project, dp, selection) if since and not settled]
+            result += [{"where": dp["id"], "text": check, **({"goneBecauseOf": by} if by else {"answered": since})}
+                       for check, settled, by, since in _checks(project, dp, selection) if by or since and not settled]
     own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
     return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
                      for text in own[1] for number, line in enumerate(text.splitlines(), 1)

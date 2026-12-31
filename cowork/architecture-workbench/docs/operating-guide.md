@@ -639,8 +639,9 @@ shows the decision, why, the deciding facts and what would change it.
   questions are answered, or once a linked question about the same evidence is
   answered or open there. A line `- Check before acceptance: ...` in the record
   is listed, too. `review checks` lists under `compare` the checks that stay
-  although a related answer arrived, and sentences in the brief that still say
-  "not decided yet"; the reviewer reads and decides.
+  although a related answer arrived, those that went away only because a
+  question has the same evidence (`goneBecauseOf`), and sentences in the brief
+  that still say "not decided yet"; the reviewer reads and decides.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and
