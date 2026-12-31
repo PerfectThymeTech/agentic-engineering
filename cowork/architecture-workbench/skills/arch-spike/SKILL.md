@@ -25,7 +25,7 @@ evidence (design §17).
   (CP4); and `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
-  (16 hours, two working days, by default). When it runs out, the outcome is
+  (16 hours by default). When it runs out, the outcome is
   `inconclusive`; extending it needs a new approval.
 - **Synthetic data only**, unless the manifest allows customer data in
   spikes **and** the person approved it for this run.
