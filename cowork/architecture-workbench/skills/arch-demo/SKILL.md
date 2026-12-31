@@ -45,7 +45,8 @@ entry in full into the draft folder and say so in your result envelope's summary
 
 ## Inputs
 
-The design, spike results, and the manifest's `capabilities.demo` and `governance`.
+Design, spike results, manifest `capabilities.demo` and `governance`, and saved
+`10-Demonstrations/demos.json` and demo folders.
 
 ## Outputs
 
@@ -89,9 +90,11 @@ one that exists.
 
 ## Procedure
 
-**A new version of a saved demo is a new demo.** Start at step 1. It gets its own
-entry, folder and storyboard, and `intent` begins with "Version 2: ". Leave the
-saved version as it is. Change prototype and video together.
+**A new version of a saved demo is a new demo.** Match the request to its saved
+entry and read its storyboard. If the match is unclear, ask which demo before
+step 1. Start at step 1 with its own entry, folder and storyboard based on that
+story and the request. Start `intent` with "Version 2: ". Leave saved versions as
+they are. Change prototype and video together.
 
 1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
    Did the person clearly ask for a demo? Never ask again whether they want one,
