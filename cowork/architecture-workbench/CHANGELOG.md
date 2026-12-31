@@ -68,6 +68,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   decision page, the brief and the agenda, a check in a decision record appears
   there too, and the review gets a list of checks and sentences that a later
   answer or decision may have overtaken.
+- Leave the mode, the maturity and check numbers off the start and status page.
+  The question sheet names the two people of a contradiction, and a check before
+  the acceptance says who can settle it.
 - Say more plainly where a decision stands: the status page no longer says
   "Nothing waits for a decision" before the decisions are accepted and lists the
   technologies without one. A deciding fact quotes the statement instead of

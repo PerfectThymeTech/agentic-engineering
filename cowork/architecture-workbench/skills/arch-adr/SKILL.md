@@ -96,7 +96,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    can't be accepted; `arch-options` decides again first. An objection here goes
    back to `arch-options` with the person's words. Meeting notes alone
    are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
-   (the manifest's `people.deciders`):
+   (`people.deciders`) and name the decision by its title, without an ID:
 
    | Choice | Effect |
    | --- | --- |

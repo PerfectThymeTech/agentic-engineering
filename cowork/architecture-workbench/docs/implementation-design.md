@@ -1344,7 +1344,7 @@ Rules added in v3.1:
 
 - **Transitions are automatic.** The orchestrator waits in a state only for a person at a checkpoint (§9.4) or a blocking question (§13.2), or after a failure (§23). Nothing else pauses the cycle.
 - **`Clarify` asks only what blocks**, one question at a time, and records why it stopped (`question stop`) before it moves on. Questions that don't block go to the meeting without a prompt.
-- **Draft mode:** `Commit` is the hand-over of the PC block, which shows the summary and asks for CP8; `Done` reads "drafted, pending: not committed" until `cycle commit` succeeds on the PC (§21.3).
+- **Draft mode:** `Commit` is the hand-over of the PC block, which shows the summary and asks for CP8; `Done` reads "not saved yet" until `cycle commit` succeeds on the PC (§21.3).
 
 ### 9.3 Mode selection rules
 
@@ -1463,7 +1463,7 @@ sequenceDiagram
 
 > **Test record:** not a system of record. *(Shown only when `project.testRecord` is true.)*
 
-**Status:** {mode} · Maturity {M#} · Cycle {C###} · Updated {date}
+**Cycle:** {C###} · **Updated:** {date}
 **Owners:** {primary}, {secondary} · **Deciders:** {names}
 **Next meeting:** {date – title}
 
@@ -1821,7 +1821,7 @@ Added in v3.1. The person asked for displayed text that's visually appealing: ic
   ```markdown
   ### 🧭 Contoso Servicing Assistant · C001 · Discovery
 
-  > **⏳ Status:** drafted, pending: not committed.
+  > **⏳ Status:** drafted, not saved yet.
 
   **✅ What we know**
 
@@ -1884,7 +1884,6 @@ Added in v3.1. The person asked for displayed text that's visually appealing: ic
 - **Advantages:** …
 - **Disadvantages:** …
 - **Risks:** …
-- **Evidence needed:** …
 - **Reversibility:** easy | moderate | expensive
 
 (OPT-011, OPT-012 same structure)
@@ -2438,7 +2437,7 @@ The protocol is the same in both commit modes (§21.3): the orchestrator runs it
 - SharePoint version history is relied on for file-level history; `cycle-history` provides semantic history.
 - Concurrent work: `manifest.state.lock` with user + timestamp; stale lock (> 8h) can be taken over after confirmation. Each cycle records `lockHolder` and `baseCycle` (§8.9); the commit refuses if the record's lock or current cycle no longer matches them. In draft mode the lock is optimistic (§21.3).
 - Cowork can't delete files (v3, P1). Discarding an uncommitted cycle in Cowork leaves its working files (the working copy or the draft folder); the orchestrator lists them, and the person deletes them by hand.
-- Nothing is "done" until commit succeeds; Cowork response alone is not completion. In draft mode, Cowork reports "drafted, pending: not committed" until the commit on the PC succeeds. On the PC, `cycle status`, `cycle import`, and `cycle summary` also state explicitly that the cycle is pending and not committed (v3.1).
+- Nothing is "done" until commit succeeds; Cowork response alone is not completion. In draft mode, Cowork reports "not saved yet" until the commit on the PC succeeds. On the PC, `cycle status`, `cycle import`, and `cycle summary` also state explicitly that the cycle is pending and not committed (v3.1).
 
 ### 21.3 Commit modes: direct and draft
 
@@ -2458,7 +2457,7 @@ Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Co
 1. Copy `project.id`, `project.recordId` and `state.currentCycle` into the draft cycle's `projectId`, `recordId` and `baseCycle`. Never infer them from the path. Missing ID: back up the idle record, run `readiness --write` once and redraft. Never retrofit a legacy draft. Check the lock before starting.
 2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` if it can create files next to the record; otherwise into its task's output folder as `<project-slug>/Architecture-drafts/<cycle>/` (v3.1, the C001 layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`). It tells the person the exact folder. It writes only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run, each checkpoint approval (with its `basis`, §9.4), and the clarification stop (`clarification.stopReason`, §13.2) to it.
 3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
-4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "drafted, pending: not committed". For normal verified handoff give only the PC block. An explicit output-only test ends in private task output with neither command nor CP8.
+4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "not saved yet". For normal verified handoff give only the PC block. An explicit output-only test ends in private task output with neither command nor CP8.
 
 Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written and who runs the deterministic checks; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
 
@@ -2741,7 +2740,7 @@ metadata:
 - Cowork only. Never assume facts; unknowns become questions.
 - Optional skills (spike, demo) only with manifest enabled + user approval.
 - Skip, silence, or an inference never approves; Cowork action approvals aren't checkpoints.
-- Completion only after successful commit; until then "pending: not committed".
+- Completion only after successful commit; until then "not saved yet".
 
 ## Output
 Cycle summary (status, ✅ what we know, ➡️ what it means, ▶️ next, ❓ decision): committed or drafted, mode, the `question budget` statement, changed artifacts, review outcome, findings resolved by re-review, next meeting pack link.

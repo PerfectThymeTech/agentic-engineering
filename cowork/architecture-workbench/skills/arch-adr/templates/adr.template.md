@@ -30,7 +30,7 @@
 
 ## Conditions and open items
 - Depends on {Q-### (status)}
-- Check before acceptance: {one check}
+- Check before acceptance: {one check} ({who} can settle it)
 - Assumptions {ASM-###}
 
 ## Validation

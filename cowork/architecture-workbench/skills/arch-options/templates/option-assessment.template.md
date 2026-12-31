@@ -20,7 +20,6 @@
 - **Advantages:** {…}
 - **Disadvantages:** {…}
 - **Risks:** {… RSK-### if registered}
-- **Evidence needed:** {…}
 - **Reversibility:** {easy | moderate | expensive}
 
 ### OPT-{###} – {name}
@@ -28,7 +27,6 @@
 - **Advantages:** {…}
 - **Disadvantages:** {…}
 - **Risks:** {…}
-- **Evidence needed:** {…}
 - **Reversibility:** {easy | moderate | expensive}
 
 ### OPT-{###} – {name}
@@ -36,7 +34,6 @@
 - **Advantages:** {…}
 - **Disadvantages:** {…}
 - **Risks:** {…}
-- **Evidence needed:** {…}
 - **Reversibility:** {easy | moderate | expensive}
 
 ## Comparison

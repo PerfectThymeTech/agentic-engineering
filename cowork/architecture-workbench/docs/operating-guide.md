@@ -835,6 +835,8 @@ title, not directory order.
 
 **2.0.0 candidate:** verify `build-info` from the packaged helper and
 compare all thirteen role versions and the build ID with the reviewed export.
+After an update, Cowork can use the old build for another 10 to 15 minutes:
+check `build-info` in a new conversation before you continue.
 Do not install or replace active skills as part of local verification.
 An authorized live test needs a separate, verified candidate environment,
 fresh private synthetic tasks and no access to real project sources.

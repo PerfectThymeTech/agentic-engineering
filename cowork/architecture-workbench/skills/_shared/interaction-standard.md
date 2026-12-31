@@ -166,7 +166,7 @@ Cowork skills request it with the `ask_user` tool.
   ```markdown
   ### 🧭 Contoso Servicing Assistant · C001 · Discovery
 
-  > **⏳ Status:** drafted, pending: not committed.
+  > **⏳ Status:** drafted, not saved yet.
 
   **✅ What we know**
 
