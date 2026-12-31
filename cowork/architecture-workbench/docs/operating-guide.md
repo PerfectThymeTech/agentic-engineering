@@ -718,7 +718,8 @@ for the card.
 Technical rounds start with `question start --root WORK --decision "AI platform"
 --known QB-USR-01=EVD-004` (five questions by default, `--round-size` 5–10):
 once `--decision` per technology that the round is about, or `none`, and once
-`--known` per deciding fact that the record already has. The facts that decide
+`--known` per deciding fact that the record already has or makes pointless; during
+the round `question next --known` takes them, too. The facts that decide
 are asked first, then the other useful gaps, one card each. You can
 stop early between cards. With further eligible questions, `question summary
 --root WORK` shows destination, current access, each finding with its

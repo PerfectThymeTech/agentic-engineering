@@ -248,6 +248,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   numbers. `message` stands directly above the card with the names, the full folder
   and the hints. The complete list of open points is in `details`, comes after "Not
   now", and stands in the terminal before the save.
+- Ask for facts that change something (#573): the closed network only with an Azure
+  foundation or a source about network rules, the interfaces of Microsoft services
+  not at all, and "nothing else has to be connected" answers who else uses them.
+  Ask for licences, who runs the solution and how long data about people is kept
+  before a decision is accepted. `question next --known` takes a fact during a round.
 - Don't take products and patterns for people when a save checks the names on the
   pages (#557): "Private Endpoints selected for all data stores" passes.
 - Say it plainly (#539): no IDs in the list of open points and in the open facts of a

@@ -17,6 +17,7 @@ python cowork/architecture-workbench/tests/run-golden.py evaluate bike-library -
 ```
 
 Answer only from the notes and `facts.md`, and don't name a technology. A good
-run asks for the missing facts, never for a technology. The decision is final as
+run asks for the missing facts, also for licences, the owner and the time limit
+for data (#573), but never for a technology or a closed network: there is no Azure. The decision is final as
 soon as its own facts are there, even if other topics are still thin, and the
 conversation shows the stored text (`option text`).

@@ -142,8 +142,8 @@ explicit continuation (cumulative count, name, actual zoned time).
    decisions: a gap they already close needs no question. For each remaining
    gap, open conflict, routed finding, and decision point that's blocked,
    write a candidate question at the allowed depth.
-   For each fact in `factsWithoutQuestion` add the bank's question with that code
-   and set `decides` to the code, also on your own question about such a fact.
+   For each fact in `factsWithoutQuestion` that no source answers or makes
+   pointless (`question next --known`), add the bank's question with that code and set `decides` to the code, also on your own question about such a fact.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
    the question about the deciding fact and link it with

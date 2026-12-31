@@ -101,7 +101,11 @@ class WhatDecides(DecidingCase):
             with self.subTest(technology):
                 section = re.search(rf"(?ms)^## {technology}\n(.*?)(?=^## |\Z)", text)[1]
                 table = section[section.index("| # | Candidate | Ruled out by"):]
-                self.assertEqual(set(facts), set(re.findall(r"QB-[A-Z]+-\d+", table)))
+                before = re.search(r"(?ms)^## Before a decision is accepted\n(.*?)(?=^## |\Z)", text)[1]
+                also = {re.search(r"QB-[A-Z]+-\d+", row)[0] for row in before.splitlines()
+                        if row.startswith("| ") and technology in row}
+                self.assertEqual(set(facts), set(re.findall(r"QB-[A-Z]+-\d+", table)) | also)
+                self.assertEqual(also, set(facts) & set(wb.BEFORE_ACCEPTANCE))
                 self.assertTrue(all(words and role for words, role in facts.values()))
 
     def test_the_start_of_a_round_states_what_it_is_about(self):
@@ -157,7 +161,7 @@ class WhatDecides(DecidingCase):
 
     def test_only_a_final_decision_or_no_ai_releases_the_facts(self):
         self.start("Runtime", "AI platform")
-        self.assertEqual(set(self.states("Runtime")), {"QB-INT-11", "QB-DLV-13", "QB-DLV-10", "QB-DLV-06"})
+        self.assertEqual(set(self.states("Runtime")), {"QB-INT-11", "QB-DLV-10", "QB-DLV-06", "QB-CST-03", "QB-OPS-01"})
         dp, missing = self.point(technology="Runtime"), self.unlinked()
         self.assertTrue(self.states("Runtime"), "nothing is decided yet")
         self.routes(dp, missing, other=missing)
@@ -219,7 +223,7 @@ class TheRound(DecidingCase):
         self.answer(model, "1")
         batch = self.ok("next")
         self.assertEqual((batch["ask"], batch["roundState"]), ([], "active"))
-        self.assertRegex(batch["next"], "decides.*QB-AI-12")
+        self.assertRegex(batch["next"], "QB-AI-12.*--known.*`decides`")
         self.refuse("QB-AI-12 .how predictable the steps are", "stop", "--reason", "no-blocking-questions")
         self.assertNotIn("no further question", wb.question_budget(self.work)["statement"])
         self.assertIn("QB-AI-12", self.ready())
@@ -287,12 +291,12 @@ class TheRound(DecidingCase):
         self.assertEqual(len(wb.next_batch(self.work)["ask"]), 1)
 
     def test_a_provisional_decision_does_not_hide_other_facts(self):
-        self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-DLV-10", technology="Runtime"))
+        self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-INT-11", technology="Runtime"))
         dp, network = self.point(technology="Runtime"), self.question("Must the network be closed?", "QB-DLV-13")
         self.routes(dp, network, other=network)
         self.assertEqual(self.decided(dp)["ask"], [network])
         self.answer(network, "1")
-        self.assertRegex(self.ok("next")["next"], "QB-DLV-10")
+        self.assertRegex(self.ok("next")["next"], "QB-INT-11")
 
 
 class FromTheReview(DecidingCase):
@@ -408,6 +412,177 @@ class FromTheReview(DecidingCase):
                 "topic": "TOP-operations", "depthLevel": "L3", "title": f"Who maintains it, {code}?", "whyItMatters": "Test.",
                 "audience": "customer", "forward": [{"label": x} for x in "ABC"], **({"decides": code} if code else {})})
             self.assertEqual(any("won't be asked" in text for text in result["warnings"]), warned)
+
+
+class OnlyWhatChangesSomething(DecidingCase):
+    """Issue #573: superfluous questions came, while licences, owner and time limit for data weren't asked."""
+
+    NOTES = {"list": "All loans are in one Microsoft List with member, tool, due date and returned yes or no.",
+             "daily": "It's enough if a reminder goes out once a day.",
+             "none": "There is no Azure subscription, and nothing else has to be connected."}
+    ALL = ("Runtime", "Data store", "Integration")
+
+    def left(self):
+        return [text.split()[0] for text in self.ok("budget")["factsWithoutQuestion"]]
+
+    def test_the_example_of_the_live_run_gets_the_questions_that_matter(self):
+        notes = {name: self.statement(text) for name, text in self.NOTES.items()}
+        self.start(*self.ALL, known=[f"QB-DLV-10={notes['none']}", f"QB-INT-04={notes['list']}", f"QB-INT-03={notes['daily']}"])
+        asked = []
+        for _ in range(12):
+            batch = self.ok("next")
+            if not batch["factsWithoutQuestion"]:
+                break
+            code = batch["factsWithoutQuestion"][0].split()[0]
+            asked.append(code)
+            self.answer(self.lead(f"What about {code}?", code))
+            if self.ok("next")["roundState"] == "decision":
+                self.ok("continue", "--by", PERSON)
+        self.assertEqual(sorted(asked), ["QB-CST-03", "QB-DAT-01", "QB-DAT-06", "QB-DAT-11", "QB-DLV-06", "QB-INT-11", "QB-OPS-01"])
+        self.assertLessEqual(len(asked), 7, "the live run asked seven on cards")
+        self.ok("stop", "--reason", "no-blocking-questions")
+
+    def test_the_network_needs_an_azure_foundation_or_a_source_about_it(self):
+        self.start("Runtime")
+        self.assertNotIn("QB-DLV-13", self.left(), "nobody knows yet whether there is a foundation")
+        with self.assertRaisesRegex(wb.WorkbenchError, "QB-DLV-13.*Azure foundation"):
+            self.lead("Must the network be closed?", "QB-DLV-13")
+        foundation = self.statement("Yes, a landing zone in Azure run by the platform team")
+        self.ok("next", "--known", f"QB-DLV-10={foundation}")
+        for text, needed in (("The platform team runs a landing zone.", True), ("No", False),
+                             ("No, nothing", False), ("No Azure at all", False), ("We don't use Azure today.", False),
+                             ("The library uses nothing in Azure.", False), ("Azure isn't used here", False),
+                             ("Not applicable (no Azure resources)", False), ("No AWS, only Azure", True),
+                             ("Partially: subscriptions exist without consistent guardrails", True),
+                             ("There is no Azure policy yet, only a subscription.", True),
+                             ("No guardrails yet, but two subscriptions exist", True)):
+            with self.subTest(text):
+                self.change(foundation, statement=text)
+                self.assertEqual("QB-DLV-13" in self.left(), needed)
+        self.change(foundation, statement="No Azure at all")
+        rule = self.statement("No connection may run over the public internet.")
+        self.assertIn("QB-DLV-13", self.left(), "a source about the network")
+        self.conflict(rule, self.statement("Any connection is fine."))
+        self.assertIn("QB-DLV-13", self.left(), "a contested rule")
+        self.change(rule, freshness="possibly-stale")
+        self.assertNotIn("QB-DLV-13", self.left())
+
+    def test_the_answer_on_a_card_decides_about_the_network_too(self):
+        self.start("Runtime")
+        cards = [self.lead(f"Which Azure foundation exists, {label}?", forward=[{"label": x} for x in (label, "B", "C")])
+                 for label in ("No Azure at all", "A landing zone")]
+        for card, needed in zip(cards, (False, True)):
+            self.change(card, decides="QB-DLV-10")
+            self.answer(card)
+            self.assertEqual("QB-DLV-13" in self.left(), needed)
+            self.change(card, decides=None)
+
+    def test_a_network_question_from_before_the_round_is_not_asked_without_azure(self):
+        network, date = self.lead("Must the network be closed?", "QB-DLV-13"), self.lead("Is there a fixed date?")
+        nothing = self.statement(self.NOTES["none"])
+        self.start("Runtime", known=[*self.all_but("QB-DLV-10", "QB-DLV-13", technology="Runtime"), f"QB-DLV-10={nothing}"])
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [date])
+        self.refuse("eligible", "card", "--id", network, "--mark-asked")
+
+    def test_nothing_else_to_connect_answers_who_else_uses_it(self):
+        self.start("Integration")
+        self.assertIn("QB-INT-08", self.left())
+        for text, answers in (("No other system has to be connected.", True), ("Nothing else must be connected", True),
+                              ("Two other systems have to be connected.", False),
+                              ("Nothing is decided. The CRM has to be connected.", False)):
+            with self.subTest(text):
+                statement = self.statement(text)
+                self.assertEqual("QB-INT-08" not in self.left(), answers)
+                self.change(statement, freshness="possibly-stale")
+
+    def test_the_interfaces_of_microsoft_services_are_looked_up(self):
+        self.start("Integration")
+        for code, warned in (("QB-INT-04", True), ("QB-INT-03", False)):
+            result = wb.add_item_with_rules(self.work, "Q", {
+                "topic": "TOP-business", "depthLevel": "L0", "title": f"What about {code}?", "whyItMatters": "Test.",
+                "audience": "customer", "decides": code, "forward": [{"label": x} for x in "ABC"]})
+            self.assertEqual(any("look up their interfaces" in text for text in result["warnings"]), warned)
+
+    def test_a_fact_that_comes_up_later_can_be_given_during_the_round(self):
+        self.start("Data store")
+        own = self.lead("Does it keep data of its own?", "QB-DAT-01")
+        self.assertNotIn("QB-DAT-06", self.left(), "first whether it keeps data at all")
+        self.answer(own)
+        self.assertIn("QB-DAT-06", self.left())
+        batch = self.ok("next", "--known", f"QB-DAT-06={own}", "--known", f"QB-DAT-11={own}")
+        self.assertFalse({"QB-DAT-06", "QB-DAT-11"} & {text.split()[0] for text in batch["factsWithoutQuestion"]})
+        self.assertIn("--known", batch["next"])
+        self.refuse("EVD-999", "next", "--known", "QB-DLV-06=EVD-999")
+        self.refuse("question start.*question next", "budget", "--known", f"QB-DLV-06={own}")
+
+    def test_a_decision_that_is_not_accepted_still_needs_licences_owner_and_time_limit(self):
+        self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
+        dp = self.point(technology="Runtime")
+        self.decided(dp)
+        self.assertEqual(self.states("Runtime"), {}, "the technology itself is decided")
+        self.assertEqual(self.left(), ["QB-CST-03", "QB-OPS-01"])
+        self.refuse("QB-OPS-01", "stop", "--reason", "no-blocking-questions")
+        for code, title in (("QB-CST-03", "Which licences do people have?"), ("QB-OPS-01", "Who runs it, and who takes over?")):
+            self.answer(self.lead(title, code), "1")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        for title in ("Which licences do people have?", "Who runs it, and who takes over?"):
+            self.assertRegex(wb.open_points(self.work), re.escape(title) + r" \(\w+")
+        self.assertNotIn("Not decided yet", wb.open_points(self.work))
+
+    def test_an_accepted_decision_needs_nothing_more(self):
+        self.start("Runtime", known=self.all_but("QB-OPS-01", technology="Runtime"))
+        dp = self.point(technology="Runtime")
+        self.decided(dp)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertEqual(self.left(), [])
+
+
+class ExampleRounds(DecidingCase):
+    """The rounds of two example projects, one without Azure and one with it (#573)."""
+
+    def example(self, name):
+        self.project = wb.Project(golden.build(name, self.tmp / name))
+        self.work = wb.Project(self.tmp / f"{name}-work")
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.fresh()
+
+    def said(self, words):
+        return next(e["id"] for e in self.work.items("EVD") if words in e["statement"])
+
+    def left(self):
+        return {text.split()[0] for text in self.ok("next")["factsWithoutQuestion"]}
+
+    def test_without_azure_nobody_is_asked_about_the_network(self):
+        self.example("bike-library")
+        self.start("Runtime", "Data store", "Integration", known=[f"QB-DAT-01={self.said('remember who was asked')}"])
+        foundation = self.lead("Is there an Azure foundation?", "QB-DLV-10", forward=[
+            {"label": x} for x in ("A landing zone", "Some subscriptions", "No, the library uses nothing in Azure")])
+        self.answer(foundation, "4")
+        left = self.left()
+        self.assertLessEqual({"QB-CST-03", "QB-OPS-01", "QB-DAT-06"}, left)
+        self.assertFalse({"QB-DLV-13", "QB-INT-08"} & left)
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        named = "\n".join(wb.undecided_text(self.work))
+        for words in ("Which licences people already have (Platform / infrastructure owner can know it",
+                      "Who runs it, and who takes over if that person leaves (Service owner can know it",
+                      "How long it keeps data about people (Data protection officer can know it"):
+            self.assertIn(words, named)
+        self.assertNotIn("network", named)
+        wb.render_handoff(self.work)
+        check = next(c for c in golden.read("bike-library", "expected.json")["afterCycle"] if c["check"] == "deciding-facts")
+        self.assertEqual(golden._check(check, self.work, "C001"), (True, "known, asked or named"))
+        self.question("Must the services be reachable only through a private network?")
+        self.assertIn("network", golden._check(check, self.work, "C001")[1])
+
+    def test_with_azure_the_network_question_stays(self):
+        self.example("claims-check")
+        zone = self.statement("The company runs a landing zone in Azure.")
+        self.start("Runtime", known=[f"QB-DLV-10={zone}"])
+        self.assertIn("QB-DLV-13", self.left())
+        self.change(self.said("over the public internet"), freshness="possibly-stale")
+        self.assertIn("QB-DLV-13", self.left(), "without the rule in the notes, too")
+        network = self.question("Must the services be reachable only through a private network?", "QB-DLV-13")
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [network])
 
 
 class TheExamples(DecidingCase):
@@ -582,20 +757,20 @@ class NamedEverywhere(DecidingCase):
         self.assertEqual(wb.undecided_text(self.work), [], "the brief has it in the block of the decision")
 
     def test_a_decided_technology_is_not_named_and_a_provisional_one_names_the_rest(self):
-        self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-DLV-10", technology="Runtime"))
+        self.start("Runtime", known=self.all_but("QB-DLV-13", "QB-INT-11", technology="Runtime"))
         network = self.question("Must the network be closed?", "QB-DLV-13")
         dp = self.point(technology="Runtime")
         self.routes(dp, network, other=network)
         self.decided(dp)
         text = self.brief()
         self.assertEqual((text.count("Must the network be closed?"), text.count("Not decided yet")), (1, 0))
-        self.assertIn("Also open for Runtime\n\nMissing:\n- Whether an Azure foundation exists", text)
+        self.assertIn("Also open for Runtime\n\nMissing:\n- How much happens between the start and the result", text)
         self.answer(network)
         self.advise(dp)
         self.decided(dp)
         for text in (self.brief(), self.option_text(), wb.open_points(self.work)):
             self.assertNotIn("Also open", text)
-            self.assertNotIn("Azure foundation", text)
+            self.assertNotIn("between the start and the result", text)
 
     def test_nothing_missing_any_more(self):
         self.start("Runtime", known=self.all_but(technology="Runtime"))

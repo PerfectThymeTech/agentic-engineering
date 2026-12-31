@@ -17,7 +17,7 @@ exactly three neutral options for positions 2-4.
 
 ## `TOP-operations` · L0 Relevance
 
-### QB-OPS-01 · Who runs the solution after go-live?
+### QB-OPS-01 · Who runs the solution after go-live, and who takes over if that person leaves?
 
 - **Why it matters:** The future operator sets tooling, skills, handover, and how much operational automation the design must include.
 - **Ask when:** Always first for this topic.

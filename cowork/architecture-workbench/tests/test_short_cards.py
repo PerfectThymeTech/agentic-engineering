@@ -334,7 +334,7 @@ class RoundEnd(CardCase):
             "forward": [{"label": x} for x in "ABC"], "decides": "QB-DLV-13"})
         entry = self.work.cycle_record("C001")
         wb.technical_round(self.work, "start", "", None, wb._round_scope(self.work, ["Runtime"], [
-            f"{code}={self.statement()}" for code in ("QB-DLV-06", "QB-INT-11")]))
+            f"{code}={self.statement()}" for code in wb.DECIDING_FACTS["Runtime"] if code not in ("QB-DLV-13", "QB-OPS-01")]))
         self.question("Is there a fixed date?", "Technical lead", "technical-lead")
         with mock.patch.object(wb, "SPARSE_MAX_QUESTIONS", 8):
             budget = wb.question_budget(self.work)
