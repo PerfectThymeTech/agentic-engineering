@@ -1113,6 +1113,12 @@ class RendererAndRouting(ProjectCase):
 
     def test_slides_say_what_the_outline_says_and_show_only_current_pictures(self):
         first, second = self.picture("DIA-001"), self.picture("DIA-002")
+        source = self.project.path(self.project.item("DIA-001")["source"])
+        svg = self.project.path(str(Path(first).with_suffix(".svg")))
+        wb.write_text(svg, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        wb.record_render(self.project, "C001", "DIA-001", [svg.name], wb._digest(source))
+        wb.sync_rendered(self.reload(), "C001")
+        self.reload()
         pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
                             "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
         name = self.project.item("DIA-002")["title"]

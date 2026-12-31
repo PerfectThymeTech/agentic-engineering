@@ -7192,7 +7192,7 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
         title = re.sub(rf"\s*[(\[]?\b(?:{'|'.join(NUMBERED_PREFIXES)})-\d{{3,}}\b[)\]]?", "", title).strip(" :,-–")
         points = [point for part in re.split(r"(?i)<br\s*/?>", content) if (point := part.strip(" -•"))]
         shown = [(d["title"], picture) for d in project.items("DIA") if d["id"] in re.findall(r"DIA-\d+", row[3])
-                 for picture in _current_renders(project, d)[-1:] if picture.endswith(".png")]
+                 if (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
         slides.append((title, points, shown[0][1] if shown else ""))
         slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
     if slides and _is_test_project(project):
