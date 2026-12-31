@@ -326,6 +326,10 @@ class AskedInTheRequest(ProjectCase):
         with mock.patch.dict(event):
             del event["quote"]
             self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "request")["allowed"])
+        with mock.patch.dict(self.work.item(asked), askedInCycle="C000", createdCycle="C000"):
+            del self.work.item(asked)["answerEvents"]  # Older cycles have none, and the answer still counts.
+            self.assertTrue(wb.answered(self.work, asked))
+            self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "request")["allowed"])
 
     def test_a_diagram_walkthrough_needs_no_prototype(self):
         """Its diagrams lie in the preview until the final approval, like every other file for `media/`."""

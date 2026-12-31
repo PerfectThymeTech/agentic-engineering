@@ -5435,7 +5435,7 @@ def _optional_approved(project: Project, item: dict, checkpoint: str, field: str
 
 def _clearly_requested(question: dict) -> bool:
     """Answered with a person's own request. An import copies the registers, so the gates check the words again."""
-    event = question["answerEvents"][-1]
+    event = (question.get("answerEvents") or [{}])[-1]
     return (question.get("askedBecause") == FROM_REQUEST and bool((event.get("quote") or "").strip())
             and event.get("responseSource") in ("human", "scripted")
             and not event.get("transfer") and not event.get("respondedAt"))
