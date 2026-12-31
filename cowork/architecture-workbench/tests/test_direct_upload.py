@@ -864,11 +864,13 @@ class SaveTexts(unittest.TestCase):
                 rules, "`<project folder>/Architecture-drafts/<cycle>`",
                 "Look up the full target with the OneDrive or SharePoint tools",
                 "look up its nearest existing parent and add the rest",
-                "exactly the resolved path or address on the card, for the upload and in a new manifest",
-                "Never leave out or add a first folder", "If you find no folder, or only the drive itself, ask; don't upload",
+                "exactly this path on the card and for the upload", "Never leave out or add a first folder",
+                "A new manifest needs the web address that the lookup returns, plus only the missing folders",
+                "Never build it from the path: it also names the library, such as `Shared Documents`",
+                "If you find no folder, or only the drive itself, ask; don't upload",
                 "3. **Ask on a card", "5. **Compare.** Read the folder from the card")
             self.assert_in_order(plain(section(onboarding, "## Procedure")), "First look the folder up (*Upload the files*, step 2)",
-                                 "the address you found in `--sharepoint-url`", "8. **Optional", "Then upload to exactly this folder")
+                                 "the web address from this lookup in `--sharepoint-url`", "8. **Optional", "Then upload to exactly this folder")
 
     # AC-001 of #468
     def test_the_skills_give_the_returned_block_unchanged(self):
