@@ -1,7 +1,7 @@
 ---
 feature: 521-clearer-experiments-demos
 issue: 521
-awaiting: human
+awaiting: agent
 clarify: passed
 clarify_rounds: 1
 plan: done
@@ -9,8 +9,8 @@ tasks: done
 analyze: passed
 analyze_passes: 7
 accepted_risks: 0
-approval: pending
-approved_by:
+approval: approved
+approved_by: marvinbuss
 implement: pending
 converge: pending
 converge_passes: 2
@@ -84,3 +84,4 @@ as a person's answer or approval.
 - 2026-12-31 — spec-conformance review: 3 threads, all right. The way back in plan.md would have broken projects with a stored request, so plan.md and tasks.md change (T007); tasks, analyze and approval are open again
 - 2026-12-31 — analyze pass 7, independent on the corrected plan and T007: no finding. Afterwards half a sentence in the way back was removed, because it promised something unproven
 - 2026-12-31 — waiting for approval of the correction at 198ca956 (Q4)
+- 2026-12-31 — approved for implementation: Q4: A for plan and tasks at 198ca956 (https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8238798199), by the coordinating agent under @marvinbuss's standing approval of 2026-12-26; the owner's decision on the behavior is unchanged

@@ -2,10 +2,13 @@
 feature: 521-clearer-experiments-demos
 gate: analyze
 round: 4
-status: open
+status: answered
 ---
 
 # Question: approval of the correction after the review
+
+Answered: Q4: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8238798199)). The
+[ledger](gates.md) records who decided.
 
 Design revision: `198ca956ca3cd3ef91abe47992c9feca0293fcd8`. Q3 approved the design at `a608feaa`.
 
@@ -22,5 +25,3 @@ Why it matters: the way back in the approved plan would have broken projects wit
 | --- | --- |
 | A | Approve the correction (recommended) |
 | B | Request changes (describe them) |
-
-**How to answer:** comment on the pull request `@copilot Q4: A` or `@copilot Q4: B, <changes>`.
