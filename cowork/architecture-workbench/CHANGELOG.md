@@ -165,6 +165,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   what counts as a failure, and the next card starts with what the result means.
   The helper also puts it first on the card before an upload and on the one for
   Stop or Continue, as long as the experiment ended in this cycle.
+- Treat a new version of a saved demo as a demo of its own, with its own storyboard,
+  approvals and files. The start page shows the next version number, starting at
+  "Version 2: …"; the old versions stay.
 - Say only once in a demo that it's simulated: one notice that stays visible and, in
   a video, one sentence at the start. The end says what gets better for people. The
   complete disclosures stay as text.

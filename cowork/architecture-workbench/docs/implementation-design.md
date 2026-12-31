@@ -2332,6 +2332,8 @@ flowchart LR
 
 **Cowork builds prototype, video and voice itself** (live test, 2026-12-30). Another tool is used only if the manifest names one. The rules for the look are in `arch-demo`.
 
+**A new version of a saved demo is a new demo** with its own entry, folder, storyboard and approvals (#575). The start page keeps the old versions and shows the next version number for that demo, starting at "Version 2: …". In the entry of the old one, a new file name or a stop after the storyboard would keep the whole cycle from being saved, because a save never removes a file and an approval counts only for the exact text and files.
+
 ### 19.3 Mandatory disclosures (`disclosures.md`)
 
 Complete as text next to the media. The media itself shows one short notice all the time, and a video says it once, in one sentence at the start.
