@@ -21,6 +21,9 @@ on:
         description: The last reviewed commit, set by the triage sweep for a follow-up review
         required: false
         type: string
+  # Skips the pre-activation job for every other label, so it takes no runner.
+  # `names` covers only the activation job here, because of the `if` below.
+  labels: [sdd:re-review]
   roles: [admin, maintainer, write]
   # Runs dispatched by the triage sweep carry gh-aw's `aw_context` with the
   # person it acts for, and gh-aw checks that person's role.
@@ -34,7 +37,7 @@ on:
       # own fork guard covers only `pull_request` events, and fork pull
       # requests never run the agents (CONTRIBUTING.md). A failed lookup fails
       # this step, which also stops the run.
-      if: vars.AGENTIC_WORKFLOWS == 'on' && (github.event_name != 'pull_request' || github.event.action != 'labeled' || github.event.label.name == 'sdd:re-review') && steps.check_membership.outputs.is_team_member == 'true'
+      if: vars.AGENTIC_WORKFLOWS == 'on' && steps.check_membership.outputs.is_team_member == 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       with:
         script: |

@@ -25,6 +25,7 @@ import triage_sweep  # noqa: E402
 class HandoffTest(unittest.TestCase):
     def setUp(self):
         self.pr = {"number": 14, "draft": True, "state": "open", "base": {"ref": "main"},
+                   "created_at": "2026-12-15T09:00:00Z",
                    "head": {"ref": "copilot/x", "sha": "a" * 40, "repo": {"full_name": "o/r"}}}
         self.run_info = {"id": 88, "event": "dynamic", "path": auto_continue.AGENT_PATH,
                          "name": "Addressing comment on PR #14", "head_sha": "b" * 40,
@@ -36,6 +37,7 @@ class HandoffTest(unittest.TestCase):
         self.tasks = "- [X] T001 done\n- [ ] T002 next\n"
         self.questions = ""
         self.other_runs = []
+        self.triage_runs = []
         self.waits = []
         self.rechecks = []
         self.people = []
@@ -118,6 +120,8 @@ class HandoffTest(unittest.TestCase):
         elif "/actions/workflows/sdd-continuation-wait.yml/runs" in path:
             data = [{"workflow_runs": [{"id": 90, "display_title": f"SDD continuation: PR #14 {self.handoff()}",
                                         "head_branch": "main", "event": "workflow_dispatch"}] if self.waits else []}]
+        elif "/actions/workflows/sdd-review-triage.lock.yml/runs" in path:
+            data = [{"workflow_runs": self.triage_runs}]
         elif "/actions/workflows/" in path:
             data = [{"workflow_runs": []}]
         elif "/collaborators/owner/permission" in path:
@@ -256,6 +260,7 @@ class HandoffTest(unittest.TestCase):
             self.assertEqual(self.wait(), 0)
         self.assertEqual(self.rechecks, [])
         # Everything else is the sweep's to check, with the live state.
+        self.triage_runs = [{"display_title": "SDD review triage: PR #14", "status": "in_progress"}]
         for label in ("sdd:needs-input", "sdd:review-triage", "sdd:re-triage"):
             with self.subTest(label=label), patch.dict(self.pr, {"labels": [{"name": label}]}):
                 self.assertEqual(self.wait(), 0)
@@ -384,6 +389,7 @@ class HandoffTest(unittest.TestCase):
             self.gates()  # Triage never runs on a draft.
             self.pr["draft"] = False
             with patch.dict(self.pr, {"labels": [{"name": "sdd:review-triage"}]}):
+                self.triage_runs = [{"display_title": "SDD review triage: PR #14", "status": "in_progress"}]
                 self.gates()
             with patch.dict(self.pr["head"], {"ref": "feature/x"}):
                 self.gates()
@@ -392,6 +398,24 @@ class HandoffTest(unittest.TestCase):
             self.assertEqual(self.rechecks, [])
             self.gates()
         self.assertEqual((len(self.rechecks), self.waits), (1, []))
+
+    def test_gates_start_the_sweep_when_the_triage_round_they_judged_is_over(self):
+        self.seconds = 1
+        locked = {"draft": False, "labels": [{"name": "sdd:review-triage"}]}
+        round_ = {"display_title": "SDD review triage: PR #14", "status": "in_progress"}
+        # Judged with the lock, sweeps afterwards: none while the round runs, one after it ended with or without
+        # removing the label. The gates that never saw the lock have nothing to repeat.
+        with patch.dict(os.environ, {"SDD_AUTO_CONTINUE": "off"}), \
+                patch.object(continuation_wait.code_review, "due", return_value=([], "", {}, [])):
+            for judged, pr, status, sweeps in (("true", locked, "in_progress", 0), ("true", locked, "completed", 1),
+                                               ("true", {"draft": False}, "completed", 1),
+                                               ("false", {"draft": False}, "completed", 0)):
+                with self.subTest(judged=judged, pr=pr, status=status), patch.dict(self.pr, pr), \
+                        patch.dict(os.environ, {"TRIAGE_RUNNING": judged}):
+                    self.triage_runs = [dict(round_, status=status)]
+                    self.rechecks.clear()
+                    self.gates()
+                    self.assertEqual(len(self.rechecks), sweeps)
 
     def test_a_due_review_starts_the_sweep_on_any_branch_or_waits_for_the_running_session(self):
         due = patch.object(continuation_wait.code_review, "due", return_value=(["spec"], "Add `sdd:re-review`", {}, []))
