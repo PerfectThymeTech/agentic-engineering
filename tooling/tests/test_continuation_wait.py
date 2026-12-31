@@ -480,27 +480,57 @@ class HandoffTest(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, expected is not None, result.stderr)
                 self.assertEqual([line.strip() for line in result.stdout.splitlines() if line.startswith("run ")],
                                  expected or [])
-        # A passed review run doesn't replace a red `pull_request` run in the merge box. This has to stay the last
-        # step: the rerun cancels its own workflow run.
-        self.assertIn("if: github.event_name == 'pull_request_review' && needs.gates.result == 'success'\n", job)
-        jq = shutil.which("jq")
-        if not jq:
-            self.skipTest("jq isn't installed")
-        for why, runs, head, expected in (
-                ("the newest is red", ["success", "failure"], "aaa", ["rerun 2"]),
-                ("the newest was cancelled", ["cancelled"], "aaa", ["rerun 1"]),
-                ("the newest is green", ["failure", "success"], "aaa", []), ("no run", [], "aaa", []),
-                ("someone pushed", ["failure"], "bbb", [])):
-            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
-                listed = json.dumps({"workflow_runs": [{"id": n, "conclusion": conclusion}
-                                                       for n, conclusion in enumerate(runs, 1)][::-1]})
+        # This has to stay the last step: the rerun cancels its own workflow run.
+        for run, head, expected in (("2", "aaa", (0, ["rerun 2"])), ("2", "bbb", (0, [])), ("2 --repo x/y", "aaa", (1, []))):
+            with self.subTest(run=run, head=head), tempfile.TemporaryDirectory() as tmp:
                 gh = Path(tmp) / "gh"
                 gh.write_text('#!/bin/sh\ncase "$*" in\n'
-                              '  "api repos/o/r/actions/workflows/sdd-gates.yml/runs?event=pull_request&head_sha=aaa&"*)'
-                              f" echo '{listed}' | {jq} -r \"$4\" ;;\n"
                               f'  "api repos/o/r/pulls/14 --jq .head.sha") echo {head} ;;\n'
                               '  "run rerun "*) echo "rerun $3" ;;\n  *) exit 1 ;;\nesac\n', encoding="utf-8")
                 gh.chmod(0o755)
                 result = self.real_run([bash, "-c", rerun_step], capture_output=True, text=True, env={
-                    "PATH": f"{tmp}:/usr/bin:/bin", "PR": "14", "HEAD_SHA": "aaa", "GITHUB_REPOSITORY": "o/r"})
-                self.assertEqual((result.returncode, result.stdout.splitlines()), (0, expected), result.stderr)
+                    "PATH": f"{tmp}:/usr/bin:/bin", "PR": "14", "HEAD_SHA": "aaa", "RED": run, "GITHUB_REPOSITORY": "o/r"})
+                self.assertEqual((result.returncode, [line for line in result.stdout.splitlines() if "::" not in line]),
+                                 expected, result.stderr)
+
+    def test_a_passed_gates_run_finds_the_red_run_of_the_other_event_once(self):
+        gates = (ROOT / ".github/workflows/sdd-gates.yml").read_text(encoding="utf-8")
+        checks, start = gates.split("\n  start:\n", 1)
+        step = checks.split("      - name: Look for a red run that this one doesn't replace\n", 1)[1]
+        self.assertNotIn("\n      - name:", step, "it runs last, so only after the check itself passed")
+        self.assertIn("        if: steps.pr.outputs.same_repo == 'true' && ", step)
+        self.assertIn("EVENT: ${{ github.event_name == 'pull_request' && 'pull_request_review' || 'pull_request' }}\n", step)
+        self.assertIn("        if: needs.gates.outputs.red != ''\n", start)
+        bash, jq = shutil.which("bash"), shutil.which("jq")
+        if not bash or not jq or os.name == "nt":
+            self.skipTest("needs a Unix shell and jq")
+        script = "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines())
+        copilot, pr, review = "Copilot", "pull_request", "pull_request_review"
+        for why, event, runs, check, expected in (
+                ("this run cancelled it", review, [("cancelled", "me")], "cancelled", ["red=1"]),
+                ("it failed on a thread that is resolved now", review, [("success", "me"), ("failure", "me")], "failure", ["red=2"]),
+                ("the other direction", pr, [("cancelled", copilot)], "cancelled", ["red=1"]),
+                ("its rerun of this run cancelled it after its check passed", review, [("cancelled", "me")], "success", []),
+                ("the newest is green", review, [("failure", "me"), ("success", "me")], "success", []),
+                ("the newest is still going", review, [("failure", "me"), (None, "me")], "failure", []),
+                ("a run of Copilot's review has no job", review, [("success", "me"), ("failure", copilot)], "success", []),
+                ("another pull request with the same commit", review, [("failure", "me"), ("cancelled", "me", 15)], "failure", ["red=1"]),
+                ("no run", review, [], "failure", [])):
+            with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
+                listed = json.dumps({"workflow_runs": [{"id": n, "event": event, "conclusion": conclusion, "actor": {"login": login},
+                                                        "pull_requests": [{"number": number} for number in (other or [14])]}
+                                                       for n, (conclusion, login, *other) in enumerate(runs, 1)][::-1]})
+                jobs = json.dumps({"jobs": [{"name": "SDD gates", "conclusion": check},
+                                            {"name": "Start the triage sweep", "conclusion": "cancelled"}]})
+                gh, output = Path(tmp) / "gh", Path(tmp) / "output"
+                gh.write_text('#!/bin/sh\ncase "$2" in\n'
+                              f'  "repos/o/r/actions/workflows/sdd-gates.yml/runs?event={event}&head_sha=aaa&"*)'
+                              f" echo '{listed}' | {jq} -r \"$4\" ;;\n"
+                              f"  repos/o/r/actions/runs/*/jobs) echo '{jobs}' | {jq} -r \"$4\" ;;\n  *) exit 1 ;;\nesac\n",
+                              encoding="utf-8")
+                gh.chmod(0o755)
+                output.touch()
+                result = self.real_run([bash, "-c", script], capture_output=True, text=True, env={
+                    "PATH": f"{tmp}:/usr/bin:/bin", "EVENT": event, "HEAD_SHA": "aaa", "PR": "14", "GITHUB_REPOSITORY": "o/r",
+                    "GITHUB_OUTPUT": str(output)})
+                self.assertEqual((result.returncode, output.read_text(encoding="utf-8").splitlines()), (0, expected), result.stderr)

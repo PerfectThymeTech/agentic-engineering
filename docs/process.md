@@ -559,6 +559,6 @@ The first two run the individual stages (`/speckit-specify`,
 | --- | --- |
 | `SDD gates` counts a thread that is already resolved | Rerun the check first: a reply starts it, but resolving a thread doesn't. If it still counts the thread, [a change is open there](#how-a-decision-reaches-its-finding): expand the thread and answer it |
 | *Copilot code review required* | Select 🔄 next to Copilot under **Reviewers**. If the review took longer than 10 minutes, or you dismissed one, rerun `SDD gates` afterwards |
-| A failed or cancelled `SDD gates` run blocks the merge box | Rerun the newest `pull_request` run, then the newest `pull_request_review` run. Older ones don't count |
+| A failed or cancelled `SDD gates` run blocks the merge box | Rerun the newest `pull_request` run or, if that one is green, the newest `pull_request_review` run. When it passes, it reruns the other one if needed. Older ones don't count |
 | *Changes requested* stays although every finding is resolved | Wait for the reviewer's approval, or dismiss the review as a maintainer |
 | The merge queue rejects a branch that conflicts or whose approval it can't verify | Merge `main` into the branch and queue it again |
