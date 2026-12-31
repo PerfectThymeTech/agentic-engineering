@@ -184,7 +184,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    Has a result `ask`? Go on with **`arch-clarify`** before the review.
    Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    Run **`arch-spike`** for a material testable gap left after research, or
-   if the person asks for an experiment.
+   if the person asks for an experiment or said **Yes** in step 2.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
@@ -220,7 +220,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
    that the re-review no longer detects become `resolved`, with
    `dispositionBy: "arch-orchestrator (re-review)"`; the PC lint rejects
    anything else.
-8. **Demo (optional).** Only if the person asks for one: run **`arch-demo`**.
+8. **Demo.** Only if the person asks for one or said **Yes** in step 2: run
+   **`arch-demo`**.
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.

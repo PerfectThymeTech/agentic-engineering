@@ -394,13 +394,16 @@ class ARequestIsTheAnswer(unittest.TestCase):
         def text(name):
             return " ".join((golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8").split())
         demo, spike = text("arch-demo/SKILL.md"), text("arch-spike/SKILL.md")
-        start = text("arch-orchestrator/SKILL.md").split("2. **Lock and start")[1].split("3. **Collect")[0]
+        orchestrator = text("arch-orchestrator/SKILL.md")
+        start = orchestrator.split("2. **Lock and start")[1].split("3. **Collect")[0]
         for where, words in (
                 (demo.split("1. **Demo question")[1].split("3. **Storyboard")[0], (
                     "Never ask again whether", "kind open", "choice 3")),
                 (demo.split("6. **Video")[1].split("7. **Disclosures")[0], ("ask after the prototype",)),
                 (spike.split("2. **Spike question")[1].split("| Choice")[0], ("Never ask again whether",)),
-                (start, ("A clear request switches it on", "Only if the wish is unclear", "one sentence"))):
+                (start, ("A clear request switches it on", "Only if the wish is unclear", "one sentence")),
+                (orchestrator.split("5. **Decide.**")[1].split("6. **Show")[0], ("said **Yes** in step 2",)),
+                (orchestrator.split("8. **Demo")[1].split("9. **Prepare")[0], ("said **Yes** in step 2",))):
             for word in words:
                 with self.subTest(word):
                     self.assertIn(word, where)

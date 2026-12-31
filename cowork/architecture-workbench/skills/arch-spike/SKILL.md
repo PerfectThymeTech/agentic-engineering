@@ -77,7 +77,7 @@ The spike flow of §17.1:
    `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
    Did the person clearly ask for an experiment? Never ask again whether they
    want one, record
-   `workbench.py question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text "<their words>"`
+   `workbench.py question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text <their words, shell-quoted>`
    and go on with step 3. Otherwise `arch-clarify` asks it:
 
    | Choice | Effect |

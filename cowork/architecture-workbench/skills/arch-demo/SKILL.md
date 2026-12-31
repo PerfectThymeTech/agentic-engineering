@@ -93,7 +93,7 @@ one that exists.
 1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
    Did the person clearly ask for a demo? Never ask again whether they want one,
    record the choice that fits:
-   `workbench.py question answer --root <work> --id Q-### --choice <2|3|4> --by "<name>" --from-request --response-source human --text "<their words>"`.
+   `workbench.py question answer --root <work> --id Q-### --choice <2|3|4> --by "<name>" --from-request --response-source human --text <their words, shell-quoted>`.
    If they left the kind open, take choice 3 and name it on the storyboard card.
    Otherwise `arch-clarify` asks it. Choice 1 means no demo.
 2. **Register.** On choice 2, 3, or 4:

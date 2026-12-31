@@ -373,13 +373,16 @@ class TestProjects(FactCase):
         def requested(skill, item):
             """The person has clearly asked for it, so the skill's own command answers the question (#521)."""
             question = wb.add_item_with_rules(self.work, "Q", item)["id"]
+            words = 'Show "Find a backup" for $5 – it\'s for Kim\\Toni `today`'
             text = re.search(r"`workbench\.py (question answer [^`]+)`", skills[skill])[1]
             for old, value in (("<work>", self.work.root.as_posix()), ("Q-###", question), ("<2|3|4>", "3"),
-                               ("<name>", "Kim Berg"), ("<their words>", "Try it and show it")):
+                               ("<name>", "Kim Berg"), ("<their words, shell-quoted>", shlex.quote(words))):
+                self.assertIn(old, text if old not in ("<2|3|4>",) else old)
                 text = text.replace(old, value)
             code, result = self.cli(*shlex.split(text))
             self.assertEqual((code, result.get("status")), (0, "answered"), result)
             self.fresh()
+            self.assertEqual(self.work.item(question)["answerEvents"][-1]["quote"], words)
             return question
 
         step = skills["arch-spike"].split("**Spike question.**")[1].split("|")[0]
