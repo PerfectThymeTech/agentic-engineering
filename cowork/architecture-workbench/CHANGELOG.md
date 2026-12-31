@@ -158,6 +158,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   which the card of the final approval names. After a change to the prototype, the
   person can try it again before the video. The card of an experiment's plan says
   what counts as a failure, and the next card starts with what the result means.
+- Say only once in a demo that it's simulated: one notice that stays visible and, in
+  a video, one sentence at the start. The end says what gets better for people. The
+  complete disclosures stay as text.
 - Correct six points from a live run. `meeting --date` and `--title` set the
   next meeting in an open cycle, also in an existing pack, and an import takes
   them over. The agenda leaves the state of findings to its generated part, so

@@ -2,9 +2,8 @@
 
 Every demo carries six disclosures (design §19.3). They stand complete in
 `disclosures.md` next to the media and go along whenever the media is shared.
-Prototype and video carry only the short notice and the two sentences of
-`SKILL.md`. The publish gate checks that `disclosures.md` has a heading with
-each of these exact phrases.
+The media itself says only what `SKILL.md` asks for. The publish gate checks that
+`disclosures.md` has a heading with each of these exact phrases.
 
 | Disclosure | What it must state |
 | --- | --- |
