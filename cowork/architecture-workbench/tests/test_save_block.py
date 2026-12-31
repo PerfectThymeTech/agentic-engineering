@@ -175,8 +175,11 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.write_pages(work)
         deliver_review(work)
         put_office(self.project.root, 0)  # OneDrive changes them again while the cycle is open.
+        (work.root / office).write_bytes(b"PK\x03\x04 Another request")
+        self.assertIn(f"{office}: the project keeps its saved version", str(wb.summarize_cycle(self.project, work)))
         self.commit(work)
         self.assertEqual(self.state()["currentCycle"], "C002")
+        self.assertEqual((self.project.root / office).read_bytes(), OFFICE[office][0])
 
     def test_the_summary_names_the_changes_before_the_question(self):
         self.uploaded()
