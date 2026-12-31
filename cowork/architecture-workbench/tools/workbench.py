@@ -1080,8 +1080,9 @@ def current_proposals(project: Project) -> list[dict]:
 
 
 def _open_information(project: Project) -> list[dict]:
+    pointless = _pointless(project)
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
-            and not answered(project, q["id"])]
+            and q.get("decides") not in pointless and not answered(project, q["id"])]
 
 
 def _pending_gates(project: Project) -> list[dict]:
@@ -1274,6 +1275,10 @@ NETWORK_RULE = re.compile(r"\b(?:firewalls?|VPN|private\s+(?:link|(?:\w+\s+)?(?:
 NOTHING_ELSE = re.compile(
     r"\b(?:nothing\s+else|no\s+(?:other|further)\s+(?:systems?|services?|applications?|solutions?|software))\s+"
     r"(?:(?:has|have|needs?|must|should|is|are|to|be|will)\s+){1,4}(?:connected|integrated|linked)\b", re.I)
+NO_OWN_DATA = re.compile(
+    r"(?:no|none|not applicable(?: \(only public or static content, no business data\))?|"
+    r"(?:the solution |it )?(?:only reads existing data in place|reads existing data in place only|"
+    r"(?:does not|doesn[’']t) (?:keep|store) (?:any data|(?:its )?own data|data of its own)))\s*[.!]?", re.I)
 
 
 def _sentences(text: str) -> list[str]:
@@ -1319,7 +1324,11 @@ def _basis(project: Project, code: str) -> str | None:
 def _pointless(project: Project) -> set[str]:
     """Deciding facts that can't change anything in this project."""
     foundation = _basis(project, "QB-DLV-10")
-    return {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+    data = _basis(project, "QB-DAT-01")
+    facts = {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+    if data is not None and NO_OWN_DATA.fullmatch(data.strip()):
+        facts.add("QB-DAT-06")
+    return facts
 
 
 def _too_early(project: Project) -> set[str]:
@@ -2430,12 +2439,12 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     if budget["cap"] is not None:
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
-    early = _too_early(project)
+    unavailable = _pointless(project) | _too_early(project)
     for question in project.items("Q"):
         if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
                 or checkpoint_card(question) or question.get("supersededBy")):
             continue
-        if question.get("decides") in early and question["status"] not in ("asked", "explained"):
+        if question.get("decides") in unavailable and question["status"] not in ("asked", "explained"):
             continue
         reason = depth_check(project, question, sparse, maturity)
         # A pending card stays in the list, so that it can be shown again.
@@ -3721,9 +3730,12 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         # A fact that decides is asked although its topic is closed or not deep enough yet.
         entry = project.cycle_record(project.open_cycle() or "") or {}
-        if item.get("decides") in _pointless(project):
+        pointless = _pointless(project)
+        if item.get("decides") == "QB-DLV-13" and "QB-DLV-13" in pointless:
             raise WorkbenchError("QB-DLV-13 (closed network) changes something only with an Azure foundation (QB-DLV-10) or "
                                  "if a source names network rules: don't ask it")
+        if item.get("decides") == "QB-DAT-06" and "QB-DAT-06" in pointless:
+            raise WorkbenchError("QB-DAT-06 (retention) doesn't apply: the solution keeps no data of its own (QB-DAT-01)")
         needed = any(item.get("decides") in facts for facts in _fact_states(project, entry, unaccepted=True).values())
         if allowed is None and not needed:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")

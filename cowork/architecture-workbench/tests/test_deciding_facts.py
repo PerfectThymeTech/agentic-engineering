@@ -519,6 +519,21 @@ class OnlyWhatChangesSomething(DecidingCase):
                 batch = self.ok("next", "--known", f"{prerequisite}={self.statement(text)}")
                 self.assertIn(cards[code], batch["deciding"])
 
+    def test_retention_is_not_requested_or_reported_for_read_only_data(self):
+        limit = self.lead("How long does it keep the member records?", "QB-DAT-06")
+        basis = self.statement("The solution only reads existing data in place.")
+        known = self.all_but("QB-DAT-01", "QB-DAT-06", technology="Data store")
+        self.start("Data store", known=[f"QB-DAT-01={basis}", *known])
+        batch = self.ok("next")
+        self.assertNotIn(limit, batch["deciding"])
+        self.assertEqual(batch["ask"], [])
+        self.assertNotIn("QB-DAT-06", self.left())
+        self.assertNotIn("member records", wb.open_points(self.work) + self.brief())
+        with self.assertRaisesRegex(wb.WorkbenchError, "QB-DAT-06.*keeps no data"):
+            self.lead("What is the retention limit?", "QB-DAT-06")
+        self.change(basis, statement="The solution only reads existing data in place, but it keeps its own audit log.")
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [limit])
+
     def test_nothing_else_to_connect_answers_who_else_uses_it(self):
         self.start("Integration")
         self.assertIn("QB-INT-08", self.left())
