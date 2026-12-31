@@ -108,12 +108,12 @@ The spike flow of §17.1:
    running`. Stop at the timebox.
 7. **Result.** Write `spike-result.md` from
    `templates/spike-result.template.md` with the outcome: `confirmed`,
-   `refuted`, `partially-confirmed`, or `inconclusive` (timebox reached),
-   and the architecture implication. Set `status: closed`, `outcome`,
-   `result`, and `implication`. Tell the person at once, in one or two short
-   sentences: the **result**, what it **doesn't prove**, and what **changes in the
-   design**. Begin the `question` of the next card with the same sentences, without
-   line breaks; what stands above a card is folded away.
+   `refuted`, `partially-confirmed`, or `inconclusive` (timebox reached).
+   Set `status: closed`, `outcome`,
+   `result`, and `implication`: one short sentence without IDs, what came out and
+   what **changes in the design**. Tell it to the person at once, with what it
+   **doesn't prove**. The cards of `question summary` begin with it; begin the
+   `question` of any other next card with it, without line breaks.
 8. **Update.** Return state changes so the orchestrator updates the decision
    point, the ADR's conditions and validation, and the risks (for example a
    confirmed spike validates an assumption; a refuted one reopens the

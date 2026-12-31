@@ -64,6 +64,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import textwrap
 import time
 import unicodedata
 import uuid
@@ -2079,6 +2080,7 @@ def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str
 
 
 CARD_NAMES, CARD_NAME_LENGTH = 3, 40
+CARD_LENGTH = 350  # About five lines in Cowork.
 
 
 def _brief(name: str) -> str:
@@ -2143,6 +2145,38 @@ def _new_numbers(project: Project) -> str:
     return _joined([*counts, *([_count(final, "decision", "decisions")] if final else []),
                     *([_count(proposed, "proposed decision", "proposed decisions")] if proposed else []),
                     *(["the choice to use no AI"] if no_ai else [])]) or "no answer, source or decision"
+
+
+def _record_of(project: Project) -> Project | None:
+    """The project that a private working copy came from, if it can be read here."""
+    source = read_json(project.path(WORK_MARKER)).get("record") if project.exists(WORK_MARKER) else None
+    record = Project(source) if source else None
+    return record if record and record.exists(MANIFEST) else None
+
+
+def _with_results(project: Project, question: str) -> str:
+    """The question of a card, after what the experiments that ended in this cycle showed. Otherwise a person could
+    decide about the design without knowing that an experiment changed it."""
+    cycle, record = project.current_cycle(), _record_of(project)
+
+    def is_new(spike: dict) -> bool:
+        if record:
+            return (record.item(spike["id"]) or {}).get("status") != "closed"
+        return cycle in (spike.get("createdCycle"), (spike.get("approval") or {}).get("cycle"))
+
+    ended = [spike for spike in project.items("SPK") if spike["status"] == "closed" and is_new(spike)]
+    if not ended:
+        return question
+    label = "Result of the experiment: " if len(ended) == 1 else f"Results of {len(ended)} experiments: "
+    texts = [" ".join((spike.get("implication") or "").split()).rstrip(".") for spike in ended]
+    outcomes = [(spike.get("outcome") or "closed").replace("-", " ") for spike in ended]
+    space = CARD_LENGTH - len(label) - 2 - sum(len(outcome) + 5 for outcome in outcomes)
+    if sum(map(len, texts)) + len(question) > space:
+        question = question.partition("? ")[0] + "?"  # The numbers after it also stand directly above the card.
+    room = max(20, (space - len(question)) // len(ended))
+    shown = [f"{textwrap.shorten(text, room, placeholder='…')} ({outcome})" if text else outcome
+             for text, outcome in zip(texts, outcomes)]
+    return f"{label}{'; '.join(shown)}. {question}"
 
 
 def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], list[str], list[dict]]:
@@ -2256,8 +2290,9 @@ def upload_card(project: Project, folder: str) -> dict:
             "and write: upload the missing files.")
     waits = _open_numbers(project)
     return {"details": open_points(project),
-            "card": {"question": f'Should Cowork upload cycle {cycle} to the folder "{_folder_name(folder)}"? '
-                                 f"It brings {_new_numbers(project)}; {f'still open: {waits}' if waits else 'nothing is open'}.",
+            "card": {"question": _with_results(
+                         project, f'Should Cowork upload cycle {cycle} to the folder "{_folder_name(folder)}"? '
+                                  f"It brings {_new_numbers(project)}; {f'still open: {waits}' if waits else 'nothing is open'}."),
                      "header": f"Should Cowork upload the files of cycle {cycle}?",
                      "message": "\n\n".join([short_summary(project), _labelled(("Target", folder), ("Good to know", note))]),
                      "options": ["Upload", "Not now"],
@@ -2303,7 +2338,7 @@ def round_summary(project: Project, access: str) -> dict:
             target = f"test record, {root if root.startswith('https://') else manifest['locations'].get('localPath') or root}"
         else:
             target = destination
-        decision = {"question": (
+        decision = {"question": _with_results(project,
                         f"Stop here, or continue with {number} for you? "
                         + (f"Also open: {others}." if others else "Nothing else is open.") if waiting else
                         f"Stop here or continue? No more questions can come in this cycle; still open: {others or 'nothing'}."),
