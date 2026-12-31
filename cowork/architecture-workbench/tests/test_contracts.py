@@ -1089,6 +1089,25 @@ class RendererAndRouting(ProjectCase):
             code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
 
+    def test_draw_goes_on_when_a_browser_launch_fails(self):
+        def launch(command, *, stdout, **_kwargs):
+            shot = next(arg.partition("=")[2] for arg in command if arg.startswith("--screenshot="))
+            if launches.call_count == 1:
+                raise PermissionError("browser is not executable")
+            Path(shot).write_bytes(b"picture")
+            stdout.write(b"<title>drawn</title>")
+            return mock.Mock()
+
+        with (mock.patch.object(wb, "_browser", return_value=["browser"]),
+              mock.patch.object(wb.subprocess, "Popen", side_effect=launch) as launches,
+              mock.patch.object(wb.os, "killpg", create=True)):
+            drawn = wb.draw_diagrams(self.project, "C001")
+        self.assertEqual(drawn["warnings"], [
+            {"code": "render-failed", "message": "DIA-001 has no picture: cannot launch browser: browser is not executable"}
+        ])
+        statuses = {d["id"]: d["renderStatus"] for d in drawn["diagrams"]}
+        self.assertEqual((statuses["DIA-001"], statuses["DIA-002"]), ("source-only", "rendered"))
+
     def test_the_package_carries_the_drawing_scripts_as_recorded(self):
         packager = load_tool("package_skills", "package-skills.py")
         vendor = Path(wb.__file__).parent / "vendor"

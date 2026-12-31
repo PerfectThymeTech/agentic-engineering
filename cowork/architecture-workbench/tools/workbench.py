@@ -6112,11 +6112,14 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> str:
         text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
         page.write_text(DRAWING_PAGE % (script.as_uri(), text), encoding="utf-8")
         with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
-            run = subprocess.Popen(
-                [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
-                 "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
-                 f"--screenshot={shot}", page.as_uri()],
-                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                run = subprocess.Popen(
+                    [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
+                     "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
+                     f"--screenshot={shot}", page.as_uri()],
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError as exc:
+                return f"cannot launch browser: {exc.strerror or exc}"
             try:
                 run.wait(DRAWING_SECONDS)
             except subprocess.TimeoutExpired:
