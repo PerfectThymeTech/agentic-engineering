@@ -17,7 +17,7 @@ swimlanes, containers, and (once approved) product icons.
 | Trust boundaries | Dashed containers: tenant, subscription, virtual network, customer network, SaaS boundary |
 | Human approval | An explicit marker (a person shape labelled "approval") on every step where a person must approve |
 | Status | The status legend of `legend-and-status-styles.md`; every shape has one status style |
-| Formats | Editable `.drawio` source, plus `.svg` and `.png` (1920 × 1080 for slides) |
+| Formats | Editable `.drawio` source, plus a `.png` picture (1920 × 1080) |
 | Narrative | 5–10 lines of narrative plus the numbered flow description, in `diagrams.json` and the brief |
 
 ## Shapes without icons (current default)

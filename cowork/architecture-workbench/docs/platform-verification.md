@@ -27,7 +27,7 @@ re-run the checklist after Message Center notices.
 | A6 | Shared Workspaces | **verify in tenant** (the C001 run was a standalone Cowork task, not a named Workspace) | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
 | A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Cowork's own sandbox, Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
-| A9 | A diagram renderer in the execution environment | **fallback** | Mermaid and draw.io sources are canonical; `render-diagrams.sh` renders locally; GitHub renders Mermaid |
+| A9 | A diagram renderer in the execution environment | **works in a live check** | Mermaid and draw.io sources are canonical; `diagrams draw` uses the browser in the workspace; without one, the sources are saved alone |
 | A10 | Microsoft architecture icons approved for customer material | **documented** (terms); not approved here | No icons are committed; text-labelled shapes with full product names |
 | CLI | Agent Skills in GitHub Copilot CLI and VS Code | **documented** | `install-skills.py --target personal` writes `~/.copilot/skills/` |
 
@@ -308,20 +308,20 @@ the PC at `cycle import` and `cycle commit`.
 `scripts/workbench.py validate --root <record>` can run and sees the record's
 files. Both A4 and A8 yes means direct mode; anything else means draft mode.
 
-## A9: diagram renderer — fallback
+## A9: diagram renderer — works in a live check
 
-- No Microsoft documentation describes Mermaid, draw.io, or Graphviz
-  rendering inside Cowork. Cowork previews SVG, HTML, Markdown, and Office
-  files ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
+- No Microsoft documentation describes Mermaid or draw.io rendering inside
+  Cowork. Cowork previews SVG, HTML, Markdown, and Office files
+  ([Use Cowork](https://learn.microsoft.com/en-us/copilot/cowork/use-cowork)).
+- **Live check, 2026-12-31:** the workspace has Chromium 145 without internet
+  access. Its headless shell drew two Mermaid templates and the draw.io
+  template in about one second each. The full browser never returned. `mmdc`,
+  `dot` and `drawio` aren't there. The check ran the scripts from a folder,
+  not yet from the installed skill.
 
-**Fallback (built in):** the Mermaid and draw.io sources are the canonical
-artifacts; `renderStatus: source-only` is valid; `tools/render-diagrams.sh`
-renders them in Copilot CLI or VS Code (Mermaid CLI, draw.io desktop), and
-GitHub renders Mermaid in Markdown. A missing render is a minor
-`RECORD_INCOMPLETE` finding, never a blocker.
-
-**Tenant check:** ask Cowork to render a Mermaid flowchart to PNG and report
-whether `mmdc`, `dot`, or `drawio` exist.
+**Fallback (built in):** without a browser, the sources are saved alone
+(`renderStatus: source-only`), with one warning. That never blocks a cycle.
+GitHub renders Mermaid in Markdown.
 
 ## A10: Microsoft architecture icons — documented terms, not approved
 

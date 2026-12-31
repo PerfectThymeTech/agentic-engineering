@@ -240,6 +240,8 @@ def build_multi(out: Path) -> list[Path]:
     for folder in skill_folders():
         target = root / folder.name
         shutil.copytree(folder, target)
+        if folder.name == "arch-visualize":
+            shutil.copytree(HERE / "vendor", target / "scripts")
         add_scripts(target)
         zip_folder(target, root / f"{folder.name}.zip")
         built.append(root / f"{folder.name}.zip")

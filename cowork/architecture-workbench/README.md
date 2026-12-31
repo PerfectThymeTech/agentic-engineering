@@ -85,8 +85,8 @@ cowork/architecture-workbench/
 ├── schemas/         14 entity schemas + transfer and common schemas
 ├── assets/icons/    VERSION.txt only: no icon files are committed (A10)
 ├── tests/           unit and contract tests, golden projects, contract scripts, evaluation rubric
-└── tools/           workbench.py, validate-schemas.py, lint-artifacts.py, render-diagrams.sh,
-                     install-skills.py, package-skills.py
+└── tools/           workbench.py, validate-schemas.py, lint-artifacts.py,
+                     install-skills.py, package-skills.py, vendor/ (drawing scripts)
 ```
 
 The skills deliberately live here, not in `.github/skills/`: every Copilot
@@ -100,10 +100,9 @@ root with `python3` (or `python`).
 
 | Tool | Use |
 | --- | --- |
-| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `transfer` (`pack`, `show`, `apply`), `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams sync`, `render`. Run `--help` on any command |
+| `tools/workbench.py` | The deterministic rules: `destination`, `init`, `readiness`, `validate`, `lint`, `next-id`, `add`, `assess`, `research`, `depth`, `question` (`add`, `start`, `next`, `budget`, `summary`, `continue`, `stop`, `card` with `--format native`, `answer`, `defer`), `option`, `adr`, `route`, `review`, `finding` (`dispose`, `settle`), `envelope`, `gate`, `approve`, `lock`, `transfer` (`pack`, `show`, `apply`), `cycle` (`start`, `status`, `provisional`, `handoff`, `preflight`, `stage`, `import`, `summary`, `delta`, `commit`, `discard`), `diagrams` (`draw`, `sync`, `record`, `check`), `render`. Run `--help` on any command |
 | `tools/validate-schemas.py` | `--root <Architecture>` validates a project; `--self-check` checks the schemas |
 | `tools/lint-artifacts.py` | `--root <Architecture>` lints a project; `--skills` checks the skills against the Agent Skills format and Cowork limits |
-| `tools/render-diagrams.sh` | Renders Mermaid and draw.io sources to SVG and PNG (`MMDC`, `DRAWIO` override the renderers) |
 | `tools/install-skills.py` | `--target personal` (Copilot CLI and VS Code), `--target project --dest <dir>`, or any folder; `--layout single` for the one-skill fallback |
 | `tools/package-skills.py` | Use an empty `--out` folder. Choose the thirteen individual zips or the single-skill fallback. The combined archive is for transport only |
 

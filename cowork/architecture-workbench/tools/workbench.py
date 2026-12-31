@@ -56,12 +56,15 @@ import argparse
 import copy
 import datetime as _dt
 import hashlib
+import html
 import json
 import os
 import posixpath
 import re
 import shutil
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -5767,9 +5770,10 @@ def check_envelope(project: Project, envelope: object) -> dict:
 
 
 def record_render(project: Project, cycle: str, identifier: str, names: list[str],
-                  source_digest: str) -> dict:
+                  source_digest: str, *, staged: Path | None = None) -> dict:
     diagram = project.item(identifier)
-    if not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names:
+    if (not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names
+            or (staged is not None and names != [staged.name])):
         raise WorkbenchError("register the diagram and provide the successful renderer outputs")
     source = project.path(diagram["source"])
     if source_digest != _digest(source) or cycle_number(cycle) < cycle_number(diagram["cycle"]):
@@ -5779,9 +5783,13 @@ def record_render(project: Project, cycle: str, identifier: str, names: list[str
         if name not in (source.stem + ".png", source.stem + ".svg"):
             raise WorkbenchError("output filename must match the registered source")
         rel = f"04-Diagrams/rendered/{cycle}/{name}"
-        if not project.path(rel).is_file() or not project.path(rel).stat().st_size:
+        destination = project.path(rel)
+        image = staged if staged is not None else destination
+        if not image.is_file() or not image.stat().st_size:
             raise WorkbenchError(f"missing renderer output: {rel}")
-        outputs[rel] = {"source": source_digest, "image": _digest(project.path(rel))}
+        outputs[rel] = {"source": source_digest, "image": _digest(image)}
+        if staged is not None:
+            staged.replace(destination)
     diagram.setdefault("renderProof", {}).update(outputs)
     project.save_register(PREFIX_REGISTER["DIA"])
     return {"id": identifier, "outputs": outputs}
@@ -6062,8 +6070,111 @@ def check_diagrams(project: Project) -> dict:
             "problems": problems, "warnings": warnings}
 
 
+DRAWING_SECONDS = 20
+# `###` in a Mermaid label (Q-###) would start an entity. The size is fixed, so that every picture fits a slide.
+DRAWING_PAGE = """<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'nonce-page'; \
+style-src 'unsafe-inline'; img-src data:; font-src data:">
+<body style="margin:0;background:#fff"><div id="d" style="width:1920px;height:1080px"></div>
+<script src="%s"></script><script nonce="page">
+const source = %s, box = document.getElementById("d");
+(async () => {
+  let area;
+  if (window.mermaid) {
+    mermaid.initialize({startOnLoad: false});
+    box.innerHTML = (await mermaid.render("g", source.replaceAll("###", "#35;#35;#35;"))).svg;
+    area = box.querySelector("svg").getBBox();
+  } else {
+    const xml = mxUtils.parseXml(source).documentElement;
+    area = new GraphViewer(box, xml, {nav: false, toolbar: null, lightbox: false}).graph.getGraphBounds();
+  }
+  const svg = box.querySelector("svg");
+  svg.setAttribute("viewBox", [area.x - 16, area.y - 16, area.width + 32, area.height + 32].join(" "));
+  Object.assign(svg.style, {position: "fixed", inset: 0, width: "1920px", height: "1080px",
+                            maxWidth: "none", minWidth: 0, minHeight: 0});
+  document.title = "drawn";
+})().catch(error => { document.title = "failed: " + error.message; });
+</script>"""
+
+
+def _browser() -> list[str] | None:
+    """Cowork's headless shell (its full Chromium hangs there), or Edge or Chrome on a PC."""
+    shells = sorted(Path("/opt/docgen-browsers").glob("chromium_headless_shell-*/*/*headless*shell"))
+    if shells:
+        return [str(shells[-1]), "--no-sandbox"]
+    places = [shutil.which(name) for name in ("msedge", "google-chrome", "chromium")]
+    places += [f"{os.environ.get(base)}/{program}" for base in ("ProgramFiles(x86)", "ProgramFiles")
+               for program in ("Microsoft/Edge/Application/msedge.exe", "Google/Chrome/Application/chrome.exe")]
+    places.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    return next(([place, "--headless", "--run-all-compositor-stages-before-draw"]  # Or it can miss the last rows.
+                 for place in places if place and Path(place).is_file()), None)
+
+
+def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> str:
+    """Draw one source without a network. Returns what went wrong, or nothing."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        page, shot, log = (Path(temp, name) for name in ("page.html", "picture.png", "log"))
+        text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
+        page.write_text(DRAWING_PAGE % (script.as_uri(), text), encoding="utf-8")
+        with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
+            try:
+                run = subprocess.Popen(
+                    [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
+                     "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
+                     f"--screenshot={shot}", page.as_uri()],
+                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+            except OSError as exc:
+                return f"cannot launch browser: {exc.strerror or exc}"
+            try:
+                run.wait(DRAWING_SECONDS)
+            except subprocess.TimeoutExpired:
+                return f"no picture after {DRAWING_SECONDS} seconds"
+            finally:
+                with suppress(OSError):
+                    os.killpg(run.pid, signal.SIGKILL) if os.name == "posix" else run.kill()
+                run.wait()
+        title = re.search("<title>(.*?)</title>", log.read_text(encoding="utf-8", errors="replace"), re.DOTALL)
+        if not title or title[1] != "drawn" or not shot.is_file() or not shot.stat().st_size:
+            failed = " ".join(html.unescape(title[1]).split())[8:300] if title and title[1] != "drawn" else ""
+            return failed or "the browser wrote no picture"
+        picture.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(shot, picture)
+    return ""
+
+
+def draw_diagrams(project: Project, cycle: str) -> dict:
+    """Draw a PNG for every diagram without a current one. The source stays the artifact, so a failure only warns."""
+    sync_rendered(project, cycle)
+    here, browser, warnings = Path(__file__).resolve().parent, _browser(), []
+    for diagram in list(project.items("DIA")):
+        source = project.path(diagram["source"])
+        name = {".mmd": "mermaid.min.js", ".drawio": "viewer.min.js"}.get(source.suffix)
+        if not name or diagram["currentRenders"]:
+            continue
+        script = next((folder / name for folder in (here, here / "vendor", here.parent.parent / "arch-visualize/scripts")
+                       if (folder / name).is_file()), None)
+        if not browser or not script:
+            warnings = [{"code": "renderer-unavailable",
+                         "message": "The diagrams are saved without pictures, because this environment can't draw them."}]
+            break
+        digest, picture = _digest(source), f"{source.stem}.png"
+        folder = project.path(f"04-Diagrams/rendered/{cycle}")
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            staged = Path(temp, picture)
+            problem = _draw(browser, script, source, staged)
+            if not problem:
+                try:
+                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged)
+                except WorkbenchError as exc:
+                    problem = str(exc)
+        if problem:
+            warnings.append({"code": "render-failed", "message": f"{diagram['id']} has no picture: {problem}"})
+    return {**sync_rendered(project, cycle), "warnings": warnings}
+
+
 def sync_rendered(project: Project, cycle: str) -> dict:
-    """Record what `render-diagrams.sh` produced (design §15.6, v3.1): a diagram
+    """Record the pictures of the diagrams (design §15.6, v3.1): a diagram
     with files in 04-Diagrams/rendered/<cycle>/ is `rendered`; one without is
     `source-only`. Missing sources are errors; absence of a verified image
     does not tell us whether the renderer is installed. Keep earlier renders."""
@@ -6090,8 +6201,8 @@ def sync_rendered(project: Project, cycle: str) -> dict:
         diagram["renderStatus"] = "rendered" if current else "source-only"
         if not current:
             warnings.append({"code": "no-current-render",
-                             "message": f"{diagram['id']} is stored source only; render it later with "
-                                        "render-diagrams.sh"})
+                             "message": f"{diagram['id']} has no picture of its current source; run "
+                                        "`diagrams draw`"})
         results.append({"id": diagram["id"], "renderStatus": diagram["renderStatus"], "rendered": rendered,
                         "currentRenders": current})
     project.save_register(PREFIX_REGISTER["DIA"])
@@ -7728,7 +7839,8 @@ def build_info() -> dict:
             raise WorkbenchError(f"{skill} is missing a version")
         versions[skill] = match.group(1)
     inputs = {"skills": package_files(root / "skills"), "schemas": package_files(root / "schemas"),
-              "tools": {name: _digest(here / name) for name in ("workbench.py", "package-skills.py", "render-diagrams.sh")}}
+              "tools": {name: _digest(here / name) for name in ("workbench.py", "package-skills.py")},
+              "vendor": package_files(here / "vendor")}
     return {"version": VERSION, "buildId": _fingerprint(inputs), "skillVersions": versions}
 
 
@@ -12831,9 +12943,11 @@ def cmd_diagrams(args: argparse.Namespace) -> int:
         emit(report)
         return EXIT_OK if report["ok"] else EXIT_FAIL
     if not args.cycle:
-        raise WorkbenchError("diagrams sync and record require --cycle", EXIT_USAGE)
+        raise WorkbenchError("diagrams draw, sync and record require --cycle", EXIT_USAGE)
     if args.action == "record":
         emit(record_render(project, args.cycle, args.id or "", args.outputs or [], args.source_digest or ""))
+    elif args.action == "draw":
+        emit(draw_diagrams(project, args.cycle))
     else:
         emit(sync_rendered(project, args.cycle))
     return EXIT_OK
@@ -13710,8 +13824,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_cycle)
 
     p = command("diagrams", cmd_diagrams,
-                help="record rendered files, or renderStatus source-only, after render-diagrams.sh")
-    p.add_argument("action", choices=["sync", "record", "check"])
+                help="draw the pictures of the current diagrams, or record rendered files")
+    p.add_argument("action", choices=["draw", "sync", "record", "check"])
     p.add_argument("--source-digest")
     p.add_argument("--id")
     p.add_argument("--outputs", nargs="+")

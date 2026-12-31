@@ -121,5 +121,5 @@ confirmed. Details and the tenant checklist are in
 | A6 | Workspaces | `START-HERE.md` |
 | A7 | MCP servers | MCP is optional |
 | A8 | Cowork runs `workbench.py`; Copilot Code | Draft mode (D2); the coding capability interface for spikes |
-| A9 | Diagram renderer | Sources are canonical; `render-diagrams.sh` renders locally |
+| A9 | Diagram renderer | Sources are canonical; `diagrams draw` makes the pictures with an installed browser |
 | A10 | Microsoft icons | Text-labelled shapes; no icons committed |
