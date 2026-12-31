@@ -55,9 +55,8 @@ manifest's `capabilities.spike` and `governance`, and
 
 `07-Technical-Spikes/spikes.json` and
 `07-Technical-Spikes/SPK-###-<slug>/` with `spike-plan.md`,
-`spike-result.md`, `evidence/` (script, logs, screenshots, outputs), and
-`code-link.md` for code in a repository. Through the orchestrator: risks, assumptions, and updates to
-the decision point and ADR.
+`spike-result.md`, `evidence/` and `code-link.md`. Through the orchestrator:
+risks, assumptions, and updates to the decision point and ADR.
 
 ## Procedure
 

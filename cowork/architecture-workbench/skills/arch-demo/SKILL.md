@@ -119,9 +119,9 @@ one that exists.
    wrong. Now let the person try it and say what to change; that isn't CP7b.
    After a change, offer to try it again before you make the video.
    Without a prototype, the media are the rendered diagrams, or the scenes as
-   images or slides. Check them the same way.
-6. **Video, only after that**, if one is wanted. If the request didn't name one,
-   ask after the prototype. Write `narration-script.md`
+   images or slides.
+6. **Video, only after that**, if one is wanted. If neither the request nor
+   the card says so, ask after the prototype. Write `narration-script.md`
    from `templates/narration-script.template.md` and record what the person
    tried or saw. Every browser must play it: MP4 with H.264 (`yuv420p`) and
    `+faststart`. Add the generated narration as the AAC audio track. Check codec,

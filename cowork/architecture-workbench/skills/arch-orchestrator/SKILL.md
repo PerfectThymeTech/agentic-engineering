@@ -136,9 +136,10 @@ the helper marks the pages. Personal OneDrive is for tests only.
    `workbench.py cycle start --record <record> --work <work> --user "<name>" --trigger "<why>"`.
    Is an experiment or a demo off in the manifest? A clear request switches it on
    for this project: add `--enable spike` or `--enable demo` and say so in one sentence.
-   Only if the wish is unclear, ask once before the start, **Yes** or **No**. In a draft written
-   by hand, set `"enabled": ["demo"]` or `["spike"]` in `cycle.json`; say at once
-   that the experiment or demo itself follows in a later cycle with the helper.
+   Only if the wish is unclear, ask once before the start, **Yes** or **No**; a Yes
+   adds it only for what the question names. In a draft written by hand, set
+   `"enabled": ["demo"]` or `["spike"]` in `cycle.json`; say at once that the work
+   itself follows in a later cycle with the helper.
    - Exit 3 (lock held): tell the person who holds it and since when, and
      offer a read-only status (`render current-status`). A lock older than
      8 hours may be taken over only after the person confirms
@@ -184,7 +185,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    Has a result `ask`? Go on with **`arch-clarify`** before the review.
    Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    Run **`arch-spike`** for a material testable gap left after research, or
-   if the person asks for an experiment or said **Yes** in step 2.
+   if the person wants an experiment or might want one, unless they said **No** in step 2.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
@@ -220,8 +221,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
    that the re-review no longer detects become `resolved`, with
    `dispositionBy: "arch-orchestrator (re-review)"`; the PC lint rejects
    anything else.
-8. **Demo.** Only if the person asks for one or said **Yes** in step 2: run
-   **`arch-demo`**.
+8. **Demo.** Only if the person wants a demo or might want one, unless they said
+   **No** in step 2: run **`arch-demo`**.
 9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
