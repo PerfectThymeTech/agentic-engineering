@@ -23,6 +23,12 @@ and how to upgrade a repository created from the template.
   - The comments that the 🔔 suggests, and the rules for review fixes, tell Copilot to work
     on the same branch instead of opening another pull request.
   - The troubleshooting says what to do when Copilot *couldn't run its full agentic review*.
+- The spec-conformance review blocks less often. A missing test for behavior that is right, or
+  a violated principle without effect, is now a note in its text: no thread, and no "Changes
+  requested". Read the notes before you merge (#563).
+- `sdd:spec-changes-requested` also goes when you answer the findings while the review's run is
+  still finishing (#563).
+- Review triage may run `shellcheck` (#563).
 
 ### Fixed
 

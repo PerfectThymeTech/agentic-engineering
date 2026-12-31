@@ -113,7 +113,8 @@ Upgrading across several releases? Follow every section from your version on.
 
 `Harness checks` are skipped if a pull request changes none of the files that they read, and
 the merge queue waits up to 180 minutes for the checks. Review triage waits less for runners
-and frees a pull request that a cancelled round left blocked.
+and frees a pull request that a cancelled round left blocked. The spec-conformance review
+blocks only for findings with a real effect.
 
 Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template), including
 `gh aw compile`. You need no new secret or label.
@@ -127,12 +128,16 @@ Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template), inc
    files in `HARNESS_FILES`. Add what else they read. A test of yours that expects `harness`
    to run on every change needs a change, too.
 3. **`sdd-review-triage.md` or `review-triager.agent.md`.** Take over the changed reason for a
-   skipped check, and in `sdd-review-triage.md` the part of the `finish` job that reruns
-   `SDD gates`.
+   skipped check, and in `sdd-review-triage.md` also `"shellcheck:*"` under `bash` and the
+   part of the `finish` job that reruns `SDD gates`.
 4. **`sdd-spec-review.md`.** Take over `labels: [sdd:re-review]` under `on:`. The label
    condition of the step with the ID `same_repo` is gone. The rest of its condition stays.
+   The instructions about notes, threads and labels belong together with `REVIEW.md` (6).
 5. **`sdd-gates.yml`.** Take over the two lines with `triage_running`. Without them, gates that
    failed on a triage round can stay red after the round until the next sweep.
+6. **`REVIEW.md` or `spec-reviewer.agent.md`.** Take over the changes of both. In
+   `REVIEW.md`, these are the section *How serious a finding is* and the last sentence of
+   *How review comments are handled*.
 
 **A repository administrator, once:** set the queue's new limit. Run
 `tooling/repo/setup-repo.sh owner/repo`, or change **Status check timeout** of the merge queue

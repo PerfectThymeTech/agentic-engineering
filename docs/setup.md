@@ -352,9 +352,9 @@ and `model:` in both reviewers' agent files.
 ### Let review triage run your checks and read sources
 
 Review triage tests a fix before it pushes it, but it may run only the
-commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, and
-`jq`.
-Without your project's commands, it escalates fixes that it can't verify.
+commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, `jq`,
+and `shellcheck`. Without your project's commands, it escalates fixes that it
+can't verify.
 
 In `.github/workflows/sdd-review-triage.md`, add the name of each command that
 your `Project checks` job runs, your linter and formatter (for example `ruff`),
@@ -365,7 +365,7 @@ and the package ecosystem if a check installs packages
 network:
   allowed: [defaults, node]
 tools:
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "npm:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "shellcheck:*", "npm:*"]
 ```
 
 Only the command name counts: `"pwsh:*"` works, a full command line doesn't.

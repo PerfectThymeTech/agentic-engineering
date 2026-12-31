@@ -190,7 +190,8 @@ notifies you again, so look at the checks
 Marking the pull request ready starts two reviews and the final checks:
 
 - **Spec-conformance review** compares the pull request with its spec and
-  posts a table of requirements, code, and tests.
+  posts a table of requirements, code, and tests. Read its notes before you
+  merge: they block nothing and get no thread.
 - **Copilot code review** looks for bugs and security problems. It must cover
   the final content of a feature pull request, until
   [two reviews](setup.md#copilot-review-only-at-checkpoints) have completed.
@@ -214,8 +215,7 @@ When every finding is closed, `SDD gates` removes
 [reported cases still happen](../REVIEW.md#how-serious-a-finding-is), what the
 pull request changed since the last spec-conformance review, and what those
 changes break. Merging the default branch
-doesn't count as a change. Anything else it notices is a note in the review's
-text: read the notes before you merge, because they block nothing. For a complete
+doesn't count as a change. Anything else it notices is a note. For a complete
 review, add `sdd:re-review`.
 
 A new review waits until Copilot's session has ended. A session on your own
