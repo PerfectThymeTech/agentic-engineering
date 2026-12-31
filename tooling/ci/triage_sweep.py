@@ -901,8 +901,7 @@ def refresh_gates(repo: str, pr: dict, dry_run: bool, since: str = "", outstandi
     """Refresh stale gates once, using the run-selection policy of triage's finish job: the merge box counts only
     the newest run of each event, also after a rerun of an older one. With `since` (from gates_refresh_point), only
     rerun a run whose latest attempt started before it: a rerun moves `run_started_at`, so each run is repeated at
-    most once per change. When a rerun review run passes, SDD gates reruns a red `pull_request` run itself, so the
-    review run goes first.
+    most once per change. When the rerun passes, it reruns the other event's red run itself.
     While a change request is `outstanding`, a pass is stale too, but only the newest run decides the check.
     The list can lag behind an overlapping sweep's rerun, so the chosen run is read again on its own."""
     number, head_sha = pr["number"], pr["head"]["sha"]
