@@ -1108,6 +1108,26 @@ class RendererAndRouting(ProjectCase):
         statuses = {d["id"]: d["renderStatus"] for d in drawn["diagrams"]}
         self.assertEqual((statuses["DIA-001"], statuses["DIA-002"]), ("source-only", "rendered"))
 
+    def test_draw_goes_on_when_a_source_changes_during_rendering(self):
+        first = self.project.path(self.project.item("DIA-001")["source"])
+        old_picture = self.project.path(f"04-Diagrams/rendered/C001/{first.stem}.png")
+        wb.write_text(old_picture, "previous picture")
+
+        def draw(_browser, _script, source, picture):
+            wb.write_text(picture, "new picture")
+            if source == first:
+                wb.write_text(source, "updated source")
+            return ""
+
+        with mock.patch.object(wb, "_browser", return_value=["browser"]), mock.patch.object(wb, "_draw", draw):
+            drawn = wb.draw_diagrams(self.project, "C001")
+        self.assertEqual([w["code"] for w in drawn["warnings"]], ["render-failed"])
+        self.assertIn("DIA-001 has no picture: diagram source changed", drawn["warnings"][0]["message"])
+        diagrams = {d["id"]: d for d in drawn["diagrams"]}
+        self.assertEqual(diagrams["DIA-001"]["currentRenders"], [])
+        self.assertEqual(old_picture.read_text(encoding="utf-8"), "previous picture")
+        self.assertEqual(diagrams["DIA-002"]["renderStatus"], "rendered")
+
     def test_the_package_carries_the_drawing_scripts_as_recorded(self):
         packager = load_tool("package_skills", "package-skills.py")
         vendor = Path(wb.__file__).parent / "vendor"
