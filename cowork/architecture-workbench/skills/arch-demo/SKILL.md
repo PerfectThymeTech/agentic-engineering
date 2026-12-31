@@ -93,8 +93,9 @@ one that exists.
 **A new version of a saved demo is a new demo.** Match the request to its saved
 entry and read its storyboard. If the match is unclear, ask which demo before
 step 1. Start at step 1 with its own entry, folder and storyboard based on that
-story and the request. Start `intent` with "Version 2: ". Leave saved versions as
-they are. Change prototype and video together.
+story and the request. Prefix `intent` with the next number for that demo
+(one above its highest saved version, counting the original as 1, e.g.
+"Version 2: "). Leave saved versions as they are. Change prototype and video together.
 
 1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
    Did the person clearly ask for a demo? Never ask again whether they want one,
