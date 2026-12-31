@@ -619,9 +619,9 @@ editable sources and reports required views, mismatches and image warnings.
 At M2 and above, compare context and container maps, one sequence per key
 flow, and separate Microsoft solution and security/data-flow draw.io files.
 Show known deployment at M3 and always at M4. Missing sources block handoff.
-`diagrams sync --root WORK --cycle C001` (use the active cycle) reports
-`no-current-render` when no image is verified. Only an observed renderer
-failure or absence explains why. Inspect legibility separately.
+`diagrams draw --root WORK --cycle C001` (use the active cycle) makes the
+picture of each new or changed diagram, and says so when it can't. Inspect
+legibility separately.
 
 **Technology decisions.** The Workbench asks for facts and decides whether AI
 is needed, the AI platform, the runtime, the data store and the integration. It
@@ -891,7 +891,7 @@ depending on how many questions you answer live.
 | "Someone holds the lock" | Ask them, or wait; after 8 hours you can take it over after confirming |
 | "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). `cycle discard` names what it removed, releases your own lock and says so if there was nothing to discard. In Cowork, delete the working files it lists by hand: Cowork can't delete files |
 | "Partial commit" | Retry only the same snapshot, working folder and confirmer. The same block from Cowork does this and says if it can't. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
-| A diagram isn't rendered | Fine: the source is the artifact; render it later with `render-diagrams.sh` |
+| A diagram isn't rendered | Fine: the source is the artifact; run `diagrams draw` later on a PC with Edge or Chrome |
 | The skills can't write SharePoint or run the helper | Without a verified handoff, use private PC staging and fresh review; never infer approval from a draft |
 | `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
 | Import refused or work already exists | Correct an invalid draft before importing. After an interruption run the same block again. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |

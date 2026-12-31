@@ -28,7 +28,7 @@
         <mxCell id="lane-foundation" value="Foundation (identity, network, security, monitoring)" style="swimlane;horizontal=1;startSize=30;html=1;fillColor=#F2F2F2;strokeColor=#7F7F7F;" vertex="1" parent="1">
           <mxGeometry x="1580" y="80" width="320" height="760" as="geometry" />
         </mxCell>
-        <mxCell id="trust-boundary" value="Trust boundary: {Azure subscription / tenant}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#595959;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;" vertex="1" parent="1">
+        <mxCell id="trust-boundary" value="Trust boundary: {Azure subscription / tenant}" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#595959;dashed=1;dashPattern=8 4;verticalAlign=top;align=right;" vertex="1" parent="1">
           <mxGeometry x="290" y="300" width="1270" height="220" as="geometry" />
         </mxCell>
         <mxCell id="user" value="{User role}&lt;br&gt;[COMP-{###}] confirmed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;" vertex="1" parent="lane-users">
@@ -62,7 +62,9 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="edge-2" value="{FLW-###}:2 {async status update} | {protocol} | app-identity" style="endArrow=open;dashed=1;html=1;strokeColor=#404040;" edge="1" parent="1" source="experience" target="orchestration">
-          <mxGeometry relative="1" as="geometry" />
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint y="50" as="offset" />
+          </mxGeometry>
         </mxCell>
         <mxCell id="legend" value="Legend" style="swimlane;startSize=26;html=1;fillColor=#FFFFFF;strokeColor=#404040;" vertex="1" parent="1">
           <mxGeometry x="20" y="860" width="1060" height="90" as="geometry" />
@@ -82,7 +84,7 @@
         <mxCell id="lg-external" value="External" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EDEDED;strokeColor=#7F7F7F;" vertex="1" parent="legend">
           <mxGeometry x="530" y="36" width="120" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="lg-arrows" value="Solid arrow = synchronous · dashed arrow = asynchronous · dashed box = trust boundary · numbers = flow steps" style="text;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
+        <mxCell id="lg-arrows" value="Solid arrow = synchronous · dashed arrow = asynchronous · dashed box = trust boundary · numbers = flow steps" style="text;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;" vertex="1" parent="legend">
           <mxGeometry x="665" y="36" width="390" height="40" as="geometry" />
         </mxCell>
       </root>

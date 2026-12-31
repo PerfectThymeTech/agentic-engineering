@@ -215,7 +215,7 @@ python3 cowork/architecture-workbench/tests/run-golden.py evaluate sparse-first-
 | Missing or conflicting context: exactly the blocking question, one at a time, as a native card | `ExecutionFirst` | `execution-first.test.md` script B; `six-choice-order.test.md` |
 | Question counts and the stop reason agree everywhere (the C001 "limit reached" mismatch) | `ExecutionFirst`, `test_the_c001_cap_mismatch_is_caught`, `test_a_false_cap_claim_or_stop_reason_is_a_lint_problem` | golden `no-false-cap-claims` |
 | Statements keep their source's words and attribution (EV-06) | `SourceFidelity` | the review of a real run |
-| A missing renderer is a warning; source-only diagrams aren't findings | `RendererAndRouting` | `render-diagrams.sh` exit 3, then `diagrams sync` |
+| A missing renderer is a warning; source-only diagrams aren't findings | `RendererAndRouting` | `diagrams draw` without a browser |
 | Routine findings are fixed and re-reviewed with what resolved them | `RendererAndRouting`, `ReviewerAndRouting` | `reviewer-routing.test.md` |
 | Reused authorization (CP1 only) | `AuthorizationReuse` | `execution-first.test.md` |
 | Draft import from a Cowork task's `output` folder | `test_d2_import_finds_the_draft_in_a_cowork_task_output_folder` | step 7 of the guide's OneDrive walkthrough |

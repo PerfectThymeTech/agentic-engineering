@@ -78,6 +78,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   technologies without one. A deciding fact quotes the statement instead of
   "Source A is correct". The agenda and the slides leave out the counts and
   the state of the review.
+- Save each new or changed diagram as a PNG picture, too. `diagrams draw`
+  uses the browser in Cowork or on the PC, without internet access, and
+  replaces `render-diagrams.sh`. Without a browser, a cycle goes on and says so.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

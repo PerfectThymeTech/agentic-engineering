@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import io
 import shutil
 import tempfile
@@ -1051,6 +1052,54 @@ class RendererAndRouting(ProjectCase):
         self.project.save_register(wb.PREFIX_REGISTER["DIA"])
         self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
                           if f["checkId"] == "PR-02"], [["DIA-001"]])
+
+    def test_draw_makes_one_current_picture_for_each_diagram(self):
+        if not wb._browser():
+            self.skipTest("no Edge, Chrome or Chromium")
+        code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
+        self.assertEqual((code, drawn["warnings"]), (0, []))
+        for diagram in drawn["diagrams"]:
+            self.assertEqual(diagram["renderStatus"], "rendered")
+            picture = self.project.path(diagram["currentRenders"][0]).read_bytes()
+            self.assertEqual((picture[:4], picture[16:24]), (b"\x89PNG", bytes.fromhex("0000078000000438")))
+        source = self.project.path(self.project.item("DIA-001")["source"])
+        wb.write_text(source, "flowchart LR\n  a[Open --> b\n")
+        code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C002")
+        self.assertEqual([(w["code"], w["message"][:29]) for w in drawn["warnings"]],
+                         [("render-failed", "DIA-001 has no picture: Error")])
+        self.assertFalse(list(self.project.path("04-Diagrams/rendered").glob("C002/*")),
+                         "a broken source gets no picture, and an unchanged one keeps its own")
+
+    def test_draw_goes_on_when_a_browser_hangs_or_is_missing(self):
+        started = []
+
+        def draw(_browser, _script, source, picture):
+            started.append(source.name)
+            if len(started) == 1:
+                return "no picture after 20 seconds"
+            wb.write_text(picture, "picture")
+            return ""
+
+        with mock.patch.object(wb, "_browser", return_value=["browser"]), mock.patch.object(wb, "_draw", draw):
+            drawn = wb.draw_diagrams(self.project, "C001")
+        self.assertEqual([w["code"] for w in drawn["warnings"]], ["render-failed"])
+        self.assertEqual([d["renderStatus"] for d in drawn["diagrams"]],
+                         ["source-only"] + ["rendered"] * (len(started) - 1))
+        with mock.patch.object(wb, "_browser", return_value=None):
+            code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
+        self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
+
+    def test_the_package_carries_the_drawing_scripts_as_recorded(self):
+        packager = load_tool("package_skills", "package-skills.py")
+        vendor = Path(wb.__file__).parent / "vendor"
+        recorded = (vendor / "README.md").read_text(encoding="utf-8")
+        import zipfile
+        with tempfile.TemporaryDirectory() as tmp:
+            packager.build_multi(Path(tmp))
+            with zipfile.ZipFile(Path(tmp) / "multi" / "arch-visualize.zip") as z:
+                for name in ("mermaid.min.js", "viewer.min.js"):
+                    self.assertIn(hashlib.sha256(z.read(f"scripts/{name}")).hexdigest(), recorded)
+                self.assertLessEqual({"scripts/mermaid-LICENSE.txt", "scripts/drawio-LICENSE.txt"}, set(z.namelist()))
 
     def test_a_judgement_finding_resolves_only_with_what_resolved_it(self):
         work = self.start_cycle()

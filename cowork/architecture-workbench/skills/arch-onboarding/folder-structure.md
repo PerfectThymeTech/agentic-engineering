@@ -34,7 +34,7 @@ OneDrive as the record of a real project (design §6). A test record
 │   ├── components.json                   # COMP-### (workbench addition)
 │   ├── flows.json                        # FLW-### (workbench addition)
 │   ├── src/DIA-###-{slug}.mmd | .drawio
-│   ├── rendered/{cycle}/DIA-###-{slug}.svg | .png
+│   ├── rendered/{cycle}/DIA-###-{slug}.png
 │   └── icons/VERSION.txt                 # Informational copy of capabilities.iconPackageVersion ("none"), refreshed at commit
 ├── 05-Decisions/
 │   ├── decisions.json
@@ -88,7 +88,7 @@ Next to the record, two folders may appear, and neither is part of it:
 | IDs | `PREFIX-###`, never reused or renumbered | `Q-017`, `ADR-005`, `F-031` |
 | Topics | `TOP-{slug}` | `TOP-identity` |
 | Markdown artifacts | `{ID}-{slug}.md` | `ADR-005-hosting-model.md` |
-| Rendered diagrams | `{cycle}/{ID}-{slug}.{svg,png}` | `C004/DIA-002-c4-container.svg` |
+| Rendered diagrams | `{cycle}/{ID}-{slug}.png` | `C004/DIA-002-c4-container.png` |
 | Meeting packs | `{yyyy-mm-dd}-{slug}` | `2027-01-14-design-review-2` |
 
 ## ID prefixes (§6.3)

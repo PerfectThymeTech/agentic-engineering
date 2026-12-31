@@ -40,8 +40,8 @@ Fast. Distinguish observed vs simulated results and mark unobserved criteria
 unverified. Inspect the real picker, rendered images, reviewer context and
 elapsed onboarding separately; source checks cannot establish them.
 
-- For each delivered ZIP, render a disposable copy locally using
-  `tools/render-diagrams.sh`, then `diagrams sync`. Inspect each PNG at
+- For each delivered ZIP, draw the pictures of a disposable copy
+  with `diagrams draw`. Inspect each PNG at
   reading size and record clipping, collisions and missing images. Never
   overwrite the submitted sources or treat a repaired copy as a pass.
 - For independence, require a distinct reviewer execution with evidence

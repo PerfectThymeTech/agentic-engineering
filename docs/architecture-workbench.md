@@ -297,8 +297,7 @@ otherwise. On Windows, use `python` where this guide says `python3`.
 | Python 3.10 or later (standard library only) | `workbench.py`, the tests, packaging | `python3 --version` |
 | Git and this repository | The workbench lives on the `feature/cowork-architecture-workbench` branch | `git --version` |
 | GitHub Copilot CLI, or VS Code with GitHub Copilot | Runs the skills locally | `copilot --version` |
-| Bash (Git Bash on Windows) | `render-diagrams.sh` (optional) | `bash --version` |
-| Node.js and a Chromium browser (Chrome or Edge) | Mermaid rendering (optional) | `node --version` |
+| Edge or Chrome | Pictures of the diagrams (optional) | — |
 | OneDrive sync client | Testing against a real SharePoint library (optional) | — |
 
 ### 2. Get the branch and run a quick check
@@ -460,21 +459,16 @@ Repeat with `rich-context`, `conflicting-sources`, and `review-regression`.
 Open `00-Start-Here/START-HERE.md` in the record: every link should resolve,
 and it should tell a new joiner where things stand without the chat.
 
-**Optional: render the diagrams.** The Mermaid sources are the artifacts;
-rendering only adds SVG and PNG copies. With Node.js, install the Mermaid CLI
-(through your organization's npm registry or mirror, if it requires one, for
-example with `NPM_CONFIG_REGISTRY`), point Puppeteer at an installed browser,
-and run the script:
+**Optional: draw the diagrams.** The Mermaid and draw.io sources are the
+artifacts; the PNG pictures are copies. This needs Edge or Chrome, but no
+internet access:
 
 ```bash
-npm install --prefix ~/tools/mmdc @mermaid-js/mermaid-cli   # set PUPPETEER_SKIP_DOWNLOAD=true to use your own browser
-export PUPPETEER_EXECUTABLE_PATH="/path/to/chrome-or-edge"
-MMDC=~/tools/mmdc/node_modules/.bin/mmdc bash cowork/architecture-workbench/tools/render-diagrams.sh $ROOT C001
+python3 cowork/architecture-workbench/tools/workbench.py diagrams draw --root $ROOT --cycle C001
 ```
 
-Exit code 3 means a renderer was unavailable or an export failed. Check
-the warning, then run `diagrams sync` and `diagrams check --root <work>`.
-A valid source without a verified image is source-only, not visual proof.
+A diagram that can't be drawn is a warning. A valid source without a picture
+is source-only, not visual proof.
 
 ## Test in Cowork
 
@@ -775,7 +769,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
 | Questions show as a numbered list in Cowork, not a dialog | The skill should say the dialog isn't available. Check `build-info` against the reviewed 2.0.0 build and record the result as A5 |
 | A finding was resolved without you | A re-review no longer detected it and it isn't blocking: the orchestrator settled it as "resolved by re-review" (listed at CP8). If it comes back, it's reopened automatically |
 | A demo or spike is refused | Enable it in the manifest's `capabilities` and answer the demo or spike question yourself; the gates explain what's missing |
-| `render-diagrams.sh` exits 3 | No Mermaid or draw.io renderer was found: a warning, not an error. Run `workbench.py diagrams sync --root <root> --cycle <cycle>`; the diagrams are recorded as source only |
+| `diagrams draw` says `renderer-unavailable` | No Edge, Chrome or drawing script was found: a warning, not an error. The diagrams are saved without pictures |
 
 ## Further reading
 

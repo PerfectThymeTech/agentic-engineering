@@ -659,7 +659,7 @@ cowork/architecture-workbench/
     ├── workbench.py                   # Deterministic helper (stdlib only): IDs, mode, maturity, depth, routes, review outcome, gates, lock, cycle start/import/commit
     ├── validate-schemas.py            # JSON schema validation for state files
     ├── lint-artifacts.py              # Checks IDs, links, required sections
-    ├── render-diagrams.sh             # Mermaid / draw.io rendering
+    ├── vendor/                        # Mermaid and draw.io scripts for `diagrams draw`, shipped with arch-visualize
     ├── install-skills.py              # Installs the arch-* skills (with scripts/workbench.py) for Copilot CLI, VS Code, or a Cowork skills folder
     └── package-skills.py              # Cowork upload zips; checks Cowork's limits, skill names, and (v3.1) that every SKILL.md points to interaction-standard.md
 ```
@@ -720,7 +720,6 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │   │   ├── DIA-004-sequence-{flow}.mmd
 │   │   └── DIA-005-security-dataflow.drawio
 │   ├── rendered/
-│   │   ├── {cycle}/DIA-###-{slug}.svg
 │   │   └── {cycle}/DIA-###-{slug}.png
 │   └── icons/VERSION.txt                 # Informational copy of capabilities.iconPackageVersion, refreshed at commit
 ├── 05-Decisions/
@@ -782,7 +781,7 @@ Two folders may appear next to the record. Neither is part of it, and neither is
 | Cycle | `C` + 3 digits | `C004` |
 | IDs | `PREFIX-###` | `Q-017`, `ADR-005`, `F-031` |
 | Markdown artifacts | `{ID}-{slug}.md` | `ADR-005-hosting-model.md` |
-| Rendered diagrams | `{cycle}/{ID}-{slug}.{svg|png}` | `C004/DIA-002-c4-container.svg` |
+| Rendered diagrams | `{cycle}/{ID}-{slug}.png` | `C004/DIA-002-c4-container.png` |
 | Meeting packs | `{yyyy-mm-dd}-{slug}` | `2027-01-14-design-review-2` |
 | Skill names | `arch-{name}`, kebab-case, equal to the skill's folder name; never a built-in Cowork skill name such as `meetings` or `email` (P2, checked by `package-skills.py`) | `arch-clarify` |
 
@@ -2005,7 +2004,7 @@ flowchart TB
 | Trust boundaries | Dashed containers: tenant, subscription, VNet, customer network, SaaS boundary |
 | Human approval points | Explicit marker (e.g., person icon + "approval") |
 | Status | Same status legend as 15.2 |
-| Formats | Editable `.drawio` source + `.svg` + `.png` (1920×1080 for slides) |
+| Formats | Editable `.drawio` source + `.png` (1920×1080) |
 | Narrative | Each diagram has a 5–10 line narrative + numbered flow description |
 
 ### 15.6 Visualization pipeline
@@ -2014,14 +2013,14 @@ flowchart TB
 flowchart LR
     M[components + flows<br/>from state] --> G[Generate diagram source<br/>Mermaid / drawio]
     G --> V[Validate: every element has ID,<br/>status, legend present]
-    V --> R[Render SVG + PNG]
+    V --> R[Draw PNG]
     R --> N[Write narrative + flow list]
     N --> REG[Update diagrams.json<br/>with links to QAS/ADR]
 ```
 
 Rules added in v3.1 (renderer):
 
-- **A missing renderer is a warning, not an error.** The source is the artifact (A9). After rendering with `render-diagrams.sh` or the environment's renderer, `workbench.py diagrams sync --root <work> --cycle <cycle>` records each diagram's rendered files in `rendered`, or sets `renderStatus: source-only` with a `renderer-unavailable` warning. Rendered files from earlier cycles stay listed.
+- **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. A current picture from an earlier cycle is kept and not drawn again.
 - **Reported as a warning.** `arch-visualize` returns status `ok` with `renderer-unavailable` in the envelope's `warnings`, never under `errors` (§8.10). In C001, the renderer gap was reported as an error with status `ok`. The orchestrator mentions it in the summary as "source only, rendered later".
 - **No finding for source-only.** Review check PR-02 flags only a diagram that is neither rendered nor marked source-only (§18.3).
 - **Captioned images.** When a diagram is rendered and Cowork can show images, the summary shows it with a caption (§13.7); the meeting pack copies the PNGs into `diagrams/`, or links the source of a source-only diagram (§20.1).
@@ -2031,7 +2030,7 @@ Rules added in v3.1 (renderer):
 ```json
 { "id": "DIA-003", "type": "ms-solution", "title": "Microsoft solution view",
   "source": "04-Diagrams/src/DIA-003-ms-solution.drawio",
-  "rendered": ["04-Diagrams/rendered/C004/DIA-003-ms-solution.svg", "…png"],
+  "rendered": ["04-Diagrams/rendered/C004/DIA-003-ms-solution.png"],
   "renderStatus": "rendered | source-only",
   "cycle": "C004", "iconPackageVersion": "<the manifest's capabilities.iconPackageVersion when drawn, or null>",
   "elements": [{ "componentId": "COMP-002", "status": "proposed" }],
@@ -2041,7 +2040,7 @@ Rules added in v3.1 (renderer):
 
 `iconPackageVersion` keeps the history per diagram: a diagram drawn before a package update still names the version it used. The current version is always the manifest's (§15.5).
 
-`renderStatus` (v3.1) is set by `diagrams sync`: `rendered` when `rendered` lists existing files, `source-only` when no renderer produced them (§15.6).
+`renderStatus` (v3.1) is set by `diagrams draw` and `diagrams sync`: `rendered` when `rendered` lists existing files, `source-only` when no renderer produced them (§15.6).
 
 ---
 
@@ -2699,7 +2698,7 @@ Each check stays open until it's verified in the target tenant (`docs/platform-v
 | A6 | Workspace sharing and pinning. v3.1: the C001 run was a standalone Cowork task, not a Workspace | `START-HERE.md` (§7) | O3 |
 | A7 | MCP servers | MCP is optional; every skill works with attached content | – |
 | A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | Draft mode (§21.3) for the helper; the coding capability interface (`repo` or `manual`, §17.3) for spikes | O5 |
-| A9 | Diagram renderer in the execution environment | Sources are canonical; `render-diagrams.sh` renders locally | O8 |
+| A9 | Diagram renderer in the execution environment | Sources are canonical; `diagrams draw` uses an installed browser | O8 |
 | A10 | Microsoft icon package approved for customer material | Text-labelled shapes with product names; no icons committed | O7 (still open, §27.2) |
 
 ### 27.2 Other open items
