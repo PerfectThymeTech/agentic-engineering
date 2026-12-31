@@ -366,7 +366,7 @@ def review_problems(draft: bool, unresolved: int, escalated: int, triage_running
     if triage_running:
         problems.append(
             "Review triage is in progress (`sdd:review-triage` label). If no triage run is active, the next "
-            "triage sweep removes the label, or you can. Add `sdd:re-triage` for a new round."
+            "triage sweep removes the label, or you can remove it. Add `sdd:re-triage` for a new round."
         )
     if unresolved:
         waiting = unresolved - escalated

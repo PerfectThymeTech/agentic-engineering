@@ -1152,9 +1152,10 @@ jobs:
           # request's own events, not older or dispatched ones. So rerun the one
           # that failed or was cancelled (for example, before this round
           # resolved the last thread), and dispatch only when no run is left to
-          # count. A review's run goes first: when it passes, SDD gates reruns
-          # a red `pull_request` run itself. Runs of Copilot's own reviews have
-          # no job.
+          # count. A review's red run goes first, even before a queued run: a
+          # green `pull_request` run doesn't replace it, and when it passes, SDD
+          # gates reruns the `pull_request` run that it cancelled. Runs of
+          # Copilot's own reviews have no job.
           if [ -z "${approved_gates}" ]; then
             # Wait up to a minute for a run in progress, because a rerun would
             # cancel it. A queued run needs no wait: it reads the state after
