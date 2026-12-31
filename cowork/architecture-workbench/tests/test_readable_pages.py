@@ -597,6 +597,37 @@ def status_rows(project):
 
 
 class PlainWords(SavedPages):
+    def test_the_first_pages_name_no_mode_maturity_or_check(self):
+        for page in (wb.render_start_here(self.work), wb.render_current_status(self.work)):
+            self.assertNotRegex(page, r"Maturity|Mode:|Readiness:|\(R\d+\)")
+
+    def test_the_question_sheet_names_both_people_of_a_contradiction(self):
+        _, question = self.conflict()
+        item = self.work.item(question)
+        item.update(wb.normalize_question({**item, "variant": "conflict"}))
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.prepare()
+        wb.render_handoff(self.work)
+        sheet = self.page("question-sheet.md")
+        self.assertIn('  - Options: Library board, 2026-11-03: "A loan lasts 7 days." / '
+                      'Henrik Solberg, 2026-12-18: "Loans last 14 days." / ', sheet)
+        self.assertNotIn("Source A", sheet)
+        self.work.item(question)["ref"] = None
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        wb.render_handoff(self.work)
+        self.assertIn("  - Options: A / B / C\n", self.page("question-sheet.md"), "no statements: only the labels")
+
+    def test_the_option_page_does_not_ask_for_evidence(self):
+        dp = self.point()
+        for option in self.work.item(dp)["options"]:
+            self.work.item(option).update(summary="A list with a flow.", evidenceNeeded=["Licence price"])
+        self.work.save_register(wb.PREFIX_REGISTER["OPT"])
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.render_handoff(self.work)
+        page = self.page(self.work.item(dp)["file"])
+        self.assertIn("- summary: A list with a flow.", page)
+        self.assertNotIn("Licence price", page)
+
     def add_finding(self, severity, description, **extra):
         return wb.add_item_with_rules(self.work, "F", {
             "checkId": "CP-01", "type": "COVERAGE_GAP", "severity": severity, "dimension": "completeness",

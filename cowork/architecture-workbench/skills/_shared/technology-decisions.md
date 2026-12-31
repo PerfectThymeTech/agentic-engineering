@@ -40,7 +40,8 @@ only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
 route. Everything else goes after `Check before acceptance:`, one check per
-list line, with its ID. If no page could be read, the condition is `{fact} ({role} can know
+list line, with who can settle it and its ID. Look up a product fact in the
+public documentation first. If no page could be read, the condition is `{fact} ({role} can know
 it)`, and the other option's `when` repeats the fact.
 
 **Decide** with `option select --reason "Why: {one or two sentences about this
@@ -61,7 +62,7 @@ Missing:
 This would change it: {…}
 
 Check before acceptance:
-- {…}
+- {check} ({who} can settle it; {ID})
 
 You can object at any time.
 ```

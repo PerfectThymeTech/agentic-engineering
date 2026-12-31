@@ -1,6 +1,6 @@
 # Agenda
 
-**Project:** {Project name} · **Cycle:** {C###} · **Mode:** {mode} · **Maturity:** {M#}
+**Project:** {Project name} · **Cycle:** {C###}
 **Objective:** {What this meeting must achieve, in one sentence}
 
 > Prepared with AI assistance from the project's architecture record.

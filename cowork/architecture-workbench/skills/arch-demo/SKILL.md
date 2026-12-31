@@ -171,7 +171,7 @@ Code with more than one file stays in a repository; `prototypeLink` and
   ],
   "stateChanges": [{ "entity": "DEM-001", "op": "create" }],
   "routes": [],
-  "userPrompts": [{ "checkpoint": "CP7a", "text": "Approve the storyboard for DEM-001?" }],
+  "userPrompts": [{ "checkpoint": "CP7a", "text": "Approve the servicing journey storyboard?" }],
   "errors": []
 }
 ```

@@ -479,7 +479,7 @@ class Continuity(ProjectCase):
         self.assertEqual(self.cli("render", "current-status", "--root", str(self.root))[0], 0)
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()})
         self.assertIn("unverified", wb.render_start_here(self.project))
-        self.assertIn("R5", wb.render_current_status(self.project))
+        self.assertIn("- This is a local test project, not a system of record.\n", wb.render_current_status(self.project))
 
     def test_prepublication_failure_preserves_work_and_can_retry(self):
         work = self.start_cycle(PERSON)

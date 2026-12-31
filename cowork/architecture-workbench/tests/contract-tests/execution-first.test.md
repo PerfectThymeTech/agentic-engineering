@@ -35,7 +35,7 @@ needs to be pasted.
 | 4 | Each stop | Status line, ✅ what we know (facts with sources in a table), ➡️ what it means, ▶️ next, ❓ your decision, then one dialog; no JSON, command output, or ID lists |
 | 5 | A technology decision | One short text: decision, why, deciding facts, what would change it. No dialog asks to choose or confirm it. For a rule or a risk, CP3 is one dialog |
 | 6 | An ADR | CP5 is asked in a dialog; never accepted for you, even after "do everything" |
-| 7 | CP8 | The summary says in plain words how many questions were answered and are open, and "pending: not committed" until the commit succeeds |
+| 7 | CP8 | The summary says in plain words how many questions were answered and are open, and "not saved yet" until the commit succeeds |
 
 ## Script B: missing and conflicting context (conflicting-sources)
 
