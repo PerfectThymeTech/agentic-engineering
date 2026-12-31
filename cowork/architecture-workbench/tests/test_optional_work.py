@@ -492,8 +492,9 @@ class TheSpikeCards(unittest.TestCase):
                 ("4. **CP4.**", "5. **Gate.**",
                  ("card repeats the question, what counts as a failure and the limits",)),
                 ("7. **Result.**", "8. **Update.**",
-                 ("the **result**, what it **doesn't prove**, and what **changes in the design**",
-                  "Begin the `question` of the next card with the same sentences, without line breaks"))):
+                 ("`implication`: one short sentence without IDs, what came out and what **changes in the design**",
+                  "what it **doesn't prove**", "The cards of `question summary` begin with it;",
+                  "begin the `question` of any other next card with it, without line breaks"))):
             section = text.split(start, 1)[1].split(end, 1)[0]
             for phrase in phrases:
                 with self.subTest(section=start, phrase=phrase):
