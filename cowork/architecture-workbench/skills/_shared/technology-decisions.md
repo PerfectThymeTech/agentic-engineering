@@ -28,7 +28,7 @@ Other technology decisions, such as monitoring or sign-in, follow the same
 steps: name the facts and candidates yourself.
 
 The last column says what to look up through `arch-research` before you decide.
-This list states no limits, prices or terms, because they change.
+It states no limits, prices or terms, because they change.
 
 ## Decide and show
 
@@ -135,7 +135,7 @@ Start pages: [Choose where to build your agent](https://learn.microsoft.com/agen
 | How much happens between the start and the result | `QB-INT-11` |
 | Who maintains it | `QB-DLV-06` |
 | Whether an Azure foundation exists | `QB-DLV-10` |
-| Whether the network must be closed, only with an Azure foundation or a source about network rules | `QB-DLV-13` |
+| Whether the network must be closed. Pointless without an Azure foundation, unless a source names network rules | `QB-DLV-13` |
 | How the load develops | `QB-REL-13` |
 
 | # | Candidate | Ruled out by | Look up |
@@ -156,7 +156,7 @@ work with them.
 | Fact | Question |
 | --- | --- |
 | Whether it keeps own data | `QB-DAT-01` |
-| How the data is connected, and who looks after it | `QB-DAT-11` |
+| How the data is connected, and who looks after it. Pointless if it only reads | `QB-DAT-11` |
 | Who may see what | `QB-IDN-03` |
 | How sensitive the data is, and where it must stay | `QB-DAT-04`, `QB-DAT-05` |
 | Who maintains the solution | `QB-DLV-06` |

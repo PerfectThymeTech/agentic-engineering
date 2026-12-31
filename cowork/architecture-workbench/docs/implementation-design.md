@@ -47,16 +47,12 @@ precedence over older text about CP3, facts and test projects below.
   recommendation or fact needs a new decision before acceptance.
 - **Before a decision exists.** The helper has the facts that rule a candidate
   out, per technology with the role that can know each (`DECIDING_FACTS`; a test
-  compares it with the shared list). Three more rule nothing out but are needed
-  before the acceptance: licences, who runs it, and how long data about people is
-  kept (`BEFORE_ACCEPTANCE`). The round asks for them until the decision is accepted,
-  and they don't hold it up; after a Stop the texts name what nobody was asked. `_pointless` leaves out the
-  closed network if a fact says clearly that there is no Azure foundation and no source
-  names network rules, and what concerns own data if the solution only reads. Licences and
-  the owner aren't needed for a chosen technology that isn't from Microsoft 365 or low-code. `_too_early` waits with the network and the time limit until
-  the foundation and own data are known. "Nothing else has to be connected" in a source
-  answers who else uses the connections. An unclear sentence never drops a question (#573).
-  `question start --decision` says which
+  compares it with the shared list). Licences, who runs it, and how long data about
+  people is kept rule nothing out (`BEFORE_ACCEPTANCE`): they don't hold up a decision, but
+  the round asks for them until it's accepted. The network waits for the foundation, and
+  the time limit for own data. The helper reads no sentences: what a source or an answer
+  gives or makes pointless is passed with `--known`, so each question left out has a
+  source (#573). `question start --decision` says which
   technologies the round is about, and `--known` which facts the record has (during the round with `question next`). Every
   other fact needs a question with `decides` (#512). It is **open** until somebody
   was asked, and **known** with an answer that counts. A final decision or
