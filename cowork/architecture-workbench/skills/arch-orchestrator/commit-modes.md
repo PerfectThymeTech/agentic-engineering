@@ -156,17 +156,20 @@ project follow `arch-onboarding`, steps 4 to 9.
    "<folder>"` as the last step, and again after every change. For an existing
    project draft, pass the saved `locations.localPath` from the record as
    `--pc-path` together with `--user` when it is a full Windows path (including
-   `%USERPROFILE%` paths). If the helper rejects that path, report why and
-   prepare without it so the transfer can still go ahead. `upload prepare`
-   writes `transfer-files.json` and returns `fileCount` and `files`. Copy the
-   complete folder into the workspace right away: uploads read only the
-   workspace, and `/tmp` may not outlast the session. If the helper can't run
-   here, there is no such list: compare with the names of the files that you wrote.
+   `%USERPROFILE%` paths). If the helper rejects that path, say why and
+   prepare without it. The command writes `transfer-files.json` and returns
+   `fileCount` and `files`. Copy the complete folder into the workspace right
+   away: uploads read only the workspace, and `/tmp` may not outlast the session.
+   Without the helper, compare with the names of the files that you wrote.
 2. **Check the target.** A draft or cycle goes to
    `<project folder>/Architecture-drafts/<cycle>`, a new project into its
-   empty folder. Never overwrite a file. If the cycle folder already exists
-   before the upload, don't upload into it: name it and ask the person to
-   delete it.
+   empty folder. Look the project folder up with the OneDrive or SharePoint
+   tools. If a new one doesn't exist yet, look up its nearest parent and add the
+   rest. Use exactly the returned path or address on the card, for the upload and
+   in a new manifest. Never leave out or add a first folder such as `Documents`.
+   If you find no folder, or only the drive itself, ask; don't upload.
+   Never overwrite a file or upload into an existing cycle folder: ask the person
+   to delete it.
 3. **Ask on a card.** Never ask on a card of your own whether to save or
    upload. Directly before each upload of a cycle, show the card from
    `question summary --root <work> --upload-to "<full target folder>"`: post its
@@ -180,7 +183,7 @@ project follow `arch-onboarding`, steps 4 to 9.
 4. **Upload** as `next` in the last result says: directly, once per file, all
    in one step, never from a script. If `next` names several steps, finish each
    before the next.
-5. **Compare.** Read the target folder and compare the names with `files`,
+5. **Compare.** Read the folder from the card and compare the names with `files`,
    also after Stop or "upload the missing files". Name what is missing and
    offer only the missing files again, at most 50 per step. Don't guess why they
    are missing. Never name a number of prompts of your own. Name the full target
@@ -214,11 +217,10 @@ belongs to this intended operation and is safe to run independently.
 Do not queue unrelated actions, dependent writes or the manifest together.
 Never suppress prompts, approve for the person or count grouping as CP8.
 If Cowork shows one confirmation for several files, the same rule applies.
-Quote its exact wording in the chat, so that it can be added to
-`docs/platform-verification.md`.
+Quote its exact wording in the chat for `docs/platform-verification.md`.
 
-You, the orchestrator, decide the commit mode once per cycle, before you
-start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
+Decide the commit mode once per cycle, before you start it (`SKILL.md`,
+step 2), and tell the person which one applies.
 
 | Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | The person's manual step |
 | --- | --- | --- | --- |
@@ -228,14 +230,14 @@ start the cycle (`SKILL.md`, step 2), and tell the person which one applies.
 | No | No | **Manual draft** | Private PC staging and fresh independent review |
 
 "Can run it on the record" means the helper sees the record's files: a
-Python sandbox that can't reach the library doesn't count. When in doubt,
-use draft mode; it's always safe.
+Python sandbox that can't reach the library doesn't count. If in doubt, use
+draft mode.
 
 **How to tell:** only for a verified writable mapping and intended direct
 cycle, use step 2's `cycle start`. If Python isn't available, or the helper can't read or
 write the record (a path or permission error, not exit 3, 4, or 10), switch
-to draft mode and tell the person which check failed (A8: no Python or no
-access to the files; A4: no write access). Don't write test files into the
+to draft mode and name the failed check (A8: no Python or no access to the
+files; A4: no write access). Don't write test files into the
 record: Cowork can't delete them. A successful start owns a lock. A failed
 staging attempt restores the previous lock; verify `cycle status` before
 switching modes. Never switch to bypass a refusal or a partial commit.
@@ -266,8 +268,7 @@ write the record:
    `<project-slug>/Architecture-drafts/<cycle>/` and follow *Upload the files*.
    In a Cowork task that synced folder is
    `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`.
-   Before the first file, post the full target
-   path and the file names: Cowork's own prompt shows neither. The draft
+   Before the first file, post the full target path and the file names. The draft
    has the record's layout; write only the files you create or change, each
    in full, at its record path.
 3. Write `11-Cycle-History/<cycle>/cycle.json` in the draft first:
