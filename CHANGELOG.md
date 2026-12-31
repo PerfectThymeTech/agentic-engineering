@@ -42,6 +42,9 @@ and how to upgrade a repository created from the template.
 - The last job of review triage waits at most a minute for a running `SDD gates` instead of
   six, and not at all for a queued one. If the gates fail later on a round that is over, they
   start the sweep, which reruns them once (#558).
+- A failed or cancelled `SDD gates` run no longer blocks the merge after a newer one passed.
+  The passed run reruns it once, no matter which of the two a push, a label or a review
+  started. Before, only a run started by a review did that (#571).
 
 ## [2.10.0] - 2026-12-30
 
