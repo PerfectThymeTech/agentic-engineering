@@ -676,17 +676,19 @@ class StateOnThePages(MissingCase):
         self.assertNotIn("accepted ADR", start)
 
     def test_the_status_page_names_what_is_not_accepted_or_decided_yet(self):
-        self.decided(self.point())
-        page = wb.render_current_status(self.work)
-        self.assertIn("Not every decision below is accepted yet.", page)
-        self.assertNotIn("Nothing waits for a decision", page)
         missing = {"id": None, "line": "How long it's kept", "short": "how long it's kept: Records manager, nobody was asked"}
         with patch.object(wb, "_undecided", return_value=[
                 {"technology": "Data store", "decision": False, "missing": [missing]},
                 {"technology": "Runtime", "decision": True, "missing": [missing]}]):
             page = wb.render_current_status(self.work)
+        self.assertIn("## What is open\n\nSome technologies below do not have a decision yet.", page)
+        self.assertNotIn("Nothing waits for a decision", page)
         self.assertIn("- Data store: not decided yet; how long it's kept: Records manager, nobody was asked\n", page)
         self.assertEqual(page.count("nobody was asked"), 1, "a decision names its own facts")
+        self.decided(self.point())
+        page = wb.render_current_status(self.work)
+        self.assertIn("Not every decision below is accepted yet.", page)
+        self.assertNotIn("Nothing waits for a decision", page)
 
     def test_a_record_without_a_decision_point_is_named_with_its_state(self):
         adr = self.adr(self.point())

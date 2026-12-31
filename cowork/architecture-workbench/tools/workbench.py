@@ -8123,6 +8123,7 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
               if c["result"] in ("fail", "exception")] or ["None."]
     lines += ["", "## What is open", ""]
     points, directions = _open_points(project), _direction_lines(project)
+    undecided = [entry for entry in _undecided(project) if not entry["decision"]]
     if points:
         lines += ["| What is open | Who can settle it | What it means | Reference |", "| --- | --- | --- | --- |"]
         lines += ["| " + " | ".join(map(_cell, point)) + " |" for point in points]
@@ -8131,6 +8132,8 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
                      if directions or any(is_provisional(project, dp) for dp in project.items("DP"))
                      else "Not every decision below is accepted yet."
                      if any(dp.get("selection") and dp["status"] != "decided" for dp in project.items("DP"))
+                     else "Some technologies below do not have a decision yet."
+                     if undecided
                      else "Nothing waits for a decision.")
     waiting = len(_uncovered(project))
     if (project.items("DP") or project.items("ADR")) and not _is_designed(project):
@@ -8147,7 +8150,7 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
         decisions.append(_decision_state(project, dp, ref=dp["id"]) + (f"; waits for {waits}" if waits else ""))
     decisions += [f"{name}: {state}" for name, state in directions]
     decisions += [f"{entry['technology']}: not decided yet" + "".join(
-        f"; {fact['short']}" for fact in entry["missing"]) for entry in _undecided(project) if not entry["decision"]]
+        f"; {fact['short']}" for fact in entry["missing"]) for entry in undecided]
     decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
                   if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
     lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
