@@ -504,6 +504,21 @@ class OnlyWhatChangesSomething(DecidingCase):
         self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [date])
         self.refuse("eligible", "card", "--id", network, "--mark-asked")
 
+    def test_existing_questions_wait_for_their_prerequisites(self):
+        cases = (("Runtime", "QB-DLV-13", "QB-DLV-10", "The organization has an Azure landing zone."),
+                 ("Data store", "QB-DAT-06", "QB-DAT-01", "The solution stores its own data about members."))
+        cards = {code: self.lead(f"What about {code}?", code) for _, code, _, _ in cases}
+        # Also cover a queued lead card when the round has no missing fact in scope.
+        self.assertEqual(wb._lead_questions_left(self.work, "C001", sparse=True), [])
+        self.start(*(technology for technology, _, _, _ in cases))
+        for _, code, prerequisite, text in cases:
+            with self.subTest(code):
+                batch = self.ok("next")
+                self.assertNotIn(cards[code], batch["deciding"])
+                self.assertNotIn(cards[code], [entry["id"] for entry in batch["ask"]])
+                batch = self.ok("next", "--known", f"{prerequisite}={self.statement(text)}")
+                self.assertIn(cards[code], batch["deciding"])
+
     def test_nothing_else_to_connect_answers_who_else_uses_it(self):
         self.start("Integration")
         self.assertIn("QB-INT-08", self.left())

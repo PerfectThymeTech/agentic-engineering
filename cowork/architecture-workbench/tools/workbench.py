@@ -1224,8 +1224,9 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
     found += [ref for facts in _fact_states(project, entry, unaccepted=True).values() for fact in facts.values() for ref in fact["questions"]]
+    unavailable = _pointless(project) | _too_early(project)
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and _unasked(project, q, cycle)]
+            and q.get("decides") not in unavailable and _unasked(project, q, cycle)]
 
 
 # The facts that can rule out a technology or that its acceptance needs, by their code in the question bank, with the role
@@ -1397,11 +1398,9 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
             continue
         result[technology] = {}
         for code in DECIDING_FACTS[technology]:
-            if code in pointless or settled and code not in BEFORE_ACCEPTANCE:
+            if code in pointless or code in early or settled and code not in BEFORE_ACCEPTANCE:
                 continue
             about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
-            if code in early and not about and not ref:
-                continue
             if any(_unasked(project, q, entry["id"]) for q in about):
                 state = "open"
             elif not about:
@@ -2431,9 +2430,12 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     if budget["cap"] is not None:
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
+    early = _too_early(project)
     for question in project.items("Q"):
         if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
                 or checkpoint_card(question) or question.get("supersededBy")):
+            continue
+        if question.get("decides") in early and question["status"] not in ("asked", "explained"):
             continue
         reason = depth_check(project, question, sparse, maturity)
         # A pending card stays in the list, so that it can be shown again.
@@ -2500,8 +2502,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
 
 def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
     """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
-    pointless = _pointless(project)
-    return [q["id"] for q in _open_information(project) if _lead_question(q) and q.get("decides") not in pointless
+    unavailable = _pointless(project) | _too_early(project)
+    return [q["id"] for q in _open_information(project) if _lead_question(q) and q.get("decides") not in unavailable
             and (q["status"] == "open" or _lapsed(project, q))
             and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
             and not depth_check(project, q, sparse)]
@@ -2537,7 +2539,9 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
+    early = _too_early(project)
     queued = [q for q in blockers if (q["status"] == "open" or _lapsed(project, q)) and not q.get("audience")
+              and q.get("decides") not in early
               and not depth_check(project, q, sparse)]
     queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
     live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
