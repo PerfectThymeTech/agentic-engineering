@@ -264,7 +264,9 @@ class ANewVersion(uploads.UploadCase):
 
     def test_the_skill_describes_only_this_way(self):
         text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-demo/SKILL.md").read_text("utf-8").split())
-        for words in ("A new version of a saved demo is a new demo.", "its own entry, folder and storyboard", '"Version 2: ',
+        for words in ("A new version of a saved demo is a new demo.", "its own entry, folder and storyboard",
+                      "Read the saved storyboard (ask which demo, if unclear)",
+                      '`intent` begins with the next number, first "Version 2: "', "Leave saved versions as they are.",
                       "Change prototype and video together."):
             with self.subTest(words):
                 self.assertIn(words, text)
