@@ -863,7 +863,7 @@ class SaveTexts(unittest.TestCase):
             self.assert_in_order(
                 rules, "`<project folder>/Architecture-drafts/<cycle>`",
                 "Look up the full target with the OneDrive or SharePoint tools",
-                "look up its nearest existing parent and append only the missing suffix",
+                "look up its nearest existing parent and add the rest",
                 "exactly the resolved path or address on the card, for the upload and in a new manifest",
                 "Never leave out or add a first folder", "If you find no folder, or only the drive itself, ask; don't upload",
                 "3. **Ask on a card", "5. **Compare.** Read the folder from the card")
