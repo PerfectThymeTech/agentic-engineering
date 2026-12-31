@@ -413,7 +413,8 @@ All 13 were used live on 2026-12-30.
 | 2026-12-31, later | A second small project with an experiment, after more repairs | 14 cards, 29 minutes and 1 upload prompt for 50 files. License, owner and time limit for data were asked. Of six questions, one was nearly answered by the notes. The result of the experiment was the first sentence before the upload. |
 | 2026-12-31, later | Another new version of the video, stopped at the storyboard | 3 cards and about 14 minutes until everything was saved. The approved version didn't change. |
 | 2026-12-31, later | Set up that second project | 6 cards and about 11 minutes. The first upload prompt had a wrong target folder, so it was cancelled. |
-| 2026-12-31, after the last repair | Set up a third project, then add one note to it | 2 cards for the setup. All 34 files, and later all 18 files, went to the right folder. The web address of the project was noted wrongly. |
+| 2026-12-31, after another repair | Set up a third project, then add one note to it | 2 cards for the setup. All 34 files, and later all 18 files, went to the right folder. The web address of the project was noted wrongly. |
+| 2026-12-31, after the last repair | Set up a fourth project | 1 card. All 34 files went to the right folder, and the noted web address opens the project. |
 
 The four example projects had four different right answers: an agent in
 Microsoft 365 Copilot, Copilot Studio, Microsoft Foundry, and no AI at all. The
@@ -435,7 +436,7 @@ Workbench doesn't always choose AI. If fixed rules are enough, it says so.
 | The result of an experiment wasn't shown before the upload | [#577](https://github.com/PerfectThymeTech/agentic-engineering/pull/577) | **Shown live** (2026-12-31): it's the first sentence of the upload card |
 | A new version of a video had no approval of its storyboard | [#579](https://github.com/PerfectThymeTech/agentic-engineering/pull/579) | **Shown live** (2026-12-31): the card comes first, and the older version stays. The list of scenes wasn't visible next to the card. |
 | An upload prompt had a different target folder than the card | [#582](https://github.com/PerfectThymeTech/agentic-engineering/pull/582) | **Shown live** (2026-12-31): Cowork looks the folder up first, and every file of two uploads had the right target |
-| The web address of a new project was noted wrongly | Nothing yet | **Open** ([#583](https://github.com/PerfectThymeTech/agentic-engineering/issues/583)). It didn't stop the test project. In a shared project, it could block the save. |
+| The web address of a new project was noted wrongly | [#585](https://github.com/PerfectThymeTech/agentic-engineering/pull/585) | **Shown live** (2026-12-31) in a private folder: Cowork takes the address from OneDrive, and it opens the project. A shared library wasn't tested. |
 
 ## 5. What are the technical details?
 
@@ -541,7 +542,7 @@ needs a person as a reviewer.
 
 | Kind | What it covers |
 | --- | --- |
-| **Automated tests** | 1,056 tests. They run in GitHub for every pull request. In the [run of 2026-12-31](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52918760421), 1,043 passed and 13 were skipped, because they need Windows. Those 13 run by hand on a PC. |
+| **Automated tests** | 1,056 tests. They run in GitHub for every pull request. In the [run of 2026-12-31](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52926736031), 1,043 passed and 13 were skipped, because they need Windows. Those 13 run by hand on a PC. |
 | **Example projects** | Eight invented projects with expected results, for example with few notes or with contradictions |
 | **Live tests in Cowork** | By hand, with a test agent, on the dates in this document |
 
@@ -591,12 +592,10 @@ administrator. That path hasn't been tried. See the
 ### Coming next
 
 The repairs that were still missing on 2026-12-31 are merged and were shown
-live. One small repair is open. After that, the next step isn't another feature,
-but a pilot with real users:
+live. The next step isn't another feature, but a pilot with real users:
 
 | What | Why | State |
 | --- | --- | --- |
-| **The right web address for a new project** | A shared project needs it before anything can be saved | Open ([#583](https://github.com/PerfectThymeTech/agentic-engineering/issues/583)) |
 | **Less to click and read** | Fewer cards in the setup, a shorter upload card | Planned |
 | **A pilot with real users** | No independent user has tried it yet. Only people can show whether the questions are clear and the pages are useful. | Planned |
 | **Measure the benefit** | There are no numbers yet. The [questions below](#what-we-want-to-find-out) say what to look at. | Planned |
