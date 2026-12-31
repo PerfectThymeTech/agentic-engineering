@@ -58,6 +58,7 @@ precedence over older text about CP3, facts and test projects below.
   for Stop or Continue ask what to do and summarize the cycle in at most two
   sentences, using counts instead of lists of names (#547). If an experiment ended
   in this cycle, one more sentence comes first: its result and what it changes (#574).
+  If both don't fit into about five lines, the counts are left out.
   The question has no line breaks because Cowork drops them. `message` stands directly
   above the card, with the names, the full folder and the hints. `short_summary` gives
   this message and the terminal the same two lines: what the cycle brings and what is open.

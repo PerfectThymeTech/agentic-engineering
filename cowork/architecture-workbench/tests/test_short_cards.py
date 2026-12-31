@@ -294,20 +294,23 @@ class TheCard(CardCase):
         self.assertEqual((question.count("… (partially confirmed)"), question.count("; The queue handles")), (2, 1), question)
         self.assert_readable(question, 3)
 
-    def test_long_upload_question_leaves_only_the_remaining_room_for_results(self):
-        new = "10 answers, 10 sources, 10 experiments, 10 demos, 10 decisions and 10 proposed decisions"
-        opened = "10 contradictions, 10 undecided technologies, 10 provisional decisions, 10 undecided rules and 10 questions"
-        with mock.patch.object(wb, "_new_numbers", return_value=new), mock.patch.object(wb, "_open_numbers", return_value=opened):
-            folder = "A folder with a long but still useful name"
-            before = wb.upload_card(self.work, folder)["card"]["question"]
-            for count in (1, 8):
-                with self.subTest(count=count):
-                    for _ in range(count - len(self.work.items("SPK"))):
-                        self.closed("The queue handles one answer after the other " * 20, "confirmed")
-                    question = wb.upload_card(self.work, folder)["card"]["question"]
-                    self.assertIn("confirmed", question.removesuffix(before))
-                    self.assertTrue(question.endswith(before), question)
+    def test_the_result_is_worth_more_than_the_numbers(self):
+        """The numbers also stand directly above the card."""
+        numbers = {"_new_numbers": "5 answers, 2 sources, 1 experiment, 1 demo, 3 decisions and 2 proposed decisions",
+                   "_open_numbers": "1 contradiction, 2 undecided technologies, 1 provisional decision and 7 questions"}
+        result = "Reminders run at 06:00, because a run in the evening reminded people wrongly"
+        with mock.patch.multiple(wb, **{name: mock.Mock(return_value=text) for name, text in numbers.items()}):
+            before = wb.upload_card(self.work, TARGET)["card"]["question"]
+            self.closed("One step handles all answers", "confirmed")
+            self.assertTrue(wb.upload_card(self.work, TARGET)["card"]["question"].endswith(f"(confirmed). {before}"))
+            for count in (2, 3):
+                self.closed(result)
+                question = wb.upload_card(self.work, TARGET)["card"]["question"]
+                with self.subTest(count):
                     self.assert_readable(question, 3)
+                    self.assertTrue(question.endswith(f'. {before.split("? ")[0]}?'), question)
+                    self.assertEqual(question.count("(partially confirmed)"), count - 1)
+                    self.assertEqual(f"{result} (" in question, count == 2, question)
 
     def test_only_a_result_of_this_cycle_is_new(self):
         before = wb.upload_card(self.work, TARGET)["card"]["question"]

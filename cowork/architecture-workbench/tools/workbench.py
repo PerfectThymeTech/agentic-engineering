@@ -2168,21 +2168,15 @@ def _with_results(project: Project, question: str) -> str:
     if not ended:
         return question
     label = "Result of the experiment: " if len(ended) == 1 else f"Results of {len(ended)} experiments: "
+    texts = [" ".join((spike.get("implication") or "").split()).rstrip(".") for spike in ended]
     outcomes = [(spike.get("outcome") or "closed").replace("-", " ") for spike in ended]
-    budget = CARD_LENGTH - len(label) - len(". ")
-    omitted = ""
-    if len(outcomes) > 1 and len("; ".join(outcomes)) + len(question) > budget:
-        outcomes = outcomes[:1]
-        omitted = "; …"
-    minimum = len("; ".join(outcomes)) + len(omitted)
-    if len(question) > budget - minimum:
-        question = textwrap.shorten(question, budget - minimum, placeholder="…")
-    room = (budget - minimum - len(question)) // len(outcomes) - len(" ()")
-    results = []
-    for spike, outcome in zip(ended, outcomes):
-        text = textwrap.shorten(spike.get("implication") or "", room, placeholder="…").rstrip(".") if room > 0 else ""
-        results.append(f"{text} ({outcome})" if text and text != "…" else outcome)
-    return f"{label}{'; '.join(results)}{omitted}. {question}"
+    space = CARD_LENGTH - len(label) - 2 - sum(len(outcome) + 5 for outcome in outcomes)
+    if sum(map(len, texts)) + len(question) > space:
+        question = question.partition("? ")[0] + "?"  # The numbers after it also stand directly above the card.
+    room = max(20, (space - len(question)) // len(ended))
+    shown = [f"{textwrap.shorten(text, room, placeholder='…')} ({outcome})" if text else outcome
+             for text, outcome in zip(texts, outcomes)]
+    return f"{label}{'; '.join(shown)}. {question}"
 
 
 def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], list[str], list[dict]]:
