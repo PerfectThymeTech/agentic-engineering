@@ -81,6 +81,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Save each new or changed diagram as a PNG picture, too. `diagrams draw`
   uses the browser in Cowork or on the PC, without internet access, and
   replaces `render-diagrams.sh`. Without a browser, a cycle goes on and says so.
+- Make a PowerPoint file from the slide outline, with the current pictures.
+  `render handoff` writes `slides.pptx` next to the outline.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

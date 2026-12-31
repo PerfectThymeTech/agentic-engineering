@@ -223,7 +223,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    anything else.
 8. **Demo.** Only if the person wants a demo or might want one, unless they said
    **No** to it in step 2: run **`arch-demo`**.
-9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slide outline.
+9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slides.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
     Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`, step 5). In direct mode,

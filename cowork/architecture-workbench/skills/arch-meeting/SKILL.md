@@ -1,6 +1,6 @@
 ---
 name: arch-meeting
-description: Prepares the next customer meeting from the current state of an architecture project. Invoked by arch-orchestrator at the end of every cycle, and for the reviewer route MEETING_PACK_GAP. Builds the meeting pack (agenda, question sheet grouped by stakeholder, slide outline, diagram copies) with every blocking finding, open conflict, carried-forward finding, and major finding on it, uses the first-call agenda in discovery mode, and regenerates the verification backlog and the cycle summary.
+description: Prepares the next customer meeting from the current state of an architecture project. Invoked by arch-orchestrator at the end of every cycle, and for the reviewer route MEETING_PACK_GAP. Builds the meeting pack (agenda, question sheet grouped by stakeholder, slide outline, PowerPoint file) with every blocking finding, open conflict, carried-forward finding, and major finding on it, uses the first-call agenda in discovery mode, and regenerates the verification backlog and the cycle summary.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -13,8 +13,8 @@ metadata:
 You turn the cycle's state into a ready-to-use package for the next
 conversation with the customer: what to decide, what to ask whom, and what
 to show (design §20). The meeting is where unknowns become answers, so
-nothing that blocks a decision may be missing from the pack. You don't build
-the final slide deck: the person builds it from your outline.
+nothing that blocks a decision may be missing from the pack. The
+helper makes the slides from your outline.
 
 ## Hard rules
 
@@ -65,8 +65,8 @@ diagrams), `10-Demonstrations/demos.json`, `01-Evidence/context-summary.md`,
 ## Outputs
 
 `09-Meeting-Packs/<yyyy-mm-dd>-<meeting-slug>/` with `agenda.md`,
-`question-sheet.md`, `slide-outline.md`, `diagrams/` (copies or links of the
-rendered diagrams), and an empty `meeting-outcome.md`;
+`question-sheet.md`, `slide-outline.md`, `slides.pptx`, and an empty
+`meeting-outcome.md`;
 `06-Questions-Assumptions-Risks/verification-backlog.md`; and
 `11-Cycle-History/<cycle>/cycle-summary.md`.
 
@@ -115,11 +115,11 @@ Refresh `render handoff` after review and before the separate commit summary.
    rank a technology: ask for the missing fact instead.
 4. **Slide outline** (`templates/slide-outline.template.md`): the §20.3 slide
    list, each slide linked to its source artifact. Add the demo slide only
-   when a demo is `final-approved`.
-5. **Diagrams.** Sync after any source edits. Copy only verified PNGs from
-   `currentRenders` (not the `rendered` history)
-   into `diagrams/`, or link the sources when a diagram is `source-only` (say
-   "source only, rendered later" in the outline: a note, not an error).
+   when a demo is `final-approved`. The helper makes `slides.pptx` from the
+   table: *Slide* is the title, *Content* the text on the slide.
+5. **Diagrams.** Sync after any source edits. Name each diagram's ID under
+   *Source*: the slide shows its current picture. For a `source-only` one, say
+   "source only" in the outline: a note, not an error.
 6. **Meeting outcome.** Never overwrite any existing outcome, even an
    unregistered one. Only in a new folder create `meeting-outcome.md` with headings for answers
    (by question ID), decisions, new topics, and actions, to be filled after
@@ -130,8 +130,10 @@ Refresh `render handoff` after review and before the separate commit summary.
    nor a CP8 request in the agenda or the slides.
 9. **Refresh and check.** Run `workbench.py render handoff --root <work>`
    before the last review and again after final answers, settlements and
-   pack changes. Include every returned `written` path and the actual
-   `meeting.json`, sources and copied images in the handoff inventory.
+   pack changes. Include every returned `written` path, `slides` and the actual
+   `meeting.json` and sources in the handoff inventory. If a warning names
+   slides with too much text, shorten them and run it again. If no PowerPoint
+   file can be made, say so in one sentence and go on.
    The helper maintains marked sections; keep authored notes outside. Do
    not edit earlier packs, meeting outcomes or accepted ADRs. Do not claim an independent review from a receipt.
    Fix contradictions in your own draft using evidence, not by deleting
@@ -151,7 +153,7 @@ agenda's notes.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A9 renderer | Link the diagram sources in `diagrams/` and note that they aren't rendered |
+| A9 renderer | Note in the outline that the diagrams have no picture |
 | A4 SharePoint writes | Draft mode: write the pack into the draft folder; the PC commit writes the record |
 
 ## Result envelope

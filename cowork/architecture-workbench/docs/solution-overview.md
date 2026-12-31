@@ -154,7 +154,7 @@ kind of mistake we want to prevent.
   security, privacy or legal review.
 - It doesn't collect complete requirements, create Azure resources or write
   production code.
-- It doesn't design final slides. It delivers an outline and the content.
+- It doesn't design slides. It makes a plain PowerPoint file you can restyle.
 - A prototype or video shows an idea. It isn't a product, and it's always
   marked as a simulation.
 - It works in Cowork only. There is no Teams bot, no own web app and no
@@ -301,8 +301,8 @@ led to the experiment, the prototype and the video.*
 
 #### Step 5: Prepare the next meeting
 
-The meeting pack has an agenda, a question sheet for the customer, a slide
-outline and a summary of the cycle. The two contradictions are on the agenda,
+The meeting pack has an agenda, a question sheet for the customer,
+slides and a summary of the cycle. The two contradictions are on the agenda,
 because only the customer can settle them.
 
 #### Step 6: Try out a risky idea
@@ -390,7 +390,7 @@ All 13 were used live on 2026-12-30.
 | `arch-visualize` | Draws the architecture and shows what is decided and what isn't | – |
 | `arch-adr` | Writes one record per decision | CP5: accept |
 | `arch-review` | Looks for gaps and contradictions; changes nothing itself | CP6: findings |
-| `arch-meeting` | Prepares agenda, question sheet, slide outline and summary | – |
+| `arch-meeting` | Prepares agenda, question sheet, slides and summary | – |
 | `arch-spike` (optional) | Runs a small experiment with a time limit | CP4: start |
 | `arch-demo` (optional) | Makes a storyboard, a clickable prototype and a video | CP7: storyboard, then media |
 
@@ -473,7 +473,7 @@ step may come next, and refuses to go on when an approval is missing.
   06-Questions-Assumptions-Risks   what is open or uncertain
   07-Technical-Spikes              experiments (optional)
   08-Reviews                       findings
-  09-Meeting-Packs                 agenda, question sheet, slide outline
+  09-Meeting-Packs                 agenda, question sheet, slides
   10-Demonstrations                storyboard, prototype, video (optional)
   11-Cycle-History                 what changed in each cycle, and who approved
 ```

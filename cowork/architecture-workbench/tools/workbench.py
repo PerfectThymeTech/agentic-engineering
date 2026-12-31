@@ -7166,6 +7166,71 @@ def check_handoff(project: Project) -> dict:
     return {"ok": not problems, "problems": problems}
 
 
+def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], str]]:
+    """Title, points and picture of each slide in the table of `slide-outline.md`. A second diagram gets its own slide."""
+    slides = []
+    for line in _authored_text(outline.read_text(encoding="utf-8")).splitlines():
+        row = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+        if len(row) != 4 or not re.fullmatch(r"\d+|\(opt\)", row[0]):
+            continue
+        title, content = (html.unescape(re.sub(r"\[([^\]]+)\]\([^)]*\)|[`*]", r"\1", cell).replace("\\|", "|")) for cell in row[1:3])
+        title = re.sub(rf"\s*[(\[]?\b(?:{'|'.join(NUMBERED_PREFIXES)})-\d{{3,}}\b[)\]]?", "", title).strip(" :,-–")
+        points = [point for part in re.split(r"(?i)<br\s*/?>", content) if (point := part.strip(" -•"))]
+        shown = [(d["title"], picture) for d in project.items("DIA") if d["id"] in re.findall(r"DIA-\d+", row[3])
+                 for picture in _current_renders(project, d)[-1:] if picture.endswith(".png")]
+        slides.append((title, points, shown[0][1] if shown else ""))
+        slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
+    if slides and _is_test_project(project):
+        slides[0][1].append("Test record: not a system of record.")
+    return slides
+
+
+def build_deck(project: Project) -> dict:
+    """Make `slides.pptx` from the outline: the same words, with the diagrams as pictures. The outline stays the source."""
+    pack = latest_meeting_pack(project)
+    if not pack or not (pack / "slide-outline.md").is_file():
+        return {}
+    target, slides = pack / "slides.pptx", _deck_slides(project, pack / "slide-outline.md")
+    target.unlink(missing_ok=True)
+    if not slides:
+        return {}
+    # At 20 points, about 85 characters fit on a line, 14 lines on a slide and 3 below a picture.
+    lines = [sum(1 + len(point) // 85 for point in points) for _, points, _ in slides]
+    full = [title for (title, _, picture), count in zip(slides, lines) if count > (3 if picture else 14)]
+    if full or len(slides) > 12:
+        return {"warnings": ["No PowerPoint file yet. Shorten the outline: " + (
+            f"too much text on {', '.join(full)}." if full else f"{len(slides)} slides are too many, about 10 are right.")]}
+    try:
+        from pptx import Presentation
+        from pptx.enum.text import PP_ALIGN
+        from pptx.util import Inches, Pt
+    except ImportError:
+        return {"warnings": ["The slides are saved as an outline only, because this environment can't make a PowerPoint file."]}
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+    for (title, points, picture), count in zip(slides, lines):
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        below = 0.4 * count + 0.1 if picture and count else 0
+        for box, words, top, height, size in (
+                (slide.shapes.title, [title], 0.3, 0.9, 30),
+                (slide.placeholders[1], points, 7.3 - below if picture else 1.5, below or 5.6, 24 if count < 9 and not picture else 20)):
+            if not words:
+                box._element.getparent().remove(box._element)
+                continue
+            box.left, box.top, box.width, box.height = Inches(0.6), Inches(top), Inches(12.1), Inches(height)
+            box.text_frame.text = "\n".join(words)
+            for paragraph in box.text_frame.paragraphs:
+                paragraph.font.size, paragraph.alignment = Pt(size), PP_ALIGN.LEFT
+        if picture:
+            image = slide.shapes.add_picture(str(project.path(picture)), 0, Inches(1.25), height=Inches(5.95 - below))
+            image.left = (deck.slide_width - image.width) // 2
+            image._element.nvPicPr.cNvPr.set("descr", f"Diagram: {title}")
+    about = deck.core_properties
+    about.title, about.author, about.last_modified_by = slides[0][0], "", ""
+    deck.save(target)
+    return {"slides": target.relative_to(project.root).as_posix()}
+
+
 def render_handoff(project: Project) -> dict:
     cycle = project.open_cycle()
     if not cycle:
@@ -12955,7 +13020,7 @@ def cmd_render(args: argparse.Namespace) -> int:
     if args.what == "handoff":
         result = render_handoff(project)
         checked = check_handoff(project)
-        emit({**result, **checked})
+        emit({**result, **checked, **build_deck(project)})
         return EXIT_OK if checked["ok"] else EXIT_FAIL
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
                render_current_status), "backlog": (BACKLOG, render_backlog),

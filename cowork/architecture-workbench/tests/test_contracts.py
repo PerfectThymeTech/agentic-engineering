@@ -1089,6 +1089,67 @@ class RendererAndRouting(ProjectCase):
             code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
 
+    def outline(self, *rows: str) -> Path:
+        if not self.project.open_cycle():
+            self.project = self.start_cycle()
+        pack = wb.meeting_pack(self.project)
+        wb.write_text(pack / "slide-outline.md", "\n".join(
+            ["# Slides", "", "| # | Slide | Content | Source |", "| --- | --- | --- | --- |", *rows]))
+        return pack
+
+    def picture(self, identifier: str) -> str:
+        source = self.project.path(self.project.item(identifier)["source"])
+        rel = f"04-Diagrams/rendered/C001/{source.stem}.png"
+        self.project.path(rel).parent.mkdir(parents=True, exist_ok=True)
+        # The smallest valid PNG: one grey pixel.
+        self.project.path(rel).write_bytes(bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55"
+            "0000000a49444154789c6360000000020001e221bc330000000049454e44ae426082"))
+        wb.record_render(self.project, "C001", identifier, [Path(rel).name], wb._digest(source))
+        wb.sync_rendered(self.reload(), "C001")
+        self.reload()
+        return rel
+
+    def test_slides_say_what_the_outline_says_and_show_only_current_pictures(self):
+        first, second = self.picture("DIA-001"), self.picture("DIA-002")
+        pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
+                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
+        name = self.project.item("DIA-002")["title"]
+        test = "Test record: not a system of record."
+        expected = [("Decide on hosting", ["Cost", "Skills | time", test], ""), ("Architecture", ["Provisional"], first),
+                    (f"Architecture: {name}", [], second), ("Demo", [], "")]
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
+        source = self.project.path(self.project.item("DIA-002")["source"])
+        wb.write_text(source, source.read_text(encoding="utf-8") + "%% changed\n")
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2] + expected[3:])
+
+    def test_the_handoff_makes_the_powerpoint_file(self):
+        try:
+            from pptx import Presentation
+        except ImportError:
+            self.skipTest("no python-pptx")
+        self.picture("DIA-001")
+        pack = self.outline("| 1 | Goals | Cost<br>Skills | agenda.md |", "| 2 | Architecture | Provisional | DIA-001 |")
+        _, result = self.cli("render", "handoff", "--root", str(self.project.root))
+        self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
+        deck = Presentation(pack / "slides.pptx")
+        self.assertEqual([(s.shapes.title.text, s.placeholders[1].text, sum(x.shape_type == 13 for x in s.shapes))
+                          for s in deck.slides], [("Goals", "Cost\nSkills\nTest record: not a system of record.", 0),
+                                                  ("Architecture", "Provisional", 1)])
+
+    def test_without_a_powerpoint_file_the_handoff_goes_on_and_keeps_no_old_one(self):
+        long = "| 2 | Risks | " + "<br>".join(["Risk"] * 15) + " | risks.json |"
+        for rows, said in (((), "outline only"), ((long,), "too much text on Risks"),
+                           (["| 2 | More | x | y |"] * 12, "13 slides are too many")):
+            with self.subTest(said):
+                pack = self.outline("| 1 | Goals | Cost | agenda.md |", *rows)
+                wb.write_text(pack / "slides.pptx", "old")
+                with mock.patch.dict("sys.modules", {"pptx": None}):
+                    code, result = self.cli("render", "handoff", "--root", str(self.project.root))
+                self.assertEqual((code, len(result["warnings"])), (0 if result["ok"] else 1, 1))
+                self.assertIn(said, result["warnings"][0])
+                self.assertFalse((pack / "slides.pptx").exists())
+
     def test_the_package_carries_the_drawing_scripts_as_recorded(self):
         packager = load_tool("package_skills", "package-skills.py")
         vendor = Path(wb.__file__).parent / "vendor"
