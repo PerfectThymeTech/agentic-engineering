@@ -577,6 +577,36 @@ class OnlyWhatChangesSomething(DecidingCase):
             self.assertRegex(wb.open_points(self.work), re.escape(title) + r" \(\w+")
         self.assertNotIn("Not decided yet", wb.open_points(self.work))
 
+    def test_other_technologies_need_neither_licences_nor_an_owner_of_a_flow(self):
+        for number, (name, needed) in enumerate((("Power Automate", ["QB-CST-03", "QB-OPS-01"]), ("Azure Functions", []))):
+            with self.subTest(name):
+                if not number:
+                    self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
+                    dp = self.point(technology="Runtime")
+                    self.decided(dp)
+                self.work.item(self.work.item(dp)["selection"]["option"])["name"] = name
+                self.assertEqual([text.split()[0] for text in wb.question_budget(self.work)["factsWithoutQuestion"]], needed)
+                self.assertEqual(len(wb._unasked_before_acceptance(self.work)), len(needed))
+
+    def test_without_own_data_nobody_is_asked_about_it(self):
+        own = self.statement("Replaced below.")
+        self.start("Data store", known=[f"QB-DAT-01={own}"])
+        for text, keeps in (("It also notes what it sent, such as the date of each reminder.", True), ("Reads existing data in place only", False),
+                            ("It only reads the list.", False), ("It keeps no data of its own.", False), ("It doesn't store anything.", False),
+                            ("Not applicable (only public content)", False), ("It doesn't keep the mails, but it notes the date.", True),
+                            ("It only reads the list, but keeps a log.", True), ("It doesn't store photos.", True)):
+            with self.subTest(text):
+                self.change(own, statement=text)
+                self.assertEqual({"QB-DAT-06", "QB-DAT-11"} & set(self.left()), {"QB-DAT-06", "QB-DAT-11"} if keeps else set())
+
+    def test_an_existing_question_waits_for_its_basis(self):
+        limit = self.lead("How long is the log kept?", "QB-DAT-06")
+        self.start("Data store", known=self.all_but("QB-DAT-01", "QB-DAT-06", technology="Data store"))
+        batch = self.ok("next")
+        self.assertEqual((batch["ask"], self.left()), ([], ["QB-DAT-01"]))
+        self.answer(self.lead("Does it keep data of its own?", "QB-DAT-01"))
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [limit])
+
     def test_after_a_stop_they_are_named_although_the_technology_is_decided(self):
         self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
         dp = self.point(technology="Runtime")

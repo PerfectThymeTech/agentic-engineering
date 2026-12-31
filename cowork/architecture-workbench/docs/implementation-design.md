@@ -52,7 +52,8 @@ precedence over older text about CP3, facts and test projects below.
   kept (`BEFORE_ACCEPTANCE`). The round asks for them until the decision is accepted,
   and they don't hold it up; after a Stop the texts name what nobody was asked. `_pointless` leaves out the
   closed network if a fact says clearly that there is no Azure foundation and no source
-  names network rules. `_too_early` waits with the network and the time limit until
+  names network rules, and what concerns own data if the solution only reads. Licences and
+  the owner aren't needed for a chosen technology that isn't from Microsoft 365 or low-code. `_too_early` waits with the network and the time limit until
   the foundation and own data are known. "Nothing else has to be connected" in a source
   answers who else uses the connections. An unclear sentence never drops a question (#573).
   `question start --decision` says which

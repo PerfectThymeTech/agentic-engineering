@@ -1275,6 +1275,13 @@ NOTHING_ELSE = re.compile(
     r"(?:(?:has|have|needs?|must|should|is|are|to|be|will)\s+){1,4}(?:connected|integrated|linked)\b", re.I)
 
 
+READS_ONLY = re.compile(
+    r"\bonly\s+reads?\b|\breads?\b[^.;,]*\b(?:only|in\s+place)\b|^\W*not\s+applicable\b|\bno\s+(?:own\s+)?data(?:\s+of\s+its\s+own)?\s*(?:$|[.;])|"
+    r"\b\w+n[’']t\s+(?:keep|store|save)\s+(?:anything|any\s+data|data|own\s+data)\b", re.I)
+# Candidates that run on the licences and in the name of a person.
+LOW_CODE = re.compile(r"\b(?:Power\s+\w+|Dataverse|SharePoint|Microsoft\s+(?:365|Lists?|Teams)|Copilot|Excel|connectors?)\b", re.I)
+
+
 def _sentences(text: str) -> list[str]:
     return re.split(r"(?<=[.;])\s+", text)
 
@@ -1317,8 +1324,17 @@ def _basis(project: Project, code: str) -> str | None:
 
 def _pointless(project: Project) -> set[str]:
     """Deciding facts that can't change anything in this project."""
-    foundation = _basis(project, "QB-DLV-10")
-    return {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+    foundation, own = _basis(project, "QB-DLV-10"), _basis(project, "QB-DAT-01")
+    found = {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+    if own is not None and READS_ONLY.search(own) and not re.search(r"\b(?:but|however|except|although|also)\b", own, re.I):
+        found |= {"QB-DAT-06", "QB-DAT-11"}
+    return found
+
+
+def _low_code(project: Project, technology: str) -> bool:
+    """Whether the chosen technology runs on licences and in the name of a person."""
+    chosen = [dp["selection"]["option"] for dp in project.items("DP") if dp.get("technology") == technology and dp.get("selection")]
+    return any(LOW_CODE.search(project.item(option)["name"]) for option in chosen)
 
 
 def _too_early(project: Project) -> set[str]:
@@ -1397,10 +1413,11 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
             continue
         result[technology] = {}
         for code in DECIDING_FACTS[technology]:
-            if code in pointless or settled and code not in BEFORE_ACCEPTANCE:
+            if code in pointless or settled and (code not in BEFORE_ACCEPTANCE or code != "QB-DAT-06"
+                                                 and not _low_code(project, technology)):
                 continue
             about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
-            if code in early and not about and not ref:
+            if code in early and not ref and all(q["status"] == "open" and not q.get("askedInCycle") for q in about):
                 continue
             if any(_unasked(project, q, entry["id"]) for q in about):
                 state = "open"
@@ -3719,7 +3736,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         entry = project.cycle_record(project.open_cycle() or "") or {}
         if item.get("decides") in _pointless(project):
             raise WorkbenchError("QB-DLV-13 (closed network) changes something only with an Azure foundation (QB-DLV-10) or "
-                                 "if a source names network rules: don't ask it")
+                                 "if a source names network rules: don't ask it" if item["decides"] == "QB-DLV-13" else
+                                 f"{item['decides']} changes something only if the solution keeps data of its own "
+                                 "(QB-DAT-01): don't ask it")
         needed = any(item.get("decides") in facts for facts in _fact_states(project, entry, unaccepted=True).values())
         if allowed is None and not needed:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")
