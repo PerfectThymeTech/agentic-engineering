@@ -109,6 +109,28 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### Unreleased
+
+`Harness checks` are skipped if a pull request changes none of the files that they read, and
+the merge queue waits up to 180 minutes for the checks.
+
+**In the upgrade pull request:**
+
+1. **`ci.yml`, if you adapted it.** Take over these changes together: `HARNESS_FILES` at the
+   top, the `if` and the two `sparse-checkout` lines of `harness`, and in `changes` the output
+   `harness`, `DEFAULT_BRANCH` and the script. The harness tests look for them.
+2. **Your own steps in `harness`, and your own tests in `tooling/tests`.** They see only the
+   files in `HARNESS_FILES`. Add what else they read. A test of yours that expects `harness`
+   to run on every change needs a change, too.
+3. **`sdd-review-triage.md` or `review-triager.agent.md`, if you adapted them.** Take over the
+   changed reason for a skipped check, then run `gh aw compile`.
+
+**A repository administrator, once:** set the queue's new limit. Run
+`tooling/repo/setup-repo.sh owner/repo`, or change **Status check timeout** of the merge queue
+under Settings → Rules → Rulesets to 180. Without this, the queue keeps your present limit and
+everything else still works. If you raised the value in your own `main.json`, that difference
+from the template can go.
+
 ### 2.9.1 to 2.10.0
 
 A minor release. The record that converge leaves in `gates.md` is about a tenth of its size,

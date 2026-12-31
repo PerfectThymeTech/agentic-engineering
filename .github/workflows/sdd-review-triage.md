@@ -1428,8 +1428,8 @@ How this workflow carries out your decisions:
   the lock triggered SDD gates: the newest runs for exactly that head. A
   `success` is a passing check of the pull request, also when it tested the
   merge with the base branch. So is a `skipped` `Harness checks` or
-  `Project checks` of a green run: only `specs/` changed since the last green
-  commit. Neither covers a later patch. A pending, unavailable or stale result isn't a passing check. Follow the
+  `Project checks` of a green run: its files were already tested. Neither covers
+  a later patch. A pending, unavailable or stale result isn't a passing check. Follow the
   profile's verification rules. The finish job adds the named links and
   outcomes to the round summary; report your local checks
   separately and cite relevant evidence in the thread.

@@ -10,6 +10,11 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- The merge queue waits up to 180 minutes for the checks, not 60, because time without a free
+  runner counts, too. A repository administrator has to apply the new value once: see the
+  [upgrade notes](docs/versioning.md#unreleased) (#562).
+- `Harness checks` are skipped if a pull request changes none of the files that they read, for
+  example if it changes only your product. The files are listed in `ci.yml` (#562).
 - Four additions to the instructions (#559):
   - Reviewers don't ask for tests of how instructions for agents are worded.
   - A principle that sets its own level, review or proof gets its own line in the plan's
