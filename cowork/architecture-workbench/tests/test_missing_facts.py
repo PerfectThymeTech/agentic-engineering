@@ -781,6 +781,22 @@ class AnsweredChecks(MissingCase):
         self.assertEqual([(entry["where"], entry["text"]) for entry in self.compared()],
                          [(self.dp, f"The licence covers flows ({self.licence})")])
 
+    def test_only_the_replacements_visible_check_is_compared(self):
+        wb.accept_adr(self.work, self.record, PERSON)
+        self.advise(self.dp, rec=1)
+        check = f"The replacement can use the licence ({self.licence})"
+        self.decided(self.dp, SUCCESSOR_REASON + f"\n\nCheck before acceptance:\n- {check}", 1)
+        point = self.work.item(self.dp)
+        self.assertEqual(point["status"], "decided")
+        point["pendingSelection"]["at"] = "2026-01-17T08:00:00Z"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        question = self.asked(self.licence, linked=False)
+        self.say(question)
+        text = wb.shown_decision(self.work, self.work.item(self.dp))
+        self.assertIn(check, text)
+        self.assertNotIn("The licence covers flows", text)
+        self.assertEqual(self.compared(), [{"where": self.dp, "text": check, "answered": [question]}])
+
     def test_a_check_of_the_record_appears_once_with_the_decision(self):
         path = self.work.path(self.work.item(self.record)["file"])
         text = path.read_text("utf-8")

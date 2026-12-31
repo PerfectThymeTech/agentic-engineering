@@ -4609,9 +4609,10 @@ def _to_compare(project: Project) -> list[dict]:
     """Texts that a later answer or decision may have overtaken. The reviewer reads both; a shared word proves nothing."""
     result, decided = [], [dp["id"] for dp in project.items("DP") if dp.get("selection")]
     for dp in project.items("DP"):
-        if dp.get("selection") and dp["status"] != "decided":
+        selection = dp.get("pendingSelection") or (dp.get("selection") if dp["status"] != "decided" else None)
+        if selection:
             result += [{"where": dp["id"], "text": check, "answered": since}
-                       for check, settled, since in _checks(project, dp, dp["selection"]) if since and not settled]
+                       for check, settled, since in _checks(project, dp, selection) if since and not settled]
     own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
     return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
                      for text in own[1] for number, line in enumerate(text.splitlines(), 1)
