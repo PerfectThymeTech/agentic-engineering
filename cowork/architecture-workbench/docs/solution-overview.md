@@ -213,8 +213,8 @@ methods:
 
 > **Key message.** On 2026-12-30, all 13 skills ran live in Cowork: from
 > first notes to decisions, a meeting pack, an experiment, a clickable
-> prototype and a video. On 2026-12-31, a shorter test confirmed most repairs.
-> All data was invented, and a test agent gave the answers.
+> prototype and a video. On 2026-12-31, shorter tests confirmed most
+> repairs. All data was invented, and a test agent gave the answers.
 
 ### The example: a backup for the repair clinic
 
@@ -343,8 +343,11 @@ voice and captions.*
 The video says once, in its first sentence, that it's a simulation. After that,
 only the bar shows it. The end says what gets better for people. A new version
 takes one sentence: this one was approved about 30 minutes after the request,
-with one correction in between. Its storyboard didn't get a card of its own, and
-that is still to be repaired ([#575](https://github.com/PerfectThymeTech/agentic-engineering/issues/575)).
+with one correction in between.
+
+That version started without its own approval of the storyboard. Since then, a
+new version starts with this card and is kept next to the older ones. We showed
+this later on 2026-12-31 up to the storyboard, without building another video.
 
 On 2026-12-30, the first version of the video didn't play in the browser and
 had no voice ([#548](https://github.com/PerfectThymeTech/agentic-engineering/issues/548)).
@@ -407,6 +410,10 @@ All 13 were used live on 2026-12-30.
 | 2026-12-31 | A new version of an existing video, asked for in one sentence | About 30 minutes, 3 cards and 1 correction until the video was approved. It played at once and had a voice. |
 | 2026-12-31 | A new small project with an experiment; two people disagree | 15 cards, 31 minutes and 1 upload prompt for 47 files. Both people are named with their words. The experiment changed the design. Three of the six questions weren't needed. |
 | 2026-12-31 | Save while a file is locked for 3 seconds (simulated) | The save went on without a stop or a message |
+| 2026-12-31, later | A second small project with an experiment, after more repairs | 14 cards, 29 minutes and 1 upload prompt for 50 files. License, owner and time limit for data were asked. Of six questions, one was nearly answered by the notes. The result of the experiment was the first sentence before the upload. |
+| 2026-12-31, later | Another new version of the video, stopped at the storyboard | 3 cards and about 14 minutes until everything was saved. The approved version didn't change. |
+| 2026-12-31, later | Set up that second project | 6 cards and about 11 minutes. The first upload prompt had a wrong target folder, so it was cancelled. |
+| 2026-12-31, after the last repair | Set up a third project, then add one note to it | 2 cards for the setup. All 34 files, and later all 18 files, went to the right folder. The web address of the project was noted wrongly. |
 
 The four example projects had four different right answers: an agent in
 Microsoft 365 Copilot, Copilot Studio, Microsoft Foundry, and no AI at all. The
@@ -416,15 +423,19 @@ Workbench doesn't always choose AI. If fixed rules are enough, it says so.
 
 | Finding from the live tests | What we changed | State today |
 | --- | --- | --- |
-| A deciding fact was missing, and nobody asked for it | [#516](https://github.com/PerfectThymeTech/agentic-engineering/pull/516) | **Shown live** (2026-12-30), partly solved. Missing facts are named, with the person who can answer. On 2026-12-31, licence, owner and time limit for data still weren't asked, but three questions came that couldn't change anything ([#573](https://github.com/PerfectThymeTech/agentic-engineering/issues/573)). |
-| Large uploads sometimes got stuck; a OneDrive lock stopped a save | [#517](https://github.com/PerfectThymeTech/agentic-engineering/pull/517), [#553](https://github.com/PerfectThymeTech/agentic-engineering/pull/553) | **Shown live** (2026-12-31) with 47 files and a short lock. More than 50 files, and the new message for a longer lock: **built, not shown live**. |
+| A deciding fact was missing, and nobody asked for it | [#516](https://github.com/PerfectThymeTech/agentic-engineering/pull/516), [#580](https://github.com/PerfectThymeTech/agentic-engineering/pull/580) | **Shown live** (2026-12-31): license, owner and time limit for data are asked. Questions that can't change anything, for example about a closed network without Azure, no longer come. A fact that nobody knows stays open and is named. |
+| Large uploads sometimes got stuck; a OneDrive lock stopped a save | [#517](https://github.com/PerfectThymeTech/agentic-engineering/pull/517), [#553](https://github.com/PerfectThymeTech/agentic-engineering/pull/553) | **Shown live** (2026-12-31) with 50 files and a short lock. More than 50 files, and the new message for a longer lock: **built, not shown live**. |
 | A page named the wrong person as the one who approved | [#526](https://github.com/PerfectThymeTech/agentic-engineering/pull/526) | **Shown live** (2026-12-30): the right name on every page |
 | Statements in the stored notes lost the name of the person who made them | [#546](https://github.com/PerfectThymeTech/agentic-engineering/pull/546) | **Shown live** (2026-12-31): both people are named on the cards and pages |
 | The first prototype had mistakes, and the first video didn't play | [#523](https://github.com/PerfectThymeTech/agentic-engineering/pull/523), [#552](https://github.com/PerfectThymeTech/agentic-engineering/pull/552) | **Shown live** (2026-12-30 and 2026-12-31): every path worked, and the first version of the new video played and had a voice |
 | The video said too often that it's a simulation | [#560](https://github.com/PerfectThymeTech/agentic-engineering/pull/560) | **Shown live** (2026-12-31): one sentence at the start, and a bar that is always visible |
 | The start page didn't lead to the experiment and the demo; answered checks stayed on some pages | [#530](https://github.com/PerfectThymeTech/agentic-engineering/pull/530), [#567](https://github.com/PerfectThymeTech/agentic-engineering/pull/567) | **Shown live** (2026-12-30 and 2026-12-31): the links are there, and an answered check disappears |
-| Some cards were long and hard to read | [#531](https://github.com/PerfectThymeTech/agentic-engineering/pull/531), [#554](https://github.com/PerfectThymeTech/agentic-engineering/pull/554) | **Shown live** (2026-12-31): the two most important cards have 2 or 3 lines instead of 8 to 10. A typed question gets a visible answer. |
-| Experiments and demos asked too many questions | [#527](https://github.com/PerfectThymeTech/agentic-engineering/pull/527), [#556](https://github.com/PerfectThymeTech/agentic-engineering/pull/556) | **Shown live** (2026-12-31): a clear request is enough to switch them on. Two gaps are left: the result of an experiment isn't shown before the upload ([#574](https://github.com/PerfectThymeTech/agentic-engineering/issues/574)), and a new version of a video had no storyboard card ([#575](https://github.com/PerfectThymeTech/agentic-engineering/issues/575)). |
+| Some cards were long and hard to read | [#531](https://github.com/PerfectThymeTech/agentic-engineering/pull/531), [#554](https://github.com/PerfectThymeTech/agentic-engineering/pull/554), [#578](https://github.com/PerfectThymeTech/agentic-engineering/pull/578) | **Shown live** (2026-12-31): the two most important cards have 2 to 5 lines instead of 8 to 10. A typed question gets a visible answer. Internal words and check numbers are gone from the start and status page. |
+| Experiments and demos asked too many questions | [#527](https://github.com/PerfectThymeTech/agentic-engineering/pull/527), [#556](https://github.com/PerfectThymeTech/agentic-engineering/pull/556) | **Shown live** (2026-12-31): a clear request is enough to switch them on |
+| The result of an experiment wasn't shown before the upload | [#577](https://github.com/PerfectThymeTech/agentic-engineering/pull/577) | **Shown live** (2026-12-31): it's the first sentence of the upload card |
+| A new version of a video had no approval of its storyboard | [#579](https://github.com/PerfectThymeTech/agentic-engineering/pull/579) | **Shown live** (2026-12-31): the card comes first, and the older version stays. The list of scenes wasn't visible next to the card. |
+| An upload prompt had a different target folder than the card | [#582](https://github.com/PerfectThymeTech/agentic-engineering/pull/582) | **Shown live** (2026-12-31): Cowork looks the folder up first, and every file of two uploads had the right target |
+| The web address of a new project was noted wrongly | Nothing yet | **Open** ([#583](https://github.com/PerfectThymeTech/agentic-engineering/issues/583)). It didn't stop the test project. In a shared project, it could block the save. |
 
 ## 5. What are the technical details?
 
@@ -530,7 +541,7 @@ needs a person as a reviewer.
 
 | Kind | What it covers |
 | --- | --- |
-| **Automated tests** | 1,038 tests. They run in GitHub for every pull request. In the [run of 2026-12-31](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52877366499), 1,025 passed and 13 were skipped, because they need Windows. Those 13 run by hand on a PC. |
+| **Automated tests** | 1,056 tests. They run in GitHub for every pull request. In the [run of 2026-12-31](https://github.com/PerfectThymeTech/agentic-engineering/actions/runs/52918760421), 1,043 passed and 13 were skipped, because they need Windows. Those 13 run by hand on a PC. |
 | **Example projects** | Eight invented projects with expected results, for example with few notes or with contradictions |
 | **Live tests in Cowork** | By hand, with a test agent, on the dates in this document |
 
@@ -557,7 +568,7 @@ model does in Cowork. That's why the live tests are needed.
 | Users need a Microsoft 365 Copilot license, and [Cowork is billed by usage](https://learn.microsoft.com/en-us/copilot/cowork/cowork-faq) | Cost depends on use. We haven't measured the cost of a cycle. |
 | Cowork drops line breaks in the question of a card | The text of a card is one block. So the cards must be short. |
 | Cowork can't delete files | Old drafts must be removed by a person |
-| The upload prompt shows file names, but not the target folder | The Workbench names the folder right before it |
+| The upload prompt shows the target folder only in the details of a file | The Workbench looks the folder up first and names it again after the upload. If you want to be sure, open the details of a file before you approve. |
 | No reliable lock across several devices | One person saves at a time |
 | Cowork didn't render our diagrams | The diagram source is saved; a picture is made elsewhere |
 | A language model can miss a rule | The script checks what can be checked; people approve the rest |
@@ -579,15 +590,16 @@ administrator. That path hasn't been tried. See the
 
 ### Coming next
 
-These points came out of the live test on 2026-12-31. They are open, and nothing
-is merged for them yet:
+The repairs that were still missing on 2026-12-31 are merged and were shown
+live. One small repair is open. After that, the next step isn't another feature,
+but a pilot with real users:
 
-| Issue | What should get better |
-| --- | --- |
-| [#573](https://github.com/PerfectThymeTech/agentic-engineering/issues/573) | Every question can change a decision. Licence, owner and time limit for data are asked when they matter. |
-| [#574](https://github.com/PerfectThymeTech/agentic-engineering/issues/574) | A person sees the result of an experiment before the upload |
-| [#575](https://github.com/PerfectThymeTech/agentic-engineering/issues/575) | A new version of a demo starts with its storyboard, too |
-| [#539](https://github.com/PerfectThymeTech/agentic-engineering/issues/539) | Small points: fewer internal words and IDs on cards and pages, a better first choice on approvals |
+| What | Why | State |
+| --- | --- | --- |
+| **The right web address for a new project** | A shared project needs it before anything can be saved | Open ([#583](https://github.com/PerfectThymeTech/agentic-engineering/issues/583)) |
+| **Less to click and read** | Fewer cards in the setup, a shorter upload card | Planned |
+| **A pilot with real users** | No independent user has tried it yet. Only people can show whether the questions are clear and the pages are useful. | Planned |
+| **Measure the benefit** | There are no numbers yet. The [questions below](#what-we-want-to-find-out) say what to look at. | Planned |
 
 ### What must be true before wider use
 
