@@ -1210,9 +1210,10 @@ def _still_asking(project: Project, entry: dict) -> bool:
 def _facts_without_question(project: Project, entry: dict) -> list[str]:
     if not _still_asking(project, entry):
         return []
-    return list(dict.fromkeys(f"{code} ({DECIDING_FACTS[technology][code][0]})"
-                              for technology, facts in _fact_states(project, entry).items()
-                              for code, fact in facts.items() if fact["state"] == "no question"))
+    states = _fact_states(project, entry, unaccepted=True)
+    later = _not_yet(states)
+    return list(dict.fromkeys(f"{code} ({DECIDING_FACTS[technology][code][0]})" for technology, facts in states.items()
+                              for code, fact in facts.items() if fact["state"] == "no question" and code not in later))
 
 
 def _deciding_questions(project: Project, entry: dict) -> list[str]:
@@ -1224,15 +1225,19 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
     found = [ref for dp in project.items("DP") if is_technology_decision(project, dp)
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
-    found += [ref for facts in _fact_states(project, entry).values() for fact in facts.values() for ref in fact["questions"]]
+    states = _fact_states(project, entry, unaccepted=True)
+    later = _not_yet(states)
+    found += [ref for facts in states.values() for fact in facts.values() for ref in fact["questions"]]
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and _unasked(project, q, cycle)]
+            and q.get("decides") not in later and _unasked(project, q, cycle)]
 
 
-# The facts that can rule out a technology, by their code in the question bank, with the role that likely knows them.
-# technology-decisions.md has the candidates; a test keeps both the same.
+# The facts that can rule out a technology or that its acceptance needs, by their code in the question bank, with the role
+# that likely knows them. technology-decisions.md has the candidates; a test keeps both the same.
 _MAINTAINER = ("who maintains the solution, and with which skills", "Operations lead")
 _FOUNDATION = ("whether an Azure foundation exists", "Platform / infrastructure owner")
+_LICENCES = ("which licences people already have", "Platform / infrastructure owner")
+BEFORE_ACCEPTANCE = ("QB-CST-03", "QB-OPS-01", "QB-DAT-06")  # They rule nothing out, so they don't hold up a decision.
 DECIDING_FACTS: dict[str, dict[str, tuple[str, str]]] = {
     "AI platform": {
         "QB-AI-01": ("whether fixed rules are enough, and whether it only answers or also acts", "Product owner"),
@@ -1244,22 +1249,57 @@ DECIDING_FACTS: dict[str, dict[str, tuple[str, str]]] = {
     "Runtime": {
         "QB-INT-11": ("how much happens between the start and the result", "Product owner"),
         "QB-DLV-13": ("whether the network must be closed", "Security / compliance officer"),
-        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER},
+        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER, "QB-CST-03": _LICENCES,
+        "QB-OPS-01": ("who runs it, and who takes over if that person leaves", "Service owner")},
     "Data store": {
         "QB-DAT-01": ("whether the solution keeps data of its own", "Product owner"),
         "QB-DAT-11": ("how that data is connected, and who looks after it", "Business owner"),
-        "QB-DLV-06": _MAINTAINER, "QB-DLV-10": _FOUNDATION},
+        "QB-DLV-06": _MAINTAINER, "QB-DLV-10": _FOUNDATION, "QB-CST-03": _LICENCES,
+        "QB-DAT-06": ("how long it keeps data about people", "Data protection officer")},
     "Integration": {
-        "QB-INT-04": ("which interfaces the other systems offer", "Integration owner"),
+        "QB-INT-04": ("which interfaces the systems outside Microsoft offer", "Integration owner"),
         "QB-INT-08": ("who else uses the same connections", "Integration owner"),
         "QB-INT-03": ("when the other system must have the information", "Integration owner"),
-        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER}}
+        "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER, "QB-CST-03": _LICENCES}}
+# What is asked only after another fact is known or somebody was asked about it.
+_ASK_AFTER = {"QB-DLV-13": "QB-DLV-10", "QB-DAT-06": "QB-DAT-01"}
 
 
 def _deciding_round(project: Project) -> dict:
     """The newest cycle whose round is about a technology."""
     return next((e for c in reversed(project.cycle_dirs()) if (e := project.cycle_record(c))
                  and (e.get("technicalRounds") or {}).get("decisions")), {})
+
+
+def _not_yet(states: dict[str, dict[str, dict]]) -> set[str]:
+    """Facts whose turn hasn't come: the one that they depend on has no answer, and nobody was asked about it."""
+    return {code for facts in states.values() for code, basis in _ASK_AFTER.items()
+            if code in facts and facts.get(basis, {}).get("state") in ("open", "no question")}
+
+
+def _withdraw_known(project: Project, facts: dict[str, str], cycle: str) -> None:
+    """Close the questions that nobody saw about facts that the round now has."""
+    unseen = {leaf["id"]: facts[q["decides"]] for q in project.items("Q") if q.get("decides") in facts
+              and (leaf := project.item(_leaf(project, q["id"])) or q)["status"] == "open" and not leaf.get("askedInCycle")}
+    for ref, source in unseen.items():
+        question = project.item(ref)
+        question["status"] = "obsolete"
+        question.setdefault("history", []).append(history_entry(cycle, f"not needed: {source}"))
+        touch(question, cycle)
+    if unseen:
+        project.save_register(PREFIX_REGISTER["Q"])
+
+
+def _add_known(project: Project, known: list[str]) -> None:
+    """Facts of the round that a source or an answer gives or makes pointless after its start."""
+    entry = project.cycle_record(project.open_cycle() or "") or {}
+    if not (entry.get("technicalRounds") or {}).get("decisions"):
+        raise WorkbenchError("--known needs a round about a technology", EXIT_USAGE)
+    rounds = entry["technicalRounds"]
+    facts = _round_scope(project, rounds["decisions"], known)["known"]
+    rounds["known"] = {**(rounds.get("known") or {}), **facts}
+    _withdraw_known(project, facts, entry["id"])
+    project.save_cycle_record(entry)
 
 
 def _round_scope(project: Project, decisions: list[str], known: list[str]) -> dict:
@@ -1282,12 +1322,12 @@ def _round_scope(project: Project, decisions: list[str], known: list[str]) -> di
     return {"decisions": [name for name in DECIDING_FACTS if name in decisions], "known": facts}
 
 
-def _settled(project: Project, technology: str) -> bool:
+def _settled(project: Project, technology: str, accepted: bool = False) -> bool:
     """A final decision needs no more facts, and a project without AI needs no AI platform."""
     if technology == "AI platform" and (project.depth_map().get("TOP-ai") or {}).get("applies") is False:
         return True
     return any(dp.get("technology") == technology and dp.get("selection") and not is_provisional(project, dp)
-               for dp in project.items("DP"))
+               and (dp["status"] == "decided" or not accepted) for dp in project.items("DP"))
 
 
 def _unasked(project: Project, question: dict, cycle: str) -> bool:
@@ -1296,8 +1336,9 @@ def _unasked(project: Project, question: dict, cycle: str) -> bool:
     return question["status"] == "open" and not _was_asked(project, question["id"], cycle)
 
 
-def _fact_states(project: Project, entry: dict) -> dict[str, dict[str, dict]]:
-    """Per technology of the round, the state of each deciding fact and the questions about it."""
+def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dict[str, dict[str, dict]]:
+    """Per technology of the round, the state of each deciding fact and the questions about it. With `unaccepted`, also what
+    the acceptance of a final decision still needs."""
     scope, result = entry.get("technicalRounds") or {}, {}
     questions: dict[str, list[dict]] = {}
     for q in project.items("Q"):
@@ -1307,10 +1348,13 @@ def _fact_states(project: Project, entry: dict) -> dict[str, dict[str, dict]]:
             if leaf not in questions.setdefault(q["decides"], []) and not unused:
                 questions[q["decides"]].append(leaf)
     for technology in scope.get("decisions") or []:
-        if _settled(project, technology):
+        settled = _settled(project, technology)
+        if settled and not (unaccepted and not _settled(project, technology, accepted=True)):
             continue
         result[technology] = {}
         for code in DECIDING_FACTS[technology]:
+            if settled and code not in BEFORE_ACCEPTANCE:
+                continue
             about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
             if any(_unasked(project, q, entry["id"]) for q in about):
                 state = "open"
@@ -2193,7 +2237,8 @@ def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], lis
         name = name if name in DECIDING_FACTS and families.count(name) == 1 else dp["title"]
         (provisional if dp.get("selection") else undecided if technology else rules).append(name)
     undecided += [entry["technology"] for entry in _undecided(project) if entry["technology"] not in covered]
-    return conflicts, undecided, provisional, rules, [q for q in _open_information(project) if q["id"] not in settling]
+    unasked = [{"id": line, "title": line} for line in _unasked_before_acceptance(project)]
+    return conflicts, undecided, provisional, rules, [*(q for q in _open_information(project) if q["id"] not in settling), *unasked]
 
 
 def _open_numbers(project: Project, waiting: list[str] | None = None) -> str:
@@ -2257,7 +2302,7 @@ def open_points(project: Project) -> str:
     lists = (("Switched on for this project", enabled),
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
-             ("Still open", [f"{q['title']} ({who(q)})" for q in questions]),
+             ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
              ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
              ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state})"
                                   for kind, what, state, _ in _shown_work(project)]),
@@ -2425,8 +2470,9 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
             "next": ("Wait for the pending card; re-ask only that card." if pending else
                      "This cycle had its last review: don't offer a question. It belongs to the next cycle. "
                      "This one is saved as it is, never discarded for it." if reviewed else
-                     "Add a question with `decides` from the question bank for each fact that decides and has none: "
-                     f"{', '.join(budget['factsWithoutQuestion'])}. Then run this again."
+                     f"These facts have no question: {', '.join(budget['factsWithoutQuestion'])}. If a source or an answer "
+                     "gives one or makes it pointless, pass its ID with `question next --known CODE=ID`. Add a question with "
+                     "`decides` from the question bank for each other one. Then run this again."
                      if budget["factsWithoutQuestion"] and not budget["deciding"] and round_state == "active" else
                      "Summarize the round and wait for Stop or Continue." if round_state == "decision" else
                      "Keep remaining gaps in the backlog; do not ask again." if round_state == "stopped" else
@@ -2566,7 +2612,8 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
             raise WorkbenchError("do not reset a stop or treat a round boundary as a decision")
         if reason == "no-blocking-questions" and budget["factsWithoutQuestion"]:
             raise WorkbenchError("these facts decide a technology, and nobody was asked: "
-                                 f"{', '.join(budget['factsWithoutQuestion'])}. Add a question with `decides` for each")
+                                 f"{', '.join(budget['factsWithoutQuestion'])}. Add a question with `decides` for each, or pass "
+                                 "what the record already gives with `question next --known`")
         if reason == "no-blocking-questions" and budget["roundState"] != "complete":
             raise WorkbenchError("eligible technical questions remain: wait for the lead to stop or continue")
     elif reason == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
@@ -3652,8 +3699,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         mode = select_mode(project)
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         # A fact that decides is asked although its topic is closed or not deep enough yet.
-        states = _fact_states(project, project.cycle_record(project.open_cycle() or "") or {})
-        needed = any(item.get("decides") in facts for facts in states.values())
+        entry = project.cycle_record(project.open_cycle() or "") or {}
+        needed = any(item.get("decides") in facts for facts in _fact_states(project, entry, unaccepted=True).values())
         if allowed is None and not needed:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")
         if item.get("topic") == PROCESS_TOPIC and item.get("depthLevel") != "L0":
@@ -6227,6 +6274,15 @@ def _undecided(project: Project, own_block: bool = True) -> list[dict]:
     return result
 
 
+def _unasked_before_acceptance(project: Project) -> list[str]:
+    """What the acceptance of a decided technology still needs and nobody was asked. An open question names itself."""
+    entry, found = _deciding_round(project), {}
+    for technology, facts in _fact_states(project, entry, unaccepted=True).items():
+        if _settled(project, technology):
+            found.update((code, DECIDING_FACTS[technology][code]) for code, fact in facts.items() if fact["state"] == "no question")
+    return [f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)" for words, role in found.values()]
+
+
 def _no_ai(project: Project, refs: bool = True) -> str:
     topic = project.depth_map().get("TOP-ai") or {}
     if topic.get("applies") is not False or not (topic.get("note") or "").strip():
@@ -6243,6 +6299,8 @@ def undecided_text(project: Project, own_block: bool = True) -> list[str]:
         first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
         lines = [fact["line"] for fact in entry["missing"]]
         blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
+    if lines := _unasked_before_acceptance(project):
+        blocks.append("Before the decision is accepted\n\n" + _listed_part("Missing", lines))
     return blocks
 
 
@@ -11453,7 +11511,11 @@ def cmd_question(args: argparse.Namespace) -> int:
     if args.action == "add":
         return cmd_add(argparse.Namespace(root=args.root, prefix="Q", file=args.file,
                                           mapping_evidence=args.mapping_evidence))
+    if args.known and args.action not in ("start", "next"):
+        raise WorkbenchError("--known belongs to `question start` and `question next`", EXIT_USAGE)
     if args.action == "next":
+        if args.known:
+            _add_known(project, args.known)
         emit(next_batch(project, args.limit, args.include_non_blocking))
         return EXIT_OK
     if args.action == "budget":
@@ -11469,9 +11531,13 @@ def cmd_question(args: argparse.Namespace) -> int:
                 raise WorkbenchError("say with --decision which technologies the round is about: "
                                      f"{', '.join(DECIDING_FACTS)}, or none", EXIT_USAGE)
             scope = _round_scope(project, args.decision, args.known)
-        elif args.decision or args.known:
-            raise WorkbenchError("--decision and --known belong to `question start`", EXIT_USAGE)
-        emit(technical_round(project, args.action, args.by, args.round_size, scope))
+        elif args.decision:
+            raise WorkbenchError("--decision belongs to `question start`", EXIT_USAGE)
+        result = technical_round(project, args.action, args.by, args.round_size, scope)
+        if scope and scope["known"]:
+            _withdraw_known(project, scope["known"], result["cycle"])
+            result = question_budget(project)
+        emit(result)
         return EXIT_OK
     if args.action == "reopen":
         emit(reopen_gate(project, args.id or ""))
@@ -13470,7 +13536,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--decision", action="append", default=[], metavar="NAME",
                    help=f"start: a technology that the round is about ({', '.join(DECIDING_FACTS)}), or none; repeat it for each")
     p.add_argument("--known", action="append", default=[], metavar="CODE=ID",
-                   help="start: a deciding fact that a source or an answer already gives; repeat it for each")
+                   help="start, next: a deciding fact that a source or an answer gives or makes pointless; repeat it for each")
     p.add_argument("--follow-up")
     p.add_argument("--id")
     p.add_argument("--file", default="-")

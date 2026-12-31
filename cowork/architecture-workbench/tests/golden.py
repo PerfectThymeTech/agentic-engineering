@@ -263,8 +263,12 @@ def _deciding_facts_result(check: dict, project, cycle: str) -> tuple[bool, str]
     named = "\n\n".join(wb.undecided_text(project))
     stopped = (entry.get("clarification") or {}).get("stopReason") == "person-stopped"
     if not stopped:
-        wrong += [f"{code} ({name}): {fact['state']}" for name, facts in wb._fact_states(project, entry).items()
+        wrong += [f"{code} ({name}): {fact['state']}" for name, facts in wb._fact_states(project, entry, unaccepted=True).items()
                   for code, fact in facts.items() if name in check["value"] and fact["state"] in ("open", "no question")]
+    if check.get("noNetworkQuestion"):
+        wrong += [f"{q['id']} asks about the network, which changes nothing here" for q in _questions_in(project, cycle)
+                  if q["status"] != "obsolete" and (q.get("decides") == "QB-DLV-13"
+                                                    or re.search(r"\bnetwork\b", q["title"], re.I))]
     for name, words in check.get("waitsFor", {}).items():
         texts = [q["title"] for q in project.items("Q") if q.get("decides")] + (named.splitlines() if stopped else [])
         if not _is_known(project, words) and not any(re.search(check["conditionMatches"][name], t, re.I) for t in texts):

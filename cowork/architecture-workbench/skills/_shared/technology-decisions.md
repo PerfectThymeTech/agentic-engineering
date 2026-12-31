@@ -8,9 +8,10 @@ is the one list of facts and candidates that both the questions
 
 1. Start the round with each of the four decisions below that the project needs
    as `--decision`, or with `none`.
-2. Give each fact under *Ruled out by* that the record has as
-   `--known QB-USR-01=EVD-004`. The helper names the others: ask for them. Never
-   ask anybody to choose, confirm or rank a technology, or whether to use AI.
+2. Check each fact below. If the record answers it or makes it pointless, give
+   that ID: `--known QB-USR-01=EVD-004`, during the round with `question next`.
+   The helper names the others: ask for them. Never ask anybody to choose or
+   confirm a technology, or whether to use AI.
 3. **Rule out.** A candidate is out when a fact in its row applies. The codes
    name answers in the question bank; the same fact from another source counts
    too. A technology that a person or the organization prescribes rules out all
@@ -27,7 +28,7 @@ Other technology decisions, such as monitoring or sign-in, follow the same
 steps: name the facts and candidates yourself.
 
 The last column says what to look up through `arch-research` before you decide.
-This list states no limits, prices or licence terms, because they change.
+It states no limits, prices or terms, because they change.
 
 ## Decide and show
 
@@ -89,6 +90,17 @@ follows from it. If the person insists on a technology, it's a requirement.
 `must` driver of type `constraint`. It rules out the other candidates. Say what
 follows from it, for example more upkeep.
 
+## Before a decision is accepted
+
+These facts rule nothing out. Ask for them in the same round. If one stays open,
+decide anyway and put its question after `Check before acceptance:`.
+
+| Fact | Question | For | Only if |
+| --- | --- | --- | --- |
+| Licences that people already have | `QB-CST-03` | Runtime, Data store, Integration | a Microsoft 365 or low-code candidate is left |
+| Who runs it, and who takes over if that person leaves | `QB-OPS-01` | Runtime | a Microsoft 365 or low-code candidate is left |
+| How long data about people is kept | `QB-DAT-06` | Data store | the solution keeps such data itself |
+
 ## AI platform
 
 Only if a person or a source brought up AI. If fixed rules are enough, record
@@ -124,7 +136,7 @@ Start pages: [Choose where to build your agent](https://learn.microsoft.com/agen
 | How much happens between the start and the result | `QB-INT-11` |
 | Who maintains it | `QB-DLV-06` |
 | Whether an Azure foundation exists | `QB-DLV-10` |
-| Whether the network must be closed | `QB-DLV-13` |
+| Whether the network must be closed. Pointless without an Azure foundation, unless a source names network rules | `QB-DLV-13` |
 | How the load develops | `QB-REL-13` |
 
 | # | Candidate | Ruled out by | Look up |
@@ -145,7 +157,7 @@ work with them.
 | Fact | Question |
 | --- | --- |
 | Whether it keeps own data | `QB-DAT-01` |
-| How the data is connected, and who looks after it | `QB-DAT-11` |
+| How the data is connected, and who looks after it. Pointless if it only reads | `QB-DAT-11` |
 | Who may see what | `QB-IDN-03` |
 | How sensitive the data is, and where it must stay | `QB-DAT-04`, `QB-DAT-05` |
 | Who maintains the solution | `QB-DLV-06` |
@@ -165,9 +177,9 @@ Start pages: [Lists or Dataverse](https://learn.microsoft.com/microsoft-copilot-
 
 | Fact | Question |
 | --- | --- |
-| Which systems, and which interfaces they offer | `QB-INT-02`, `QB-INT-04` |
+| Which systems, and which interfaces they offer. Look up those of Microsoft services; the source that names the service is the ID | `QB-INT-02`, `QB-INT-04` |
 | When the other system must know | `QB-INT-03` |
-| Who else uses the same connections | `QB-INT-08` |
+| Who else uses the same connections. "Nothing else has to be connected" answers it | `QB-INT-08` |
 | What must happen when a system is down | `QB-INT-07` |
 | Who maintains it | `QB-DLV-06` |
 | Whether an Azure foundation exists | `QB-DLV-10` |

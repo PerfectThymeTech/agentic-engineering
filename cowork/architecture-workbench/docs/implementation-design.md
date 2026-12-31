@@ -45,10 +45,15 @@ precedence over older text about CP3, facts and test projects below.
   change the choice (#473). Any other linked question is a check before the
   acceptance, and CP5 waits for it. This is computed, not stored. It can be saved but not accepted. A changed comparison,
   recommendation or fact needs a new decision before acceptance.
-- **Before a decision exists.** The helper has the 14 facts that rule a candidate
+- **Before a decision exists.** The helper has the facts that rule a candidate
   out, per technology with the role that can know each (`DECIDING_FACTS`; a test
-  compares it with the shared list). `question start --decision` says which
-  technologies the round is about, and `--known` which facts the record has. Every
+  compares it with the shared list). Licences, who runs it, and how long data about
+  people is kept rule nothing out (`BEFORE_ACCEPTANCE`): they don't hold up a decision, but
+  the round asks for them until it's accepted. The network waits for the foundation, and
+  the time limit for own data. The helper reads no sentences: what a source or an answer
+  gives or makes pointless is passed with `--known`, so each question left out has a
+  source (#573). `question start --decision` says which
+  technologies the round is about, and `--known` which facts the record has (during the round with `question next`). Every
   other fact needs a question with `decides` (#512). It is **open** until somebody
   was asked, and **known** with an answer that counts. A final decision or
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
