@@ -8,6 +8,17 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Changed
+
+- Four additions to the instructions (#559):
+  - Reviewers don't ask for tests of how instructions for agents are worded.
+  - A principle that sets its own level, review or proof gets its own line in the plan's
+    Constitution Check, with what is due before approval and before the merge. Analyze
+    checks it.
+  - The comments that the 🔔 suggests, and the rules for review fixes, tell Copilot to work
+    on the same branch instead of opening another pull request.
+  - The troubleshooting says what to do when Copilot *couldn't run its full agentic review*.
+
 ### Fixed
 
 - *Spec Kit sync* records the right hash of a skill that it has just changed, so

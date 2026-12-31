@@ -21,8 +21,10 @@ Copilot code review, and the spec-conformance reviewer agent.
   in the status row **Builds on**: `SDD gates` makes sure that one merges first.
 - **Tests.** Each functional requirement touched by the pull request has a test
   that would fail without the change. Flag tests that only restate the
-  implementation. Ask for every acceptance scenario and success criterion:
-  which test fails if it breaks, also on its failure path?
+  implementation. Don't ask for tests of how instructions for agents are worded,
+  only of a limit, a command or a file name in them. Ask for every acceptance
+  scenario and success criterion: which test fails if it breaks, also on its
+  failure path?
 - **Changes during a wait.** Ask for every place that waits (request, storage,
   timer): what if the role, the selection, the page or the stored data changes
   meanwhile, or a newer request starts? Is the old result still written or shown?
