@@ -410,10 +410,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name == 'pull_request' && 'pull_request_review' || 'pull_request' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           red="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/sdd-gates.yml/runs?event=${EVENT}&head_sha=${HEAD_SHA}&per_page=100" \
-            --jq '[.workflow_runs[] | select(.event == "pull_request" or (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))]
+            --jq '[.workflow_runs[] | select(any(.pull_requests[]; .number == (env.PR | tonumber))) | select(.event == "pull_request" or (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))]
               | max_by(.id) | select(.conclusion == "failure" or .conclusion == "cancelled") | .id')"
           if [ -z "${red}" ]; then exit 0; fi
           passed="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${red}/jobs" \

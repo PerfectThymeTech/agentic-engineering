@@ -3752,8 +3752,8 @@ esac
     def test_finish_reruns_only_the_newest_gates_run_of_each_event(self):
         def reruns(*runs):
             listed = [{"id": n, "name": "SDD gates", "event": event, "status": "completed", "conclusion": conclusion,
-                       "actor": {"login": actor}}
-                      for n, (event, conclusion, actor) in enumerate(runs, 1)]
+                       "actor": {"login": actor}, "pull_requests": [{"number": number} for number in (other or [14])]}
+                      for n, (event, conclusion, actor, *other) in enumerate(runs, 1)]
             calls = self.finish(current_head=None, gates=json.dumps({"workflow_runs": listed[::-1]}))
             return [int(c.split()[2]) for c in calls if c.startswith("run rerun")]
 
@@ -3768,6 +3768,8 @@ esac
         self.assertEqual(reruns((pr, "failure", "Copilot")), [1])
         # One is enough: when it passes, it reruns the other one.
         self.assertEqual(reruns((review, "failure", person), (pr, "cancelled", person)), [2])
+        # Another pull request can have the same commit.
+        self.assertEqual(reruns((pr, "failure", person), (pr, "cancelled", person, 15)), [1])
 
     def test_finish_waits_only_for_a_running_gates_run_and_at_most_a_minute(self):
         def finish(*runs):

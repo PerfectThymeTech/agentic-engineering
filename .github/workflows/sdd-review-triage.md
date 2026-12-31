@@ -1157,8 +1157,9 @@ jobs:
           if [ -z "${approved_gates}" ]; then
             # Wait up to a minute for a run in progress, because a rerun would
             # cancel it. A queued run needs no wait: it reads the state after
-            # this round, and then does the same. A run that judged this round and ends later starts the
-            # triage sweep, which reruns it (tooling/ci/continuation_wait.py).
+            # this round, and then does the same. A run that judged this round
+            # and ends later starts the triage sweep, which reruns it
+            # (tooling/ci/continuation_wait.py).
             next=""
             for pause in 10 10 10 10 10 10 0; do
               if ! runs="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100")"; then
@@ -1166,7 +1167,7 @@ jobs:
                 next=""
                 break
               fi
-              next="$(jq -r '[.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))]
+              next="$(jq -r --argjson pr "${PR}" '[.workflow_runs[] | select((.pull_requests // []) | length == 0 or any(.number == $pr)) | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))]
                 | group_by(.event) | map(max_by(.id))
                 | if any(.[]; .status == "in_progress") then "in progress"
                   elif any(.[]; .status != "completed") then "queued"

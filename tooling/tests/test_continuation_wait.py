@@ -514,10 +514,12 @@ class HandoffTest(unittest.TestCase):
                 ("the newest is green", review, [("failure", "me"), ("success", "me")], "success", []),
                 ("the newest is still going", review, [("failure", "me"), (None, "me")], "failure", []),
                 ("a run of Copilot's review has no job", review, [("success", "me"), ("failure", copilot)], "success", []),
+                ("another pull request with the same commit", review, [("failure", "me"), ("cancelled", "me", 15)], "failure", ["red=1"]),
                 ("no run", review, [], "failure", [])):
             with self.subTest(why), tempfile.TemporaryDirectory() as tmp:
-                listed = json.dumps({"workflow_runs": [{"id": n, "event": event, "conclusion": conclusion, "actor": {"login": login}}
-                                                       for n, (conclusion, login) in enumerate(runs, 1)][::-1]})
+                listed = json.dumps({"workflow_runs": [{"id": n, "event": event, "conclusion": conclusion, "actor": {"login": login},
+                                                        "pull_requests": [{"number": number} for number in (other or [14])]}
+                                                       for n, (conclusion, login, *other) in enumerate(runs, 1)][::-1]})
                 jobs = json.dumps({"jobs": [{"name": "SDD gates", "conclusion": check},
                                             {"name": "Start the triage sweep", "conclusion": "cancelled"}]})
                 gh, output = Path(tmp) / "gh", Path(tmp) / "output"
@@ -529,6 +531,6 @@ class HandoffTest(unittest.TestCase):
                 gh.chmod(0o755)
                 output.touch()
                 result = self.real_run([bash, "-c", script], capture_output=True, text=True, env={
-                    "PATH": f"{tmp}:/usr/bin:/bin", "EVENT": event, "HEAD_SHA": "aaa", "GITHUB_REPOSITORY": "o/r",
+                    "PATH": f"{tmp}:/usr/bin:/bin", "EVENT": event, "HEAD_SHA": "aaa", "PR": "14", "GITHUB_REPOSITORY": "o/r",
                     "GITHUB_OUTPUT": str(output)})
                 self.assertEqual((result.returncode, output.read_text(encoding="utf-8").splitlines()), (0, expected), result.stderr)
