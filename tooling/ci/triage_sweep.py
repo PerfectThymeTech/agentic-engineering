@@ -114,7 +114,8 @@ THREADS_QUERY = """query($owner: String!, $name: String!, $pr: Int!, $after: Str
     headRefOid
     reviewThreads(first: 50, after: $after) { pageInfo { hasNextPage endCursor }
       nodes { id path line originalLine isResolved isOutdated resolvedBy { login databaseId } resolutionReason comments(first: 100) { pageInfo { hasNextPage endCursor }
-        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename ... on Bot { databaseId } ... on User { databaseId } } } } } } } } }"""
+        nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation pullRequestReview { id }
+          author { login __typename ... on Bot { databaseId } ... on User { databaseId } } } } } } } } }"""
 COMMENTS_QUERY = """query($id: ID!, $after: String) { node(id: $id) {
   ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId: fullDatabaseId url createdAt lastEditedAt isMinimized body authorAssociation author { login __typename } } } } } }"""
