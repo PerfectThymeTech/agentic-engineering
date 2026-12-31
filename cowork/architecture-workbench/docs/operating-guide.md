@@ -260,7 +260,9 @@ what is missing.
 
 An upload is a transfer, never a save. After it, Cowork compares the names,
 names missing files and gives you one block for PowerShell. The upload holds a
-list of its files, `transfer-files.json`, so the PC can check them. If the block
+list of its files, `transfer-files.json`, so the PC can check them. It doesn't
+compare the content of Office files and PDFs, because Microsoft 365 may change
+them, for example with a sensitivity label; the block names them. If the block
 says that files are missing, wait until OneDrive has finished and run it again.
 
 Cowork asks once for the full path of the project folder on your PC. The block

@@ -3963,7 +3963,7 @@ def _previously_included(base: Project, project: Project, source: dict) -> bool:
         return False
     path = previous.get("location")
     return not is_project_path(path) or (base.exists(path) and project.exists(path)
-                                        and _digest(base.path(path)) == _digest(project.path(path)))
+                                        and _shared_digest(base.path(path)) == _shared_digest(project.path(path)))
 
 
 def _source_permission(base: Project, project: Project, source: dict, cycle: str) -> None:
@@ -5130,7 +5130,7 @@ def _resolution_content(project: Project, identifier: str) -> dict:
     content = {k: v for k, v in item.items() if k not in ("updatedAt", "updatedCycle", "history")}
     path = item.get("file") or item.get("source")
     if is_project_path(path) and project.path(path).is_file():
-        content["fileDigest"] = _digest(project.path(path))
+        content["fileDigest"] = _shared_digest(project.path(path))
     return content
 
 
@@ -5562,10 +5562,10 @@ def _media_manifest(project: Project, demo: dict, *, staged: bool = False, publi
         actual = {p.name: _digest(p) for p in files}
         if hashes and actual != hashes:
             raise WorkbenchError("published bytes differ from the staged media")
-        hashes = actual
+        hashes, shared = actual, {p.name: _shared_digest(p) for p in files}
     if not hashes:
         raise WorkbenchError("CP7b requires actual media, not just a list")
-    return {"files": hashes, "paths": assets, "disclosures": _digest(folder / "disclosures.md")}
+    return {"files": shared, "paths": assets, "disclosures": _digest(folder / "disclosures.md")}
 
 
 def _optional_approved(project: Project, item: dict, checkpoint: str, field: str) -> bool:
@@ -9045,8 +9045,32 @@ def _resume_state(work: Project, entry: dict, lock: dict) -> dict:
             "nativeCard": render_card(work, work.item(pending[0]), "native") if phase == "awaiting-answer" else None}
 
 
-def _terminal_payload_files(project: Project, cycle: str) -> dict[str, str]:
-    files = _local_files(project)
+RELABELED = {
+    (".doc", ".docx", ".docm", ".dot", ".dotx", ".dotm", ".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx", ".xltm",
+     ".ppt", ".pptx", ".pptm", ".pot", ".potx", ".potm", ".pps", ".ppsx", ".ppsm"): (b"PK", b"\xd0\xcf\x11\xe0"),
+    (".pdf",): (b"%PDF",),
+}
+NOT_COMPARED = "0" * 64
+
+
+def _relabeled(path: Path) -> bool:
+    """Whether Microsoft 365 may change this file after the upload, for example to add a sensitivity label.
+
+    An empty or damaged file doesn't count, so it's compared like any other file and stops."""
+    kinds = next((start for suffixes, start in RELABELED.items() if path.suffix.lower() in suffixes), None)
+    if not kinds:
+        return False
+    with path.open("rb") as stream:
+        return stream.read(8).startswith(kinds)
+
+
+def _shared_digest(path: Path) -> str:
+    """The digest for every comparison between Cowork and the PC or between two cycles."""
+    return NOT_COMPARED if _relabeled(path) else _digest(path)
+
+
+def _terminal_payload_files(project: Project, cycle: str, digest=_shared_digest) -> dict[str, str]:
+    files = _local_files(project, digest)
     rel = f"11-Cycle-History/{cycle}/cycle.json"
     if project.exists(rel):
         files.pop(rel, None)
@@ -9071,7 +9095,6 @@ def _terminal_publication_status(record: Project, manifest: dict | None = None) 
     canonical = copy.deepcopy(manifest)
     canonical.pop("lastPublication", None)
     cp8 = receipt.get("cp8")
-    inventory = {**_terminal_payload_files(record, cycle), "manifestDigest": _fingerprint(canonical)}
     exact = (
         isinstance(cp8, dict)
         and cp8.get("checkpoint") == "CP8"
@@ -9088,7 +9111,10 @@ def _terminal_publication_status(record: Project, manifest: dict | None = None) 
                  and entry["approvals"][-1].get("by") == cp8.get("by")
                  and manifest["state"].get("currentCycle") == cycle
                  and receipt.get("manifestDigest") == _fingerprint(canonical)
-                 and receipt.get("inventoryDigest") == _fingerprint(inventory))
+                 # Earlier builds compared the content of every file.
+                 and any(receipt.get("inventoryDigest") == _fingerprint({
+                     **_terminal_payload_files(record, cycle, digest), "manifestDigest": _fingerprint(canonical)})
+                     for digest in (_shared_digest, _digest)))
     if exact:
         return {"state": "terminal-verified", "access": "read-only", "cloudVerified": False,
                 "currentCycle": cycle, "pendingCycle": None,
@@ -9286,7 +9312,7 @@ def _still_has(path: Path, digest: str | None) -> bool:
     return False
 
 
-def _local_files(project: Project) -> dict[str, str]:
+def _local_files(project: Project, digest=_shared_digest) -> dict[str, str]:
     """Hash local payload files. The manifest has a separate transient lock and write guard."""
     files = {}
     pending = [project.root]
@@ -9301,7 +9327,7 @@ def _local_files(project: Project) -> dict[str, str]:
             if path.is_dir():
                 pending.append(path)
             elif path.is_file() and path.stat().st_nlink == 1:
-                files[rel] = _digest(path)
+                files[rel] = digest(path)
             else:
                 raise WorkbenchError(f"{rel}: expected a regular local file", EXIT_LOCKED)
     return files
@@ -9419,7 +9445,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
                     with suppress(UnicodeDecodeError):
                         packed[rel] = content.decode("utf-8")
                         continue
-                files[rel] = hashlib.sha256(content).hexdigest()
+                files[rel] = _shared_digest(path)
                 _write_bytes(output.path(rel), content)
             if packed:
                 write_json(output.path(bundle), {"files": packed})
@@ -9441,7 +9467,8 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     commands = {}
     with suppress(WorkbenchError):
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
-    return {**checked, "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
+    return {**checked, "lintWarnings": checked["lintWarnings"] + _kept_versions(record, work),
+            "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
             "continueWith": _continue_with(entry["projectId"]),
             "status": "reviewed private handoff, pending: not committed",
@@ -9536,7 +9563,7 @@ def _listed_names(names: list[str]) -> str:
 def _upload_digests(folder: Path) -> dict[str, str]:
     files = _mediated_inventory(folder)[1]
     files.pop(TRANSFER_LIST, None)
-    return {rel: detail["sha256"] for rel, detail in files.items()}
+    return {rel: NOT_COMPARED if _relabeled(folder / rel) else detail["sha256"] for rel, detail in files.items()}
 
 
 def _saved_line(cycle: str, listed: dict[str, str] | None) -> str:
@@ -9590,7 +9617,7 @@ def _inspect_upload(folder: Path, below: str = "") -> tuple[dict[str, list[str]]
         try:
             if rel not in present:
                 missing.append(rel)
-            elif _digest(folder / rel) != digest:
+            elif not _relabeled(folder / rel) and _digest(folder / rel) != digest:
                 changed.append(rel)
         except OSError:  # OneDrive knows the file, but its content isn't here yet
             missing.append(rel)
@@ -9820,14 +9847,14 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
             continue
         parts = rel.split("/")
         history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
-        if history and (not record.path(rel).is_file() or _digest(path) != _digest(record.path(rel))):
+        if history and (not record.path(rel).is_file() or _shared_digest(path) != _shared_digest(record.path(rel))):
             raise WorkbenchError(f"preserve original cycle history: {rel}")
         if parts[0] not in tops or any(p.startswith(".") or p == ".." for p in parts) or history \
                 or rel in DRAFT_SKIP or path.name.endswith(".tmp-workbench"):
             skipped.append(rel)
             continue
         content = path.read_bytes()
-        fingerprints[rel] = hashlib.sha256(content).hexdigest()
+        fingerprints[rel] = _shared_digest(path)
         for name, data in _unpack_history(draft, cycle).items() if rel == bundle else [(rel, content)]:
             _write_bytes(work.path(name), data)
             imported.append(name)
@@ -9887,6 +9914,12 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
             "next": "Run `cycle summary` and show CP8. Stop for a separate named confirmation."}
 
 
+def _kept_versions(record: Project, work: Project) -> list[str]:
+    return [f"{rel}: the project keeps its saved version; give a changed Office or PDF file a new name"
+            for rel, digest in _local_files(work).items() if digest == NOT_COMPARED and record.exists(rel)
+            and _relabeled(record.path(rel)) and _digest(record.path(rel)) != _digest(work.path(rel))]
+
+
 def changed_files(record: Project, work: Project) -> list[str]:
     changed = []
     for path in sorted(work.root.rglob("*")):
@@ -9896,7 +9929,7 @@ def changed_files(record: Project, work: Project) -> list[str]:
         if rel.startswith(".workbench-preview/"):
             continue
         target = record.path(rel)
-        if not target.exists() or _digest(target) != _digest(path):
+        if not target.exists() or _shared_digest(target) != _shared_digest(path):
             changed.append(rel)
     return changed
 
@@ -9935,7 +9968,7 @@ def _design_files(root: Path) -> dict[str, str]:
                 and rel not in (MANIFEST, START_HERE, CURRENT_STATUS, BACKLOG, CONTEXT_SUMMARY, ICON_VERSION)):
             # Experiments, demos and risks in the brief repeat registers, and a demo or an accepted risk may follow the review.
             files[rel] = (hashlib.sha256(_without_records(path.read_bytes().decode("utf-8")).encode()).hexdigest()
-                          if rel == BRIEF else _digest(path))
+                          if rel == BRIEF else _shared_digest(path))
     return files
 
 
@@ -10342,7 +10375,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
             _source_permission(record, work, source, cycle)
         location = source.get("location")
         if (source["status"] == "included" and is_project_path(location) and record.exists(location)
-                and work.exists(location) and _digest(record.path(location)) != _digest(work.path(location))):
+                and work.exists(location)
+                and _shared_digest(record.path(location)) != _shared_digest(work.path(location))):
             raise WorkbenchError(f"{source['id']}: keep the original intact; register a changed copy as a new source")
     for item in work.items("EVD"):
         if item != record.item(item["id"]):
@@ -10455,6 +10489,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if demo.get("status") == "final-approved":
             _media_manifest(work, demo, published=True)
     lint = lint_tree(work, before_review=stage_only or before_review)
+    lint["warnings"] += _kept_versions(record, work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
     _check_names(record, work)
@@ -10521,7 +10556,7 @@ def _preserve_history(record: Project, work: Project) -> None:
                 rel = path.relative_to(record.root).as_posix()
                 if rel == FINDINGS:
                     continue
-                if not work.path(rel).is_file() or _digest(path) != _digest(work.path(rel)):
+                if not work.path(rel).is_file() or _shared_digest(path) != _shared_digest(work.path(rel)):
                     raise WorkbenchError(f"preserve prior review, meeting and cycle files: {rel}")
 
 
@@ -10913,7 +10948,8 @@ def _write_verified(record: Project, work: Project, rel: str, before: dict, expe
     _mapping_access(record, manifest, user=manifest["state"]["lock"]["heldBy"], write=True)
     target = record.path(rel)
     data = work.path(rel).read_bytes()
-    if hashlib.sha256(data).hexdigest() != expected[rel]:
+    written = hashlib.sha256(data).hexdigest()
+    if _shared_digest(work.path(rel)) != expected[rel]:
         raise WorkbenchError(f"{rel}: staged bytes changed")
     if rel.startswith("10-Demonstrations/") and "/media/" in rel:
         demo = next((d for d in work.items("DEM") if rel in d.get("media", [])), None)
@@ -10921,13 +10957,13 @@ def _write_verified(record: Project, work: Project, rel: str, before: dict, expe
             raise WorkbenchError("CP7b no longer matches the final assets")
     if (not target.resolve().is_relative_to(record.root.resolve()) or target.is_symlink()
             or (target.exists() and target.stat().st_nlink != 1)
-            or (_digest(target) if target.exists() else None) != before.get(rel)
+            or (_shared_digest(target) if target.exists() else None) != before.get(rel)
             or _digest(record.path(MANIFEST)) != before[MANIFEST]):
         raise WorkbenchError(f"{rel}: destination or lock changed before write")
     try:
         writer(target, data)
     except OSError as exc:
-        if not target.is_file() or _digest(target) != expected[rel]:
+        if not target.is_file() or _digest(target) != written:
             raise
         if rel == MANIFEST:
             if {**_local_files(record), MANIFEST: _digest(target)} != expected:
@@ -10935,7 +10971,7 @@ def _write_verified(record: Project, work: Project, rel: str, before: dict, expe
         elif writer is _durable_replace:
             raise
         warnings.append(f"{rel}: verified local bytes despite a writer error: {exc.strerror or 'lost completion signal'}")
-    if _digest(target) != expected[rel]:
+    if _digest(target) != written:
         raise WorkbenchError(f"{rel}: local read-back mismatch")
 
 
@@ -13090,10 +13126,10 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
                                  "as the one saved. Keep it and check the project in Cowork") from exc
         run.say(f"{cycle} is already saved. Nothing was changed.")
         return line
-    _, list_digest = _require_upload(draft)
+    listed, list_digest = _require_upload(draft)
     entry = Project(draft).cycle_record(cycle) or {}
     _require_save_terminal()
-    run.say("Every uploaded file is here.")
+    run.say(_all_here(draft, listed))
     _confirm_access(record.root, by, run.access, "block")
     if _require_upload(draft)[1] != list_digest:
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
@@ -13143,6 +13179,13 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
 def _from_upload(project: Project, draft: Path, cycle: str) -> bool:
     drafted = (project.cycle_record(cycle) or {}).get("drafted") or {}
     return drafted.get("from") == _upload_id(draft, Project(draft).cycle_record(cycle) or {})
+
+
+def _all_here(folder: Path, listed: dict[str, str]) -> str:
+    names = [Path(rel).name for rel in sorted(listed) if _relabeled(folder / rel)]
+    return "Every uploaded file is here." + (
+        f" The content of these files wasn't compared, because Microsoft 365 may change them: {', '.join(names)}."
+        if names else "")
 
 
 def _saved_cycle_line(record: Project, draft: Path, cycle: str) -> str:
@@ -13219,7 +13262,7 @@ def _write_cycle(run: _SaveRun, record: Project, work: Project, by: str, cycle: 
         # so another run only helps if the file arrived.
         between = isinstance(exc.__cause__, OSError) and (lock.get("progress") or {}).get("inFlight") is None
         if (rel != MANIFEST and not between and staged.is_file()
-                and not (target.is_file() and _digest(target) == _digest(staged))):
+                and not (target.is_file() and _shared_digest(target) == _shared_digest(staged))):
             raise WorkbenchError(f"{cycle} is only partly written, and the block can't finish it because of {rel}. Change "
                                  "nothing in the project and follow the recovery steps in the operating guide",
                                  EXIT_PARTIAL, exc.details) from exc
@@ -13347,8 +13390,8 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         raise WorkbenchError(f"the project differs from the uploaded files ({_listed_names(different)}). Compare them "
                              "with the uploaded project in Cowork", details=found)
     _require_save_terminal()
-    before_access = {rel: _digest(folder / rel) for rel in different}
-    run.say("Every uploaded file is here.")
+    before_access = {rel: _shared_digest(folder / rel) for rel in different}
+    run.say(_all_here(folder, _listed_digests(folder) or {}))
     _confirm_access(record.root, by, run.access, "block")
     shared = not manifest["project"].get("testRecord")
 
@@ -13365,7 +13408,7 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         listed_digests = _listed_digests(folder)
         found = _compare_upload(folder, "Architecture/")
         _require_files(found)
-        after_access = {rel: _digest(folder / rel) for rel in found["changed"] + found["unexpected"]}
+        after_access = {rel: _shared_digest(folder / rel) for rel in found["changed"] + found["unexpected"]}
         if listed_digests is None or _digest(listed) != passed or after_access != before_access:
             raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again", details=found)
         source_data = (folder / "sources.json").read_bytes()

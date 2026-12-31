@@ -13,17 +13,29 @@ from pathlib import Path
 from unittest import mock
 
 import test_direct_upload as uploads  # The module only, so that its cases don't run twice.
-from support import tree, wb
+from support import deliver_review, tree, wb
 from test_direct_upload import LIST, PERSON, files_of, upload
 
 REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
 LABEL = "Copy this line into Cowork:"
 SAVED = r"C001 saved, \d+ files, check [0-9a-f]{6}"
+# As written in Cowork, and as OneDrive returns them with a label.
+OFFICE = {"01-Evidence/sources/request.docx": (b"PK\x03\x04 text", b"\xd0\xcf\x11\xe0 protected"),
+          "01-Evidence/sources/costs.xlsx": (b"PK\x03\x04 table", b"PK\x03\x04 table with a label"),
+          "01-Evidence/sources/letter.pdf": (b"%PDF-1.7 text", b"%PDF-1.7 text with a label")}
+NOT_COMPARED = "content of these files wasn't compared, because Microsoft 365 may change them: costs.xlsx, letter.pdf, request.docx."
 NEXT = "For the {} cycle, open a new conversation in Cowork and write: {} architecture design for "
 
 
 class Closed(BaseException):
     """The window was closed: nothing of the command runs any more."""
+
+
+def put_office(root, version):
+    for rel, contents in OFFICE.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(contents[version])
 
 
 class SaveMixin:
@@ -130,6 +142,41 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertIn(f"Save C001 in {name} as {wb.TEST_AGENT}?", self.prompts[0])
         self.assertLess(text.index("last-save.json"), text.index(self.prompts[0]))
         self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
+
+    def test_labelled_office_files_are_saved_and_the_next_cycle_works(self):
+        office = "01-Evidence/sources/request.docx"
+        pages, base = self.write_pages, self.copy_tree
+
+        def downloaded(name):
+            """Cowork reads other bytes of the same file than the PC."""
+            copy = base(name)
+            (copy / office).write_bytes(OFFICE[office][0])
+            return copy
+
+        def with_new_files(work):
+            put_office(work.root, 0)
+            return pages(work)
+
+        (self.project.root / office).parent.mkdir(parents=True, exist_ok=True)
+        (self.project.root / office).write_bytes(OFFICE[office][1])
+        with (mock.patch.object(self, "copy_tree", downloaded),
+              mock.patch.object(self, "write_pages", with_new_files)):
+            expected = self.uploaded()
+        for rel in OFFICE:
+            if (self.target() / rel).exists():
+                (self.target() / rel).write_bytes(OFFICE[rel][1])
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertIn(NOT_COMPARED.replace(", request.docx", ""), text)
+        self.assertNotIn("Warning:", text)
+        self.assertEqual((self.project.root / office).read_bytes(), OFFICE[office][1])
+
+        work = self.start_cycle(PERSON)
+        self.write_pages(work)
+        deliver_review(work)
+        put_office(self.project.root, 0)  # OneDrive changes them again while the cycle is open.
+        self.commit(work)
+        self.assertEqual(self.state()["currentCycle"], "C002")
 
     def test_the_summary_names_the_changes_before_the_question(self):
         self.uploaded()
@@ -996,6 +1043,31 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
                 code, text = self.save(target / "Architecture")
                 self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
                 self.assertEqual(tree(target), before)
+
+    def test_a_new_project_with_labelled_office_files_is_finished(self):
+        folder = self.create(self.tmp / "office", False)
+        put_office(folder / "Architecture", 0)
+        wb.write_json(folder / "sources.json", [
+            {"type": "workspace", "title": Path(rel).name, "location": rel, "status": "proposed"} for rel in OFFICE])
+        expected = self.command("upload", "prepare", "--folder", str(folder))["savedLine"]
+        target = upload(folder, self.tmp / "pc/office/Example")
+        root = target / "Architecture"
+        put_office(root, 1)
+        before, name = tree(target), "01-Evidence/sources/request.docx"
+        for change in (lambda: (root / name).unlink(), lambda: (root / name).write_bytes(b""),
+                       lambda: (root / name).write_text("Only text", encoding="utf-8"),
+                       lambda: (root / uploads.NOTES).write_text("Other notes.\n", encoding="utf-8")):
+            change()
+            code, text = self.save(root, "yes", "yes")
+            self.assertEqual((code, self.prompts), (wb.EXIT_FAIL, []), text)
+            put_office(root, 1)
+            (root / uploads.NOTES).write_bytes(before[f"Architecture/{uploads.NOTES}"])
+        self.assertEqual(tree(target), before)
+        code, text = self.save(root, "yes", "yes", "yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertIn(NOT_COMPARED, text)
+        self.assertEqual(sorted(self.registered(target)), ["costs.xlsx", "letter.pdf", "request.docx"])
+        self.assertEqual((root / name).read_bytes(), OFFICE[name][1])
 
     def test_a_project_without_material_is_finished_too(self):
         _, target, expected = self.uploaded(sources=False)
