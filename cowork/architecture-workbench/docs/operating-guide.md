@@ -759,6 +759,8 @@ plan or the storyboard. If they are off in this project, the request switches th
 on, and Cowork says so. That works only at the start of a
 cycle (`cycle start --enable spike --enable demo`), and the save stores it in the
 project. In an open cycle nothing changes: save or discard it, then ask again.
+Ask for a new version of a demo in the same way. You approve its storyboard first,
+and it's saved next to the old one as "Version 2: …".
 To switch them off, set `capabilities.spike.enabled` or `capabilities.demo.enabled`
 to `false` in `00-Start-Here/project-manifest.json` while no cycle is open.
 

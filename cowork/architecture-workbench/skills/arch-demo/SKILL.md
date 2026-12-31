@@ -45,9 +45,7 @@ entry in full into the draft folder and say so in your result envelope's summary
 
 ## Inputs
 
-The demo question and its answer, the design (brief, diagrams, flows,
-ADRs), spike results, the manifest's `capabilities.demo` and `governance`,
-and `10-Demonstrations/demos.json`.
+The design, spike results, and the manifest's `capabilities.demo` and `governance`.
 
 ## Outputs
 
@@ -90,6 +88,10 @@ one that exists.
   seconds. Voice and captions say the same.
 
 ## Procedure
+
+**A new version of a saved demo is a new demo.** Start at step 1. It gets its own
+entry, folder and storyboard, and `intent` begins with "Version 2: ". Leave the
+saved version as it is. Change prototype and video together.
 
 1. **Demo question.** Create it (`question add` with `"variant": "demo"`).
    Did the person clearly ask for a demo? Never ask again whether they want one,
@@ -137,11 +139,9 @@ one that exists.
    `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
    Copy its `by`, `at`, `cycle` into `finalApproval`; set `status: final-approved`,
    check `workbench.py gate demo --root <work> --id DEM-### --stage publish`,
-   and only then copy the identical approved files into `media/`. Recheck that
-   gate before any publication.
-   CP7b covers the complete file list, exact bytes, disclosures, storyboard
-   and prototype link. A change invalidates approval. Never include the
-   preview folder in a draft or commit; CP7b does not authorize sharing.
+   and only then copy the identical approved files into `media/`.
+   A change to the files, disclosures, storyboard or prototype link ends the
+   approval. CP7b does not authorize sharing.
 
 Code that needs more than one file stays in a repository: `prototypeLink`
 and `prototype-link.md` then hold its link.
