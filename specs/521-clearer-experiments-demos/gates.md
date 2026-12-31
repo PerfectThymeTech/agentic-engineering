@@ -11,7 +11,7 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: pending
+implement: in-progress
 converge: pending
 converge_passes: 2
 converge_gap_passes: 0
@@ -85,3 +85,4 @@ as a person's answer or approval.
 - 2026-12-31 — analyze pass 7, independent on the corrected plan and T007: no finding. Afterwards half a sentence in the way back was removed, because it promised something unproven
 - 2026-12-31 — waiting for approval of the correction at 198ca956 (Q4)
 - 2026-12-31 — approved for implementation: Q4: A for plan and tasks at 198ca956 (https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8238798199), by the coordinating agent under @marvinbuss's standing approval of 2026-12-26; the owner's decision on the behavior is unchanged
+- 2026-12-31 — scope compared before T007: the review's three points, the design at 198ca956 and issue #521 agree. The new tests failed first (3 failures) and pass now; the current base is taken in. The way back was tried on a saved project with a request: with _clearly_requested lint has no CT-08 or CT-09 problem, without it one each
