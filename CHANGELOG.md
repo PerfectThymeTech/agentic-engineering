@@ -1385,7 +1385,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0
