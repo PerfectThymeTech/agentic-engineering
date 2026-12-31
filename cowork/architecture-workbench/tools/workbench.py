@@ -7216,6 +7216,7 @@ def build_deck(project: Project) -> dict:
         return {"warnings": ["No PowerPoint file yet. Shorten the outline: " + (
             f"too much text on {', '.join(full)}." if full else f"{len(slides)} slides are too many, about 10 are right.")]}
     try:
+        from PIL import Image, ImageOps
         from pptx import Presentation
         from pptx.enum.text import PP_ALIGN
         from pptx.util import Inches, Pt
@@ -7237,7 +7238,15 @@ def build_deck(project: Project) -> dict:
             for paragraph in box.text_frame.paragraphs:
                 paragraph.font.size, paragraph.alignment = Pt(size), PP_ALIGN.LEFT
         if picture:
-            image = slide.shapes.add_picture(str(project.path(picture)), 0, Inches(1.25), height=Inches(5.95 - below))
+            with Image.open(project.path(picture)) as drawn:
+                width, height = drawn.size
+                left, top, right, bottom = ImageOps.invert(drawn.convert("L")).getbbox() or (0, 0, width, height)
+            # Leave out the white margin, so that the text in the diagram is as large as possible.
+            scale = min(Inches(12.1) / (right - left), Inches(5.95 - below) / (bottom - top))
+            image = slide.shapes.add_picture(str(project.path(picture)), 0, Inches(1.25),
+                                             int((right - left) * scale), int((bottom - top) * scale))
+            image.crop_left, image.crop_right = left / width, 1 - right / width
+            image.crop_top, image.crop_bottom = top / height, 1 - bottom / height
             image.left = (deck.slide_width - image.width) // 2
             image._element.nvPicPr.cNvPr.set("descr", f"Diagram: {title}")
     about = deck.core_properties

@@ -1098,12 +1098,12 @@ class RendererAndRouting(ProjectCase):
             ["# Slides", "", "| # | Slide | Content | Source |", "| --- | --- | --- | --- |", *rows]))
         return pack
 
-    def picture(self, identifier: str) -> str:
+    def picture(self, identifier: str, body: bytes | None = None) -> str:
         source = self.project.path(self.project.item(identifier)["source"])
         rel = f"04-Diagrams/rendered/C001/{source.stem}.png"
         self.project.path(rel).parent.mkdir(parents=True, exist_ok=True)
         # The smallest valid PNG: one grey pixel.
-        self.project.path(rel).write_bytes(bytes.fromhex(
+        self.project.path(rel).write_bytes(body or bytes.fromhex(
             "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55"
             "0000000a49444154789c6360000000020001e221bc330000000049454e44ae426082"))
         wb.record_render(self.project, "C001", identifier, [Path(rel).name], wb._digest(source))
@@ -1126,10 +1126,14 @@ class RendererAndRouting(ProjectCase):
 
     def test_the_handoff_makes_the_powerpoint_file(self):
         try:
+            from PIL import Image
             from pptx import Presentation
         except ImportError:
             self.skipTest("no python-pptx")
-        self.picture("DIA-001")
+        drawn, body = Image.new("RGB", (160, 90), "white"), io.BytesIO()
+        drawn.paste("navy", (40, 30, 120, 50))
+        drawn.save(body, "PNG")
+        self.picture("DIA-001", body.getvalue())
         pack = self.outline("| 1 | Goals | Cost<br>Skills | agenda.md |", "| 2 | Architecture | Provisional | DIA-001 |")
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
@@ -1137,6 +1141,9 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual([(s.shapes.title.text, s.placeholders[1].text, sum(x.shape_type == 13 for x in s.shapes))
                           for s in deck.slides], [("Goals", "Cost\nSkills\nTest record: not a system of record.", 0),
                                                   ("Architecture", "Provisional", 1)])
+        shown = next(x for x in deck.slides[1].shapes if x.shape_type == 13)
+        self.assertEqual([round(x, 3) for x in (shown.width.inches, shown.crop_left, shown.crop_right, shown.crop_top)],
+                         [12.1, 0.25, 0.25, 0.333])  # Only the drawing, as wide as the slide.
 
     def test_without_a_powerpoint_file_the_handoff_goes_on_and_keeps_no_old_one(self):
         long = "| 2 | Risks | " + "<br>".join(["Risk"] * 15) + " | risks.json |"

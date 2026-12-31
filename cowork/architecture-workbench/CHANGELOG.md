@@ -83,6 +83,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   replaces `render-diagrams.sh`. Without a browser, a cycle goes on and says so.
 - Make a PowerPoint file from the slide outline, with the current pictures.
   `render handoff` writes `slides.pptx` next to the outline.
+  The context and container templates now run from left to right, so that
+  their text stays readable on a slide.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,

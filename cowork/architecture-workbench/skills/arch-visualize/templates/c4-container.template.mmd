@@ -1,7 +1,7 @@
 %% DIA-{###} · cycle {C###} · Containers – {System name}
 %% component map: app = {COMP-###} · api = {COMP-###} · orch = {COMP-###} · state = {COMP-###} · obs = {COMP-###} · ext = {COMP-###}
 %% Every container traces to a driver, quality scenario, or ADR (CV-02) and matches the brief's building blocks (CS-01).
-flowchart TB
+flowchart LR
     subgraph Channel["{Channel, e.g. Microsoft Teams}"]
         app["{Client app or agent}<br/>[Container: {technology}]"]:::proposed
     end
