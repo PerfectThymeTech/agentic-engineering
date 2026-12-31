@@ -294,6 +294,21 @@ class TheCard(CardCase):
         self.assertEqual((question.count("… (partially confirmed)"), question.count("; The queue handles")), (2, 1), question)
         self.assert_readable(question, 3)
 
+    def test_long_upload_question_leaves_only_the_remaining_room_for_results(self):
+        new = "10 answers, 10 sources, 10 experiments, 10 demos, 10 decisions and 10 proposed decisions"
+        opened = "10 contradictions, 10 undecided technologies, 10 provisional decisions, 10 undecided rules and 10 questions"
+        with mock.patch.object(wb, "_new_numbers", return_value=new), mock.patch.object(wb, "_open_numbers", return_value=opened):
+            folder = "A folder with a long but still useful name"
+            before = wb.upload_card(self.work, folder)["card"]["question"]
+            for count in (1, 8):
+                with self.subTest(count=count):
+                    for _ in range(count - len(self.work.items("SPK"))):
+                        self.closed("The queue handles one answer after the other " * 20, "confirmed")
+                    question = wb.upload_card(self.work, folder)["card"]["question"]
+                    self.assertIn("confirmed", question.removesuffix(before))
+                    self.assertTrue(question.endswith(before), question)
+                    self.assert_readable(question, 3)
+
     def test_only_a_result_of_this_cycle_is_new(self):
         before = wb.upload_card(self.work, TARGET)["card"]["question"]
         old = self.spike()

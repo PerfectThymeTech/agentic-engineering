@@ -2167,14 +2167,22 @@ def _with_results(project: Project, question: str) -> str:
     ended = [spike for spike in project.items("SPK") if spike["status"] == "closed" and is_new(spike)]
     if not ended:
         return question
-    room = max(120, CARD_LENGTH - len(question) - 30 - 25 * len(ended)) // len(ended)  # Without the words around it.
+    label = "Result of the experiment: " if len(ended) == 1 else f"Results of {len(ended)} experiments: "
+    outcomes = [(spike.get("outcome") or "closed").replace("-", " ") for spike in ended]
+    budget = CARD_LENGTH - len(label) - len(". ")
+    omitted = ""
+    if len(outcomes) > 1 and len("; ".join(outcomes)) + len(question) > budget:
+        outcomes = outcomes[:1]
+        omitted = "; …"
+    minimum = len("; ".join(outcomes)) + len(omitted)
+    if len(question) > budget - minimum:
+        question = textwrap.shorten(question, budget - minimum, placeholder="…")
+    room = (budget - minimum - len(question)) // len(outcomes) - len(" ()")
     results = []
-    for spike in ended:
-        outcome = (spike.get("outcome") or "closed").replace("-", " ")
-        text = textwrap.shorten(spike.get("implication") or "", room, placeholder="…").rstrip(".")
-        results.append(f"{text} ({outcome})" if text else outcome)
-    label = "Result of the experiment" if len(ended) == 1 else f"Results of {len(ended)} experiments"
-    return f"{label}: {'; '.join(results)}. {question}"
+    for spike, outcome in zip(ended, outcomes):
+        text = textwrap.shorten(spike.get("implication") or "", room, placeholder="…").rstrip(".") if room > 0 else ""
+        results.append(f"{text} ({outcome})" if text and text != "…" else outcome)
+    return f"{label}{'; '.join(results)}{omitted}. {question}"
 
 
 def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], list[str], list[dict]]:
