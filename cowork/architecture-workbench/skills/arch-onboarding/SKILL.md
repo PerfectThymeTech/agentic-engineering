@@ -82,21 +82,20 @@ Only proceed below for a verified empty, writable new destination.
    In a test record the helper enters "Test agent"; don't ask.
    A missing secondary owner is an exception, recorded as a risk.
 3. **Location (R5, R6).** Use the selected folder. For a shared library,
-   pass its canonical HTTPS folder URL without query or fragment, including
-   when using `--backend onedrive-sync`. Check that
-   the site is group-owned and that the person can write to it, through
-   SharePoint (natively or the SharePoint MCP server). If you can't check it,
-   ask the person to confirm and record the attestation. For a test folder,
-   add `--test-record` in step 4; never for a customer project.
+   pass its web address without query or fragment, also with
+   `--backend onedrive-sync`. Check in SharePoint that the site is group-owned
+   and that the person can write to it. If you can't check it, ask the person
+   to confirm and record the attestation. For a test folder, add
+   `--test-record` in step 4; never for a customer project.
    Initialize through the original Team library, not a shortcut. For an
    existing `OneDrive - <organization>` shortcut, use the independent
    mapping and access checks in `readiness-checklist.md` before reopening.
 4. **Create the tree.** First look the folder up (*Upload the files*, step 2),
    then post the full target path and the names of the files.
    If the helper can write the verified, empty folder directly, run `init`
-   there. Otherwise run it in a new folder under `/tmp`, with the address you
-   found in `--sharepoint-url` and the real `--backend`, and use that copy for
-   steps 5 to 8. Upload nothing before step 8 is done.
+   there. Otherwise run it in a new folder under `/tmp`, with the web address
+   from this lookup in `--sharepoint-url` and the real `--backend`, and use
+   that copy for steps 5 to 8. Upload nothing before step 8 is done.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
    The `templates/` files show what it writes. A `local` backend is always a
    test record.
@@ -123,10 +122,9 @@ Only proceed below for a verified empty, writable new destination.
    ask CP1 again in the first cycle. A document without a SharePoint
    URL (an attached file, a test fixture) is copied to
    `01-Evidence/sources/<file>` and registered with that path, so the record
-   is self-contained; lint flags a registered path that doesn't exist. If
-   there's no material yet, record that explicitly
+   is self-contained. If there's no material yet, record that
    (`readiness --no-material-yet --write`): the first cycle then runs in
-   discovery mode with empty evidence.
+   discovery mode.
    For a copy under `/tmp`, still copy the files, but write the entries as a
    JSON list to `sources.json` next to `Architecture`: the helper can't
    register them there for a shared project. If there's no material, write

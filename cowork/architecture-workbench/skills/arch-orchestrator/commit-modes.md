@@ -165,9 +165,10 @@ project follow `arch-onboarding`, steps 4 to 9.
    `<project folder>/Architecture-drafts/<cycle>`, a new project into its
    empty folder. Look up the full target with the OneDrive or SharePoint tools.
    If it doesn't exist yet, look up its nearest existing parent and add
-   the rest. Use exactly the resolved path or address on the card,
-   for the upload and in a new manifest. Never leave out or add a first folder
-   such as `Documents`.
+   the rest. Use exactly this path on the card and for the upload. Never leave
+   out or add a first folder such as `Documents`. A new manifest needs the web
+   address that the lookup returns, plus only the missing folders. Never build it
+   from the path: it also names the library, such as `Shared Documents`.
    If you find no folder, or only the drive itself, ask; don't upload.
    Never overwrite a file or upload into an existing cycle folder: ask the person
    to delete it.
