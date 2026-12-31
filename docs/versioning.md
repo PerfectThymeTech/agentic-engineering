@@ -109,6 +109,15 @@ changes in GitHub even if all workflow runs passed.
 
 Upgrading across several releases? Follow every section from your version on.
 
+### 2.10.0 to the next release
+
+**In the upgrade pull request,** only if you adapted these files:
+
+- `REVIEW.md`, `spec-reviewer.agent.md` or `sdd-spec-review.md`: take over the changes of all
+  three together. In `REVIEW.md`, these are the section *How serious a finding is* and the last
+  sentence of *How review comments are handled*. Then run `gh aw compile`.
+- `sdd-review-triage.md`: add `"shellcheck:*"` under `bash`, then run `gh aw compile`.
+
 ### 2.9.1 to 2.10.0
 
 A minor release. The record that converge leaves in `gates.md` is about a tenth of its size,

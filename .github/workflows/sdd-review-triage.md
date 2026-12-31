@@ -161,7 +161,7 @@ tools:
   # ecosystem for their packages to `network` above, then run
   # `gh aw compile`. After a round, a 🔔 on the pull request names any
   # command or URL triage was denied.
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "shellcheck:*"]
   # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
