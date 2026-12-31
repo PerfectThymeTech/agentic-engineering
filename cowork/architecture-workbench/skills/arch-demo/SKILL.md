@@ -83,13 +83,14 @@ Cowork's own audio tool. Use another tool only if the manifest names one in
 It looks like a product that people want to use, and nobody mistakes it for
 one that exists.
 
-- **People use the solution.** One short story with a beginning and an end:
-  who has a problem, what they tap, what happens for the others.
+- **People use the solution.** One short story, with a title that names the
+  topic: who has a problem, what they tap, what happens for the others, and at
+  the end what gets better for them.
 - **It's true to the design.** No feature that the design doesn't have, and no
   saving, duration or other number that the project doesn't have.
-- **One notice, always visible**, for example "Simulated · invented data",
-  once per screen. One sentence at the start and one at the end say the same.
-  The complete disclosures are text (`disclosure-rules.md`).
+- **One notice, always visible**, for example "Simulated · invented data".
+  A video says it once, in one short sentence at the start.
+  That's enough: the complete disclosures are text (`disclosure-rules.md`).
 - **The picture is full** and readable on a phone. Nothing is cut off or
   covered, and every tap is visible. No internal IDs; in a video also no
   controls such as "Next".
