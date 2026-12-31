@@ -530,8 +530,8 @@ it, only through a pull request. To change the policy, edit the file and run
   the queue waits for it until it times out.
 - The queue waits up to 180 minutes for the required checks
   (`check_response_timeout_minutes`), and waiting for a free runner counts. A check
-  without a result by then counts as failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
-  much earlier.
+  without a result by then counts as failed. The time limits of the jobs in `ci.yml`
+  usually end a check that hangs much earlier.
 - Private repositories need GitHub Pro or Team for rulesets, and GitHub
   Enterprise Cloud for a merge queue. The script applies what GitHub accepts
   and prints the rest. Without a ruleset, the checks still show red or green,
