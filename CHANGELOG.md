@@ -10,6 +10,11 @@ and how to upgrade a repository created from the template.
 
 ### Changed
 
+- The merge queue waits up to 180 minutes for the checks, not 60, because time without a free
+  runner counts, too. A repository administrator has to apply the new value once: see the
+  [upgrade notes](docs/versioning.md#2100-to-the-next-release) (#562).
+- `Harness checks` are skipped if a pull request changes none of the files that they read, for
+  example if it changes only your product. The files are listed in `ci.yml` (#562).
 - Four additions to the instructions (#559):
   - Reviewers don't ask for tests of how instructions for agents are worded.
   - A principle that sets its own level, review or proof gets its own line in the plan's
@@ -29,6 +34,14 @@ and how to upgrade a repository created from the template.
 
 - *Spec Kit sync* records the right hash of a skill that it has just changed, so
   `specify integration status` no longer reports the skill as modified (#544).
+- A cancelled triage round no longer blocks its pull request until someone removes
+  `sdd:review-triage`: the next triage sweep removes the label and reruns the failed
+  `SDD gates` (#558).
+- Labels other than `sdd:re-review` no longer start a job of the spec-conformance review.
+  Each one waited for a runner only to find that it had nothing to do (#558).
+- The last job of review triage waits at most a minute for a running `SDD gates` instead of
+  six, and not at all for a queued one. If the gates fail later on a round that is over, they
+  start the sweep, which reruns them once (#558).
 
 ## [2.10.0] - 2026-12-30
 

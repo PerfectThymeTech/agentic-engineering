@@ -385,6 +385,11 @@ CI run that included `Project checks`, among the pull request's last 100 commits
 A skipped job counts as passed. In every other case they run. Manually started
 runs always run them.
 
+`Harness checks` are also skipped if none of the files that they read differs from
+the default branch, for example in a pull request that changes only your product. The
+list is `HARNESS_FILES` in `ci.yml`. The job checks out only these files, so a check
+of yours that needs another one fails until you add it there.
+
 The merge queue skips both if a green CI run of the same pull request has tested
 exactly the same files (without `specs/`). That is the case if `main` hasn't moved
 since that run and nothing is ahead in the queue. The log of *Changed files* links
@@ -504,7 +509,7 @@ The checks come with the files:
 - **`Harness checks`** tests and lints the harness, and checks action pins and
   lock files.
 - **`Project checks`** runs your build and tests. Both are skipped if
-  [only specs changed or the same files were already tested](#skip-your-expensive-jobs-when-only-specs-changed).
+  [their files didn't change or were already tested](#skip-your-expensive-jobs-when-only-specs-changed).
 - **`Dependency review`** fails when a pull request adds or updates a
   dependency with a known high or critical vulnerability. Update or replace
   the dependency. If the advisory doesn't apply, add its ID to `allow-ghsas`
@@ -523,9 +528,9 @@ it, only through a pull request. To change the policy, edit the file and run
 
 - A workflow that produces a required check needs a `merge_group` trigger, or
   the queue waits for it until it times out.
-- The queue waits up to 60 minutes for the required checks
-  (`check_response_timeout_minutes`). A check without a result by then counts as
-  failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
+- The queue waits up to 180 minutes for the required checks
+  (`check_response_timeout_minutes`), and waiting for a free runner counts. A check
+  without a result by then counts as failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
   much earlier.
 - Private repositories need GitHub Pro or Team for rulesets, and GitHub
   Enterprise Cloud for a merge queue. The script applies what GitHub accepts
@@ -581,6 +586,8 @@ AI, starts review triage instead. It runs:
 - when `SDD gates` finds something for it to do on Copilot's branch: a Copilot
   finding without a triage reply, or a finished session for
   [automatic continuation](#automatic-continuation);
+- when `SDD gates` failed because review triage was running, and that round is
+  over by now, on any branch;
 - when the [next review](process.md#the-next-review-after-fixes) is due, on any
   branch of this repository;
 - when you run it from the Actions tab with a pull request number.
@@ -591,7 +598,9 @@ one; GitHub shows the replaced one as cancelled.
 It starts triage for unresolved Copilot findings that have no triage reply,
 and refreshes `SDD gates` when a review has none. While a spec-conformance
 review still runs, it starts no triage: the round after that review handles the
-findings of both, also when the review fails or is cancelled. There's no schedule: if a
+findings of both, also when the review fails or is cancelled. If a cancelled round left
+`sdd:review-triage` behind, the sweep removes the label and reruns the failed
+`SDD gates`. There's no schedule: if a
 review came late and nothing happens, add `sdd:re-triage` or run the sweep.
 After you dismiss a Copilot change request, rerun `SDD gates` yourself. In a
 private repository, the wait uses Actions minutes, usually 2 to 5 per review.
