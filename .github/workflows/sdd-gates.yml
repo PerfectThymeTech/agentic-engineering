@@ -270,6 +270,7 @@ jobs:
           COPILOT_REVIEWS="${RUNNER_TEMP}/reviews.jsonl"
           PR_EVENTS="${RUNNER_TEMP}/events.jsonl"
           export BASE_SHA BASE_REF IS_DRAFT EXEMPT TRIAGE_RUNNING PR_BODY QUEUE_BASE_REF COPILOT_REVIEWS PR_EVENTS
+          echo "triage_running=${TRIAGE_RUNNING}" >> "${GITHUB_OUTPUT}"
           python3 "${HARNESS}/sdd_gates.py"
 
       - name: Sync phase and needs-input labels
@@ -329,8 +330,9 @@ jobs:
       - name: Check whether the triage sweep has something to do
         # On Copilot's branches: a finished session with work left, or a Copilot
         # thread without a triage reply (tooling/ci/continuation_wait.py). On
-        # every branch: a review that is due (tooling/ci/code_review.py). Not in
-        # a cancelled run: the newer one checks again.
+        # every branch: a triage round that ended while this run judged it, and
+        # a review that is due (tooling/ci/code_review.py). Not in a cancelled
+        # run: the newer one checks again.
         id: next
         if: ${{ !cancelled() && vars.AGENTIC_WORKFLOWS == 'on' && steps.pr.outputs.same_repo == 'true' && github.event_name != 'merge_group' }}
         continue-on-error: true
@@ -338,6 +340,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ steps.pr.outputs.number }}
           UNTRIAGED: ${{ steps.threads.outputs.untriaged }}
+          TRIAGE_RUNNING: ${{ steps.eval.outputs.triage_running }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           SDD_AUTO_CONTINUE: ${{ vars.SDD_AUTO_CONTINUE }}
           BLOCKED_USERS: ${{ vars.GH_AW_GITHUB_BLOCKED_USERS }}
