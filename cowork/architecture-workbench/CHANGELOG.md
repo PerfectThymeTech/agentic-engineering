@@ -50,7 +50,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Say what each kind of access allows: a writable task folder, a link, a
   read-only copy or Cowork's own file tools. Uploaded files are never a save.
 - Save from Cowork by uploading the files directly, normally with one prompt,
-  also for a new project. The last card names the target folder. The upload
+  also for a new project. The last card names the target folder. Cowork looks
+  that folder up first and uploads to exactly this one. The upload
   holds a list of its files, and the PC names what is missing or changed.
   Until the step on the PC is done, the upload is only a transfer.
 - Keep the upload of a long cycle small: the results of all steps and review

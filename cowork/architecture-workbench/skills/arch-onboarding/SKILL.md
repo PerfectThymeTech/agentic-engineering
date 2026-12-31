@@ -91,15 +91,15 @@ Only proceed below for a verified empty, writable new destination.
    Initialize through the original Team library, not a shortcut. For an
    existing `OneDrive - <organization>` shortcut, use the independent
    mapping and access checks in `readiness-checklist.md` before reopening.
-4. **Create the tree.** First post the full target path and the names of
-   the files. Cowork's own prompt for a folder or an upload shows neither.
+4. **Create the tree.** First look the folder up (*Upload the files*, step 2),
+   then post the full target path and the names of the files.
    If the helper can write the verified, empty folder directly, run `init`
-   there. Otherwise run it in a new folder under `/tmp`, with the final
-   folder's address in `--sharepoint-url` and the real `--backend`, and use
-   that copy for steps 5 to 8. Upload nothing before step 8 is done.
+   there. Otherwise run it in a new folder under `/tmp`, with the address you
+   found in `--sharepoint-url` and the real `--backend`, and use that copy for
+   steps 5 to 8. Upload nothing before step 8 is done.
    `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
-   It refuses to overwrite an existing manifest. The `templates/` files show
-   what it writes. A `local` backend is always a test record.
+   The `templates/` files show what it writes. A `local` backend is always a
+   test record.
    For a shared record, verify C000 online after sync. Include
    `--mapping-evidence <private-file>` on every subsequent helper command
    against this record. Bind R5 and R6 with a named verifier before reuse.
@@ -148,7 +148,7 @@ Only proceed below for a verified empty, writable new destination.
    <full target folder>. The prompt shows only file names." Offer "I don't know
    yet": go on without commands and ask again after the upload. With a path,
    run `upload prepare` again with `--pc-path "<path>" --user "<name>"`, so that
-   the project keeps it. Then upload.
+   the project keeps it. Then upload to exactly this folder.
    The project is saved only after the named person's step 9 on the PC.
 9. **Readiness (R1–R12).**
    `workbench.py readiness --root <record> [--attest R5=pass --attest R6=pass --attest R7=exception:"<who is missing>" --by "<name>"] --write`.
@@ -160,7 +160,7 @@ Only proceed below for a verified empty, writable new destination.
    compares the project folder with the uploaded list, asks about sync and
    access, registers the sources, runs `lint` and records the final readiness.
    It stops at the first problem and names the next step. The person can always
-   run the same block again, for example when OneDrive has finished.
+   run the same block again.
    Read the last line as a report, not proof (*Upload the files*, step 7).
    Match `savedLine` exactly, or compare the project and file count if absent.
    Ask again on any mismatch. The block needs `transfer-files.json`.
@@ -186,7 +186,7 @@ Free-text identity answers (name, customer) are recorded verbatim.
 
 | Assumption | If it's not available |
 | --- | --- |
-| A4 SharePoint writes | Create the tree under `/tmp`, post the full target path and the file names, and follow *Upload the files* after step 8; readiness R6 stays failed until the named person's step 9 on the PC |
+| A4 SharePoint writes | Create the tree under `/tmp` (step 4) and follow *Upload the files* after step 8; R6 stays failed until step 9 on the PC |
 | A6 Workspaces | Leave the name empty; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
 | A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
