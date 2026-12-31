@@ -97,9 +97,10 @@ duplicate them as customer evidence.
    new mails in the threads, changed files), the last meeting's
    `meeting-outcome.md` (type `meeting`), and anything the person attached.
    A source registered with a project path (`01-Evidence/sources/<file>`)
-   is read from the record; a document the person attaches that has no
-   SharePoint URL is copied there and registered with that path, so the
-   record stays self-contained.
+   is read from the record. A file from OneDrive or SharePoint has an address,
+   also when it was attached in the chat: register that address and don't copy
+   the file. Only a file that exists nowhere else is copied there and
+   registered with that path.
    In cycles C002 and later, **delta mode**: propose only sources changed
    since their `lastProcessedCycle`, plus any the person asks for.
 2. **CP1: confirm sources only if needed.** For sources named or attached in

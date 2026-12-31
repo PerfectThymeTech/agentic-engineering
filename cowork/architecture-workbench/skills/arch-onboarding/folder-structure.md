@@ -18,7 +18,7 @@ OneDrive as the record of a real project (design §6). A test record
 │   ├── evidence.json                     # EVD-###
 │   ├── conflicts.json                    # CFL-###
 │   ├── context-summary.md                # Latest reconciled understanding
-│   ├── sources/                          # Source documents stored in the record (attached files, test fixtures), registered by path
+│   ├── sources/                          # Source documents stored in the record (files that exist nowhere else), registered by path
 │   └── snapshots/{cycle}/                # Verbatim extracts captured at that cycle
 ├── 02-Requirements/
 │   ├── drivers.json                      # DRV-###

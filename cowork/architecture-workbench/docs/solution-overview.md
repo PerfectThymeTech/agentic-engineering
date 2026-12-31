@@ -493,7 +493,8 @@ shown live from 2026-12-29 to 2026-12-31:
 1. Cowork uploads the draft to `Architecture-drafts`. The person confirms
    **one upload prompt**.
 2. The person pastes **one block** into PowerShell on the PC. The script
-   compares every file with the list in the draft.
+   compares every file with the list in the draft, but not the content of
+   Office files and PDFs, because Microsoft 365 may change them.
 3. The script asks whether OneDrive is up to date and nobody else is editing.
    It then shows a summary and asks:
    `Save C003 in Repair clinic backup as Test agent? [Yes/No]`

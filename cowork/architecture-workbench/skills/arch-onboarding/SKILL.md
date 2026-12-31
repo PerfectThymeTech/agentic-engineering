@@ -119,13 +119,14 @@ Only proceed below for a verified empty, writable new destination.
    already names them. Register each with
    `add --prefix SRC` (`status: proposed`). If the person named or attached it
    here, put their name and words in `rationale`: then `arch-context` doesn't
-   ask CP1 again in the first cycle. A document without a SharePoint
-   URL (an attached file, a test fixture) is copied to
-   `01-Evidence/sources/<file>` and registered with that path, so the record
-   is self-contained. If there's no material yet, record that
+   ask CP1 again in the first cycle. A file from OneDrive or
+   SharePoint has an address, also when it was attached in the chat: register
+   that address and don't copy the file. Only a file that exists nowhere else
+   is copied to `01-Evidence/sources/<file>` and registered with that path.
+   If there's no material yet, record that
    (`readiness --no-material-yet --write`): the first cycle then runs in
    discovery mode.
-   For a copy under `/tmp`, still copy the files, but write the entries as a
+   For a copy under `/tmp`, do the same, but write the entries as a
    JSON list to `sources.json` next to `Architecture`: the helper can't
    register them there for a shared project. If there's no material, write
    `[]` to `sources.json`. The PC block of step 9 registers the sources or

@@ -271,6 +271,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Answer text that somebody types into one of these cards in a visible message.
 - Name the sentence for a new conversation after every save (`continueWith`), and
   leave out the terminal's warnings about a missing image.
+- Save a project with Office files or PDFs that Microsoft 365 changed after the upload,
+  for example with a sensitivity label (#587). The check on the PC only looks whether
+  they're there, aren't empty and have the right format, and names them. All other files
+  are still compared exactly. A file from OneDrive or SharePoint that's attached in the
+  chat is registered with its address and no longer copied.
 
 ### Workbench 1.3.1 candidate
 
