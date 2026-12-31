@@ -791,6 +791,17 @@ class AnsweredChecks(MissingCase):
         self.assertEqual(shown.count("The app is allowed"), 1)
         self.assertNotIn("Depends on nothing", shown)
 
+    def test_a_question_named_in_a_record_check_is_not_listed_again(self):
+        covered = self.asked(title="Does the manual test pass?")
+        uncovered = self.asked(title="Who runs the test?")
+        path = self.work.path(self.work.item(self.record)["file"])
+        check = f"Run a manual test ({covered})"
+        wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: {check}\n")
+        for page in self.written():
+            self.assertIn(check, page)
+            self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
+            self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
+
     def test_the_review_gets_old_sentences_next_to_a_decision(self):
         path = self.work.path(wb.BRIEF)
         wb.render_handoff(self.work)

@@ -1504,11 +1504,11 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
     checks = []
     if waiting:
-        words = parts.get("Check before acceptance", "")
         records = _open_records(project, dp, selection)
         checks = [check for check, settled, _ in _checks(project, dp, selection) if not settled]
+        shown_refs = {ref for check in checks for ref in re.findall(ITEM_ID, check)}
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
-                              if ref not in missing and ref not in re.findall(ITEM_ID, words))
+                              if ref not in missing and ref not in shown_refs)
         checks += [_missing_text(project, ref) for ref in later]
     advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
