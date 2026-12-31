@@ -760,6 +760,9 @@ plan or the storyboard. If they are off in this project, the request switches th
 on, and Cowork says so. That works only at the start of a
 cycle (`cycle start --enable spike --enable demo`), and the save stores it in the
 project. In an open cycle nothing changes: save or discard it, then ask again.
+Ask for a new version of a demo in the same way. You approve its storyboard first,
+and it's saved next to the old versions with the next number for that demo,
+starting at "Version 2: …".
 To switch them off, set `capabilities.spike.enabled` or `capabilities.demo.enabled`
 to `false` in `00-Start-Here/project-manifest.json` while no cycle is open.
 
@@ -836,6 +839,8 @@ title, not directory order.
 
 **2.0.0 candidate:** verify `build-info` from the packaged helper and
 compare all thirteen role versions and the build ID with the reviewed export.
+After an update, Cowork can use the old build for another 10 to 15 minutes:
+check `build-info` in a new conversation before you continue.
 Do not install or replace active skills as part of local verification.
 An authorized live test needs a separate, verified candidate environment,
 fresh private synthetic tasks and no access to real project sources.

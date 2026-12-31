@@ -205,6 +205,73 @@ class SavedWithTheCycle(uploads.UploadCase):
                      "--user", PERSON, ok=False)
 
 
+class ANewVersion(uploads.UploadCase):
+    """A new version of a saved demo is a demo of its own (#575). In the entry of the old one, a new file name or a stop
+    after the storyboard would keep the whole cycle from being saved, because a save never removes a file."""
+
+    def command(self, *argv, ok=True):
+        if argv[:2] == ("cycle", "start") and not self.project.items("DEM"):
+            argv = (*argv, "--enable", "demo")
+        return super().command(*argv, ok=ok)
+
+    def write_pages(self, work, **kwargs):
+        cycle, intent, media, finished = work.current_cycle(), *self.plan
+        asked = wb.add_item_with_rules(work, "Q", {"variant": "demo", "title": "Which demo?", "whyItMatters": "Test."})["id"]
+        wb.apply_answer(work, asked, 3, WISH, PERSON, response_source="human", from_request=True)
+        ref = wb.add_item_with_rules(work, "DEM", {
+            "type": "recorded-prototype", "intent": intent, "status": "requested", "dataPolicy": "synthetic-only",
+            "requestedBy": {"question": asked, "by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": cycle}})["id"]
+        demo, folder = work.item(ref), f"10-Demonstrations/{ref}-finder"
+
+        def approve(checkpoint, decision, field, status):
+            entry = wb.record_approval(work, checkpoint, PERSON, decision, [ref])
+            demo.update({field: {key: entry[key] for key in ("by", "at", "cycle")}, "status": status})
+            work.save_register(wb.PREFIX_REGISTER["DEM"])
+
+        wb.write_text(work.path(f"{folder}/storyboard.md"), intent)
+        approve("CP7a", "storyboard approved", "storyboardApproval", "storyboard-approved")
+        if finished:
+            wb.write_text(work.path(f"{folder}/disclosures.md"), "".join(f"## {x}\n" for x in wb.DEMO_DISCLOSURES))
+            preview = work.root / ".workbench-preview" / ref
+            wb.write_text(preview / media, intent)
+            demo["media"] = [f"{folder}/media/{media}"]
+            approve("CP7b", "final media approved", "finalApproval", "final-approved")
+            shutil.copytree(preview, work.path(f"{folder}/media"))
+        return super().write_pages(work, **kwargs)
+
+    def save(self, *plan):
+        self.plan, work = plan, self.tmp / f"work-{plan[1]}"
+        self.command("cycle", "start", "--record", str(self.root), "--work", str(work), "--user", PERSON)
+        work = wb.Project(work)
+        self.write_pages(work)
+        uploads.deliver_review(work)
+        self.commit(work)
+
+    def test_it_can_be_saved_finished_and_stopped_after_the_storyboard(self):
+        self.save("Find a backup", "finder.mp4", True)
+        before = {p.name: p.read_text("utf-8") for p in self.project.path("10-Demonstrations").rglob("*") if p.is_file()}
+        self.save("Version 2: Find a backup on the phone", "finder-v2.mp4", False)
+        self.save("Version 3: Find a backup in Teams", "finder-v3.mp4", True)
+        self.assertEqual([(d["id"], d["status"]) for d in self.project.items("DEM")], [
+            ("DEM-001", "final-approved"), ("DEM-002", "storyboard-approved"), ("DEM-003", "final-approved")])
+        old = self.project.path("10-Demonstrations/DEM-001-finder")
+        self.assertEqual([p.read_text("utf-8") for p in (old / "storyboard.md", old / "media/finder.mp4")],
+                         [before["storyboard.md"], before["finder.mp4"]])
+        start = self.project.path(wb.START_HERE).read_text("utf-8")
+        for words in ("Demo: Find a backup (approved; [finder.mp4]", "Demo: Version 2: Find a backup on the phone (storyboard approved",
+                      "Demo: Version 3: Find a backup in Teams (approved; [finder-v3.mp4]"):
+            self.assertIn(words, start)
+
+    def test_the_skill_describes_only_this_way(self):
+        text = " ".join((golden.WORKBENCH_ROOT / "skills/arch-demo/SKILL.md").read_text("utf-8").split())
+        for words in ("A new version of a saved demo is a new demo.", "its own entry, folder and storyboard",
+                      "Read the saved storyboard (ask which demo, if unclear)",
+                      '`intent` begins with the next number, first "Version 2: "', "Leave saved versions as they are.",
+                      "Change prototype and video together."):
+            with self.subTest(words):
+                self.assertIn(words, text)
+
+
 class AskedInTheRequest(ProjectCase):
     """Who clearly asks for an experiment or a demo has answered the question whether there is one."""
 
@@ -425,8 +492,9 @@ class TheSpikeCards(unittest.TestCase):
                 ("4. **CP4.**", "5. **Gate.**",
                  ("card repeats the question, what counts as a failure and the limits",)),
                 ("7. **Result.**", "8. **Update.**",
-                 ("the **result**, what it **doesn't prove**, and what **changes in the design**",
-                  "Begin the `question` of the next card with the same sentences, without line breaks"))):
+                 ("`implication`: one short sentence without IDs, what came out and what **changes in the design**",
+                  "what it **doesn't prove**", "The cards of `question summary` begin with it;",
+                  "begin the `question` of any other next card with it, without line breaks"))):
             section = text.split(start, 1)[1].split(end, 1)[0]
             for phrase in phrases:
                 with self.subTest(section=start, phrase=phrase):

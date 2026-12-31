@@ -115,8 +115,8 @@ duplicate them as customer evidence.
    all and continue with what I provide), once for all of them. It's a
    checkpoint question for the project owner: leave out `topic`, so it never
    reaches the customer question sheet or the backlog. If `add` returned
-   `next`, put that text on the card. The card's question
-   names the title and site of every proposed public source; post `sourceText`
+   `next`, put that text on the card. The helper adds the title and site of
+   every public source: name none in `title`. Post `sourceText`
    above it. Correct or exclude a source it withholds before you ask. Show the
    card with `question card --mark-asked` and record the reply with
    `question answer --response-source human` before you change any source: a

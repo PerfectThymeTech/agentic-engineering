@@ -98,7 +98,7 @@ traceability links (`DRV → DP` as `depends-on`).
    technology is one of the three, and its driver goes into `ruledOutBy` of
    the other two, whatever their totals. Keep the order of the list, from
    simple to complex: on a tie the helper takes the earlier option. For each: fits
-   when, advantages, disadvantages, risks, evidence needed, reversibility
+   when, advantages, disadvantages, risks, reversibility
    (easy, moderate, expensive). Give each `name`,
    `reversibility` and `scores` (criterion → 1–3); step 7 records them.
 4. **Compare.** Score every option on every criterion (●○○ weak, ●●○

@@ -22,11 +22,11 @@ class CardCase(PageCase, MissingCase):
             question.update(status="obsolete")
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
 
-    def assert_readable(self, question):
+    def assert_readable(self, question, sentences=2):
         """Cowork drops line breaks in the question of a card. One of its lines has about 70 characters; five are enough."""
         self.assertNotIn("\n", question)
         self.assertLessEqual(len(question), 350, question)
-        self.assertLessEqual(question.count(". ") + question.count("? ") + 1, 2, question)
+        self.assertLessEqual(question.count(". ") + question.count("? ") + 1, sentences, question)
         self.assertNotRegex(question, r"[A-Z]{2,4}-\d{3}|https?:|/|\\\\")
 
     def lines(self):
@@ -260,6 +260,71 @@ class TheCard(CardCase):
         self.assert_readable(question)
         self.assertIn("2 decisions, 2 proposed decisions and the choice to use no AI; still open: 12 contradictions, 12 undecided technologies", question)
 
+    def closed(self, implication, outcome="partially-confirmed", **fields):
+        spike = self.spike()
+        self.approve("CP4", spike)
+        self.change(spike, status="closed", outcome=outcome, implication=implication, **fields)
+        return spike
+
+    def test_the_result_of_an_experiment_comes_first(self):
+        """In a live run, the card only said "1 experiment", so somebody could upload without knowing the result (#574)."""
+        before = wb.upload_card(self.work, TARGET)["card"]
+        self.closed("Reminders run at 06:00,\n because a run in the evening reminded people wrongly.")
+        card = wb.upload_card(self.work, TARGET)["card"]
+        result = ("Result of the experiment: Reminders run at 06:00, because a run in the evening reminded people wrongly "
+                  "(partially confirmed). ")
+        self.assertEqual(card["question"], result + before["question"].replace("no answer, source or decision", "1 experiment"))
+        self.assertEqual(card["header"], before["header"])
+        self.assert_readable(card["question"], 3)
+
+    def test_each_outcome_and_several_experiments(self):
+        for outcome in ("confirmed", "refuted", "inconclusive"):
+            with self.subTest(outcome):
+                spike = self.closed("One step handles all answers", outcome)
+                self.assertTrue(wb.upload_card(self.work, TARGET)["card"]["question"].startswith(
+                    f"Result of the experiment: One step handles all answers ({outcome}). Should"))
+                self.change(spike, implication=None)
+                self.assertTrue(wb.upload_card(self.work, TARGET)["card"]["question"].startswith(
+                    f"Result of the experiment: {outcome}. Should"))
+                self.change(spike, status="cancelled")
+        for _ in range(2):
+            self.closed("The queue handles one answer after the other, and " + "nobody is confirmed twice " * 20)
+        question = wb.upload_card(self.work, TARGET)["card"]["question"]
+        self.assertTrue(question.startswith("Results of 2 experiments: The queue handles one answer after the other"), question)
+        self.assertEqual((question.count("… (partially confirmed)"), question.count("; The queue handles")), (2, 1), question)
+        self.assert_readable(question, 3)
+
+    def test_the_result_is_worth_more_than_the_numbers(self):
+        """The numbers also stand directly above the card."""
+        numbers = {"_new_numbers": "5 answers, 2 sources, 1 experiment, 1 demo, 3 decisions and 2 proposed decisions",
+                   "_open_numbers": "1 contradiction, 2 undecided technologies, 1 provisional decision and 7 questions"}
+        result = "Reminders run at 06:00, because a run in the evening reminded people wrongly"
+        with mock.patch.multiple(wb, **{name: mock.Mock(return_value=text) for name, text in numbers.items()}):
+            before = wb.upload_card(self.work, TARGET)["card"]["question"]
+            self.closed("One step handles all answers", "confirmed")
+            self.assertTrue(wb.upload_card(self.work, TARGET)["card"]["question"].endswith(f"(confirmed). {before}"))
+            for count in (2, 3):
+                self.closed(result)
+                question = wb.upload_card(self.work, TARGET)["card"]["question"]
+                with self.subTest(count):
+                    self.assert_readable(question, 3)
+                    self.assertTrue(question.endswith(f'. {before.split("? ")[0]}?'), question)
+                    self.assertEqual(question.count("(partially confirmed)"), count - 1)
+                    self.assertEqual(f"{result} (" in question, count == 2, question)
+
+    def test_only_a_result_of_this_cycle_is_new(self):
+        before = wb.upload_card(self.work, TARGET)["card"]["question"]
+        old = self.spike()
+        self.change(old, status="closed", outcome="confirmed", implication="Known since the last cycle.", approval={
+            "by": PERSON, "at": "2026-12-10T10:00:00Z", "cycle": "C000"})
+        with mock.patch.object(wb, "_record_of", return_value=self.work):
+            self.assertEqual(wb.upload_card(self.work, TARGET)["card"]["question"], before)
+        self.assertIn("Result of the experiment: Known since the last cycle (confirmed).", wb.upload_card(self.work, TARGET)["card"]["question"],
+                      "approved in the last cycle, closed in this one")
+        for status in ("approved", "running", "cancelled"):
+            self.change(old, status=status)
+            self.assertNotIn("Result", wb.upload_card(self.work, TARGET)["card"]["question"])
+
     def test_the_folder_has_its_short_name(self):
         for folder in ("https://contoso.sharepoint.com/sites/a/Shared%20Documents/Tool%20library/Architecture-drafts/C001",
                        "https://contoso.sharepoint.com/sites/a/Shared%20Documents/Tool%20library/Architecture/",
@@ -304,6 +369,16 @@ class RoundEnd(CardCase):
         self.assert_readable(decision["question"])
         self.assertEqual([label for label, _ in points(decision["message"])], ["Open", "Target", "Saved"])
         return dict(points(decision["message"])), decision
+
+    def test_the_result_of_an_experiment_comes_first_here_too(self):
+        self.round(6)
+        before = self.shown_now()
+        spike = self.spike()
+        self.approve("CP4", spike)
+        self.change(spike, status="closed", outcome="confirmed", implication="One step handles all answers.")
+        question = wb.round_summary(self.work, "unverified")["decision"]["question"]
+        self.assertEqual(question, f"Result of the experiment: One step handles all answers (confirmed). {before}")
+        self.assert_readable(question, 3)
 
     def shown_now(self):
         question = wb.round_summary(self.work, "unverified")["decision"]["question"]

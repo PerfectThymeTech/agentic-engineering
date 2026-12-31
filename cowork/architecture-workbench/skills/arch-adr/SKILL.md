@@ -96,7 +96,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    can't be accepted; `arch-options` decides again first. An objection here goes
    back to `arch-options` with the person's words. Meeting notes alone
    are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
-   (the manifest's `people.deciders`):
+   (`people.deciders`) and name the decision by its title, without an ID:
 
    | Choice | Effect |
    | --- | --- |
@@ -160,7 +160,7 @@ it never reaches the customer question sheet or the verification backlog.
   ],
   "stateChanges": [{ "entity": "ADR-005", "op": "create" }],
   "routes": [],
-  "userPrompts": [{ "checkpoint": "CP5", "text": "Accept ADR-005 as decider?" }],
+  "userPrompts": [{ "checkpoint": "CP5", "text": "Accept the hosting model decision?" }],
   "errors": []
 }
 ```

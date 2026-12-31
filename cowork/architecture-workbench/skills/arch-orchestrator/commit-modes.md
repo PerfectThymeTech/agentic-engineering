@@ -174,7 +174,7 @@ project follow `arch-onboarding`, steps 4 to 9.
    short sentences what is new, what is open and the target. For a new project, ask with
    `fileCount` and the folder's short name. Upload only after **Upload**. On **Not now** show `details` or, without the helper, every open
    point of the registers with who can settle it, as the last message of your turn,
-   without a card. End with "Write go on". Never say that the cycle has to be
+   without a card and without a number of your own. End with "Write go on". Never say that the cycle has to be
    discarded: a new source continues it, and after its last review anything else
    goes into the next one.
 4. **Upload** as `next` in the last result says: directly, once per file, all
@@ -368,7 +368,7 @@ write the record:
    After an invalid import, correct the draft. If the working copy holds other
    work, the block prints the command that discards it. Never supply CP8 in the
    draft or a command batch.
-6. Until `cycle commit` succeeds, say "drafted, pending: not committed" in
+6. Until `cycle commit` succeeds, say "not saved yet" in
    the chat. It updates the summary's status and adds who confirmed CP8. A
    save status in the brief or pack would become wrong, so `render handoff`
    refuses it.

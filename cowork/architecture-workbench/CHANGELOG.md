@@ -68,6 +68,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   decision page, the brief and the agenda, a check in a decision record appears
   there too, and the review gets a list of checks and sentences that a later
   answer or decision may have overtaken.
+- Leave the mode, the maturity and check numbers off the start and status page.
+  The question sheet names the two people of a contradiction, and a check before
+  the acceptance says who can settle it.
 - Say more plainly where a decision stands: the status page no longer says
   "Nothing waits for a decision" before the decisions are accepted and lists the
   technologies without one. A deciding fact quotes the statement instead of
@@ -160,6 +163,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   which the card of the final approval names. After a change to the prototype, the
   person can try it again before the video. The card of an experiment's plan says
   what counts as a failure, and the next card starts with what the result means.
+  The helper also puts it first on the card before an upload and on the one for
+  Stop or Continue, as long as the experiment ended in this cycle.
+- Treat a new version of a saved demo as a demo of its own, with its own storyboard,
+  approvals and files. The start page shows the next version number, starting at
+  "Version 2: …"; the old versions stay.
 - Say only once in a demo that it's simulated: one notice that stays visible and, in
   a video, one sentence at the start. The end says what gets better for people. The
   complete disclosures stay as text.
