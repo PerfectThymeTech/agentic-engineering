@@ -11,8 +11,8 @@ analyze_passes: 7
 accepted_risks: 0
 approval: approved
 approved_by: marvinbuss
-implement: in-progress
-converge: pending
+implement: done
+converge: in-progress
 converge_passes: 2
 converge_gap_passes: 0
 updated: 2026-12-31
@@ -86,3 +86,4 @@ as a person's answer or approval.
 - 2026-12-31 — waiting for approval of the correction at 198ca956 (Q4)
 - 2026-12-31 — approved for implementation: Q4: A for plan and tasks at 198ca956 (https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8238798199), by the coordinating agent under @marvinbuss's standing approval of 2026-12-26; the owner's decision on the behavior is unchanged
 - 2026-12-31 — scope compared before T007: the review's three points, the design at 198ca956 and issue #521 agree. The new tests failed first (3 failures) and pass now; the current base is taken in. The way back was tried on a saved project with a request: with _clearly_requested lint has no CT-08 or CT-09 problem, without it one each
+- 2026-12-31 — T007 done: Project checks is green for c0013c82 (run 52867560263), and the walk with the final code again shows no card for whether
