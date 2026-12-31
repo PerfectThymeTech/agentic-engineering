@@ -3752,8 +3752,8 @@ esac
     def test_finish_reruns_only_the_newest_gates_run_of_each_event(self):
         def reruns(*runs):
             listed = [{"id": n, "name": "SDD gates", "event": event, "status": "completed", "conclusion": conclusion,
-                       "actor": {"login": actor}}
-                      for n, (event, conclusion, actor) in enumerate(runs, 1)]
+                       "actor": {"login": actor}, "pull_requests": [{"number": number} for number in (other or [14])]}
+                      for n, (event, conclusion, actor, *other) in enumerate(runs, 1)]
             calls = self.finish(current_head=None, gates=json.dumps({"workflow_runs": listed[::-1]}))
             return [int(c.split()[2]) for c in calls if c.startswith("run rerun")]
 
@@ -3766,8 +3766,10 @@ esac
         self.assertEqual(reruns((pr, "failure", person), (pr, "failure", person), (review, "cancelled", person),
                                 (pr, "success", person), *((review, "failure", login) for login in triage_sweep.COPILOT_REVIEWERS)), [3])
         self.assertEqual(reruns((pr, "failure", "Copilot")), [1])
-        # Its success reruns the red `pull_request` run.
-        self.assertEqual(reruns((review, "failure", person), (pr, "cancelled", person)), [1])
+        # One is enough: when it passes, it reruns the other one.
+        self.assertEqual(reruns((review, "failure", person), (pr, "cancelled", person)), [2])
+        # Another pull request can have the same commit.
+        self.assertEqual(reruns((pr, "failure", person), (pr, "cancelled", person, 15)), [1])
 
     def test_finish_waits_only_for_a_running_gates_run_and_at_most_a_minute(self):
         def finish(*runs):
@@ -3778,11 +3780,10 @@ esac
             return looks, [c for c in calls if c.startswith(("run rerun", "workflow run sdd-gates"))]
 
         pr, review = "pull_request", "pull_request_review"
-        # A queued run reads the state after this round, and a review's run that passes reruns the red one.
+        # A queued run reads the state after this round, and reruns the other event's red run when it passes.
         self.assertEqual(finish((pr, "queued", None)), (1, []))
         self.assertEqual(finish((pr, "completed", "failure"), (review, "queued", None)), (1, []))
-        self.assertEqual(finish((review, "completed", "failure"), (pr, "queued", None)),
-                         (1, ["run rerun 1 --repo octo/repo"]))
+        self.assertEqual(finish((review, "completed", "failure"), (pr, "queued", None)), (1, []))
         self.assertEqual(finish((pr, "completed", "failure"), (review, "in_progress", None)), (7, []))
 
     def test_finish_dispatches_ci_when_a_github_token_push_started_no_runs(self):

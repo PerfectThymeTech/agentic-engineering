@@ -161,7 +161,7 @@ tools:
   # ecosystem for their packages to `network` above, then run
   # `gh aw compile`. After a round, a 🔔 on the pull request names any
   # command or URL triage was denied.
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "shellcheck:*"]
   # web-fetch:
 pre-agent-steps:
   - name: Write the pull request's changes for the agent
@@ -1152,15 +1152,14 @@ jobs:
           # request's own events, not older or dispatched ones. So rerun the one
           # that failed or was cancelled (for example, before this round
           # resolved the last thread), and dispatch only when no run is left to
-          # count. A review's red run goes first, even before a queued run: a
-          # green `pull_request` run doesn't replace it, and when it passes, SDD
-          # gates reruns the `pull_request` run that it cancelled. Runs of
-          # Copilot's own reviews have no job.
+          # count. One is enough: when it passes, it reruns the other event's red
+          # run. Runs of Copilot's own reviews have no job.
           if [ -z "${approved_gates}" ]; then
             # Wait up to a minute for a run in progress, because a rerun would
             # cancel it. A queued run needs no wait: it reads the state after
-            # this round. A run that judged this round and ends later starts the
-            # triage sweep, which reruns it (tooling/ci/continuation_wait.py).
+            # this round, and then does the same. A run that judged this round
+            # and ends later starts the triage sweep, which reruns it
+            # (tooling/ci/continuation_wait.py).
             next=""
             for pause in 10 10 10 10 10 10 0; do
               if ! runs="$(gh api "repos/${repo}/actions/runs?head_sha=${head_sha}&per_page=100")"; then
@@ -1168,13 +1167,11 @@ jobs:
                 next=""
                 break
               fi
-              next="$(jq -r '[.workflow_runs[] | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))]
+              next="$(jq -r --argjson pr "${PR}" '[.workflow_runs[] | select((.pull_requests // []) | length == 0 or any(.number == $pr)) | select(.name == "SDD gates" and (.event == "pull_request" or (.event == "pull_request_review" and (.actor.login | IN("Copilot", "copilot-pull-request-reviewer", "copilot-pull-request-reviewer[bot]") | not))))]
                 | group_by(.event) | map(max_by(.id))
-                | (map(select(.conclusion == "failure" or .conclusion == "cancelled")) | max_by(.event)) as $red
                 | if any(.[]; .status == "in_progress") then "in progress"
-                  elif $red.event == "pull_request_review" then $red.id
                   elif any(.[]; .status != "completed") then "queued"
-                  else $red.id // "dispatch" end' <<<"${runs}")"
+                  else (map(select(.conclusion == "failure" or .conclusion == "cancelled"))[0].id // "dispatch") end' <<<"${runs}")"
               [ "${next}" = "in progress" ] || break
               sleep "${pause}"
             done

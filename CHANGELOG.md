@@ -8,11 +8,22 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-31
+
+Pull requests get through faster when runners are scarce, and reviews block a merge only for
+findings with a real effect. The changes come from one busy day of real use.
+
+**An administrator sets one value once:** the merge queue's limit of 180 minutes. Everything
+else comes with the usual upgrade steps, including `gh aw compile`, and you need no new secret
+or label. If you adapted `ci.yml`, a review workflow or `REVIEW.md`, read the
+[upgrade notes from 2.10.0](docs/versioning.md#2100-to-2110). They also say what hasn't been
+seen in real use yet.
+
 ### Changed
 
 - The merge queue waits up to 180 minutes for the checks, not 60, because time without a free
   runner counts, too. A repository administrator has to apply the new value once: see the
-  [upgrade notes](docs/versioning.md#2100-to-the-next-release) (#562).
+  [upgrade notes](docs/versioning.md#2100-to-2110) (#562).
 - `Harness checks` are skipped if a pull request changes none of the files that they read, for
   example if it changes only your product. The files are listed in `ci.yml` (#562).
 - Four additions to the instructions (#559):
@@ -23,6 +34,12 @@ and how to upgrade a repository created from the template.
   - The comments that the 🔔 suggests, and the rules for review fixes, tell Copilot to work
     on the same branch instead of opening another pull request.
   - The troubleshooting says what to do when Copilot *couldn't run its full agentic review*.
+- The spec-conformance review blocks less often. A missing test for behavior that is right, or
+  a violated principle without effect, is now a note in its text: no thread, and no "Changes
+  requested". Read the notes before you merge (#563).
+- `sdd:spec-changes-requested` also goes when you answer the findings while the review's run is
+  still finishing (#563).
+- Review triage may run `shellcheck` (#563).
 
 ### Fixed
 
@@ -36,6 +53,9 @@ and how to upgrade a repository created from the template.
 - The last job of review triage waits at most a minute for a running `SDD gates` instead of
   six, and not at all for a queued one. If the gates fail later on a round that is over, they
   start the sweep, which reruns them once (#558).
+- A failed or cancelled `SDD gates` run no longer blocks the merge after a newer one passed.
+  The passed run reruns it once, no matter which of the two a push, a label or a review
+  started. Before, only a run started by a review did that (#571).
 
 ## [2.10.0] - 2026-12-30
 
@@ -1368,7 +1388,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...HEAD
+[2.11.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.8.0...v2.9.0

@@ -352,9 +352,9 @@ and `model:` in both reviewers' agent files.
 ### Let review triage run your checks and read sources
 
 Review triage tests a fix before it pushes it, but it may run only the
-commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, and
-`jq`.
-Without your project's commands, it escalates fixes that it can't verify.
+commands on its allowlist: `git`, `python3`, `python`, `mktemp`, `node`, `jq`,
+and `shellcheck`. Without your project's commands, it escalates fixes that it
+can't verify.
 
 In `.github/workflows/sdd-review-triage.md`, add the name of each command that
 your `Project checks` job runs, your linter and formatter (for example `ruff`),
@@ -365,7 +365,7 @@ and the package ecosystem if a check installs packages
 network:
   allowed: [defaults, node]
 tools:
-  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "npm:*"]
+  bash: ["git:*", "python3:*", "python:*", "mktemp:*", "node:*", "jq:*", "shellcheck:*", "npm:*"]
 ```
 
 Only the command name counts: `"pwsh:*"` works, a full command line doesn't.
@@ -530,8 +530,8 @@ it, only through a pull request. To change the policy, edit the file and run
   the queue waits for it until it times out.
 - The queue waits up to 180 minutes for the required checks
   (`check_response_timeout_minutes`), and waiting for a free runner counts. A check
-  without a result by then counts as failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
-  much earlier.
+  without a result by then counts as failed. The time limits of the jobs in `ci.yml`
+  usually end a check that hangs much earlier.
 - Private repositories need GitHub Pro or Team for rulesets, and GitHub
   Enterprise Cloud for a merge queue. The script applies what GitHub accepts
   and prints the rest. Without a ruleset, the checks still show red or green,
