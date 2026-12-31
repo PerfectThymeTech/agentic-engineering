@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import golden
 from support import ProjectCase, deliver_review, disposition_card, wb
@@ -674,6 +675,21 @@ class StateOnThePages(MissingCase):
         self.assertIn("decision records", start)
         self.assertNotIn("accepted ADR", start)
 
+    def test_the_status_page_names_what_is_not_accepted_or_decided_yet(self):
+        missing = {"id": None, "line": "How long it's kept", "short": "how long it's kept: Records manager, nobody was asked"}
+        with patch.object(wb, "_undecided", return_value=[
+                {"technology": "Data store", "decision": False, "missing": [missing]},
+                {"technology": "Runtime", "decision": True, "missing": [missing]}]):
+            page = wb.render_current_status(self.work)
+        self.assertIn("## What is open\n\nSome technologies below do not have a decision yet.", page)
+        self.assertNotIn("Nothing waits for a decision", page)
+        self.assertIn("- Data store: not decided yet; how long it's kept: Records manager, nobody was asked\n", page)
+        self.assertEqual(page.count("nobody was asked"), 1, "a decision names its own facts")
+        self.decided(self.point())
+        page = wb.render_current_status(self.work)
+        self.assertIn("Not every decision below is accepted yet.", page)
+        self.assertNotIn("Nothing waits for a decision", page)
+
     def test_a_record_without_a_decision_point_is_named_with_its_state(self):
         adr = self.adr(self.point())
         self.work.item(adr)["decisionPoint"] = None
@@ -702,6 +718,154 @@ class StateOnThePages(MissingCase):
                 summary = wb.open_points(self.work)
                 self.assertNotIn("How long are the others kept?", summary)
                 self.assertIn("Records manager can settle it", summary)
+
+
+class AnsweredChecks(MissingCase):
+    """A check goes away with its answer, and the review compares what nobody can match for sure (#550)."""
+
+    def setUp(self):
+        super().setUp()
+        self.licence, self.app = self.statement("Flows need a licence."), self.statement("The app must be allowed.")
+        self.dp = self.point()
+        self.decided(self.dp, REASON + f"\n\nCheck before acceptance:\n- The licence covers flows ({self.licence})\n"
+                                       f"- The app is allowed ({self.app})\n- Keys are rotated (RSK-001)")
+        self.work.item(self.dp)["selection"]["at"] = "2026-01-16T08:00:00Z"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.record = self.adr(self.dp)
+
+    def asked(self, *evidence, linked=True, title="Does the licence cover flows?"):
+        question = self.unlinked(title)
+        self.change(question, currentEvidence=list(evidence), blocks=[self.record] if linked else [])
+        return question
+
+    def written(self):
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        return [self.work.path(rel).read_text("utf-8") for rel in (
+            self.work.item(self.dp)["file"], wb.BRIEF, (pack / "agenda.md").relative_to(self.work.root).as_posix())]
+
+    def compared(self):
+        code, result = self.cli("review", "checks", "--root", str(self.work.root))
+        self.assertEqual(code, 0, result)
+        return result["compare"]
+
+    def test_an_answered_check_leaves_every_page(self):
+        question = self.asked(self.licence, self.app)
+        text = self.text(self.dp)
+        self.assertIn(question, text)
+        self.assertNotIn("The licence covers flows", text, "the open question already asks it")
+        self.say(question)
+        for page in self.written():
+            self.assertNotIn("The licence covers flows", page)
+            self.assertNotIn("The app is allowed", page)
+            self.assertIn("Keys are rotated (RSK-001)", page)
+
+    def test_the_review_sees_what_left_the_page_for_the_same_evidence(self):
+        question = self.asked(self.licence, title="Who owns the flow?")
+        def removed():
+            return [entry for entry in self.compared() if "goneBecauseOf" in entry]
+
+        gone = [{"where": self.dp, "text": f"The licence covers flows ({self.licence})", "goneBecauseOf": [question]}]
+        self.assertEqual(removed(), gone, "an open question replaces the check, too")
+        self.say(question)
+        self.assertNotIn("The licence covers flows", self.text(self.dp))
+        self.assertEqual(removed(), gone)
+        path = self.work.path(self.work.item(self.record)["file"])
+        wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: Ask the owner ({question})\n")
+        self.assertNotIn("Ask the owner", self.text(self.dp))
+        self.assertEqual(removed(), gone, "a check that names its question needs no second look")
+
+    def test_a_partial_answer_leaves_only_the_rest(self):
+        question, rest = self.asked(self.licence, self.app), self.asked(title="Is the app allowed?")
+        wb.apply_answer(self.work, question, 6, "The licence covers them", PERSON, classification="partial", from_request=True,
+                        response_source="human")
+        wb.link_follow_up(self.work, question, rest)
+        text = self.text(self.dp)
+        self.assertNotIn("The licence covers flows", text)
+        self.assertIn(f"Is the app allowed? (Operations lead can know it; {rest})", text)
+
+    def test_an_answer_that_nobody_can_match_for_sure_is_compared(self):
+        self.say(self.asked(self.licence, linked=False))
+        earlier = self.asked(self.app)
+        self.say(earlier)
+        self.work.item(earlier)["answer"]["at"] = self.work.item(earlier)["answerEvents"][-1]["at"] = "2026-01-15T08:00:00Z"
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        text = self.text(self.dp)
+        self.assertIn("The licence covers flows", text, "the question belongs to no decision")
+        self.assertIn("The app is allowed", text, "the decision knew this answer")
+        self.assertEqual([(entry["where"], entry["text"]) for entry in self.compared()],
+                         [(self.dp, f"The licence covers flows ({self.licence})")])
+
+    def test_only_the_replacements_visible_check_is_compared(self):
+        wb.accept_adr(self.work, self.record, PERSON)
+        self.advise(self.dp, rec=1)
+        check = f"The replacement can use the licence ({self.licence})"
+        self.decided(self.dp, SUCCESSOR_REASON + f"\n\nCheck before acceptance:\n- {check}", 1)
+        point = self.work.item(self.dp)
+        self.assertEqual(point["status"], "decided")
+        point["pendingSelection"]["at"] = "2026-01-17T08:00:00Z"
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        question = self.asked(self.licence, linked=False)
+        self.say(question)
+        text = wb.shown_decision(self.work, self.work.item(self.dp))
+        self.assertIn(check, text)
+        self.assertNotIn("The licence covers flows", text)
+        self.assertEqual(self.compared(), [{"where": self.dp, "text": check, "answered": [question]}])
+
+    def test_a_check_of_the_record_appears_once_with_the_decision(self):
+        path = self.work.path(self.work.item(self.record)["file"])
+        text = path.read_text("utf-8")
+        wb.write_text(path, text + f"\n- Check before acceptance: a test with two people\n  at once (RSK-002).\n"
+                                   f"- Check before acceptance: The app is allowed ({self.app})\n- Depends on nothing\n")
+        shown = self.text(self.dp)
+        self.assertIn("- a test with two people at once (RSK-002).\n", shown + "\n")
+        self.assertEqual(shown.count("The app is allowed"), 1)
+        self.assertNotIn("Depends on nothing", shown)
+
+    def test_a_question_named_in_a_record_check_is_not_listed_again(self):
+        covered = self.asked(title="Does the manual test pass?")
+        uncovered = self.asked(title="Who runs the test?")
+        path = self.work.path(self.work.item(self.record)["file"])
+        check = f"Run a manual test ({covered})"
+        wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: {check}\n")
+        for page in self.written():
+            self.assertIn(check, page)
+            self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
+            self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
+
+    def test_the_review_gets_old_sentences_next_to_a_decision(self):
+        path = self.work.path(wb.BRIEF)
+        wb.render_handoff(self.work)
+        path.write_text(path.read_text("utf-8") + "\n## Notes\n\n- Where it runs is not decided yet.\n", encoding="utf-8")
+        number = path.read_text("utf-8").splitlines().index("- Where it runs is not decided yet.") + 1
+        self.assertEqual(self.compared(), [{"where": f"{wb.BRIEF}:{number}", "text": "- Where it runs is not decided yet.",
+                                            "decided": [self.dp]}])
+
+    def test_a_choice_of_a_person_has_no_reason_to_compare(self):
+        rule = self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
+        self.work.item(rule)["selection"] = {"option": self.work.item(rule)["options"][0], "by": PERSON,
+                                             "at": "2026-01-16T08:00:00Z", "question": "Q-001"}
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertEqual(self.compared(), [])
+
+    def test_a_settled_contradiction_quotes_the_statement(self):
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "variant": "conflict", "ref": self.conflict(self.licence, self.app), "topic": "TOP-business", "depthLevel": "L0",
+            "title": "Which statement is right?", "whyItMatters": "Test.",
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"}})["id"]
+        self.say(question, 3)
+        dp = self.point()
+        code, result = self.decide(dp, 0, REASON, "--fact", question)
+        self.assertEqual(code, 0, result)
+        self.assertIn(f"- The app must be allowed. ({question}, {self.app})", result["text"])
+        self.assertNotIn("Source B", result["text"])
+
+    def test_the_agenda_has_no_counts_and_no_state_of_the_review(self):
+        agenda = self.written()[2]
+        for words in ("mandatory requirement", "Reviewer independence"):
+            self.assertNotIn(words, agenda)
 
 
 class ResolvedFinding(ProjectCase):

@@ -1403,6 +1403,14 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
 def _fact_line(project: Project, fact: dict) -> str:
     """A stored fact without the question in front of its answer, if the answer says enough alone."""
     text = fact["text"]
+    question = (project.item(_leaf(project, fact["ref"])) or {}) if prefix_of(fact["ref"]) == "Q" else {}
+    for code, label in VARIANTS["conflict"][:2]:
+        if question.get("variant") == "conflict" and text.endswith(f" {label}"):
+            # "Source A" means nothing outside the card.
+            sides = (project.item(question.get("ref") or "") or {}).get("evidence", [])
+            side = project.item(sides[code == "source-b"]) if len(sides) >= 2 else None
+            if side and side.get("statement"):
+                return f"{' '.join(side['statement'].split())} ({fact['ref']}, {side['id']})"
     for ref in _question_chain(project, fact["ref"]) if prefix_of(fact["ref"]) == "Q" else ():
         title = " ".join((project.item(ref) or {}).get("title", "").split())
         if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
@@ -1429,8 +1437,59 @@ def _is_done(project: Project, check: str) -> bool:
     return "\n" not in check and bool(refs) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
 
 
+def _answered_since(project: Project, selection: dict) -> list[dict]:
+    """Questions that a person answered after the decision, also in part."""
+    found = []
+    for q in project.items("Q"):
+        full = answered(project, q["id"])
+        answer = (project.item(_leaf(project, q["id"])) if full else q).get("answer") or {}
+        if (not checkpoint_card(q) and (full or answer.get("classification") == "partial" and is_named_person(answer.get("by")))
+                and answer.get("at") and parse_ts(answer["at"]) > parse_ts(selection["at"])):
+            found.append(q)
+    return found
+
+
+def _record_checks(project: Project, adr: dict) -> list[str]:
+    """What the text of a decision record itself wants checked before the acceptance."""
+    path = project.path(adr["file"])
+    text = _authored_text(path.read_text(encoding="utf-8")) if path.is_file() else ""
+    return [" ".join(check.split()) for check in re.findall(
+        r"(?m)^[-*] Check before acceptance:[ \t]*([^\s{].*(?:\n[ \t]+[^\s*-].*)*)", text)]
+
+
 def _listed_part(name: str, entries: list[str]) -> str:
     return "\n".join([f"{name}:", *(f"- {' '.join(entry.split())}" for entry in entries)])
+
+
+def _open_records(project: Project, dp: dict, selection: dict) -> list[dict]:
+    return [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
+            and adr.get("chosenOption") == selection["option"]]
+
+
+def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str], list[str]]]:
+    """The checks that somebody wrote for a decision or in its record, whether each is settled, the questions that replace
+    it, and the later answers about the same evidence or the same decision. Only IDs count, never the words. A question of
+    this decision about all evidence of a check replaces it: once it's answered, or while it's open, because then it stands
+    in the list itself. The same evidence can carry two topics, so the review sees what was replaced."""
+    records = _open_records(project, dp, selection)
+    linked = {ref for subject in (dp, *records) for ref in prerequisites(project, subject, historical=True)}
+    since = _answered_since(project, selection)
+    replacing = [q for q in since if q["id"] in linked] + [
+        project.item(ref) for subject in (dp, *records) for ref in unresolved(project, subject)]
+    words = _reason_parts(selection.get("reason") or "").get("Check before acceptance", "")
+    # Running text can hold several checks, so it stays until the next decision.
+    listed = re.match(r"[-*] ", words)
+    entries = map(str.strip, re.split(r"(?m)^[ \t]*[-*] ", words) if listed else [words])
+    found = {entry: bool(listed) for entry in entries if entry}
+    found.update((check, True) for adr in records for check in _record_checks(project, adr) if check not in found)
+    result = []
+    for check, alone in found.items():
+        refs = set(re.findall(ITEM_ID, check))
+        done = alone and _is_done(project, check)
+        by = [q["id"] for q in replacing if q and refs <= set(q.get("currentEvidence", []))] if (
+            alone and not done and refs and "\n" not in check) else []
+        result.append((check, done or bool(by), by, [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))]))
+    return result
 
 
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
@@ -1445,16 +1504,13 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         facts = [_fact_line(project, fact) for fact in shown if not {fact["ref"], _leaf(project, fact["ref"])} & set(missing)]
     else:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
-    words, checks = parts.get("Check before acceptance", ""), []
+    checks = []
     if waiting:
-        # Running text can hold several checks, so it stays until the next decision.
-        listed = re.match(r"[-*] ", words)
-        entries = map(str.strip, re.split(r"(?m)^[ \t]*[-*] ", words) if listed else [words])
-        checks = [entry for entry in entries if entry and not (listed and _is_done(project, entry))]
-        records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-                   and adr.get("chosenOption") == selection["option"]]
+        records = _open_records(project, dp, selection)
+        checks = [check for check, settled, *_ in _checks(project, dp, selection) if not settled]
+        shown_refs = {ref for check in checks for ref in re.findall(ITEM_ID, check)}
         later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
-                              if ref not in missing and ref not in re.findall(ITEM_ID, words))
+                              if ref not in missing and ref not in shown_refs)
         checks += [_missing_text(project, ref) for ref in later]
     advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
@@ -4543,12 +4599,26 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
     """Text that people or skills wrote, each at its source: the brief, the options and the reasons of decisions."""
     if project.exists(BRIEF):
         text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"), keep_lines=True)
-        yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", "", text)]
+        yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", lambda m: "\n" * m[0].count("\n"), text)]
     for option in project.items("OPT"):
         yield option["id"], [line for value in option.values() for line in (value if isinstance(value, list) else [value])
                              if isinstance(line, str)]
     for dp in project.items("DP"):
         yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
+
+
+def _to_compare(project: Project) -> list[dict]:
+    """Texts that a later answer or decision may have overtaken. The reviewer reads both; a shared word proves nothing."""
+    result, decided = [], [dp["id"] for dp in project.items("DP") if dp.get("selection")]
+    for dp in project.items("DP"):
+        selection = dp.get("pendingSelection") or (dp.get("selection") if dp["status"] != "decided" else None)
+        if selection:
+            result += [{"where": dp["id"], "text": check, **({"goneBecauseOf": by} if by else {"answered": since})}
+                       for check, settled, by, since in _checks(project, dp, selection) if by or since and not settled]
+    own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
+    return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
+                     for text in own[1] for number, line in enumerate(text.splitlines(), 1)
+                     if decided and "not decided yet" in line.lower()]
 
 
 def _wrapped_blocks(text: str) -> Iterator[str]:
@@ -6681,9 +6751,12 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     outstanding = blocking + findings + blockers + conflicts + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/{review_limit(project)}). Reviewer independence: unverified.")
-    scripts = _check_cp6(project, entry)
-    if scripts:
-        review_status += f" Scripted routes only, not approvals: {', '.join(scripts)}."
+    # The numbers and the state of the review are for the team, not for the meeting.
+    notice = [facts[0].rpartition("\n\n")[0]] if entry.get("provisionalEvidence") else []
+    if scripts := _check_cp6(project, entry):
+        scripted = f"Scripted routes only, not approvals: {', '.join(scripts)}."
+        review_status += f" {scripted}"
+        notice = [*notice, scripted]
     meeting = _meeting(project)
     when = f"{_plain(meeting['title'])} - {meeting['date']}"
     approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
@@ -6702,7 +6775,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             ("Questions and review", [*facts, review_status, *[f"- {s['id']}: {_plain(s['note'])}"
                                                                for s in auto_resolutions(project, cycle)]]))
         if lines for line in (f"## {heading}", *lines)])
-    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *facts, review_status,
+    docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *notice,
                              *outstanding, *decisions_due, *decisions(agenda)])
     rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
             "know yet\" is always a fine answer: we'll note who can find out."]
@@ -6723,7 +6796,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                      "  - Options: " + " / ".join(_plain(o["label"]) for o in q["options"][1:4]),
                      f"  - Reference: {q['id']}" + (f" (needed for {blocks})" if blocks else "")]
     docs[sheet] = "\n".join(rows)
-    docs[slides] = "\n".join(["## Current scope", when, *facts, *decisions(slides), *views(slides)])
+    docs[slides] = "\n".join(["## Current scope", when, *notice, *decisions(slides), *views(slides)])
     return _with_notice(project, docs)
 
 
@@ -8014,7 +8087,7 @@ def render_start_here(project: Project) -> str:
         "5. [../05-Decisions/](../05-Decisions/) – decision records", "",
         *([f"## {SHOWN_WORK}", *shown, ""] if shown else []),
         "## How to continue",
-        f"{where}In Cowork, run: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
+        f"{where}Open a new conversation in Cowork and write: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
 
 
@@ -8052,12 +8125,17 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
               if c["result"] in ("fail", "exception")] or ["None."]
     lines += ["", "## What is open", ""]
     points, directions = _open_points(project), _direction_lines(project)
+    undecided = [entry for entry in _undecided(project) if not entry["decision"]]
     if points:
         lines += ["| What is open | Who can settle it | What it means | Reference |", "| --- | --- | --- | --- |"]
         lines += ["| " + " | ".join(map(_cell, point)) + " |" for point in points]
     else:
         lines.append("No decision waits for a person. The provisional ones below wait for facts."
                      if directions or any(is_provisional(project, dp) for dp in project.items("DP"))
+                     else "Not every decision below is accepted yet."
+                     if any(dp.get("selection") and dp["status"] != "decided" for dp in project.items("DP"))
+                     else "Some technologies below do not have a decision yet."
+                     if undecided
                      else "Nothing waits for a decision.")
     waiting = len(_uncovered(project))
     if (project.items("DP") or project.items("ADR")) and not _is_designed(project):
@@ -8073,6 +8151,8 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
         waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp)) if open_choice else ""
         decisions.append(_decision_state(project, dp, ref=dp["id"]) + (f"; waits for {waits}" if waits else ""))
     decisions += [f"{name}: {state}" for name, state in directions]
+    decisions += [f"{entry['technology']}: not decided yet" + "".join(
+        f"; {fact['short']}" for fact in entry["missing"]) for entry in undecided]
     decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
                   if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
     lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
@@ -11441,7 +11521,7 @@ def cmd_review(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.action == "checks":
         found = deterministic_checks(project)
-        result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found]}
+        result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found], "compare": _to_compare(project)}
         if args.write:
             result["recorded"] = record_checks(project, found, args.exclude)
         emit(result)
