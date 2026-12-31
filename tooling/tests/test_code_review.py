@@ -570,11 +570,9 @@ class NextReviewTest(LivePullRequest):
             run["created_at"] = min(run["created_at"], self.hub.now())
         self.hub.reviewed(user={"login": "github-actions[bot]", "type": "Bot"}, body=(
             f"## Review\n\n**Verdict:** {verdict}\n\n<!-- gh-aw-agentic-workflow: SDD spec-conformance review, "
-            "engine: copilot, id: 5, workflow_id: sdd-spec-review, run: u -->"), node_id="review-5",
-                          html_url="https://github.com/o/r/pull/7#pullrequestreview-5")
+            "engine: copilot, id: 5, workflow_id: sdd-spec-review, run: u -->"))
         self.hub.pr["labels"] = [{"name": code_review.SPEC_LABEL}]
         self.opened("github-actions")
-        self.threads[-1]["comments"][0]["pullRequestReview"] = {"id": "review-5"}
 
     def opened(self, login):
         self.threads.append({"id": str(len(self.threads)), "isResolved": False, "comments": [
@@ -632,33 +630,11 @@ class NextReviewTest(LivePullRequest):
 
     def test_answers_count_while_the_run_that_posted_the_review_still_goes_on(self):
         self.ready_and_reviewed()
-        self.runs[-1].update(id=5, status="in_progress")
-        (finding,) = self.threads.pop()["comments"]
-        self.opened("github-actions")
         self.close_threads()
-        self.assertEqual(self.steps(), ([], ""), "an unrelated closed thread doesn't cover this review")
-
-        for kind, details in (
-            ("inline", {"pullRequestReview": finding["pullRequestReview"]}),
-            ("fallback", {"body": "The [spec-conformance review]"
-                          f"({self.hub.reviews[-1]['html_url']}) requested changes without an inline comment."}),
-        ):
-            with self.subTest(kind=kind):
-                self.opened("github-actions")
-                self.threads[-1]["comments"][0].update(details)
-                self.assertEqual(self.steps(), ([], ""), "a published but open finding still blocks cleanup")
-                self.close_threads()
-                self.assertEqual(self.steps(), (["label"], ""))
-                self.threads.pop()
-
-        self.threads.append({"id": "finding", "isResolved": True, "comments": [finding]})
+        self.runs[-1].update(id=5, status="in_progress")
+        self.assertEqual(self.steps(), (["label"], ""))
         self.runs[-1]["id"] = 6
         self.assertEqual(self.steps(), ([], ""), "another run hasn't posted its review yet")
-        self.threads.pop()
-        self.runs[-1].update(id=5, status="completed", conclusion="failure")
-        self.assertEqual(self.steps(), ([], code_review.SPEC_UNTHREADED), "failed cleanup doesn't settle the finding")
-        self.runs[-1]["conclusion"] = "success"
-        self.assertEqual(self.steps(), (["label"], ""), "successful cleanup can have reused existing threads")
 
     def test_no_writer_to_start_the_follow_up_keeps_the_spec_label(self):
         self.ready_and_reviewed()

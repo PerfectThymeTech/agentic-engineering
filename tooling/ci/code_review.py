@@ -61,13 +61,10 @@ SPEC_WORKFLOW = sweep.SPEC_WORKFLOW
 SPEC_LABEL = "sdd:spec-changes-requested"
 SPEC_REQUEST = "sdd:re-review"
 SPEC_FOOTER = re.compile(r"workflow_id:\s*sdd-spec-review[\s,]")
-SPEC_RUN_ID = re.compile(r"(?:^|,\s*)id:\s*([0-9]+),\s*workflow_id:\s*sdd-spec-review[\s,]")
 SPEC_CHANGES = re.compile(r"(?:^|\n)\W*Verdict\W+Changes requested", re.I)
 SPEC_ENDED = ("Both automatic spec-conformance reviews are used, and code changed since the last one requested changes. "
               f"Add `{SPEC_REQUEST}` for another review, or check these changes yourself before merging")
 SPEC_FAILED = f"The automatic spec-conformance review ended without a result. Add `{SPEC_REQUEST}` to start it again"
-SPEC_UNTHREADED = ("The spec-conformance review requested changes, but its run failed without a finding thread. "
-                   f"Check the review and add `{SPEC_REQUEST}` to start it again")
 SPEC_NOBODY = ("A spec-conformance review is due, but nobody it could start for has write access. "
                f"Add `{SPEC_REQUEST}` to start it")
 COPILOT_ENDED = ("`SDD gates` still needs a Copilot review, and no automatic one follows. Re-request one from Copilot under "
@@ -343,18 +340,6 @@ def spec_reviews(reviews: list[dict], since: str) -> list[dict]:
     return sorted(filter(by_workflow, reviews), key=lambda r: r["submitted_at"])
 
 
-def spec_findings_posted(review: dict, threads: list[dict]) -> bool:
-    """Whether the review has an inline finding or start_triage posted its fallback thread."""
-    review_id, url = review.get("node_id"), review.get("html_url")
-    for thread in threads:
-        root = thread["comments"][0]
-        if review_id and (root.get("pullRequestReview") or {}).get("id") == review_id:
-            return True
-        if url and root["body"].startswith(f"The [spec-conformance review]({url}) requested changes without"):
-            return True
-    return False
-
-
 def manual_spec_request(event: dict) -> bool:
     return (event.get("event") == "labeled" and (event.get("label") or {}).get("name") == SPEC_REQUEST
             and (event.get("actor") or {}).get("type") == "User")
@@ -405,11 +390,7 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
     if (pr["state"] != "open" or pr["draft"] or pr.get("mergeable") is False
             or (head["repo"] or {}).get("full_name") != api.repo or auto_continue.triage_busy_reason(pr)):
         return [], "", pr, []
-    timeline = api.pages(f"issues/{number}/timeline")
-    ready = ready_at(timeline)
-    # Read publication evidence after run status: a run can finish creating threads during these reads.
-    runs = sweep.spec_runs(api.repo, pr, ready or pr["created_at"])
-    reviews = api.pages(f"pulls/{number}/reviews")
+    timeline, reviews = api.pages(f"issues/{number}/timeline"), api.pages(f"pulls/{number}/reviews")
     threads, decides = sweep.fetch_threads(api.repo, number), sweep.decision_checker(api.repo)
 
     def started_by(authors: frozenset[str]) -> list[dict]:
@@ -418,25 +399,17 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
     def still_open(found: list[dict]) -> int:
         return sweep.review_thread_counts(found, decides)[0]
 
-    steps, person = [], []
+    steps, person, ready = [], [], ready_at(timeline)
     all_closed = not still_open(threads)
-    spec_threads = started_by(sweep.TRIAGE_AUTHORS)
-    posted = spec_reviews(reviews, "")
-    by_run = {m[1]: review for review in posted
-              if (m := SPEC_RUN_ID.search(sweep.GH_AW_FOOTER.findall(review["body"])[-1]))}
-    waiting = False
-    for run in runs:
-        review = by_run.get(str(run["id"]))
-        missing_findings = (review is not None and SPEC_CHANGES.search(review["body"]) is not None
-                            and not spec_findings_posted(review, spec_threads))
-        if run["status"] != "completed":
-            waiting |= review is None or missing_findings
-        elif missing_findings and review is posted[-1] and run.get("conclusion") in sweep.FAILED_CONCLUSIONS:
-            person.append(SPEC_UNTHREADED)
-    if not waiting and SPEC_UNTHREADED not in person:
+    runs = sweep.spec_runs(api.repo, pr, ready or pr["created_at"])
+    # After posting its review, a run goes on for minutes, and nothing checks again when it ends. The review's
+    # footer names its run.
+    posted = [review["body"] for review in spec_reviews(reviews, "")]
+    if all(run["status"] == "completed" or any(f"id: {run['id']}, workflow_id:" in body for body in posted)
+           for run in runs):
         done = spec_reviews(reviews, ready)
         # The review skips a commit that it already reviewed, for example before a return to draft.
-        first = ready and not done and all(r["commit_id"] != head["sha"] for r in posted)
+        first = ready and not done and all(r["commit_id"] != head["sha"] for r in spec_reviews(reviews, ""))
         last_review = done[-1]["submitted_at"] if done else ready
         latest_run = max((run["created_at"] for run in runs), default="")
         if not manual_spec_pending(timeline, max(last_review, latest_run), decides):
@@ -444,7 +417,7 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
             if follow_up == "ended":
                 # GitHub dates a review's findings at its submission or a second later. Whoever answered all of them
                 # has checked the fixes.
-                found = [t for t in spec_threads if t["comments"][0]["createdAt"] >= last_review]
+                found = [t for t in started_by(sweep.TRIAGE_AUTHORS) if t["comments"][0]["createdAt"] >= last_review]
                 if not found or not all(sweep.answered_by_person(t, decides) for t in found):
                     person.append(SPEC_ENDED)
             elif follow_up == "review" or first:
@@ -454,7 +427,7 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
                     steps.append("spec")
                 else:
                     person.append(SPEC_NOBODY)
-            if SPEC_LABEL in labels and SPEC_NOBODY not in person and not still_open(spec_threads):
+            if SPEC_LABEL in labels and SPEC_NOBODY not in person and not still_open(started_by(sweep.TRIAGE_AUTHORS)):
                 steps.append("label")
     if all_closed:
         required = "sdd:exempt" not in labels and bool(auto_continue.ledger_dir(api.repo, pr))
