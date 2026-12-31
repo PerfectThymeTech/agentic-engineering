@@ -1,6 +1,6 @@
 ---
 name: arch-spike
-description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled and explicit opt-in. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
+description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled when a person asks for an experiment or agrees to one. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
 compatibility: Microsoft 365 Copilot Cowork, which also runs small experiments itself. Others run through Copilot Code, a repository with GitHub Copilot, or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -17,18 +17,15 @@ evidence (design §17).
 ## Hard rules
 
 - **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+  approval is one native question (`ask_user`), asked alone; then wait. Skip is
+  no answer, never an approval.
 - **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
-  spikes are switched on; a person chose choice 3 in the spike question; a
-  named person approved the plan and timebox (CP4); and
-  `workbench.py gate spike --root <work> --id SPK-###` returns
+  spikes are switched on; a person clearly asked for the experiment or chose
+  choice 3 in the spike question; a named person approved the plan and timebox
+  (CP4); and `workbench.py gate spike --root <work> --id SPK-###` returns
   `allowed: true`. Otherwise you stop and say which condition is missing.
 - **Timebox.** At most the manifest's `capabilities.spike.maxTimeboxHours`
-  (16 hours, two working days, by default). When it runs out, the outcome is
+  (16 hours by default). When it runs out, the outcome is
   `inconclusive`; extending it needs a new approval.
 - **Synthetic data only**, unless the manifest allows customer data in
   spikes **and** the person approved it for this run.
@@ -43,13 +40,9 @@ evidence (design §17).
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
+`python` if `python3` isn't available). It prints JSON.
+If this environment can't run Python (A8), the spike stays proposed. Write its
+entry in full into the draft folder and say so in your result envelope's summary.
 
 ## Inputs
 
@@ -62,9 +55,8 @@ manifest's `capabilities.spike` and `governance`, and
 
 `07-Technical-Spikes/spikes.json` and
 `07-Technical-Spikes/SPK-###-<slug>/` with `spike-plan.md`,
-`spike-result.md`, `evidence/` (script, logs, screenshots, outputs), and
-`code-link.md` for code in a repository. Through the orchestrator: risks, assumptions, and updates to
-the decision point and ADR.
+`spike-result.md`, `evidence/` and `code-link.md`. Through the orchestrator:
+risks, assumptions, and updates to the decision point and ADR.
 
 ## Procedure
 
@@ -82,11 +74,14 @@ The spike flow of §17.1:
    (`add --prefix RSK`), keep the decision conditional, and go on.
    Otherwise create the spike question (`question add` with
    `"variant": "spike"`, `customerAnswerable: false`, no `ref`).
-   `arch-clarify` asks it:
+   Did the person clearly ask for an experiment? Never ask again whether they
+   want one, record
+   `workbench.py question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text <their words, shell-quoted>`
+   and go on with step 3. Otherwise `arch-clarify` asks it:
 
    | Choice | Effect |
    | --- | --- |
-   | 1 I don't know yet (default) | The uncertainty goes to the verification backlog |
+   | 1 I don't know yet | The uncertainty goes to the verification backlog |
    | 2 Proceed without spike, document uncertainty | Add a risk (`add --prefix RSK`) and an assumption (`add --prefix ASM`, `origin: user-option`, linked to the question); the ADR stays conditional |
    | 3 Run a short technical spike | Continue with step 3 |
    | 4 I already know the answer and will provide details | Capture the person's evidence (a `user` source, confidence per source) through `arch-context` |

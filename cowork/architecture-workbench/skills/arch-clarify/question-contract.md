@@ -135,7 +135,7 @@ labels.
 | Variant | Code (pos 2 · 3 · 4) | What happens |
 | --- | --- | --- |
 | `spike` | `proceed-without-spike` · `run-spike` · `already-known` | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
-| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | 2–4: the person asked for a demo of that type; `arch-demo` may start if demos are enabled. 1: no demo |
+| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | 2–4: the person wants a demo of that type. 1: no demo. For `spike` and `demo`, a clear request is the answer |
 | `conflict` | `source-a` · `source-b` · `both-partially` | 2–3: the conflict is resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: the conflict stays open and goes on the agenda |
 | `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
 | `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |

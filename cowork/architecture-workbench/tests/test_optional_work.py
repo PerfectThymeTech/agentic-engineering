@@ -9,12 +9,14 @@ import re
 import shlex
 import shutil
 import unittest
+from unittest import mock
 
 import golden
 import test_direct_upload as uploads
 from support import ProjectCase, wb
 
 PERSON = "Vera Lang"
+WISH = 'Test whether only one mechanic gets confirmed, and make a video of it. "Please" – today.'
 BOTH = ("spike", "demo")
 
 
@@ -145,11 +147,14 @@ class SavedWithTheCycle(uploads.UploadCase):
         capabilities = wb.Project(root or self.root).require_manifest()["capabilities"]
         return [name for name in BOTH if capabilities[name]["enabled"]]
 
+    @staticmethod
+    def words(project):
+        return [e["quote"] for q in project.items("Q") for e in q.get("answerEvents", []) if e.get("quote")]
+
     def write_pages(self, work, **kwargs):
-        """The person asked for a demo right after the Yes, so its request is in the same draft."""
+        """The person asked for a demo, which switched it on, too. Its request is in the same draft."""
         asked = wb.add_item_with_rules(work, "Q", {"variant": "demo", "title": "Which demo?", "whyItMatters": "Test."})["id"]
-        wb.mark_asked(work, asked)
-        answer = wb.apply_answer(work, asked, 2, None, PERSON, response_source="human")
+        answer = wb.apply_answer(work, asked, 2, WISH, PERSON, response_source="human", from_request=True)
         self.assertEqual(answer["status"], "answered")
         wb.add_item_with_rules(work, "DEM", {
             "type": "diagram-walkthrough", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
@@ -166,6 +171,7 @@ class SavedWithTheCycle(uploads.UploadCase):
         self.assertEqual(self.on(), [])
         self.commit(work)
         self.assertEqual((self.on(), self.project.items("DEM")[0]["status"]), (["spike", "demo"], "requested"))
+        self.assertEqual(self.words(self.project), [WISH])
 
     def test_an_upload_switches_them_on(self):
         output, _ = self.handoff()
@@ -175,7 +181,7 @@ class SavedWithTheCycle(uploads.UploadCase):
         self.transfer("import", "--work", str(pc))
         self.assertEqual((self.on(), self.on(pc)), ([], ["spike", "demo"]))
         self.commit(wb.Project(pc))
-        self.assertEqual(self.on(), ["spike", "demo"])
+        self.assertEqual((self.on(), self.words(self.project)), (["spike", "demo"], [WISH]))
 
     def test_a_draft_written_by_hand_can_do_it_too(self):
         draft = self.manual_draft(buildId=None, skillVersions=None, baseDigest=None, baseFilesDigest=None)
@@ -199,17 +205,131 @@ class SavedWithTheCycle(uploads.UploadCase):
                      "--user", PERSON, ok=False)
 
 
-class TheDemoCard(ProjectCase):
-    """One choice for prototype and video, with the code that saved projects have."""
+class AskedInTheRequest(ProjectCase):
+    """Who clearly asks for an experiment or a demo has answered the question whether there is one."""
 
     def setUp(self):
         super().setUp()
         wb.start_cycle(self.project, wb.Project(self.tmp / "work"), PERSON, None, False, False, False, BOTH)
+        self.fresh()
+
+    def fresh(self):
         self.work = wb.Project(self.tmp / "work")
+        return self.work
 
     def question(self, variant, **extra):
+        place = {"topic": "TOP-business", "depthLevel": "L0", "customerAnswerable": False} if variant == "spike" else {}
         return wb.add_item_with_rules(self.work, "Q", {"variant": variant, "title": f"Which {variant}?",
-                                                       "whyItMatters": "Test.", **extra})["id"]
+                                                       "whyItMatters": "Test.", **place, **extra})["id"]
+
+    def answer(self, question, choice=3, *flags, source="human", words=WISH, refused=None):
+        code, result = self.cli("question", "answer", "--root", str(self.work.root), "--id", question, "--choice",
+                                str(choice), "--by", PERSON, "--from-request", "--response-source", source,
+                                *(("--text", words) if words is not None else ()), *flags)
+        self.assertEqual(code == 0, refused is None, result)
+        self.assertRegex(str(result), refused or "answered")
+        self.fresh()
+
+    def approve(self, checkpoint, ref, field, decision, **changes):
+        entry = wb.record_approval(self.work, checkpoint, wb.TEST_AGENT, decision, [ref])
+        self.work.item(ref).update({field: {k: entry[k] for k in ("by", "at", "cycle")}, **changes})
+        self.work.save_register(wb.PREFIX_REGISTER[wb.prefix_of(ref)])
+        self.fresh()
+
+    def test_the_first_card_is_the_approval_of_the_plan(self):
+        asked = self.question("spike")
+        self.answer(asked)
+        question = self.work.item(asked)
+        self.assertEqual((question["status"], question["answer"]["by"], question["askedBecause"]),
+                         ("answered", wb.TEST_AGENT, wb.FROM_REQUEST))
+        self.assertEqual((question["answer"]["text"], question["answerEvents"][-1]["quote"]),
+                         (question["options"][2]["label"], WISH))
+        plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
+        wb.write_text(self.work.path(plan), "# plan\n")
+        spike = wb.add_item_with_rules(self.work, "SPK", {
+            "question": "Can X do Y?", "gateQuestion": asked, "timeboxHours": 1, "environment": "cowork",
+            "dataPolicy": "synthetic-only", "plan": plan})["id"]
+        reasons = " ".join(wb.spike_gate(self.work, spike)["reasons"])
+        self.assertIn("CP4", reasons)
+        self.assertNotIn("hasn't chosen", reasons)
+        self.approve("CP4", spike, "approval", "plan approved", status="approved")
+        self.assertEqual(wb.spike_gate(self.work, spike)["reasons"], [])
+
+        asked = self.question("demo")
+        self.answer(asked)
+        demo = wb.add_item_with_rules(self.work, "DEM", {
+            "type": "recorded-prototype", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
+                "question": asked, "by": wb.TEST_AGENT, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        wb.write_text(self.work.path(f"10-Demonstrations/{demo}-x/storyboard.md"), "Scene 1")
+        self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "prototype")["allowed"])
+        self.approve("CP7a", demo, "storyboardApproval", "storyboard approved", status="storyboard-approved")
+        self.assertEqual(wb.demo_gate(self.work, self.work.item(demo), "prototype")["reasons"], [])
+        budget = wb.question_budget(self.work)
+        self.assertEqual([budget[k] for k in ("asked", "checkpointPrompts", "answeredFromRequest", "pendingGates")],
+                         [0, 0, 2, []])
+        check = wb.validate_tree(self.work)
+        self.assertTrue(check["ok"], check["problems"])
+
+    def test_only_a_clear_answer_of_a_person_counts(self):
+        for variant in BOTH:
+            asked = self.question(variant)
+            for choice, flags in ((1, ()), (5, ()), (6, ("--classification", "direct"))):
+                with self.subTest(variant, choice=choice):
+                    self.answer(asked, choice, *flags, refused="prompted answer")
+            for words in (None, "", "  "):
+                with self.subTest(variant, words=words):
+                    self.answer(asked, 3, words=words, refused="own words")
+            self.assertEqual(self.work.item(asked)["status"], "open")
+            self.answer(asked, 3, source="delegated", refused="need a human response")
+            with self.assertRaisesRegex(wb.WorkbenchError, "prompted answer"):
+                wb.apply_answer(self.work, asked, 3, WISH, PERSON, from_request=True,
+                                transferred={"respondedAt": wb.iso(wb.now_utc()), "transfer": "T"})
+            wb.mark_asked(self.fresh(), asked)
+            self.answer(asked, 3, refused="prompted answer")
+            wb.apply_answer(self.fresh(), asked, 1, None, PERSON)
+            self.assertNotEqual(self.fresh().item(asked)["status"], "answered")
+
+    def test_other_approvals_need_their_card(self):
+        source = self.work.items("SRC")[0]["id"]
+        self.answer(self.question("source-inclusion", ref=source), 2, refused="prompted answer")
+        for variant in BOTH:
+            asked = self.question(variant)
+            self.work.item(asked)["purpose"] = "CP3"
+            self.work.save_register(wb.PREFIX_REGISTER["Q"])
+            with self.subTest(variant), mock.patch.object(wb, "_check_choices"), self.assertRaisesRegex(
+                    wb.WorkbenchError, "prompted answer"):
+                wb.apply_answer(self.fresh(), asked, 3, WISH, PERSON, from_request=True)
+
+    def test_a_file_is_never_a_request(self):
+        statement = self.work.items("EVD")[0]["id"]
+        for variant in BOTH:
+            code, result = self.cli("question", "answer", "--root", str(self.work.root), "--id",
+                                    self.question(variant), "--choice", "3", "--evidence", statement)
+            self.assertNotEqual(code, 0)
+            self.assertIn("never a file", str(result))
+            self.fresh()
+
+    def test_the_gates_check_the_words_again(self):
+        """An import copies the registers, and a draft can be written by hand."""
+        asked = self.question("demo")
+        self.answer(asked)
+        demo = wb.add_item_with_rules(self.work, "DEM", {
+            "type": "clickable-prototype", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
+                "question": asked, "by": wb.TEST_AGENT, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]
+        event = self.work.item(asked)["answerEvents"][-1]
+        self.assertEqual(wb.demo_gate(self.work, self.work.item(demo), "request")["reasons"], [])
+        for change in ({"quote": None}, {"quote": " "}, {"responseSource": "delegated"}, {"responseSource": None},
+                       {"transfer": "T"}, {"respondedAt": "2026-12-30T10:00:00Z"}):
+            with self.subTest(change), mock.patch.dict(event, change):
+                self.assertIn("nobody asked for a demo",
+                              " ".join(wb.demo_gate(self.work, self.work.item(demo), "request")["reasons"]))
+        with mock.patch.dict(event):
+            del event["quote"]
+            self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "request")["allowed"])
+        with mock.patch.dict(self.work.item(asked), askedInCycle="C000", createdCycle="C000"):
+            del self.work.item(asked)["answerEvents"]  # Older cycles have none, and the answer still counts.
+            self.assertTrue(wb.answered(self.work, asked))
+            self.assertFalse(wb.demo_gate(self.work, self.work.item(demo), "request")["allowed"])
 
     def test_a_diagram_walkthrough_needs_no_prototype(self):
         """Its diagrams lie in the preview until the final approval, like every other file for `media/`."""
@@ -254,7 +374,7 @@ class TheDemoCard(ProjectCase):
         asked = self.question("demo", forward=[{"label": label} for label in old])
         wb.mark_asked(self.work, asked)
         wb.apply_answer(self.work, asked, 3, None, PERSON)
-        self.assertEqual(wb.Project(self.work.root).item(asked)["options"][2]["label"], old[1])
+        self.assertEqual(self.fresh().item(asked)["options"][2]["label"], old[1])
         self.assertTrue(wb.answered(self.work, asked))
         self.assertTrue(wb.validate_tree(self.work)["ok"])
 
@@ -269,6 +389,33 @@ class DraftSkillContracts(unittest.TestCase):
                 branch = text.split(start, 1)[1].split(end, 1)[0]
                 self.assertIn(f"Without the helper, {pending}", branch)
                 self.assertIn("stop here", branch)
+
+
+class ARequestIsTheAnswer(unittest.TestCase):
+    """What only the texts can say about a clear request (#521)."""
+
+    def test_the_skills_say_when_it_counts(self):
+        def text(name):
+            return " ".join((golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8").split())
+        demo, spike = text("arch-demo/SKILL.md"), text("arch-spike/SKILL.md")
+        orchestrator = text("arch-orchestrator/SKILL.md")
+        start = orchestrator.split("2. **Lock and start")[1].split("3. **Collect")[0]
+        for where, words in (
+                (demo.split("1. **Demo question")[1].split("3. **Storyboard")[0], (
+                    "Never ask again whether", "kind open", "choice 3")),
+                (demo.split("6. **Video")[1].split("7. **Disclosures")[0], (
+                    "If the person hasn't said yes or no to one yet, ask after the prototype",)),
+                (spike.split("2. **Spike question")[1].split("| Choice")[0], ("Never ask again whether",)),
+                (start, ("A clear request switches it on", "Only if the wish is unclear", "one sentence")),
+                (start, ("a Yes adds it only for what the question names",)),
+                (orchestrator.split("5. **Decide.**")[1].split("6. **Show")[0], (
+                    "wants an experiment or might want one, unless they said **No** to it in step 2",)),
+                (orchestrator.split("8. **Demo")[1].split("9. **Prepare")[0], (
+                    "wants a demo or might want one, unless they said **No** to it in step 2",))):
+            for word in words:
+                with self.subTest(word):
+                    self.assertIn(word, where)
+        self.assertIn("in the conversation", text("arch-orchestrator/checkpoints.md"))
 
 
 class TheSpikeCards(unittest.TestCase):

@@ -753,8 +753,10 @@ that card without spending another slot or starting a new round.
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
 **Experiments and demos.** Say what you want, for example "Test whether only one
-person gets confirmed, and make a video of it." If they are off in this project,
-Cowork asks once whether to switch them on. That works only at the start of a
+person gets confirmed, and make a video of it." A clear request is enough: Cowork
+doesn't ask again whether you want it, stores your words, and next you approve the
+plan or the storyboard. If they are off in this project, the request switches them
+on, and Cowork says so. That works only at the start of a
 cycle (`cycle start --enable spike --enable demo`), and the save stores it in the
 project. In an open cycle nothing changes: save or discard it, then ask again.
 To switch them off, set `capabilities.spike.enabled` or `capabilities.demo.enabled`

@@ -150,7 +150,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   evidence. An experiment can name `cowork` as its environment.
 - Make experiments and demos clearer. The plan and the storyboard stand above
   their card, the meaning of a result follows at once, and "clickable prototype
-  and video" is one choice. `cycle start --enable spike` or `demo`
+  and video" is one choice. A clear request is the answer to "whether": Cowork
+  stores the person's words, switches it on, and the first card is the approval of
+  the plan or storyboard. `cycle start --enable spike` or `demo`
   switches them on for the project; the save stores it, also after an upload.
   Every command that a skill writes out can be run as it stands.
 - Make the first demo video playable and spoken: H.264 and AAC, checked before its

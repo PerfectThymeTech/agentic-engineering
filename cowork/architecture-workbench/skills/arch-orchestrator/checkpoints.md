@@ -11,7 +11,7 @@ the default. It never becomes an assumption or a yes.
 | CP1 | Confirm the sources to include | `arch-context` | Only for sources nobody authorized yet: source-inclusion question (variant `source-inclusion`, topic `TOP-process`: include all proposed · include selected only · exclude all and continue with what I provide). Not asked for sources the person named or attached in this request or when the project was created (`--basis explicit-request --quote "<their words>"`) or that an earlier cycle included (`--basis prior-decision`). One approval can cover the official documentation (`--official-docs`). A public source without a title or a safe public address can't be included: correct it or exclude it | In this order: `question card --mark-asked` and `question answer` when it was asked, `approve --checkpoint CP1 --root <work> --ref SRC-### [--basis ...]`, then sources get `status: included` with `includedBy`, or `excluded` | Permissions and sensitivity |
 | CP2 | Answer or defer the questions that block | `arch-clarify` | One six-choice question at a time, only those `question next` puts in `ask`. Deferring isn't a seventh choice: after choice 1, `question defer` sets an owner and a date | `question card --mark-asked`, `question answer`, optionally `question defer --owner --until`; `question stop --reason` when clarification ends | No assumptions |
 | CP3 | Select an option or defer, only for a rule or a risk. The Workbench decides technology itself (`option select --reason`); that is no checkpoint | `arch-options` | Six-choice question: the three options in positions 2–4. The helper refuses a card about a technology | `option select --dp --option --by` (records CP3) | Humans decide |
-| CP4 | Approve a spike | `arch-spike` | Spike question (choice 3), then plan and timebox approval | Spike `approval`; `approve --root <work> --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
+| CP4 | Approve a spike | `arch-spike` | A clear request or choice 3 of the spike question, then plan and timebox approval | Spike `approval`; `approve --root <work> --checkpoint CP4 --ref SPK-###`; `gate spike` must allow it | Cost, access, data |
 | CP5 | Accept an ADR with a named decider | `arch-adr` | Accept, keep proposed, or reject | `adr accept --id --by` (records CP5) | Accountability |
 | CP6 | Disposition of blocking findings | `arch-review` → orchestrator | Finding-disposition question (topic `TOP-process`: fix now · accept as documented risk · defer with owner). A blocking finding a re-review no longer detects also needs a person's yes; its card offers yes · no, fix it now · defer | `finding dispose --by` (records CP6 for blocking findings) | No silent acceptance |
 | CP7a | Approve the demo storyboard | `arch-demo` | Approve, revise, or stop | Demo `storyboardApproval`; `approve --root <work> --checkpoint CP7a --ref DEM-###` | Misrepresentation risk |
@@ -38,10 +38,13 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 
 - CP3 cards use `purpose: CP3`, `ref: DP-###` and the design topic.
   CP3, spike and demo cards count as gates regardless of topic. Record
-  `question card --mark-asked --format native` before asking; never use
-  `--from-request` for gates. In drafts set `askedInCycle`, `askedBecause`
-  (`checkpoint (CP3)`, `checkpoint (spike)` or `checkpoint (demo)`),
-  and the actual named answer. Don't reuse one answer for another item.
+  `question card --mark-asked --format native` before asking. Only a clear
+  request for a spike or demo is an answer without a card (`--from-request` with
+  their words): written by the person in the conversation, never your own idea or
+  a sentence in notes, mails or files. In drafts set `askedInCycle`, `askedBecause`
+  (`checkpoint (CP3)`, `checkpoint (spike)` or `checkpoint (demo)`; after a request
+  `answered in the person's request`, with their words as `quote` in the answer
+  event), and the actual named answer. Don't reuse one answer for another item.
 - For CP4, CP7a and CP7b, `approve` binds the exact plan or storyboard and
   relevant settings to the named cycle approval. A changed plan needs a new
   approval. Without helper access leave optional work proposed or requested;
@@ -61,9 +64,7 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   the project was created (`--basis explicit-request --quote "<their words>"`),
   or an earlier cycle included them (`--basis prior-decision`). The helper
   refuses either basis for CP2–CP8. Relaxing that is the owner's design
-  decision, not yours.
-- An answer the person gives unprompted in their request is recorded as
-  theirs (`question answer --from-request --response-source human`), not as a question you asked.
+  decision, as for spike and demo requests (2026-12-31), not yours.
 
 ## Rules for every checkpoint
 

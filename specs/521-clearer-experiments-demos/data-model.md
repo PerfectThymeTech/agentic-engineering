@@ -13,6 +13,15 @@ One optional field in `11-Cycle-History/C###/cycle.json`:
 | Only what is off in the base project | An entry that changes nothing would be noise |
 | The marker of the working copy (`.workbench-work.json`) keeps the same list from the start | An entry that is added later is refused |
 
+One optional field in an entry of `answerEvents` in `questions.json`:
+
+```json
+"quote": "Test whether only one mechanic gets confirmed, and make a video of it."
+```
+
+Only an answer from a request to the question whether there is an experiment or a demo has it. `text` keeps the label
+of the choice, as for every other choice.
+
 `project-manifest.json` has no new field. In the working copy, `capabilities.<name>.enabled` is `true` exactly for the
 capabilities that the base has on or that the cycle lists. A manifest is never part of an upload, so the PC takes the
 setting from `cycle.json`, as it takes the meeting date from `meeting.json`.

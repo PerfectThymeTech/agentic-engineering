@@ -1,28 +1,27 @@
 ---
 feature: 521-clearer-experiments-demos
 gate: analyze
-round: 2
+round: 4
 status: answered
 ---
 
-# Question: approval of the smaller design
+# Question: approval of the correction after the review
 
-Answered: Q2: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/527#issuecomment-8227322980)). The
+Answered: Q4: A ([comment](https://github.com/PerfectThymeTech/agentic-engineering/pull/556#issuecomment-8238798199)). The
 [ledger](gates.md) records who decided.
 
-Design revision: `062e334e2665c30fbf2a6d4768a52323d62055c0`. Q1 (approval of the first design at `72f95c92`, answered
-with A) is replaced by this one.
+Design revision: `198ca956ca3cd3ef91abe47992c9feca0293fcd8`. Q3 approved the design at `a608feaa`.
 
-## Q2: Implementation approval for the smaller scope
+## Q4: Implementation approval for the correction
 
-**Question:** Do you approve the spec, plan, and tasks at this revision for implementation?
+**Question:** Do you approve the plan and tasks at this revision for implementation?
 
-Why it matters: the scope changed, so the first approval no longer covers it.
+Why it matters: the way back in the approved plan would have broken projects with a stored request.
 
-- **Out:** a clear request doesn't replace the card for "whether" there is an experiment or a demo. That follows separately after the owner's answer.
-- **Unchanged:** switching on at the start of a cycle, including the fix for the HIGH finding; the reworded demo choice; the table above the card; the three lines after an experiment; complete commands.
+- **New:** a safe way back; a Yes to switching on still leads to the question whether there is a demo; the person's words survive quotation marks and signs in the command. T007 has the checks.
+- **Unchanged:** the spec and everything else in the plan.
 
 | Option | Description |
 | --- | --- |
-| A | Approve the design (recommended) |
+| A | Approve the correction (recommended) |
 | B | Request changes (describe them) |

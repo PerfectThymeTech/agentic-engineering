@@ -370,10 +370,25 @@ class TestProjects(FactCase):
             self.change(ref, status=status)
             wb.write_text(path, later.sub("approved", path.read_text("utf-8")))  # What the page leaves open until then.
 
+        def requested(skill, item):
+            """The person has clearly asked for it, so the skill's own command answers the question (#521)."""
+            question = wb.add_item_with_rules(self.work, "Q", item)["id"]
+            words = 'Show "Find a backup" for $5 – it\'s for Kim\\Toni `today`'
+            text = re.search(r"`workbench\.py (question answer [^`]+)`", skills[skill])[1]
+            for old, value in (("<work>", self.work.root.as_posix()), ("Q-###", question), ("<2|3|4>", "3"),
+                               ("<name>", "Kim Berg"), ("<their words, shell-quoted>", shlex.quote(words))):
+                self.assertIn(old, text if old not in ("<2|3|4>",) else old)
+                text = text.replace(old, value)
+            code, result = self.cli(*shlex.split(text))
+            self.assertEqual((code, result.get("status")), (0, "answered"), result)
+            self.fresh()
+            self.assertEqual(self.work.item(question)["answerEvents"][-1]["quote"], words)
+            return question
+
         step = skills["arch-spike"].split("**Spike question.**")[1].split("|")[0]
-        asked = self.ask({"variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?",
-                          "whyItMatters": "Test.", "customerAnswerable": False,
-                          **({"ref": dp} if "`ref` =" in step else {})}, 3)["id"]
+        asked = requested("arch-spike", {
+            "variant": "spike", "topic": "TOP-business", "depthLevel": "L0", "title": "Try it?", "whyItMatters": "Test.",
+            "customerAnswerable": False, **({"ref": dp} if "`ref` =" in step else {})})
         plan = "07-Technical-Spikes/SPK-001-x/spike-plan.md"
         spike = wb.add_item_with_rules(self.work, "SPK", {
             "question": "Can X do Y?", "gateQuestion": asked, "decisionPoints": [dp], "timeboxHours": 4,
@@ -382,7 +397,7 @@ class TestProjects(FactCase):
         self.assertEqual(wb.spike_gate(self.fresh(), spike)["reasons"], [])
         wb.write_text(self.work.path("07-Technical-Spikes/SPK-001-x/evidence/try.py"), "print('synthetic')\n")
 
-        asked = self.ask({"variant": "demo", "title": "Show it?", "whyItMatters": "Test."}, 3)["id"]
+        asked = requested("arch-demo", {"variant": "demo", "title": "Show it?", "whyItMatters": "Test."})
         demo = wb.add_item_with_rules(self.work, "DEM", {
             "type": "storyboard", "status": "requested", "dataPolicy": "synthetic-only", "requestedBy": {
                 "question": asked, "by": self.agent, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})["id"]

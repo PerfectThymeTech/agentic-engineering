@@ -18,7 +18,7 @@ video for the first time. The result was good, the way there wasn't.
 | # | Observed | Expected |
 | --- | --- | --- |
 | 1 | If experiments or demos are off, the owner has to edit a JSON file | The skill asks once, and the helper switches them on when the cycle starts |
-| 2 | "Make an experiment and a video" leads to a card that asks whether | Follows separately, see *Scope and non-goals* |
+| 2 | "Make an experiment and a video" leads to a card that asks whether, and before that to one that asks whether to switch it on | The request is the answer to both. The first card is the approval of the plan |
 | 3 | "Prototype and video" isn't a choice | It's one choice |
 | 4 | The plan and the storyboard are in a private draft while the person approves them | They stand as a short table directly above the card |
 | 5 | After the experiment: "0 double confirmations in 4,000 invented runs". The meaning came 30 minutes later | Three lines at once: the result, what it doesn't prove, what changes in the design |
@@ -27,17 +27,17 @@ video for the first time. The result was good, the way there wasn't.
 ```sdd-scope
 {
   "repair": false,
-  "expected": "Nobody edits a file to switch experiments and demos on. The plan, the storyboard and the meaning of a result stand in the message, and every command in the skills can be run as it stands. The question whether and the three approvals stay.",
+  "expected": "Nobody edits a file to switch experiments and demos on, and who clearly asks for one is not asked again whether they want it. The plan, the storyboard and the meaning of a result stand in the message, and every command in the skills can be run as it stands. The three approvals stay.",
   "source": null,
   "impact": {
     "internalOnly": {"value": "no", "fact": "People switch experiments and demos on with one answer and read the plan, the storyboard and the result in the message."},
-    "intentChanged": {"value": "yes", "fact": "The start of a cycle can switch experiments and demos on for the project; so far only the owner could, in a file."},
-    "interaction": {"value": "yes", "fact": "One new Yes or No question, only if something is off, and two reworded choices."},
+    "intentChanged": {"value": "yes", "fact": "A clear request switches experiments and demos on for the project and replaces the card for whether; before, the owner edited a file and that card was always asked."},
+    "interaction": {"value": "yes", "fact": "One new Yes or No question, only if the wish is unclear and something is off; no card for whether after a clear request; and two reworded choices."},
     "interface": {"value": "yes", "fact": "The start of a cycle takes one new option."},
-    "data": {"value": "yes", "fact": "A cycle stores what was switched on at its start."},
+    "data": {"value": "yes", "fact": "A cycle stores what was switched on at its start, and an answer from a request stores the words of the request."},
     "access": {"value": "no", "fact": "Folder access, locks and the final confirmation stay as they are."},
     "security": {"value": "no", "fact": "Customer data stays switched off, and an experiment still needs the approved plan before it runs."},
-    "privacy": {"value": "no", "fact": "No further personal data is stored beyond the name of the person who starts the cycle, which is stored already."},
+    "privacy": {"value": "no", "fact": "Beyond the name of the person who starts the cycle, which is stored already, only the sentence that asks for the experiment or demo is stored, as it is for named sources today."},
     "breaking": {"value": "no", "fact": "The new field is optional, and the codes of the choices stay. Saved projects stay valid without conversion."},
     "destructive": {"value": "no", "fact": "Nothing is deleted."},
     "irreversible": {"value": "no", "fact": "A discarded cycle leaves the setting as it was, and reverting the change restores the earlier cards."}
@@ -45,12 +45,23 @@ video for the first time. The result was good, the way there wasn't.
 }
 ```
 
-Acceptance scenarios: if experiments or demos are off and somebody asks for one, one question switches them on for the project, and the save stores it, also after an upload; in an open cycle the helper says that the change applies from the next one; the card for the demo offers "prototype and video" as one choice; the plan and the storyboard stand as a table directly above their card, and three lines follow an experiment; no experiment runs without the approved plan, and no media is saved without the final approval.
+Acceptance scenarios: after a clear request the first card is the approval of the plan or storyboard, also if experiments or demos were off; without a clear request the card for whether is asked; the start of a cycle switches them on for the project, and the save stores it, also after an upload; in an open cycle the helper says that the change applies from the next one; the card for the demo offers "prototype and video" as one choice; the plan and the storyboard stand as a table directly above their card, and three lines follow an experiment; no experiment runs without the approved plan, and no media is saved without the final approval.
 
 ## Clarifications
 
 The issue settles the behavior, so there was no question to ask. The
 [ledger](gates.md) records the scan.
+
+### Session 2026-12-31
+
+- Q: `checkpoints.md` and section 9.4 of the design reserve this for the owner: may a clear
+  request replace the question whether there is an experiment or a demo? → A (owner): "If
+  someone clearly asks for a demo or an experiment, Cowork should skip the question 'Do you
+  want one?'."
+- The question whether to switch it on asks the same person for the same wish, so a clear
+  request answers it, too, and Cowork says so in one sentence. The design names no reason to
+  keep it separate: each plan and storyboard still needs its approval, and customer data stays
+  off.
 
 Visual decision: no new visual; the cards and tables that exist are used with other words, as shown in [contracts/cli.md](contracts/cli.md)
 
@@ -87,18 +98,44 @@ and read the setting in the project.
 
 **Acceptance Scenarios**:
 
-1. **Given** it's off and no cycle is open, **when** the person asks for it, **then** one
-   Yes or No question asks whether to switch it on for this project.
-2. **Given** a Yes, **then** the cycle starts with it, and the save stores it in the
-   project with the name and time, directly and after an upload.
+1. **Given** it's off and no cycle is open, **when** the person clearly asks for it,
+   **then** the cycle starts with it, and one sentence says that it's now on for this
+   project. If it's unclear whether they want it, one Yes or No question asks first.
+2. **Given** a request or a Yes, **then** the save stores it in the project with the name
+   and time, directly and after an upload.
 3. **Given** a No, or a discarded cycle, **then** the setting stays off.
 4. **Given** a cycle is open, **then** nothing is switched, and the message says that it
    applies from the next cycle.
 5. **Given** the last confirmation before the save, **then** it says what was switched on.
 
+### User Story 3 - Say it once (Priority: P1)
+
+A person writes: "Test whether only one mechanic gets confirmed, and make a video of it."
+
+**Why this priority**: In the live run of 2026-12-30 the same wish was confirmed on four cards.
+
+**Independent Test**: Record a request with the real helper and follow the two skills to the
+first card.
+
+**Acceptance Scenarios**:
+
+1. **Given** a clear request for an experiment, **then** Cowork records the person's words as
+   the answer, and the first card is the approval of the plan.
+2. **Given** a clear request for a demo, **then** the first card is the approval of the
+   storyboard. If the request leaves the kind open, it's the prototype, and the card names it.
+3. **Given** the request didn't name a video, **then** Cowork asks after the prototype.
+4. **Given** nobody clearly asked, **then** the card for whether is asked as before.
+5. **Given** a sentence in notes, mails or files asks for one, **then** that is no request.
+6. **Given** a request, **then** nothing runs and nothing is built or stored before the
+   approvals of the plan, the storyboard and the final media.
+
 ### Edge Cases
 
-- **Only one of the two is off**: the question names only that one.
+- **Only one of the two is off**: only that one is switched on, or named in the question.
+- **The card for whether is already open**: its answer counts; a request can't bypass it.
+- **It's off and a cycle is open**: no request is recorded, and the message says that it
+  applies from the next cycle.
+- **Free text, "I don't know" or a proposal of Cowork**: never counts as a request.
 - **It's already on**: the option changes and stores nothing.
 - **Another setting was changed within a cycle** (customer data, sources): refused as today.
 - **"Prototype only"**: the same choice; the video is left out.
@@ -114,8 +151,14 @@ and read the setting in the project.
 - **FR-002**: In an open cycle, the helper switches nothing and says that it applies from the
   next cycle. An entry added later and any other change of a permission within a cycle are refused.
 - **FR-003**: The summary before the final confirmation says what was switched on.
-- **FR-004**: The skill asks once, with Yes and No, and only if somebody asked for an
-  experiment or a demo that is off.
+- **FR-004**: A clear request for an experiment or a demo that is off switches it on with the
+  start of the cycle, and one sentence says so. Only if the wish is unclear, the skill asks once
+  with Yes and No.
+- **FR-005**: A person's clear request in the conversation is the answer to the question whether
+  there is an experiment or a demo. The helper takes it only with the person's words and one of
+  the choices that say yes or no to it, stores the words, and doesn't count it as a shown card. It refuses
+  it for every other approval, while the card is open, from a file, from an answer given in
+  another chat, and as a proposal of Cowork.
 - **FR-006**: The card for the demo offers the clickable prototype and the video as one
   choice.
 - **FR-007**: The plan and the storyboard stand as a short table in the message directly
@@ -141,15 +184,16 @@ and read the setting in the project.
 - **SC-002**: From a project with both off to a saved experiment and demo, nobody opens a file.
 - **SC-003**: All commands written out in the skills pass the parser.
 - **SC-004**: All skill texts together aren't longer than before.
+- **SC-005**: From a clear request for an experiment and a demo to the approval of the plan,
+  no card is shown for either wish, whether they were on or off.
 
 ## Scope and non-goals
 
 - Only `cowork/architecture-workbench/`.
 - #519 puts the experiment and the demo on the pages. #520 changed the look of the media.
-- **A clear request replaces the card for "whether"** (point 2 of the issue, and its first
-  point under *Done when*): not part of this. `checkpoints.md` and section 9.4 of the design
-  reserve this change for the owner. It follows separately after the owner's answer. The number
-  FR-005 stays reserved for it.
+- **A clear request replaces the card for "whether"** (FR-005) came second, in its own pull
+  request, because the owner had to decide it. The approvals CP1 to CP3, CP5, CP6 and CP8 don't
+  change.
 - Switching off again isn't part of this; it stays an edit by the owner.
 - Who may switch it on doesn't change: the person who leads the project and starts the cycle.
 
