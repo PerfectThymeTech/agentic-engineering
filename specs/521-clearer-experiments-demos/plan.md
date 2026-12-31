@@ -122,7 +122,10 @@ mention is compared by name and options, which extends the check from #516 to al
 | `docs/implementation-design.md`, `docs/design-gaps.md` | The owner's decision with its date in sections 9.4, 13.6, 17.1, 19.1 and 27.2, the change log entry R9, the contract list, principle P8 and gap R10 |
 | `docs/operating-guide.md`, `CHANGELOG.md` | The same in the guide and the log |
 
-This part is one commit for code, texts and tests, so that it can be reverted alone.
+- A Yes to the question about switching on isn't a request. Steps 5 and 8 of the orchestrator then still run the
+  skill, which shows its card for whether.
+- The commands in the skills say that the words are quoted for the shell, so that quotation marks and signs stay as
+  they were written.
 
 ## Compatibility and rollback
 
@@ -130,5 +133,8 @@ This part is one commit for code, texts and tests, so that it can be reverted al
   codes are checked.
 - A draft from an earlier package can't be mixed with this one; that rule exists.
 - `quote` is optional. Saved projects have no such answer and stay valid.
-- Reverting restores the earlier words. A project that was switched on stays on, as if the owner
+- To take item 5 back, restore the texts and let `apply_answer` refuse requests again, but keep `quote` and
+  `_clearly_requested`: projects with a stored request then stay valid as they are. A complete revert would make their
+  experiments and demos fail `lint`.
+- Reverting items 1 to 4 restores the earlier words. A project that was switched on stays on, as if the owner
   had edited it.

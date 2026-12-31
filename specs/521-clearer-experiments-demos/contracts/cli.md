@@ -18,7 +18,7 @@ next cycle (`cycle start --enable demo`)."
 ## A clear request
 
 ```text
-question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text "<their words>"
+question answer --root <work> --id Q-### --choice 3 --by "<name>" --from-request --response-source human --text <their words, shell-quoted>
 ```
 
 - Only for the questions with the variant `spike` or `demo`, and only choice 2, 3 or 4. The words are required.
