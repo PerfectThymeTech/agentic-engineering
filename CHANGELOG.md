@@ -8,11 +8,22 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-31
+
+Pull requests get through faster when runners are scarce, and reviews block a merge only for
+findings with a real effect. The changes come from one busy day of real use.
+
+**An administrator sets one value once:** the merge queue's limit of 180 minutes. Everything
+else comes with the usual upgrade steps, including `gh aw compile`, and you need no new secret
+or label. If you adapted `ci.yml`, a review workflow or `REVIEW.md`, read the
+[upgrade notes from 2.10.0](docs/versioning.md#2100-to-2110). They also say what hasn't been
+seen in real use yet.
+
 ### Changed
 
 - The merge queue waits up to 180 minutes for the checks, not 60, because time without a free
   runner counts, too. A repository administrator has to apply the new value once: see the
-  [upgrade notes](docs/versioning.md#2100-to-the-next-release) (#562).
+  [upgrade notes](docs/versioning.md#2100-to-2110) (#562).
 - `Harness checks` are skipped if a pull request changes none of the files that they read, for
   example if it changes only your product. The files are listed in `ci.yml` (#562).
 - Four additions to the instructions (#559):
