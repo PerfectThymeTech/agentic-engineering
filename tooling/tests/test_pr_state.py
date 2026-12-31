@@ -715,7 +715,11 @@ class RecordedNoticesTest(unittest.TestCase):
                 patch.object(notify.subprocess, "check_output", return_value=self.pr["head"]["sha"] + "\n"):
             self.assertEqual(self.gates(phase="sdd:review"), ([], []))
             self.pushed = "2026-12-26T03:43:18Z"
-            self.assertEqual(self.gates(phase="sdd:review")[1], ["POST"])
+            notices, writes = self.gates(phase="sdd:review")
+            self.assertEqual(writes, ["POST"])
+            notice, = notices
+            self.assertIn("`@copilot repair CI` with a link to the failed job.", notice)
+            self.assertIn(f"In the same comment, add: {notify.SAME_BRANCH}", notice)
         # Whoever marks it ready knows that (allegro#339, #371): the notice goes, and no other one comes.
         self.pr["draft"] = False
         with patch.object(notify, "handled_reviewers", return_value={"alice"}), \
