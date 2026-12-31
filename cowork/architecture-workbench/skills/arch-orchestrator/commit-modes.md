@@ -163,10 +163,11 @@ project follow `arch-onboarding`, steps 4 to 9.
    Without the helper, compare with the names of the files that you wrote.
 2. **Check the target.** A draft or cycle goes to
    `<project folder>/Architecture-drafts/<cycle>`, a new project into its
-   empty folder. Look the project folder up with the OneDrive or SharePoint
-   tools. If a new one doesn't exist yet, look up its nearest parent and add the
-   rest. Use exactly the returned path or address on the card, for the upload and
-   in a new manifest. Never leave out or add a first folder such as `Documents`.
+   empty folder. Look up the full target with the OneDrive or SharePoint tools.
+   If it doesn't exist yet, look up its nearest existing parent and append only
+   the missing suffix. Use exactly the resolved path or address on the card,
+   for the upload and in a new manifest. Never leave out or add a first folder
+   such as `Documents`.
    If you find no folder, or only the drive itself, ask; don't upload.
    Never overwrite a file or upload into an existing cycle folder: ask the person
    to delete it.

@@ -861,9 +861,10 @@ class SaveTexts(unittest.TestCase):
     def test_the_folder_is_looked_up_for_the_card_the_upload_and_the_manifest(self):
         for onboarding, _, rules in self.each():
             self.assert_in_order(
-                rules, "Look the project folder up with the OneDrive or SharePoint tools",
-                "If a new one doesn't exist yet, look up its nearest parent and add the rest",
-                "exactly the returned path or address on the card, for the upload and in a new manifest",
+                rules, "`<project folder>/Architecture-drafts/<cycle>`",
+                "Look up the full target with the OneDrive or SharePoint tools",
+                "look up its nearest existing parent and append only the missing suffix",
+                "exactly the resolved path or address on the card, for the upload and in a new manifest",
                 "Never leave out or add a first folder", "If you find no folder, or only the drive itself, ask; don't upload",
                 "3. **Ask on a card", "5. **Compare.** Read the folder from the card")
             self.assert_in_order(plain(section(onboarding, "## Procedure")), "First look the folder up (*Upload the files*, step 2)",
