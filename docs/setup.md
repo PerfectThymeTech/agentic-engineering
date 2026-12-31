@@ -385,6 +385,11 @@ CI run that included `Project checks`, among the pull request's last 100 commits
 A skipped job counts as passed. In every other case they run. Manually started
 runs always run them.
 
+`Harness checks` are also skipped if none of the files that they read differs from
+the default branch, for example in a pull request that changes only your product. The
+list is `HARNESS_FILES` in `ci.yml`. The job checks out only these files, so a check
+of yours that needs another one fails until you add it there.
+
 The merge queue skips both if a green CI run of the same pull request has tested
 exactly the same files (without `specs/`). That is the case if `main` hasn't moved
 since that run and nothing is ahead in the queue. The log of *Changed files* links
@@ -504,7 +509,7 @@ The checks come with the files:
 - **`Harness checks`** tests and lints the harness, and checks action pins and
   lock files.
 - **`Project checks`** runs your build and tests. Both are skipped if
-  [only specs changed or the same files were already tested](#skip-your-expensive-jobs-when-only-specs-changed).
+  [their files didn't change or were already tested](#skip-your-expensive-jobs-when-only-specs-changed).
 - **`Dependency review`** fails when a pull request adds or updates a
   dependency with a known high or critical vulnerability. Update or replace
   the dependency. If the advisory doesn't apply, add its ID to `allow-ghsas`
@@ -523,9 +528,9 @@ it, only through a pull request. To change the policy, edit the file and run
 
 - A workflow that produces a required check needs a `merge_group` trigger, or
   the queue waits for it until it times out.
-- The queue waits up to 60 minutes for the required checks
-  (`check_response_timeout_minutes`). A check without a result by then counts as
-  failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
+- The queue waits up to 180 minutes for the required checks
+  (`check_response_timeout_minutes`), and waiting for a free runner counts. A check
+  without a result by then counts as failed. The time limits of the jobs in `ci.yml` usually end a check that hangs
   much earlier.
 - Private repositories need GitHub Pro or Team for rulesets, and GitHub
   Enterprise Cloud for a merge queue. The script applies what GitHub accepts
