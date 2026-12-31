@@ -1257,17 +1257,32 @@ DECIDING_FACTS: dict[str, dict[str, tuple[str, str]]] = {
         "QB-INT-08": ("who else uses the same connections", "Integration owner"),
         "QB-INT-03": ("when the other system must have the information", "Integration owner"),
         "QB-DLV-10": _FOUNDATION, "QB-DLV-06": _MAINTAINER, "QB-CST-03": _LICENCES}}
-# What the words of a fact say. If they say it in another way, the question comes, or `--known` answers it.
-_NOTHING = r"(?:no|not|nothing|none|never|without|cannot|\w+n[’']t)"
+# What the words of a fact say. Only a clear sentence leaves a question out; `--known` answers it in every other case.
+UNCLEAR = re.compile(r"\b(?:but|however|except|although|unless|today|currently|now)\b", re.I)
+_AZURE = r"\bAzure\b(?:\s+(?:subscriptions?|foundation|landing\s+zones?|tenant|resources?|environment|account|services?|platform))?"
 NO_AZURE = re.compile(
-    rf"^\W*(?:no|none|nothing|not applicable)\W*(?:$|[,;.(])|\b{_NOTHING}(?:\s+(?!only\b|but\b)[\w’'-]+){{0,4}}?\s+Azure"
-    r"(?:\s+(?:subscriptions?|foundation|landing|resources?|environment|account|services?|platform|at|here|today|so|and|or)\b"
-    r"|\s*(?:$|[^\w\s]))|\bAzure\s+(?:isn[’']t|is\s+not|aren[’']t|are\s+not)\s+(?:used|available|planned|allowed|there)\b", re.I)
-NETWORK_RULE = re.compile(
-    r"\b(?:private|closed|isolated|internal)\s+(?:\w+\s+)?(?:networks?|endpoints?)\b|\bfirewalls?\b|\bVPN\b|"
-    r"\bnetwork\s+(?:rules?|polic\w+|security|isolation|zones?|restrictions?)\b|\bpublic\s+(?:internet|network|access)\b", re.I)
+    r"\b(?:no|not|nothing|none|never|without|cannot|\w+n[’']t)\s+(?:(?:an?|any|the|existing|own|have|has|use[sd]?|using|run|host|"
+    r"allowed|to|anything|in|on|with|at|yet)\s+){0,5}" + _AZURE +
+    r"(?=\s*(?:$|[^\w\s])|\s+(?:yet|at\s+all|here|today|and|or|so|exists?|available)\b)|"
+    r"\bAzure\s+(?:isn[’']t|is\s+not)\s+(?:used|available|planned|allowed|there)\b", re.I)
+NOTHING_THERE = re.compile(r"^\W*(?:no|none|nothing|not\s+applicable)\b(?!.*\b(?:Azure|subscriptions?|zones?|exists?|some|partly)\b)"
+                           r"\W*(?:$|[,;.(])", re.I | re.S)
+NETWORK_RULE = re.compile(r"\b(?:firewalls?|VPN|private\s+(?:link|(?:\w+\s+)?(?:networks?|endpoints?))|public\s+(?:endpoints?|access))\b|"
+                          r"^(?=.*\b(?:networks?(?!\s+of\b)|internet)\b)(?=.*\b(?:must|may|only|never|no|not|closed|isolated|forbidden|"
+                          r"allowed|rules?|polic(?:y|ies)|security)\b)", re.I)
 NOTHING_ELSE = re.compile(
-    r"\b(?:nothing\s+else|no\s+(?:other|further|more)\s+\w+)\b[^.;:]*\b(?:connect(?:ed)?|integrated?|linked)\b", re.I)
+    r"\b(?:nothing\s+else|no\s+(?:other|further)\s+(?:systems?|services?|applications?|solutions?|software))\s+"
+    r"(?:(?:has|have|needs?|must|should|is|are|to|be|will)\s+){1,4}(?:connected|integrated|linked)\b", re.I)
+
+
+def _sentences(text: str) -> list[str]:
+    return re.split(r"(?<=[.;])\s+", text)
+
+
+def _no_azure(text: str) -> bool:
+    """Whether a fact says clearly that there is no Azure foundation."""
+    return not re.search(r"\b(?:but|however|except|although)\b", text, re.I) and bool(
+        NOTHING_THERE.search(text) or NO_AZURE.search(text))
 
 
 def _deciding_round(project: Project) -> dict:
@@ -1276,29 +1291,40 @@ def _deciding_round(project: Project) -> dict:
                  and (e.get("technicalRounds") or {}).get("decisions")), {})
 
 
-def _said(project: Project, pattern: re.Pattern) -> bool:
-    """Whether a source of the project says it, and nothing contradicts it."""
-    return any(pattern.search(e["statement"]) and not _statement_problem(project, e["id"]) for e in project.items("EVD"))
+def _nothing_else(project: Project) -> bool:
+    """Whether a source says clearly that no other system has to be connected, and nothing contradicts it."""
+    return any(NOTHING_ELSE.search(part) and not UNCLEAR.search(part) and not _statement_problem(project, e["id"])
+               for e in project.items("EVD") for part in _sentences(e["statement"]))
 
 
 def _names_network(project: Project) -> bool:
     """Whether a source of the project names network rules, even if somebody contradicts it."""
-    return any(NETWORK_RULE.search(e["statement"]) and e.get("sourceType") != "web-public" and e.get("freshness") == "current"
-               and not e.get("supersededBy") for e in project.items("EVD"))
+    return any(NETWORK_RULE.search(part) for e in project.items("EVD") if e.get("sourceType") != "web-public"
+               and e.get("freshness") == "current" and not e.get("supersededBy") for part in _sentences(e["statement"]))
 
 
-def _pointless(project: Project, entry: dict) -> set[str]:
-    """Deciding facts that can't change anything here, or not yet."""
-    texts: dict[str, str] = {}
-    for code in ("QB-DLV-10", "QB-DAT-01"):
-        refs = [_leaf(project, q["id"]) for q in project.items("Q") if q.get("decides") == code]
-        for ref in filter(None, [((entry.get("technicalRounds") or {}).get("known") or {}).get(code), *refs]):
-            if not _fact_problem(project, ref):
-                item = project.item(ref)
-                texts[code] = (item.get("answer") or {}).get("text") or "" if prefix_of(ref) == "Q" else item["statement"]
-    foundation = texts.get("QB-DLV-10")
-    network = foundation is not None and not NO_AZURE.search(foundation) or _names_network(project)
-    return ({"QB-DLV-13"} if not network else set()) | ({"QB-DAT-06"} if "QB-DAT-01" not in texts else set())
+def _basis(project: Project, code: str) -> str | None:
+    """The words of a deciding fact that is known from an answer or from a source of this or an earlier round."""
+    refs = [_leaf(project, q["id"]) for q in project.items("Q") if q.get("decides") == code]
+    refs += [((entry.get("technicalRounds") or {}).get("known") or {}).get(code)
+             for cycle in reversed(project.cycle_dirs()) if (entry := project.cycle_record(cycle))]
+    for ref in filter(None, refs):
+        if not _fact_problem(project, ref):
+            item = project.item(ref)
+            return (item.get("answer") or {}).get("text") or "" if prefix_of(ref) == "Q" else item["statement"]
+    return None
+
+
+def _pointless(project: Project) -> set[str]:
+    """Deciding facts that can't change anything in this project."""
+    foundation = _basis(project, "QB-DLV-10")
+    return {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+
+
+def _too_early(project: Project) -> set[str]:
+    """Deciding facts that nobody has to ask for until another one is known."""
+    return {code for code, basis in (("QB-DLV-13", "QB-DLV-10"), ("QB-DAT-06", "QB-DAT-01"))
+            if _basis(project, basis) is None and not (code == "QB-DLV-13" and _names_network(project))}
 
 
 def _add_known(project: Project, known: list[str]) -> None:
@@ -1306,8 +1332,16 @@ def _add_known(project: Project, known: list[str]) -> None:
     entry = project.cycle_record(project.open_cycle() or "") or {}
     if not (entry.get("technicalRounds") or {}).get("decisions"):
         raise WorkbenchError("--known needs a round about a technology", EXIT_USAGE)
-    rounds = entry["technicalRounds"]
-    rounds["known"] = {**(rounds.get("known") or {}), **_round_scope(project, rounds["decisions"], known)["known"]}
+    rounds, facts = entry["technicalRounds"], _round_scope(project, entry["technicalRounds"]["decisions"], known)["known"]
+    rounds["known"] = {**(rounds.get("known") or {}), **facts}
+    unseen = [q for q in project.items("Q") if q.get("decides") in facts and q["status"] == "open" and not q.get("askedInCycle")
+              and not q.get("supersededBy")]
+    for question in unseen:
+        question["status"] = "obsolete"
+        question.setdefault("history", []).append(history_entry(entry["id"], f"known from {facts[question['decides']]}"))
+        touch(question, entry["id"])
+    if unseen:
+        project.save_register(PREFIX_REGISTER["Q"])
     project.save_cycle_record(entry)
 
 
@@ -1356,7 +1390,7 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
             unused = leaf["status"] == "obsolete" and not leaf.get("askedInCycle")
             if leaf not in questions.setdefault(q["decides"], []) and not unused:
                 questions[q["decides"]].append(leaf)
-    pointless, alone = _pointless(project, entry), _said(project, NOTHING_ELSE)
+    pointless, early, alone = _pointless(project), _too_early(project), _nothing_else(project)
     for technology in scope.get("decisions") or []:
         settled = _settled(project, technology)
         if settled and not (unaccepted and not _settled(project, technology, accepted=True)):
@@ -1366,6 +1400,8 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
             if code in pointless or settled and code not in BEFORE_ACCEPTANCE:
                 continue
             about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
+            if code in early and not about and not ref:
+                continue
             if any(_unasked(project, q, entry["id"]) for q in about):
                 state = "open"
             elif not about:
@@ -2215,7 +2251,8 @@ def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], lis
         name = name if name in DECIDING_FACTS and families.count(name) == 1 else dp["title"]
         (provisional if dp.get("selection") else undecided if technology else rules).append(name)
     undecided += [entry["technology"] for entry in _undecided(project) if entry["technology"] not in covered]
-    return conflicts, undecided, provisional, rules, [q for q in _open_information(project) if q["id"] not in settling]
+    unasked = [{"id": line, "title": line} for line in _unasked_before_acceptance(project)]
+    return conflicts, undecided, provisional, rules, [*(q for q in _open_information(project) if q["id"] not in settling), *unasked]
 
 
 def _open_numbers(project: Project, waiting: list[str] | None = None) -> str:
@@ -2279,7 +2316,7 @@ def open_points(project: Project) -> str:
     lists = (("Switched on for this project", enabled),
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
-             ("Still open", [f"{q['title']} ({who(q)})" for q in questions]),
+             ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
              ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
              ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state})"
                                   for kind, what, state, _ in _shown_work(project)]),
@@ -2463,8 +2500,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
 
 def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
     """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
-    entry = project.cycle_record(cycle) or {}
-    pointless = _pointless(project, entry) if (entry.get("technicalRounds") or {}).get("decisions") else ()
+    pointless = _pointless(project)
     return [q["id"] for q in _open_information(project) if _lead_question(q) and q.get("decides") not in pointless
             and (q["status"] == "open" or _lapsed(project, q))
             and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
@@ -3660,8 +3696,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                             "(technology-decisions.md). Keep the name only to ask what people already have or what "
                             "is prescribed")
         if item.get("decides") == "QB-INT-04":
-            warnings.append("Microsoft services have public documentation: look up their interfaces with arch-research and "
-                            "pass QB-INT-04 with `question next --known`. Ask only about systems of others")
+            warnings.append("Microsoft services have public documentation: look up their interfaces with arch-research. If no "
+                            "other system is connected, withdraw this question with `question next --known QB-INT-04=ID`, "
+                            "with the ID of the source that names the service")
         if _lead_question(item):
             item["customerAnswerable"] = False
             item["verifyWith"] = {"stakeholderRole": "Technical lead", "targetMeeting": "TBD"}
@@ -3680,8 +3717,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         # A fact that decides is asked although its topic is closed or not deep enough yet.
         entry = project.cycle_record(project.open_cycle() or "") or {}
-        if (item.get("decides") == "QB-DLV-13" and (entry.get("technicalRounds") or {}).get("decisions")
-                and "QB-DLV-13" in _pointless(project, entry)):
+        if item.get("decides") in _pointless(project):
             raise WorkbenchError("QB-DLV-13 (closed network) changes something only with an Azure foundation (QB-DLV-10) or "
                                  "if a source names network rules: don't ask it")
         needed = any(item.get("decides") in facts for facts in _fact_states(project, entry, unaccepted=True).values())
@@ -6258,6 +6294,15 @@ def _undecided(project: Project, own_block: bool = True) -> list[dict]:
     return result
 
 
+def _unasked_before_acceptance(project: Project) -> list[str]:
+    """What the acceptance of a decided technology still needs and nobody was asked. An open question names itself."""
+    entry, found = _deciding_round(project), {}
+    for technology, facts in _fact_states(project, entry, unaccepted=True).items():
+        if _settled(project, technology):
+            found.update((code, DECIDING_FACTS[technology][code]) for code, fact in facts.items() if fact["state"] == "no question")
+    return [f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)" for words, role in found.values()]
+
+
 def _no_ai(project: Project, refs: bool = True) -> str:
     topic = project.depth_map().get("TOP-ai") or {}
     if topic.get("applies") is not False or not (topic.get("note") or "").strip():
@@ -6274,6 +6319,8 @@ def undecided_text(project: Project, own_block: bool = True) -> list[str]:
         first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
         lines = [fact["line"] for fact in entry["missing"]]
         blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
+    if lines := _unasked_before_acceptance(project):
+        blocks.append("Before the decision is accepted\n\n" + _listed_part("Missing", lines))
     return blocks
 
 

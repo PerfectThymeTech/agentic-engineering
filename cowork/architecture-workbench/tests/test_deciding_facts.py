@@ -88,6 +88,11 @@ class DecidingCase(MissingCase):
         evidence = self.statement()
         return [f"{code}={evidence}" for code in codes]
 
+    def brief(self):
+        wb.render_handoff(self.work)
+        text = self.work.path(wb.BRIEF).read_text("utf-8")
+        return text.partition("## 4. Solution strategy\n")[2].partition("\n## 5.")[0]
+
     AI = ("QB-AI-01", "QB-USR-01", "QB-USR-03", "QB-AI-12", "QB-AI-04", "QB-DLV-06")
 
     def all_but(self, *codes, technology="AI platform"):
@@ -445,8 +450,6 @@ class OnlyWhatChangesSomething(DecidingCase):
     def test_the_network_needs_an_azure_foundation_or_a_source_about_it(self):
         self.start("Runtime")
         self.assertNotIn("QB-DLV-13", self.left(), "nobody knows yet whether there is a foundation")
-        with self.assertRaisesRegex(wb.WorkbenchError, "QB-DLV-13.*Azure foundation"):
-            self.lead("Must the network be closed?", "QB-DLV-13")
         foundation = self.statement("Yes, a landing zone in Azure run by the platform team")
         self.ok("next", "--known", f"QB-DLV-10={foundation}")
         for text, needed in (("The platform team runs a landing zone.", True), ("No", False),
@@ -455,13 +458,30 @@ class OnlyWhatChangesSomething(DecidingCase):
                              ("Not applicable (no Azure resources)", False), ("No AWS, only Azure", True),
                              ("Partially: subscriptions exist without consistent guardrails", True),
                              ("There is no Azure policy yet, only a subscription.", True),
-                             ("No guardrails yet, but two subscriptions exist", True)):
+                             ("No guardrails yet, but two subscriptions exist", True),
+                             ("No, but we have two Azure subscriptions that the solution can use.", True),
+                             ("We don't host anything outside Azure.", True),
+                             ("No separate Azure subscription is needed; the platform team gives us one.", True),
+                             ("We don't know yet which Azure subscription we get.", True),
+                             ("There is no Azure yet.", False), ("We have no Azure tenant.", False),
+                             ("There is no Azure subscription, and nothing else has to be connected.", False)):
             with self.subTest(text):
                 self.change(foundation, statement=text)
                 self.assertEqual("QB-DLV-13" in self.left(), needed)
+                self.assertEqual("QB-DLV-13" in wb._pointless(self.work), not needed)
         self.change(foundation, statement="No Azure at all")
-        rule = self.statement("No connection may run over the public internet.")
-        self.assertIn("QB-DLV-13", self.left(), "a source about the network")
+        with self.assertRaisesRegex(wb.WorkbenchError, "QB-DLV-13.*Azure foundation"):
+            self.lead("Must the network be closed?", "QB-DLV-13")
+        rule = self.statement("Replaced below.")
+        for text, names in (("The application must not be reachable from the internet.", True), ("The network must be closed.", True),
+                            ("Services may only be reached from the corporate network.", True), ("Public endpoints are forbidden.", True),
+                            ("Private Link is mandatory.", True), ("All traffic must stay within the virtual network.", True),
+                            ("The library is a network of volunteers. Members must return tools on time.", False),
+                            ("Members find the club on the internet.", False),
+                            ("No connection may run over the public internet.", True)):
+            with self.subTest(text):
+                self.change(rule, statement=text)
+                self.assertEqual("QB-DLV-13" in self.left(), names)
         self.conflict(rule, self.statement("Any connection is fine."))
         self.assertIn("QB-DLV-13", self.left(), "a contested rule")
         self.change(rule, freshness="possibly-stale")
@@ -489,6 +509,10 @@ class OnlyWhatChangesSomething(DecidingCase):
         self.assertIn("QB-INT-08", self.left())
         for text, answers in (("No other system has to be connected.", True), ("Nothing else must be connected", True),
                               ("Two other systems have to be connected.", False),
+                              ("No more than three systems have to be connected.", False),
+                              ("No other tool fits, so SAP and the CRM have to be connected.", False),
+                              ("No further approval is needed before the CRM is connected.", False),
+                              ("No other system is connected today, but sales will use the same connection.", False),
                               ("Nothing is decided. The CRM has to be connected.", False)):
             with self.subTest(text):
                 statement = self.statement(text)
@@ -502,6 +526,30 @@ class OnlyWhatChangesSomething(DecidingCase):
                 "topic": "TOP-business", "depthLevel": "L0", "title": f"What about {code}?", "whyItMatters": "Test.",
                 "audience": "customer", "decides": code, "forward": [{"label": x} for x in "ABC"]})
             self.assertEqual(any("look up their interfaces" in text for text in result["warnings"]), warned)
+        interfaces = next(q["id"] for q in self.work.items("Q") if q.get("decides") == "QB-INT-04")
+        self.ok("next", "--known", f"QB-INT-04={self.statement('All loans are in one Microsoft List.')}")
+        self.assertEqual((self.state("QB-INT-04"), self.work.item(interfaces)["status"]), ("known", "obsolete"))
+        self.assertNotIn(interfaces, wb._deciding_questions(self.work, self.work.cycle_record("C001")))
+        self.assertTrue(wb.validate_tree(self.work)["ok"], wb.validate_tree(self.work)["problems"])
+
+    def test_a_known_fact_does_not_remove_a_question_that_somebody_saw(self):
+        self.start("Integration")
+        seen = self.lead("Which interfaces does the ticket system offer?", "QB-INT-04")
+        self.answer(seen, "1")
+        self.ok("next", "--known", f"QB-INT-04={self.statement('The ticket system has an interface.')}")
+        self.assertEqual((self.work.item(seen)["status"], self.state("QB-INT-04")), ("unknown-verify", "asked"))
+
+    def test_an_open_question_is_offered_in_the_next_cycle_too(self):
+        self.start("Data store", known=self.known("QB-DAT-01"))
+        limit = self.lead("How long is the log kept?", "QB-DAT-06")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.fresh()
+        known = {**wb.DECIDING_FACTS["Runtime"]}
+        evidence = self.statement()
+        self.ok("start", "--decision", "Runtime", *(part for code in known for part in ("--known", f"{code}={evidence}")))
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [limit])
 
     def test_a_fact_that_comes_up_later_can_be_given_during_the_round(self):
         self.start("Data store")
@@ -528,6 +576,20 @@ class OnlyWhatChangesSomething(DecidingCase):
         for title in ("Which licences do people have?", "Who runs it, and who takes over?"):
             self.assertRegex(wb.open_points(self.work), re.escape(title) + r" \(\w+")
         self.assertNotIn("Not decided yet", wb.open_points(self.work))
+
+    def test_after_a_stop_they_are_named_although_the_technology_is_decided(self):
+        self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
+        dp = self.point(technology="Runtime")
+        self.decided(dp)
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        for text in (wb.open_points(self.work), self.brief(), "\n".join(self.ok("summary")["undecided"])):
+            for words in ("Which licences people already have (Platform / infrastructure owner", "Who runs it, and who takes over"):
+                self.assertEqual(text.count(words), 1, text)
+            self.assertNotIn("Not decided yet: Runtime", text)
+            self.assertNotIn("Not decided yet:\n- Runtime", text)
+        self.assertIn("2 questions", wb.upload_card(self.work, "Documents/x")["card"]["question"])
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertNotIn("Which licences", wb.open_points(self.work) + self.brief())
 
     def test_an_accepted_decision_needs_nothing_more(self):
         self.start("Runtime", known=self.all_but("QB-OPS-01", technology="Runtime"))
@@ -678,11 +740,6 @@ class TheExamples(DecidingCase):
 
 class NamedEverywhere(DecidingCase):
     """What stays open is named with who can know it and which technology it decides."""
-
-    def brief(self):
-        wb.render_handoff(self.work)
-        text = self.work.path(wb.BRIEF).read_text("utf-8")
-        return text.partition("## 4. Solution strategy\n")[2].partition("\n## 5.")[0]
 
     def option_text(self, *flags):
         code, text = self.cli("option", "text", "--root", str(self.work.root), *flags)

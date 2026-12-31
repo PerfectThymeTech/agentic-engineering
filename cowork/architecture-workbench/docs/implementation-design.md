@@ -50,10 +50,12 @@ precedence over older text about CP3, facts and test projects below.
   compares it with the shared list). Three more rule nothing out but are needed
   before the acceptance: licences, who runs it, and how long data about people is
   kept (`BEFORE_ACCEPTANCE`). The round asks for them until the decision is accepted,
-  and they don't hold it up. `_pointless` leaves out what can't change anything: the
-  closed network without an Azure foundation or a source about network rules, and
-  the time limit before it's known whether the solution keeps data. "Nothing else has
-  to be connected" in a source answers who else uses the connections (#573). `question start --decision` says which
+  and they don't hold it up; after a Stop the texts name what nobody was asked. `_pointless` leaves out the
+  closed network if a fact says clearly that there is no Azure foundation and no source
+  names network rules. `_too_early` waits with the network and the time limit until
+  the foundation and own data are known. "Nothing else has to be connected" in a source
+  answers who else uses the connections. An unclear sentence never drops a question (#573).
+  `question start --decision` says which
   technologies the round is about, and `--known` which facts the record has (during the round with `question next`). Every
   other fact needs a question with `decides` (#512). It is **open** until somebody
   was asked, and **known** with an answer that counts. A final decision or
