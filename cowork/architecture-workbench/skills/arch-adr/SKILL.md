@@ -160,7 +160,7 @@ it never reaches the customer question sheet or the verification backlog.
   ],
   "stateChanges": [{ "entity": "ADR-005", "op": "create" }],
   "routes": [],
-  "userPrompts": [{ "checkpoint": "CP5", "text": "Accept ADR-005 as decider?" }],
+  "userPrompts": [{ "checkpoint": "CP5", "text": "Accept the hosting model decision?" }],
   "errors": []
 }
 ```
