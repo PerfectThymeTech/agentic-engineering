@@ -2203,8 +2203,7 @@ def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], lis
         name = name if name in DECIDING_FACTS and families.count(name) == 1 else dp["title"]
         (provisional if dp.get("selection") else undecided if technology else rules).append(name)
     undecided += [entry["technology"] for entry in _undecided(project) if entry["technology"] not in covered]
-    missing, _ = _before_acceptance(project)
-    unasked = [{"id": line, "title": line} for line in missing]
+    unasked = [{"id": line, "title": line} for line in _unasked_before_acceptance(project)]
     return conflicts, undecided, provisional, rules, [*(q for q in _open_information(project) if q["id"] not in settling), *unasked]
 
 
@@ -2256,7 +2255,6 @@ def open_points(project: Project) -> str:
     blocking = {ref for subject in project.items("DP") + project.items("ADR") for ref in prerequisites(project, subject)}
     questions = sorted((q for q in _open_information(project) if q["id"] not in settling),
                        key=lambda q: (q["id"] not in blocking, id_number(q["id"])))
-    unasked, _ = _before_acceptance(project)
     required = [d for d in project.items("DRV") if d["priority"] == "must" and d.get("status") != "obsolete"]
     meeting, no_ai = _meeting(project), _no_ai(project, refs=False)
 
@@ -2270,7 +2268,7 @@ def open_points(project: Project) -> str:
     lists = (("Switched on for this project", enabled),
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
-             ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *unasked]),
+             ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
              ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
              ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state})"
                                   for kind, what, state, _ in _shown_work(project)]),
@@ -2328,10 +2326,7 @@ def round_summary(project: Project, access: str) -> dict:
     proposals = [p for p in current_proposals(project) if p["id"] in asked]
     # In a longer list, questions nobody has answered yet come first.
     lead, customers, touched = [], [], set()
-    undecided, acceptance_questions = _undecided_blocks(project, own_block=False)
     for q in _open_information(project):
-        if q["id"] in acceptance_questions:
-            continue
         gaps = lead if _lead_question(q) else customers
         role = (q.get("verifyWith") or {}).get("stakeholderRole")
         gaps.append({"id": q["id"], "question": q["title"], "status": _shown_status(project, q),
@@ -2366,7 +2361,7 @@ def round_summary(project: Project, access: str) -> dict:
     return {"destination": destination, "access": access, "cycle": cycle, "round": budget["round"],
             "roundState": budget["roundState"], "statement": budget["statement"], "findings": findings,
             "proposals": proposals, "leadGaps": lead, "customerGaps": customers,
-            "undecided": undecided, "decision": decision,
+            "undecided": undecided_text(project, own_block=False), "decision": decision,
             "saveStatus": f"pending: {saved}"}
 
 
@@ -6244,19 +6239,13 @@ def _undecided(project: Project, own_block: bool = True) -> list[dict]:
     return result
 
 
-def _before_acceptance(project: Project) -> tuple[list[str], list[str]]:
-    """Facts still needed to accept a decided technology: unasked descriptions and unanswered question IDs."""
-    entry, unasked, questions = _deciding_round(project), {}, []
+def _unasked_before_acceptance(project: Project) -> list[str]:
+    """What the acceptance of a decided technology still needs and nobody was asked. An open question names itself."""
+    entry, found = _deciding_round(project), {}
     for technology, facts in _fact_states(project, entry, unaccepted=True).items():
-        if not _settled(project, technology):
-            continue
-        for code, fact in facts.items():
-            if fact["state"] == "no question":
-                unasked[code] = DECIDING_FACTS[technology][code]
-            elif fact["state"] != "known":
-                questions.extend(ref for ref in fact["questions"] if not answered(project, ref))
-    return ([f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)" for words, role in unasked.values()],
-            list(dict.fromkeys(questions)))
+        if _settled(project, technology):
+            found.update((code, DECIDING_FACTS[technology][code]) for code, fact in facts.items() if fact["state"] == "no question")
+    return [f"{words[0].upper()}{words[1:]} ({role} can know it; nobody was asked)" for words, role in found.values()]
 
 
 def _no_ai(project: Project, refs: bool = True) -> str:
@@ -6267,26 +6256,17 @@ def _no_ai(project: Project, refs: bool = True) -> str:
     return f"{topic['note'].strip().rstrip('.')}{basis}."
 
 
-def _undecided_blocks(project: Project, own_block: bool) -> tuple[list[str], set[str]]:
-    """Render unfinished decisions and return the acceptance question IDs already named in the text."""
+def undecided_text(project: Project, own_block: bool = True) -> list[str]:
+    """What the conversation and the brief say about technologies without a final decision, one block each. Without
+    `own_block`, for the conversation: also what the text of a provisional decision names itself, and no IDs."""
     blocks = [f"No AI: {reason}"] if (reason := _no_ai(project, refs=own_block)) else []
-    named = set()
     for entry in _undecided(project, own_block):
         first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
         lines = [fact["line"] for fact in entry["missing"]]
-        named.update(fact["id"] for fact in entry["missing"] if fact["id"])
         blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
-    lines, questions = _before_acceptance(project)
-    lines.extend(_missing_text(project, ref, refs=own_block) for ref in questions if ref not in named)
-    if lines:
+    if lines := _unasked_before_acceptance(project):
         blocks.append("Before the decision is accepted\n\n" + _listed_part("Missing", lines))
-    return blocks, set(questions)
-
-
-def undecided_text(project: Project, own_block: bool = True) -> list[str]:
-    """What the conversation and the brief say about unfinished technology decisions. Without `own_block`, for the
-    conversation: also what the text of a provisional decision names itself, and no IDs."""
-    return _undecided_blocks(project, own_block)[0]
+    return blocks
 
 
 def _undecided_points(project: Project) -> tuple[list[str], set[str]]:
