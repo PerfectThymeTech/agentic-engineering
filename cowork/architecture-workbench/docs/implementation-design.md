@@ -2331,7 +2331,7 @@ flowchart LR
 
 ### 19.3 Mandatory disclosures (`disclosures.md`)
 
-Complete as text next to the media. The media itself shows one short notice all the time, and one sentence at the start and the end.
+Complete as text next to the media. The media itself shows one short notice all the time, and a video says it once, in one sentence at the start.
 
 - Simulated vs implemented behavior (per screen/step)
 - Synthetic vs real data
