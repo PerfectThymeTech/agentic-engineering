@@ -28,6 +28,6 @@
       "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }]
     },
     "cleanupBy": { "$ref": "common.schema.json#/$defs/date" },
-    "implication": { "type": ["string", "null"] }
+    "implication": { "description": "One short sentence: what came out and what it changes in the design. The card before an upload shows it.", "type": ["string", "null"] }
   }
 }

@@ -57,7 +57,8 @@ precedence over older text about CP3, facts and test projects below.
 - **Two sentences, two lines and a list.** The question of the card before an upload
   and of the one for Stop or Continue has at most two sentences and only numbers, because
   Cowork drops its line breaks. `message` stands directly above the card, with the
-  names, the full folder and the hints (#547). `short_summary` gives this message and the terminal the same
+  names, the full folder and the hints (#547). If an experiment ended in this cycle, one more
+  sentence comes first: its result and what it changes (#574). `short_summary` gives this message and the terminal the same
   two lines: what the cycle brings and what is open. `open_points` is the complete
   list. The terminal shows it before the save, and the conversation after "Not now".
   An answer to typed text ends the turn, because Cowork folds text before a card (#514).
