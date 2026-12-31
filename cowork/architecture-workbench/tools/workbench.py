@@ -1080,8 +1080,9 @@ def current_proposals(project: Project) -> list[dict]:
 
 
 def _open_information(project: Project) -> list[dict]:
+    pointless = _pointless(project)
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
-            and not answered(project, q["id"])]
+            and q.get("decides") not in pointless and not answered(project, q["id"])]
 
 
 def _pending_gates(project: Project) -> list[dict]:
@@ -1224,8 +1225,9 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
     found += [ref for facts in _fact_states(project, entry, unaccepted=True).values() for fact in facts.values() for ref in fact["questions"]]
+    unavailable = _pointless(project) | _too_early(project)
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and _unasked(project, q, cycle)]
+            and q.get("decides") not in unavailable and _unasked(project, q, cycle)]
 
 
 # The facts that can rule out a technology or that its acceptance needs, by their code in the question bank, with the role
@@ -1273,12 +1275,11 @@ NETWORK_RULE = re.compile(r"\b(?:firewalls?|VPN|private\s+(?:link|(?:\w+\s+)?(?:
 NOTHING_ELSE = re.compile(
     r"\b(?:nothing\s+else|no\s+(?:other|further)\s+(?:systems?|services?|applications?|solutions?|software))\s+"
     r"(?:(?:has|have|needs?|must|should|is|are|to|be|will)\s+){1,4}(?:connected|integrated|linked)\b", re.I)
-
-
-READS_ONLY = re.compile(
-    r"\bonly\s+reads?\b|\breads?\b[^.;,]*\b(?:only|in\s+place)\b|^\W*not\s+applicable\b|\bno\s+(?:own\s+)?data(?:\s+of\s+its\s+own)?\s*(?:$|[.;])|"
-    r"\b\w+n[’']t\s+(?:keep|store|save)\s+(?:anything|any\s+data|data|own\s+data)\b", re.I)
-# Candidates that run on the licences and in the name of a person.
+NO_OWN_DATA = re.compile(
+    r"(?:no|none|not applicable(?: \(only public or static content, no business data\))?|"
+    r"(?:the solution |it )?(?:only reads existing data in place|reads existing data in place only|"
+    r"(?:does not|doesn[’']t) (?:keep|store) (?:any data|(?:its )?own data|data of its own)|keeps no data(?: of its own)?))\s*[.!]?", re.I)
+# Candidates that need a licence for each user and run in the name of a person.
 LOW_CODE = re.compile(r"\b(?:Power\s+\w+|Dataverse|SharePoint|Microsoft\s+(?:365|Lists?|Teams)|Copilot|Excel|connectors?)\b", re.I)
 
 
@@ -1324,15 +1325,16 @@ def _basis(project: Project, code: str) -> str | None:
 
 def _pointless(project: Project) -> set[str]:
     """Deciding facts that can't change anything in this project."""
-    foundation, own = _basis(project, "QB-DLV-10"), _basis(project, "QB-DAT-01")
-    found = {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
-    if own is not None and READS_ONLY.search(own) and not re.search(r"\b(?:but|however|except|although|also)\b", own, re.I):
-        found |= {"QB-DAT-06", "QB-DAT-11"}
-    return found
+    foundation = _basis(project, "QB-DLV-10")
+    data = _basis(project, "QB-DAT-01")
+    facts = {"QB-DLV-13"} if foundation is not None and _no_azure(foundation) and not _names_network(project) else set()
+    if data is not None and NO_OWN_DATA.fullmatch(data.strip()):
+        facts |= {"QB-DAT-06", "QB-DAT-11"}
+    return facts
 
 
 def _low_code(project: Project, technology: str) -> bool:
-    """Whether the chosen technology runs on licences and in the name of a person."""
+    """Whether a chosen technology needs licences and somebody in whose name it runs."""
     chosen = [dp["selection"]["option"] for dp in project.items("DP") if dp.get("technology") == technology and dp.get("selection")]
     return any(LOW_CODE.search(project.item(option)["name"]) for option in chosen)
 
@@ -1413,12 +1415,10 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
             continue
         result[technology] = {}
         for code in DECIDING_FACTS[technology]:
-            if code in pointless or settled and (code not in BEFORE_ACCEPTANCE or code != "QB-DAT-06"
-                                                 and not _low_code(project, technology)):
+            if code in pointless or code in early or settled and (
+                    code not in BEFORE_ACCEPTANCE or code != "QB-DAT-06" and not _low_code(project, technology)):
                 continue
             about, ref = questions.get(code, []), (scope.get("known") or {}).get(code)
-            if code in early and not ref and all(q["status"] == "open" and not q.get("askedInCycle") for q in about):
-                continue
             if any(_unasked(project, q, entry["id"]) for q in about):
                 state = "open"
             elif not about:
@@ -2448,9 +2448,12 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     if budget["cap"] is not None:
         cap = min(cap, budget["remaining"])
     ranked, filtered = [], []
+    unavailable = _pointless(project) | _too_early(project)
     for question in project.items("Q"):
         if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
                 or checkpoint_card(question) or question.get("supersededBy")):
+            continue
+        if question.get("decides") in unavailable and question["status"] not in ("asked", "explained"):
             continue
         reason = depth_check(project, question, sparse, maturity)
         # A pending card stays in the list, so that it can be shown again.
@@ -2517,8 +2520,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
 
 def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
     """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
-    pointless = _pointless(project)
-    return [q["id"] for q in _open_information(project) if _lead_question(q) and q.get("decides") not in pointless
+    unavailable = _pointless(project) | _too_early(project)
+    return [q["id"] for q in _open_information(project) if _lead_question(q) and q.get("decides") not in unavailable
             and (q["status"] == "open" or _lapsed(project, q))
             and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
             and not depth_check(project, q, sparse)]
@@ -2554,7 +2557,9 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
     blockers = [q for q in outstanding if q["status"] not in ("unknown-verify", "deferred")
                 and blocking_reason(project, q)]
     rounds = entry.get("technicalRounds")
+    early = _too_early(project)
     queued = [q for q in blockers if (q["status"] == "open" or _lapsed(project, q)) and not q.get("audience")
+              and q.get("decides") not in early
               and not depth_check(project, q, sparse)]
     queued.sort(key=lambda q: (-priority(project, q, cycle, sparse)["score"], id_number(q["id"])))
     live = [q["id"] for q in blockers if q["status"] in ("asked", "explained")]
@@ -3734,11 +3739,12 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         allowed = allowed_level(project, item.get("topic", ""), bool(mode.get("sparse")))
         # A fact that decides is asked although its topic is closed or not deep enough yet.
         entry = project.cycle_record(project.open_cycle() or "") or {}
-        if item.get("decides") in _pointless(project):
+        pointless = _pointless(project)
+        if item.get("decides") == "QB-DLV-13" and "QB-DLV-13" in pointless:
             raise WorkbenchError("QB-DLV-13 (closed network) changes something only with an Azure foundation (QB-DLV-10) or "
-                                 "if a source names network rules: don't ask it" if item["decides"] == "QB-DLV-13" else
-                                 f"{item['decides']} changes something only if the solution keeps data of its own "
-                                 "(QB-DAT-01): don't ask it")
+                                 "if a source names network rules: don't ask it")
+        if item.get("decides") in pointless:
+            raise WorkbenchError(f"{item['decides']} doesn't apply: the solution keeps no data of its own (QB-DAT-01)")
         needed = any(item.get("decides") in facts for facts in _fact_states(project, entry, unaccepted=True).values())
         if allowed is None and not needed:
             raise WorkbenchError(f"{item.get('topic')} is closed as not applicable; don't ask about it")

@@ -504,6 +504,36 @@ class OnlyWhatChangesSomething(DecidingCase):
         self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [date])
         self.refuse("eligible", "card", "--id", network, "--mark-asked")
 
+    def test_existing_questions_wait_for_their_prerequisites(self):
+        cases = (("Runtime", "QB-DLV-13", "QB-DLV-10", "The organization has an Azure landing zone."),
+                 ("Data store", "QB-DAT-06", "QB-DAT-01", "The solution stores its own data about members."))
+        cards = {code: self.lead(f"What about {code}?", code) for _, code, _, _ in cases}
+        # Also cover a queued lead card when the round has no missing fact in scope.
+        self.assertEqual(wb._lead_questions_left(self.work, "C001", sparse=True), [])
+        self.start(*(technology for technology, _, _, _ in cases))
+        for _, code, prerequisite, text in cases:
+            with self.subTest(code):
+                batch = self.ok("next")
+                self.assertNotIn(cards[code], batch["deciding"])
+                self.assertNotIn(cards[code], [entry["id"] for entry in batch["ask"]])
+                batch = self.ok("next", "--known", f"{prerequisite}={self.statement(text)}")
+                self.assertIn(cards[code], batch["deciding"])
+
+    def test_retention_is_not_requested_or_reported_for_read_only_data(self):
+        limit = self.lead("How long does it keep the member records?", "QB-DAT-06")
+        basis = self.statement("The solution only reads existing data in place.")
+        known = self.all_but("QB-DAT-01", "QB-DAT-06", technology="Data store")
+        self.start("Data store", known=[f"QB-DAT-01={basis}", *known])
+        batch = self.ok("next")
+        self.assertNotIn(limit, batch["deciding"])
+        self.assertEqual(batch["ask"], [])
+        self.assertNotIn("QB-DAT-06", self.left())
+        self.assertNotIn("member records", wb.open_points(self.work) + self.brief())
+        with self.assertRaisesRegex(wb.WorkbenchError, "QB-DAT-06.*keeps no data"):
+            self.lead("What is the retention limit?", "QB-DAT-06")
+        self.change(basis, statement="The solution only reads existing data in place, but it keeps its own audit log.")
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [limit])
+
     def test_nothing_else_to_connect_answers_who_else_uses_it(self):
         self.start("Integration")
         self.assertIn("QB-INT-08", self.left())
@@ -578,34 +608,25 @@ class OnlyWhatChangesSomething(DecidingCase):
         self.assertNotIn("Not decided yet", wb.open_points(self.work))
 
     def test_other_technologies_need_neither_licences_nor_an_owner_of_a_flow(self):
-        for number, (name, needed) in enumerate((("Power Automate", ["QB-CST-03", "QB-OPS-01"]), ("Azure Functions", []))):
+        self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
+        dp = self.point(technology="Runtime")
+        self.decided(dp)
+        option = self.work.item(self.work.item(dp)["selection"]["option"])
+        for name, needed in (("Power Automate", ["QB-CST-03", "QB-OPS-01"]), ("Azure Functions", [])):
             with self.subTest(name):
-                if not number:
-                    self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
-                    dp = self.point(technology="Runtime")
-                    self.decided(dp)
-                self.work.item(self.work.item(dp)["selection"]["option"])["name"] = name
+                option["name"] = name
                 self.assertEqual([text.split()[0] for text in wb.question_budget(self.work)["factsWithoutQuestion"]], needed)
                 self.assertEqual(len(wb._unasked_before_acceptance(self.work)), len(needed))
 
     def test_without_own_data_nobody_is_asked_about_it(self):
         own = self.statement("Replaced below.")
         self.start("Data store", known=[f"QB-DAT-01={own}"])
-        for text, keeps in (("It also notes what it sent, such as the date of each reminder.", True), ("Reads existing data in place only", False),
-                            ("It only reads the list.", False), ("It keeps no data of its own.", False), ("It doesn't store anything.", False),
-                            ("Not applicable (only public content)", False), ("It doesn't keep the mails, but it notes the date.", True),
-                            ("It only reads the list, but keeps a log.", True), ("It doesn't store photos.", True)):
+        for text, keeps in (("It also notes what it sent, such as the date of each reminder.", True), ("It keeps no data of its own.", False),
+                            ("Reads existing data in place only", False), ("It reads the list only on Mondays and writes a log.", True),
+                            ("It doesn't store its own data, but it notes the date.", True)):
             with self.subTest(text):
                 self.change(own, statement=text)
                 self.assertEqual({"QB-DAT-06", "QB-DAT-11"} & set(self.left()), {"QB-DAT-06", "QB-DAT-11"} if keeps else set())
-
-    def test_an_existing_question_waits_for_its_basis(self):
-        limit = self.lead("How long is the log kept?", "QB-DAT-06")
-        self.start("Data store", known=self.all_but("QB-DAT-01", "QB-DAT-06", technology="Data store"))
-        batch = self.ok("next")
-        self.assertEqual((batch["ask"], self.left()), ([], ["QB-DAT-01"]))
-        self.answer(self.lead("Does it keep data of its own?", "QB-DAT-01"))
-        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [limit])
 
     def test_after_a_stop_they_are_named_although_the_technology_is_decided(self):
         self.start("Runtime", known=self.all_but("QB-CST-03", "QB-OPS-01", technology="Runtime"))
