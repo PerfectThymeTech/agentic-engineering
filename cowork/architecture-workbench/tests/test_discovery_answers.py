@@ -452,12 +452,12 @@ class SourceCards(DiscoveryCase):
         for ref in refs:
             self.edit(ref, status="included", includedBy={"by": self.lead, "at": wb.iso(wb.now_utc()), "cycle": "C001"})
 
-    def research(self, sid, statement="One batch supports 20 requests."):
+    def research(self, sid, statement="One batch supports 20 requests.", **metadata):
         return wb.add_item_with_rules(self.project, "EVD", {
             "sourceId": sid, "sourceType": "web-public", "sourceDate": "2025-02-26", "statement": statement,
             "statementType": "fact", "topics": ["TOP-integration"], "confidence": "medium", "freshness": "current",
             "research": {"publisher": "Microsoft", "consulted": wb.today(), "scope": "Graph v1.0",
-                         "conclusion": "supported", "limitations": "Tenant limits unverified."}})["id"]
+                         "conclusion": "supported", "limitations": "Tenant limits unverified.", **metadata}})["id"]
 
     def gate(self):
         return wb.add_item_with_rules(self.project, "Q", {
@@ -509,6 +509,15 @@ class SourceCards(DiscoveryCase):
                                 currentEvidence=[evidence])
         self.assert_shown(qid, sid, "Combine requests with JSON batching", self.page, "Microsoft",
                           f"consulted {wb.today()}")
+
+    def test_repeated_research_with_updated_metadata_keeps_the_original_entry(self):
+        sid = self.source()
+        self.include(sid)
+        first = self.research(sid, consulted="2025-02-27")
+        register = self.project.path(wb.PREFIX_REGISTER["EVD"])
+        before = register.read_bytes()
+        self.assertEqual(self.research(sid, limitations="Upload support unverified."), first)
+        self.assertEqual(register.read_bytes(), before)
 
     def test_unsafe_or_untitled_sources_are_withheld_without_their_address(self):
         good, bad, qid = self.source(), self.source("Release notes"), self.gate()

@@ -3690,7 +3690,7 @@ def _add_with_options(project: Project, item: dict) -> dict:
 
 def _same_statement(old: dict, new: dict) -> bool:
     return (str(old["statement"]).split() == str(new.get("statement")).split()
-            and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor", "research")))
+            and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor")))
 
 
 def _related_statements(project: Project, question: dict) -> list[dict]:
