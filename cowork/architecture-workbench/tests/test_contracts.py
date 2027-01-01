@@ -1331,6 +1331,17 @@ class NewJoinerAndCoworkOnly(ProjectCase):
             options = (single / "references" / "arch-options.md").read_text(encoding="utf-8")
             self.assertIn("`references/arch-clarify-question-bank.md`", options)
 
+    def test_single_skill_keeps_the_orchestrator_trigger_description(self):
+        import zipfile
+
+        packager = load_tool("package_skills", "package-skills.py")
+        orchestrator = packager.SKILLS_DIR / "arch-orchestrator" / "SKILL.md"
+        expected = packager.front_matter(orchestrator.read_text(encoding="utf-8"))["description"]
+        with tempfile.TemporaryDirectory() as tmp:
+            with zipfile.ZipFile(packager.build_single(Path(tmp))) as archive:
+                packaged = packager.front_matter(archive.read("SKILL.md").decode("utf-8"))
+        self.assertEqual(packaged["description"], expected)
+
     def test_check_only_reports_a_layout_with_too_many_files(self):
         packager = load_tool("package_skills", "package-skills.py")
         output = io.StringIO()
