@@ -177,12 +177,12 @@ the helper marks the pages. Personal OneDrive is for tests only.
    provisional` for a sparse brief (`modes.md`). Then go to step 7.
    For `follow-up`, do steps 5–6 if `assess` now says `decision-review`.
    Otherwise update the backlog and do step 5 for undecided technologies, a new or
-   changed must, or any explicit objection, even to an accepted decision. Do step 6
+   changed must, a corrected fact, or any explicit objection, even to an accepted decision. Do step 6
    only if that yields a final replacement. Go to step 7. For `validation`,
    use `gate spike` to recheck the exact approved plan; run only if allowed,
    update affected proposals, then go to step 7.
 5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
-   undecided technologies, `decideAgain` and objections to **`arch-options`**.
+   undecided technologies, `decideAgain`, corrected facts and objections to **`arch-options`**.
    After a new or changed must, check every accepted decision against it, with the
    product limits from `arch-research`. The agenda gets one line for each: it still
    holds and why, or it's decided again.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import itertools
 import json
 import re
 import shlex
@@ -591,6 +593,183 @@ class RealProject(FactCase):
         self.work.save_cycle_record(history)
         problems = wb.lint_tree(self.fresh())["problems"]
         self.assertTrue(any("C000/cycle.json" in p and "a real project" in p for p in problems), problems)
+
+
+class CorrectedFacts(FactCase):
+    """#635: a corrected fact doesn't ask anybody to accept the same choice again."""
+
+    OLD = "Each sensor sends one reading every minute."
+    NEW = "Each sensor sends one reading every two minutes."
+    REASON = "Why: {} readings a minute are no problem.\n\nThis would change it: own calculations."
+
+    def setUp(self):
+        super().setUp()
+        start, seconds = wb.now_utc(), itertools.count()  # Times are stored in seconds.
+        clock = mock.patch.object(wb, "now_utc", side_effect=lambda: start + dt.timedelta(seconds=next(seconds)))
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.old = self.statement(self.OLD)
+        self.dp = self.point(facts=[self.old])
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(530))[0], 0)
+        self.record = self.adr(self.dp)
+        wb.accept_adr(self.work, self.record, PERSON)
+
+    def next_cycle(self):
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [self.record]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+
+    def correct(self, text=NEW):
+        new = self.statement(text)
+        self.change(self.old, freshness="superseded", supersededBy=new)
+        return new
+
+    def current_pages(self):
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        wb.render_all(self.work)
+        folder, cycle = pack.relative_to(self.work.root).as_posix(), self.work.current_cycle()
+        return {rel: self.work.path(rel).read_text("utf-8") for rel in (
+            self.work.item(self.dp)["file"], wb.BRIEF, wb.CURRENT_STATUS, f"{folder}/agenda.md",
+            f"{folder}/slide-outline.md", f"11-Cycle-History/{cycle}/cycle-summary.md")}
+
+    def test_the_same_choice_stays_accepted_and_every_page_has_the_current_fact(self):
+        self.next_cycle()
+        document = self.work.path(self.work.item(self.record)["file"]).read_bytes()
+        new = self.correct()
+        self.assertIn(f"{self.old} was corrected", self.messages("warnings"))
+        code, result = self.decide(self.dp, 0, self.REASON.format(265))
+        self.assertEqual((code, result["pendingReplacement"], result["provisional"]), (0, False, False), result)
+        self.assertEqual(self.work.item(self.dp)["facts"], [new])
+        self.assertNotIn("pendingSelection", self.work.item(self.dp))
+        self.assertNotIn("was corrected", self.messages("warnings"))
+        self.assertEqual([adr["id"] for adr in self.work.items("ADR")], [self.record])
+        line = (f"Corrected on {self.work.item(self.dp)['selection']['at'][:10]}: {self.NEW} ({new}), "
+                f"before: {self.OLD} ({self.old}). The choice stays.")
+        pages = self.current_pages()
+        for rel, text in pages.items():
+            with self.subTest(rel):
+                self.assertEqual(text.replace(line, "").count(self.OLD), 0)
+                self.assertNotIn("530 readings", text)
+                self.assertNotIn("eplacement", text)
+                if rel.endswith(("agenda.md", "cycle-summary.md")) or "03-Options" in rel:
+                    self.assertEqual(text.count(line), 1)
+        self.assertIn("265 readings", pages[self.work.item(self.dp)["file"]])
+        self.assertEqual(wb._waiting_decisions(self.work), [])
+        self.next_cycle()
+        self.assertEqual(self.work.path(self.work.item(self.record)["file"]).read_bytes(), document)
+        pages = self.current_pages()
+        self.assertEqual(sum(line in text for text in pages.values()), 1, "later only the decision's page has the line")
+
+    def test_another_choice_is_still_a_proposed_replacement(self):
+        self.next_cycle()
+        new = self.correct("Each sensor sends a hundred readings a second.")
+        self.advise(self.dp, rec=2)
+        code, result = self.decide(self.dp, 2, SUCCESSOR_REASON, "--fact", new)
+        self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+        self.assertEqual(self.work.item(self.dp)["selection"]["option"], "OPT-001")
+        page = self.current_pages()[self.work.item(self.dp)["file"]]
+        self.assertIn("Proposed replacement: OPT-003", page)
+        self.assertNotIn("Corrected on", page)
+
+    def test_without_a_corrected_fact_it_is_no_correction(self):
+        self.next_cycle()
+        active = self.work.item(self.dp)["selection"]
+        for flags in ((), ("--fact", self.old, "--fact", self.statement("There are 530 sensors."))):
+            with self.subTest(flags=flags):
+                code, result = self.decide(self.dp, 0, self.REASON.format(265), *flags)
+                self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+                self.assertEqual(self.work.item(self.dp)["selection"], active)
+                self.assertNotIn("Corrected on", result["text"])
+
+    def test_the_reason_can_be_improved_and_the_fact_corrected_back(self):
+        self.next_cycle()
+        new = self.correct()
+        for cycle, flags in ((None, ()), (None, ()), ("next", ()), ("next", ("--fact", self.statement(self.OLD + " Yes.")))):
+            if cycle:
+                self.next_cycle()
+            code, result = self.decide(self.dp, 0, self.REASON.format(f"{len(flags)} or 265"), *flags)
+            self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
+            self.assertIn(f", before: {self.OLD} ({self.old}). The choice stays.", result["text"])
+        self.assertNotIn(new, result["text"])
+        self.change(self.old, freshness="current", supersededBy=None)
+        code, result = self.decide(self.dp, 0, self.REASON.format(530), "--fact", self.old)
+        self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
+        self.assertNotIn("Corrected on", result["text"])
+        self.next_cycle()
+
+    def test_a_correction_withdraws_an_open_replacement(self):
+        self.next_cycle()
+        new = self.correct()
+        self.advise(self.dp, rec=1)
+        self.assertEqual(self.decide(self.dp, 1, SUCCESSOR_REASON, "--fact", new)[0], 0)
+        proposal = self.adr(self.dp, 1)
+        self.advise(self.dp, rec=0)
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
+        self.assertNotIn("pendingSelection", self.work.item(self.dp))
+        self.assertEqual([self.work.item(ref)["status"] for ref in (self.record, proposal)], ["accepted", "superseded"])
+        self.next_cycle()
+
+    def test_a_changed_recommendation_for_the_same_option_proposes_a_replacement(self):
+        self.next_cycle()
+        new = self.correct()
+        point = self.work.item(self.dp)
+        active = point["selection"]
+        self.change(self.dp, recommendation={**point["recommendation"], "otherwise": None})
+        code, result = self.decide(self.dp, 0, self.REASON.format(265), "--fact", new)
+        self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+        self.assertEqual(self.work.item(self.dp)["selection"], active)
+
+    def test_save_refuses_an_in_place_recommendation_change(self):
+        self.next_cycle()
+        self.correct()
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
+        point = self.work.item(self.dp)
+        advice = {**point["recommendation"], "otherwise": None}
+        selection = {**point["selection"], "recommendationAtSelection": advice,
+                     "decisionDigest": wb._decision_digest(self.work, {**point, "recommendation": advice},
+                                                          point["selection"]["facts"])}
+        self.change(self.dp, recommendation=advice, selection=selection)
+        with self.assertRaisesRegex(wb.WorkbenchError, "do not replace the active selection without superseding CP5"):
+            self.save()
+
+    def test_a_changed_comparison_is_no_correction(self):
+        self.next_cycle()
+        self.correct()
+        self.change("OPT-001", scores={"Simple to run": 3, "Load": 3})
+        self.decide(self.dp, 0, self.REASON.format(265))
+        with self.assertRaises(wb.WorkbenchError):
+            self.save()
+
+
+class RepeatedStatements(FactCase):
+    def test_the_same_words_from_the_same_source_exist_once(self):
+        first = self.statement()
+        before = self.work.path(wb.PREFIX_REGISTER["EVD"]).read_bytes()
+        self.assertEqual(self.statement("They configure tools.  They don't write software."), first)
+        self.assertEqual(self.work.path(wb.PREFIX_REGISTER["EVD"]).read_bytes(), before)
+        self.assertNotEqual(self.statement(speakerOrAuthor="Kim Berg"), first)
+        self.assertNotEqual(self.statement(inferred=True), first, "marked as an inference later")
+        sources = [s for s in self.work.items("SRC") if s["status"] == "included" and s["type"] != "web-public"]
+        self.assertNotEqual(self.statement(sourceId=sources[1]["id"], sourceType=sources[1]["type"]), first)
+
+    def test_a_new_question_names_the_statements_that_may_answer_it(self):
+        answer = self.statement("The security review takes three weeks from complete documents: description, data flow, "
+                                "roles, deletion plan and emergency plan.")
+        self.statement("The security team sits in Hamburg.")
+        self.statement("The complete documents for the security review are in the archive.", topics=["TOP-data"])
+        question = {"topic": "TOP-business", "depthLevel": "L0", "title": "What must the complete documents for the "
+                    "security review contain?", "whyItMatters": "Test.", "forward": [{"label": x} for x in "ABC"],
+                    "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"}}
+        related = wb.add_item_with_rules(self.work, "Q", question)["related"]
+        self.assertEqual(related[0]["id"], answer)
+        self.assertIn("deletion plan", related[0]["statement"])
+        self.assertEqual(len(related), 1, "one shared word is no hint")
+        self.assertNotIn("related", wb.add_item_with_rules(self.work, "Q", {**question, "title": "Who pays?"}))
 
 
 class EarlyCase(FactCase):

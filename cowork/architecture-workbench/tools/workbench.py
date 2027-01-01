@@ -1155,15 +1155,20 @@ def is_provisional(project: Project, dp: dict, *, pending: bool = False) -> bool
                 or _selection_facts_changed(project, dp, selection))
 
 
+def _latest_statement(project: Project, ref: str) -> str:
+    """The statement that replaced this one, or the reference itself."""
+    seen = set()
+    while (successor := (project.item(ref) or {}).get("supersededBy")) and ref not in seen and prefix_of(ref) == "EVD":
+        seen.add(ref)
+        ref = successor
+    return ref
+
+
 def _open_product_fact(project: Project, ref: str) -> bool | None:
     """Whether research still couldn't confirm a product fact. None: the reference is no such research."""
-    evidence, seen = project.item(ref) or {}, set()
-    if (evidence.get("research") or {}).get("conclusion") != "unresolved":
+    if ((project.item(ref) or {}).get("research") or {}).get("conclusion") != "unresolved":
         return None
-    while evidence.get("supersededBy") and evidence["id"] not in seen:
-        seen.add(evidence["id"])
-        evidence = project.item(evidence["supersededBy"]) or {}
-    return _fact_problem(project, evidence.get("id", "")) is not None
+    return _fact_problem(project, _latest_statement(project, ref)) is not None
 
 
 def _conditions(dp: dict) -> list[str]:
@@ -1576,6 +1581,21 @@ def _open_checks(project: Project, dp: dict, selection: dict, waits: Iterable[st
     return list(reversed(checks.values()))
 
 
+def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> str | None:
+    """What was corrected since a person accepted the decision, or would be with these facts. The record keeps the words
+    that the person accepted."""
+    selection, record = dp.get("selection") or {}, project.item(dp.get("adr") or "") or {}
+    accepted = (record.get("acceptedBy") or {}).get("at")
+    before = next((choice.get("facts") for choice in reversed([*dp.get("selectionHistory", []), selection])
+                   if accepted and choice and parse_ts(choice["at"]) <= parse_ts(accepted)), None)
+    if dp["status"] != "decided" or not before:
+        return None
+    now, then = ([_fact_line(project, fact) for fact in part] for part in (facts or selection.get("facts", []), before))
+    new, old = [line for line in now if line not in then], [line for line in then if line not in now]
+    return (f"Corrected on {selection['at'][:10]}: {'; '.join(new)}, before: {'; '.join(old)}. The choice stays."
+            if new and old else None)
+
+
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     """The one text of a technology decision, for the conversation and every page."""
     selection = dp["pendingSelection" if pending else "selection"]
@@ -1602,6 +1622,7 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         f"{first}: {project.item(selection['option'])['name']}",
         parts.get("Why") and f"Why: {' '.join(parts['Why'].split())}",
         facts and _listed_part("Deciding facts", facts),
+        None if waiting else _correction(project, dp),
         missing and _listed_part("Missing", [_missing_text(project, ref) + _otherwise(project, advice, ref)
                                              for ref in missing]),
         parts.get("This would change it") and f"This would change it: {' '.join(parts['This would change it'].split())}",
@@ -3668,6 +3689,24 @@ def _add_with_options(project: Project, item: dict) -> dict:
     return {**result, "options": list(ids.values())}
 
 
+def _same_statement(old: dict, new: dict) -> bool:
+    return (str(old["statement"]).split() == str(new.get("statement")).split()
+            and bool(old.get("inferred")) == bool(new.get("inferred"))
+            and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor", "research")))
+
+
+def _related_statements(project: Project, question: dict) -> list[dict]:
+    """The statements of the same topic that share the most words with a question. Only a hint: somebody has to read them."""
+    def words(text: str) -> set[str]:
+        return {word[:5] for word in re.findall(r"\w{4,}", text.casefold())}
+
+    asked = words(question["title"])
+    shared = [(len(asked & words(item["statement"])), item) for item in project.items("EVD")
+              if question["topic"] in item["topics"] and item["freshness"] == "current" and not item.get("research")]
+    return [{"id": item["id"], "statement": item["statement"]}
+            for count, item in sorted(shared, key=lambda pair: -pair[0])[:3] if count > 1]
+
+
 def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
@@ -3834,6 +3873,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if project.exists(WORK_MARKER):
             base = Project(read_json(project.root / WORK_MARKER)["record"])
             _source_permission(base, project, source, cycle)
+        if same := next((old for old in project.items("EVD") if _same_statement(old, item)), None):
+            return {"id": same["id"], "register": PREFIX_REGISTER[prefix],
+                    "warnings": [f"{same['id']} already has this statement from this source; nothing was added"]}
         if not _quote_matches(project, item):
             raise WorkbenchError("the quote isn't in the stored original; transcribe it verbatim")
         if item.get("inferred") and item.get("confidence") != "confirmed":
@@ -3864,7 +3906,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             entry = project.cycle_record(cycle)
             entry["questions"] = _question_counts(project, cycle, entry=entry)
             project.save_cycle_record(entry)
-    return {"id": identifier, "register": PREFIX_REGISTER[prefix], "warnings": warnings}
+    related = _related_statements(project, item) if prefix == "Q" and not checkpoint_card(item) else []
+    return {"id": identifier, "register": PREFIX_REGISTER[prefix], "warnings": warnings,
+            **({"related": related} if related else {})}
 
 
 def _check_depth_basis(project: Project, basis: list[str]) -> None:
@@ -4261,12 +4305,19 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         raise WorkbenchError("a recorded decision needs an open cycle and enough evidence")
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
+    corrects = (replacing and not objected and earlier == WORKBENCH and effective["option"] == option_id
+                and advice == effective.get("recommendationAtSelection") and _bound_selection(project, dp))
+    if corrects and not facts:
+        facts = [_latest_statement(project, ref) for ref in dp.get("facts", [])]
     proposed = {**dp, **({"facts": list(dict.fromkeys(facts))} if facts else {})}
     # Questions linked to the point would also hold for the accepted choice, so a replacement keeps them as conditions.
     linked = _linked_conditions(project, proposed) if not record_only else []
     if not replacing and not record_only:
         proposed["blockedBy"] = linked
     missing = missing_facts(project, proposed)
+    corrects = (corrects and not missing and not advice.get("conditional")
+                and bool(_correction(project, dp, _fact_texts(project, proposed)) or _correction(project, dp)))
+    withdrawn = _replaced_proposals(project, {"decisionPoint": dp_id}) if corrects else []
     cycle = project.current_cycle()
     if not record_only:
         _recommendation_section(project, dp)
@@ -4301,23 +4352,30 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "facts": wording, "recommendationAtSelection": copy.deepcopy(advice),
                  "decisionDigest": _decision_digest(project, dp, wording)}
-    # An objection that leaves the accepted decision as it is needs no successor.
+    # An objection or a corrected fact that leaves the accepted technology as it is needs no successor.
+    successor = replacing and not kept and not corrects
     if replacing:
         if dp.get("pendingSelection"):
             dp.setdefault("selectionHistory", []).append(dp.pop("pendingSelection"))
-        if not kept:
+        if successor:
             dp["pendingSelection"] = selection
+        elif corrects:
+            _activate_choice(project, dp, selection, cycle)
+            for adr, document in withdrawn:
+                _close_proposal(project, adr, document, dp["adr"], cycle)
+            project.save_register(PREFIX_REGISTER["ADR"])
     else:
         _activate_choice(project, dp, selection, cycle)
         dp["status"] = "proposed"
-    dp.setdefault("history", []).append(history_entry(cycle, f"{option_id} {'stays' if kept else 'decided'}", WORKBENCH))
+    dp.setdefault("history", []).append(history_entry(
+        cycle, f"{option_id} {'stays' if kept else 'stays, facts corrected' if corrects else 'decided'}", WORKBENCH))
     touch(dp, cycle)
     project.save_register(PREFIX_REGISTER["DP"])
     _refresh_decisions(project)
-    return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": replacing and not kept,
+    return {"decisionPoint": dp_id, "decided": option_id, "by": WORKBENCH, "pendingReplacement": successor,
             "ask": _deciding_questions(project, project.cycle_record(cycle) or {}),
-            "provisional": is_provisional(project, dp, pending=replacing and not kept), "openFacts": missing,
-            "text": decision_text(project, dp, pending=replacing and not kept)}
+            "provisional": is_provisional(project, dp, pending=successor), "openFacts": missing,
+            "text": decision_text(project, dp, pending=successor)}
 
 
 def _adr_digest(project: Project, adr: dict) -> str:
@@ -6885,6 +6943,8 @@ def _decision_line(project: Project, dp: dict, source: str) -> str:
         checks = _open_checks(project, dp, selection, waits)
         line += [f"Waits for {', '.join(_plain(_short_missing(project, ref)) for ref in waits)}"] * bool(waits)
         line += [f"Check before acceptance: {'; '.join(map(_plain, checks))}"] * bool(checks)
+    if (dp.get("selection") or {}).get("cycle") == project.current_cycle() and (correction := _correction(project, dp)):
+        line.append(_plain(correction))
     if dp.get("objections"):
         line.append("Objection by {by}, {at:.10}".format_map({**dp["objections"][-1], "by": _plain(dp["objections"][-1]["by"])}))
     line += [f"{_local_link(source, adr['file'], adr['id'])} {adr['status']}" for adr in records]
@@ -7588,6 +7648,10 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             if not re.search(r"\bwould change it\b", own.get("reason") or "", re.I):
                 warnings.append(f"{dp['id']}: the decision text has no part `This would change it`; use the block "
                                 "of technology-decisions.md")
+        if old := [] if replacement else [fact["ref"] for fact in selection.get("facts", [])
+                                          if _latest_statement(project, fact["ref"]) != fact["ref"]]:
+            warnings.append(f"{dp['id']}: {', '.join(old)} was corrected; decide again with `option select`. With the same "
+                            "option an accepted decision stays accepted")
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
         if dp.get("recommendation") or dp.get("file"):
@@ -10677,6 +10741,15 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
             raise WorkbenchError("review predates design inputs; restore reviewed content or re-review affected files")
 
 
+def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bool:
+    """Whether the Workbench only corrected facts: the technology, comparison and recommendation that a person accepted."""
+    before, after = (((choice := point.get("selection") or {}).get("by"), choice.get("option"), _decision_digest(
+        project, {**point, "recommendation": choice.get("recommendationAtSelection")}))
+        for project, point in ((record, prior), (work, dp)))
+    return (before == after and before[0] == WORKBENCH
+            and bool(_correction(work, dp) or _correction(record, prior)))
+
+
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,
                before_review: bool = False) -> dict:
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
@@ -10810,7 +10883,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         pending = dp.get("pendingSelection")
         if pending and pending != prior.get("pendingSelection") and pending.get("cycle") != cycle:
             raise WorkbenchError(f"{dp['id']}: replacement requires a current CP3")
-        if prior.get("status") == "decided" and selection != prior.get("selection") and dp.get("adr") == prior.get("adr"):
+        if (prior.get("status") == "decided" and selection != prior.get("selection") and dp.get("adr") == prior.get("adr")
+                and not _only_corrected(record, work, prior, dp)):
             raise WorkbenchError(f"{dp['id']}: do not replace the active selection without superseding CP5")
     for adr in work.items("ADR"):
         _preserve_dependencies(record, work, adr)

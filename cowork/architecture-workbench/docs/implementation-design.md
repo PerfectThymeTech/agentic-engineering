@@ -32,6 +32,11 @@ precedence over older text about CP3, facts and test projects below.
   CP3.
 - Each must is checked before the scoring and is no criterion. An option that
   isn't shown to meet it isn't recommended while another one meets it.
+- A corrected fact doesn't reopen an accepted decision. `option select` with the
+  same option stores the current facts and reason in `selection`; the accepted
+  wording moves to `selectionHistory`, and the ADR stays as it is. The save allows
+  this only with an unchanged comparison. Another option is a proposed replacement
+  as before (#635).
 - A new ADR closes an open proposal for the same decision at once (`superseded`).
   An accepted ADR stays in force until CP5 (#627).
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
@@ -2225,7 +2230,7 @@ flowchart TD
 | Process | PR-01 | Cycle record complete; skill versions recorded |
 | Process | PR-02 | Every diagram is rendered, or marked source only (`renderStatus: source-only`) → `RECORD_INCOMPLETE` (added in v3; deterministic in v3.1, flags only a diagram that is neither) |
 | Process | MP-01 | Every open blocking finding is on the latest meeting pack's agenda → `MEETING_PACK_GAP` (added in v3) |
-| Process | MP-02 | No action or open item of the last agenda is missing without a reason → `MEETING_PACK_GAP` (#618) |
+| Process | MP-02 | No action or open item of the last agenda is missing without a reason, and no page that the person asked for → `MEETING_PACK_GAP` (#618) |
 | Process | FE-01 | No design element depends on undocumented or unverified product behavior → `UNVERIFIED_FEASIBILITY`, blocking if a decision depends on it (added in v3) |
 
 Notes (v3):

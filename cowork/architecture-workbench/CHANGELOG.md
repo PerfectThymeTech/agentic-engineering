@@ -9,6 +9,16 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Keep an accepted decision accepted when a fact behind it is corrected and the
+  technology stays. `option select` with the same option needs no new record and no
+  new acceptance. The pages show the current fact and reason, and one dated line
+  says what was corrected. `lint` names a decision with a corrected fact (#635).
+- Return the closest statements of the record with `question add`, so that Cowork
+  doesn't ask what it already knows (#636).
+- Write every page that a person asks for as a draft in the meeting's folder (#637),
+  and compare deadlines with the time that people have (#638).
+- Record the same statement from the same source and person only once. A repeated
+  `add` returns the existing ID (#639).
 - Look up every invented name of a demo on the web, and replace it if it exists
   (#630).
 - Leave out of a demo what is still undecided, or say in that picture that it's
