@@ -1585,9 +1585,9 @@ def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> 
     """What was corrected since a person accepted the decision, or would be with these facts. The record keeps the words
     that the person accepted."""
     selection, record = dp.get("selection") or {}, project.item(dp.get("adr") or "") or {}
-    accepted = (record.get("acceptedBy") or {}).get("at") or ""
+    accepted = (record.get("acceptedBy") or {}).get("at")
     before = next((choice.get("facts") for choice in reversed([*dp.get("selectionHistory", []), selection])
-                   if choice.get("at", "~") <= accepted), None)
+                   if accepted and choice and parse_ts(choice["at"]) <= parse_ts(accepted)), None)
     if dp["status"] != "decided" or not before:
         return None
     now, then = ([_fact_line(project, fact) for fact in part] for part in (facts or selection.get("facts", []), before))
@@ -4306,7 +4306,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
     corrects = (replacing and not objected and earlier == WORKBENCH and effective["option"] == option_id
-                and _bound_selection(project, dp))
+                and advice == effective.get("recommendationAtSelection") and _bound_selection(project, dp))
     if corrects and not facts:
         facts = [_latest_statement(project, ref) for ref in dp.get("facts", [])]
     proposed = {**dp, **({"facts": list(dict.fromkeys(facts))} if facts else {})}
@@ -10742,10 +10742,11 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
 
 
 def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bool:
-    """Whether the Workbench only corrected facts: the same technology, and the comparison that a person accepted."""
-    choices = [((point.get("selection") or {}).get("by"), (point.get("selection") or {}).get("option"),
-                _decision_digest(project, {**point, "recommendation": None})) for project, point in ((record, prior), (work, dp))]
-    return (choices[0] == choices[1] and choices[0][0] == WORKBENCH
+    """Whether the Workbench only corrected facts: the technology, comparison and recommendation that a person accepted."""
+    before, after = (((choice := point.get("selection") or {}).get("by"), choice.get("option"), _decision_digest(
+        project, {**point, "recommendation": choice.get("recommendationAtSelection")}))
+        for project, point in ((record, prior), (work, dp)))
+    return (before == after and before[0] == WORKBENCH
             and bool(_correction(work, dp) or _correction(record, prior)))
 
 
