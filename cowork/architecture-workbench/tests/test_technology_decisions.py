@@ -209,6 +209,8 @@ class SkillTexts(unittest.TestCase):
                 ("#624", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
                  ("every accepted decision", "`arch-research`", "one line for each", "still holds and why")),
                 ("#624", "arch-review/review-checklist.md", "| DQ-09 |", "## Question quality", ("every accepted decision",)),
+                ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
+                 ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
                 ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",
                  ("while places are free", "what decides how a must works")),
                 ("#626", "arch-options/SKILL.md", "4. **Compare.**", "5. **", ("calculation and source", "In the chat, name only")),

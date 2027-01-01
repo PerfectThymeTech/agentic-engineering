@@ -126,6 +126,13 @@ labels.
 | `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
 | `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
 
+**When two statements are no contradiction.** Read both statements before you
+show the card. If both can be true at the same time, they don't contradict each
+other: record both, without a conflict and without a card. For example, "two
+people approve" and "the team lead approves first" fit together; "two people
+approve" and "one person approves" don't. The labels "Source A" and "Source B"
+stand only on the card. Everywhere else write what is true, who said it and when.
+
 For a finding disposition, give the card its actual `ref: F-###`. Record
 the response with its response type and the respondent's name, never the
 default owner or `delegated`.

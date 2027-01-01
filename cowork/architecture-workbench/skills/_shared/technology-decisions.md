@@ -48,7 +48,8 @@ only the facts without which another option could win. An open question, or a
 research entry that couldn't confirm a product fact, is a condition only if an
 answer leads to another option: name its ID in the `when` of that option's
 route. Everything else goes after `Check before acceptance:`, one check per
-list line, with who can settle it and its ID. Look up a product fact in the
+list line, with who can settle it and its ID. The helper copies these checks into
+the decision record: don't write them there, too. Look up a product fact in the
 public documentation first. If no page could be read, the condition is `{fact} ({role} can know
 it)`, and the other option's `when` repeats the fact.
 

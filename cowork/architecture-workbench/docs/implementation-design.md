@@ -135,8 +135,8 @@ publication receipt; failed local bookkeeping never reopens that cycle.
 On a decided DP, CP3 creates a `pendingSelection`; retain the original
 selection, option statuses and effective ADR until the named CP5 transition.
 An unchanged 1.2.0 proposal or conditional recommendation may be preserved
-as history without inventing new branches. New decisions need the current
-generated recommendation section, including unconditional recommendations.
+as history without inventing new branches. The recommendation stands in the
+generated part of the page. A section that an earlier page still has must match it.
 `unresolvedBlockers` includes dependencies beyond the live budget; move
 these to the meeting sheet without claiming an answer. After review 3,
 keep the original report, record named CP6 actions against its digest and
@@ -155,7 +155,7 @@ output-only work takes precedence and ends before any PC staging.
 | Execution | Explicit **draft-only/output-only** overrides all capability probes. Read only the supplied record, confirm identity and privacy, and work in private task output. No lock, status file generation, import, commit, CP8 or implied permission. Stop at a pending summary or real human gate. |
 | Onboarding and observation | Initialize only a new empty folder. Missing or broken manifest: `diagnose` is read-only; recover the matching backup. A label is intended, not verified. R8 requires a named attestation and evidence bound to both Workspace and record ID. Show exceptions and consult `cycle status` for the live lock; generated pages do not cache lock ownership. |
 | Clarification | One card at a time. A card that comes back without a choice is Skip. An error, a reported cancellation, an interruption or a card that is still open is no answer. Count open information items, meeting items, live blockers and pending gates separately. A partial answer delegates its remaining dependency to the linked same-topic, same-level follow-up. Preserve `answerEvents` across corrections and bind user evidence to the originating event. Reopening supersedes a skipped gate without replacing its history. |
-| Decisions | CP3 cards carry `optionId`, canonical visible label and a digest of all criteria, options and recommendation. Check the exact displayed answer and digest at selection, import and CP5. No selection by ordinal. Conditional `routes` contain a distinct `when` for every option including fallback. Generate the assessment section from these routes with `option recommendation --write`. |
+| Decisions | CP3 cards carry `optionId`, canonical visible label and a digest of all criteria, options and recommendation. Check the exact displayed answer and digest at selection, import and CP5. No selection by ordinal. Conditional `routes` contain a distinct `when` for every option including fallback. Generate the assessment section from these routes with `option recommendation --write` only where an earlier page still has it. |
 | Continuity | Retain every prior ID, all append-only histories, trace links, cycle files and meeting notes. Reserve the complete ID set on commit, and consult historical deltas for older records. The `meeting` command binds `meetingInstance`, producing cycle, date and title to `meeting.json` and `nextMeetingPack`. A new cycle creates a new outcome page. `meeting --date` and `--title` change `state.nextMeeting` in the open cycle until its save begins. They reserve no pack; one that exists gets the values in its `meeting.json` and its folder name, and keeps its pages and identity. Never infer recency from filename order. |
 | Review | `reviewedInputs` hashes the brief, design files, evidence, decision records, diagram sources and outputs, material manifest fields and finding content. Generated pages, settlement metadata and subsequent meeting bookkeeping are excluded. Use `review changes` and re-review the affected inputs. Record a matching review report and envelope with `envelope check --record` before settlement. The receipt covers the actual report and outcome. Independence is a runtime fact, never inferred from hashes. A manual draft without verifiable coverage remains pending. Surface carried IDs and consequences, not a readiness label alone. |
 | Rendering and demo | A render is current only with verified source and image hashes from a successful render. Keep historical paths but use only `currentRenders`. CP7b covers the complete staged media set, intended paths, bytes, disclosures and the approved storyboard. Check again after copying and before publishing. No implicit permission to share. |
@@ -1879,7 +1879,8 @@ Added in v3.1. The person asked for displayed text that's visually appealing: ic
 - Evaluation criteria MUST be listed **before** options are evaluated.
 - Recommendation is **conditional** and lists the conditions (open questions) it depends on.
 - The Workbench decides technology itself and shows why; a person decides rules and risks (*Technology decisions* above).
-- Include reversibility and "what would change our mind".
+- Include reversibility and what would change the decision.
+- Scores, recommendation and decision stand once, in the generated part of the page.
 
 ### 14.2 Option assessment template
 
@@ -1906,14 +1907,7 @@ Added in v3.1. The person asked for displayed text that's visually appealing: ic
 (OPT-011, OPT-012 same structure)
 
 ## Comparison
-| Criterion | OPT-010 | OPT-011 | OPT-012 |
-|---|---|---|---|
-| Availability | ●●○ | ●●● | ●○○ |
-
-## Conditional recommendation
-OPT-011 **if** Q-017 resolves to ≤ 4h; otherwise OPT-010.
-## What would change our mind
-…
+Sensitivity and trade-off points: …
 ```
 
 ---
@@ -2082,7 +2076,6 @@ Rules added in v3.1 (renderer):
 - Risks: RSK-###
 
 ## Conditions and open items
-- Depends on Q-### (status)
 - Assumptions ASM-###
 
 ## Validation
