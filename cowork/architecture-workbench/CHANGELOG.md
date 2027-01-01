@@ -95,7 +95,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Shorten the generated pages. The brief, the agenda, the slide outline, the
   cycle summary and the status page give a contradiction and a decision one
   line each, with the link. Both statements of a contradiction stand in the
-  context summary, and the reasons for a decision on its own page. Research
+  context summary, and as the options of its question in the question sheet; the
+  reasons for a decision stand on its own page. Research
   without a source title no longer shows "None", and the brief can't say that
   there is no context view once there is one.
 - Fix `route --root` and `question add`, which stopped with a traceback, and

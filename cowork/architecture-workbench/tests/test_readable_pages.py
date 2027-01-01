@@ -601,7 +601,7 @@ class PlainWords(SavedPages):
         for page in (wb.render_start_here(self.work), wb.render_current_status(self.work)):
             self.assertNotRegex(page, r"Maturity|Mode:|Readiness:|\(R\d+\)")
 
-    def test_the_question_sheet_links_to_both_attributed_statements(self):
+    def test_the_question_sheet_names_both_people_of_a_contradiction(self):
         conflict, question = self.conflict()
         item = self.work.item(question)
         item.update(wb.normalize_question({**item, "variant": "conflict"}))
@@ -609,17 +609,18 @@ class PlainWords(SavedPages):
         self.prepare()
         wb.render_handoff(self.work)
         sheet = self.page("question-sheet.md")
-        self.assertIn("01-Evidence/context-summary.md#contradictions", sheet)
-        self.assertNotIn("  - Options: ", sheet)
-        context = wb.render_context_summary(self.work).split("## Contradictions", 1)[1]
-        self.assertIn('Library board, 2026-11-03: "A loan lasts 7 days." / '
-                      'Henrik Solberg, 2026-12-18: "Loans last 14 days."', context)
+        self.assertIn('  - Options: Library board, 2026-11-03: "A loan lasts 7 days." / '
+                      'Henrik Solberg, 2026-12-18: "Loans last 14 days." / ', sheet)
+        self.assertNotIn("Source A", sheet)
+        self.assertNotIn("What we heard differently", sheet, "the question says it")
         self.work.item(question)["ref"] = None
         self.work.item(conflict)["question"] = None
         self.work.save_register(wb.PREFIX_REGISTER["Q"])
         self.work.save_register(wb.PREFIX_REGISTER["CFL"])
         wb.render_handoff(self.work)
-        self.assertIn("  - Options: A / B / C\n", self.page("question-sheet.md"), "no statements: only the labels")
+        sheet = self.page("question-sheet.md")
+        self.assertIn("  - Options: A / B / C\n", sheet, "no statements: only the labels")
+        self.assertIn("What we heard differently", sheet, "no question settles it")
 
     def test_the_option_page_does_not_ask_for_evidence(self):
         dp = self.point()
@@ -686,10 +687,10 @@ class PlainWords(SavedPages):
         for ref in (conflict, settles, blocking, question, product):
             self.assertIn(ref, agenda)
         sheet = self.page("question-sheet.md")
-        self.assertIn(settles, sheet)
-        self.assertNotIn(f"Reference: {settles}", sheet)
-        self.assertIn(f"Reference: {question}", sheet)
-        short = [agenda, sheet, self.page(self.summary_page), pages[wb.BRIEF], pages[wb.CURRENT_STATUS]]
+        for ref in (settles, question):
+            self.assertIn(f"Reference: {ref}", sheet)
+        self.assertNotIn("Two sources disagree", sheet)
+        short = [agenda, self.page(self.summary_page), pages[wb.BRIEF], pages[wb.CURRENT_STATUS]]
         for text in short:
             self.assertEqual(len(re.findall(r"(?m)^.*Two sources disagree: How long does a loan last\?.*$", text)), 1, text)
             self.assertNotIn("A loan lasts 7 days.", text)

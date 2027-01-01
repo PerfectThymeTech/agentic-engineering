@@ -758,7 +758,7 @@ class HandoffViews(ProjectCase):
         self.assertLess(summary.index("## Decisions\n"), summary.index("## Views"))
         self.assertIn("Specific guidance", summary)
         self.assertIn("OPT-001", summary)
-        self.assertIn("OPT-002", summary)
+        self.assertIn("OPT-002", page.read_text("utf-8"), "the advice stands on the page of the decision")
         self.assertIn("ADR-001-runtime.md", page.read_text("utf-8"))
         self.assertNotIn("Awaiting CP3", page.read_text("utf-8"))
         correct = page.read_bytes()

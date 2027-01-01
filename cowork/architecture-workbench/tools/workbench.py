@@ -6934,9 +6934,9 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 blockers.append("- " + topic)
         questions.append((role, topic, q))
 
-    def conflicts(rel):
+    def conflicts(rel, listed=()):
         return [_conflict_line(c, rel, ", ".join(dict.fromkeys(ref for q in c["questions"] for ref in blocked.get(q, []))))
-                for c in disagreements]
+                for c in disagreements if not {*c["questions"]} & {*listed}]
 
     def decisions(rel):
         return [*(_decision_line(project, dp, rel) for dp in points),
@@ -7047,9 +7047,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              *outstanding, *decisions_due, *decisions(agenda)])
     rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
             "know yet\" is always a fine answer: we'll note who can find out."]
-    if disagreements:
-        rows += ["## What we heard differently", *conflicts(sheet)]
-    questions = [row for row in questions if row[2]["id"] not in settling and not _lead_question(row[2])]
+    questions = [row for row in questions if not _lead_question(row[2])]
+    # A contradiction with a question below stands there, with both statements as the options.
+    if unasked := conflicts(sheet, [q["id"] for *_, q in questions]):
+        rows += ["## What we heard differently", *unasked]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
