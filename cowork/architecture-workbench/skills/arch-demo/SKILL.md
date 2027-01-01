@@ -62,10 +62,9 @@ The design, spike results, saved demos, and the manifest's `capabilities.demo` a
 | `storyboard` | Only the scenes, as images or slides | 3, if that's enough |
 | `working-demo` | Spike code, extended | 4 Working technical demo |
 
-**You build all of it here**, in Cowork: page, video and captions in the
-sandbox. Before saying there's no voice, even on the storyboard card, try
-Cowork's own audio tool. Use another
-tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
+**You build all of it here**, in Cowork: page, video and captions. Before saying
+there's no voice, even on the storyboard card, try Cowork's own audio tool. Use
+another tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
 
 ## What a good demo is
 
@@ -73,8 +72,8 @@ It looks like a product that people want to use, and nobody mistakes it for
 one that exists.
 
 - **People use the solution.** One short story, with a title that names the
-  topic: who has a problem, what they tap, what happens for the others, and at
-  the end what gets better for them.
+  topic: who has a problem, what they tap, what happens for the others, and
+  what gets better in the end.
 - **It's true to the design.** No feature that the design doesn't have, and no
   saving, duration or other number that the project doesn't have. Leave out what is
   still undecided, or let that picture say in a few words that it's open, without a
@@ -101,7 +100,7 @@ saved versions as they are. Change prototype and video together.
    `workbench.py question answer --root <work> --id Q-### --choice <2|3|4> --by "<name>" --from-request --response-source human --text <their words, shell-quoted>`.
    If they left the kind open, take choice 3 and name it on the storyboard card.
    Otherwise `arch-clarify` asks it. Choice 1 means no demo.
-2. **Register.** On choice 2, 3, or 4:
+2. **Register.**
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
    `by` from the answer, `at`, `cycle`), and `dataPolicy`.
