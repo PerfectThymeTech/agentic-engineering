@@ -260,8 +260,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `decides` on a question, `technology` on a decision point. Saved projects stay
   valid.
 - Compare the names on the pages with the record before each review and before a
-  save. A page that names somebody else as asking, choosing or approving stops
-  the step, in real projects too; the message names the file and the line.
+  save. A page that names another person whom the project knows as asking,
+  choosing or approving stops the step, in real projects too; the message names
+  the file and the line. A name that the project doesn't know is a warning, so a
+  product or a pattern no longer stops a save (#601).
 - Enter "Test agent" in a test project also for owners, deciders and statements
   that somebody typed. Every page has the test note exactly once.
 - Keep the names of the people in stored notes in a test project, also for notes

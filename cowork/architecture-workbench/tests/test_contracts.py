@@ -462,7 +462,9 @@ class OptInGates(ProjectCase):
         item["storyboardApproval"] = {"by": "Vera Lang", "at": "2026-12-10T10:00:00Z", "cycle": "C001"}
         item["status"] = "storyboard-approved"
         self.assertFalse(wb.demo_gate(self.project, item, "prototype")["allowed"])
-        wb.write_text(folder / "storyboard.md", f"Requested by Robin Vale ({demo})")
+        known = self.project.require_manifest()["people"]["primaryOwner"]
+        self.assertNotEqual(known, "Vera Lang")
+        wb.write_text(folder / "storyboard.md", f"Requested by {known} ({demo})")
         with self.assertRaisesRegex(wb.WorkbenchError, "names the wrong person"):
             wb.record_approval(self.project, "CP7a", "Vera Lang", "storyboard approved", [demo])
         wb.write_text(folder / "storyboard.md", "Scene 1")
