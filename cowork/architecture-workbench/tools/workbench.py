@@ -4400,12 +4400,14 @@ def _state_lines(text: str, adr_id: str) -> list[tuple[int, str]]:
     """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself. A
     condition, the past and another record stay right."""
     text = re.sub(r"(?s)<!--.*?-->", lambda note: "\n" * note[0].count("\n"), _authored_text(text, keep_lines=True))
+    boundary = re.compile(r"[.!?]\s|\n\s*(?:\n|#|[-*+] )")
     numbers = {
         text.count("\n", 0, match.start())
         for match in re.finditer(r"(?i)\bnot yet the (?:recorded )?acceptance\b|"
                                  r"\b(?:decision|record|(ADR-\d+)|ADR) (?:is|has)(?: not|n['\u2019]t)(?: yet)?(?: been)? accepted\b", text)
         if (match[1] or adr_id).upper() == adr_id and not re.search(
-            r"(?i)\b(?:if|unless|while|as long as)\b", re.split(r"[.!?]\s|\n\s*(?:\n|#|[-*+] )", text[:match.start()])[-1])}
+            r"(?i)\b(?:if|unless|while|as long as)\b",
+            boundary.split(text[:match.start()])[-1] + match[0] + boundary.split(text[match.end():], maxsplit=1)[0])}
     return [(number + 1, line) for number, line in enumerate(text.split("\n"))
             if number in numbers and not line.startswith("- **Accepted by:**")]
 
