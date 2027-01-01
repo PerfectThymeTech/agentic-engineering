@@ -4344,11 +4344,15 @@ def _adr_status(document: bytes, before: str, after: str) -> bytes:
 def _replaced_proposals(project: Project, item: dict) -> list[tuple[dict, bytes]]:
     """The open proposals that a new record replaces, with their files. An accepted record stays in force until CP5, so the
     new one then names that record."""
-    named = project.item(item.get("supersedes") or "") or {}
+    point = item.get("decisionPoint")
+    predecessor = item.get("supersedes")
+    named = project.item(predecessor or "") or {}
+    if predecessor and (prefix_of(predecessor) != "ADR" or not point or named.get("decisionPoint") != point):
+        raise WorkbenchError("supersede only an ADR for the same decision point")
     if named.get("status") == "proposed" and named.get("supersedes"):
         item["supersedes"] = named["supersedes"]
-    return [(adr, _proposal_file(project, adr)) for adr in project.items("ADR") if adr["status"] == "proposed" and (
-        adr is named or adr.get("decisionPoint") and adr["decisionPoint"] == item.get("decisionPoint"))]
+    return [(adr, _proposal_file(project, adr)) for adr in project.items("ADR")
+            if point and adr["status"] == "proposed" and adr.get("decisionPoint") == point]
 
 
 def _proposal_file(project: Project, adr: dict) -> bytes:
@@ -4418,13 +4422,17 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         state = _with_notice(project, {adr["file"]: _record_state(project, adr, dp)})[adr["file"]]
         document = _page_text(project, document.decode("utf-8"), state, adr["file"]).encode("utf-8")
     old = project.item(adr.get("supersedes") or "")
-    closed = bool(old and old.get("supersededBy") == adr_id)
-    if adr.get("supersedes") and not closed:
-        if not old or old["status"] not in ("accepted", "proposed") or old.get("decisionPoint") != dp["id"]:
+    closes_old = False
+    if adr.get("supersedes"):
+        if not old or old.get("decisionPoint") != dp["id"]:
             raise WorkbenchError("supersede only the current ADR for this decision point")
-        previous = project.path(old["file"])
-        replacement = _adr_status(previous.read_bytes(), old["status"], f"superseded by {adr_id}")
-        _write_bytes(previous, replacement)
+        if old["status"] in ("accepted", "proposed"):
+            previous = project.path(old["file"])
+            replacement = _adr_status(previous.read_bytes(), old["status"], f"superseded by {adr_id}")
+            _write_bytes(previous, replacement)
+            closes_old = True
+        elif (old["status"], old.get("supersededBy")) != ("superseded", adr_id):
+            raise WorkbenchError("supersede only the current ADR for this decision point")
     _write_bytes(path, document)
     _add_test_note(project)
     adr["status"] = "accepted"
@@ -4433,14 +4441,12 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     adr.setdefault("history", []).append(history_entry(cycle, "proposed -> accepted", by))
     touch(adr, cycle)
     superseded = None
-    if adr.get("supersedes") and not closed:
-        old = project.item(adr["supersedes"])
-        if old:
-            old["status"] = "superseded"
-            old["supersededBy"] = adr_id
-            old.setdefault("history", []).append(history_entry(cycle, f"superseded by {adr_id}", by))
-            touch(old, cycle)
-            superseded = old["id"]
+    if closes_old:
+        old["status"] = "superseded"
+        old["supersededBy"] = adr_id
+        old.setdefault("history", []).append(history_entry(cycle, f"superseded by {adr_id}", by))
+        touch(old, cycle)
+        superseded = old["id"]
     project.save_register(PREFIX_REGISTER["ADR"])
     if adr.get("decisionPoint"):
         dp = project.item(adr["decisionPoint"])
@@ -6805,19 +6811,29 @@ def _must_count(project: Project) -> int:
 
 
 def _out_of_comparison(project: Project, dp: dict, totals: dict[str, int]) -> dict[str, str]:
-    """What rules an option out. The comparison of an accepted decision is frozen, so for a final replacement it's the
-    facts that are new since then."""
+    """What rules an option out, including facts behind a final replacement of a frozen comparison."""
     out = {ref: ", ".join(refs) for ref in totals if (refs := (project.item(ref) or {}).get("ruledOutBy"))}
-    successor, effective = dp.get("pendingSelection") or {}, dp.get("selection") or {}
-    if successor.get("by") == WORKBENCH and not (successor.get("recommendationAtSelection") or {}).get("conditional"):
-        out.pop(successor["option"], None)
-        known = {fact["ref"] for fact in effective.get("facts", [])}
-        new = ", ".join(fact["ref"] for fact in successor.get("facts", []) if fact["ref"] not in known)
+    pending, effective = dp.get("pendingSelection") or {}, dp.get("selection") or {}
+    if pending.get("by") == WORKBENCH and not is_provisional(project, dp, pending=True):
+        successor, prior = pending, effective
+    else:
+        adr = project.item(dp.get("adr") or "") or {}
+        previous = project.item(adr.get("supersedes") or "") or {}
+        accepted_at = (previous.get("acceptedBy") or {}).get("at")
+        # History also holds abandoned proposals; use the choice that the preceding CP5 accepted.
+        prior = next((choice for choice in reversed(dp.get("selectionHistory", []))
+                      if accepted_at and choice["option"] == previous.get("chosenOption")
+                      and parse_ts(choice["at"]) <= parse_ts(accepted_at)), None)
+        successor = effective if prior and adr.get("status") == "accepted" else {}
+    if successor.get("by") == WORKBENCH and (selected := successor["option"]) in totals:
+        out.pop(selected, None)
+        known = {fact["ref"]: fact["text"] for fact in prior.get("facts", [])}
+        new = ", ".join(fact["ref"] for fact in successor.get("facts", []) if known.get(fact["ref"]) != fact["text"])
         order = list(totals)
-        rank = {ref: (-score, order.index(ref)) for ref, score in totals.items()}
+        rank = {ref: (-totals[ref], index) for index, ref in enumerate(order)}
         for ref in order:
-            if rank[ref] < rank[successor["option"]]:
-                out.setdefault(ref, new or "the proposed replacement")
+            if rank[ref] < rank[selected]:
+                out.setdefault(ref, new or "the replacement decision")
     return out
 
 

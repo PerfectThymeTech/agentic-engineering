@@ -690,6 +690,8 @@ class Objections(DecisionCase):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
         first = self.adr(dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
         self.rule_out(dp, 0, 1)
         second = self.adr(dp, 1, supersedes=first)
         self.assertEqual(self.states(), {first: "superseded", second: "proposed"})
@@ -697,9 +699,26 @@ class Objections(DecisionCase):
         document = self.work.path(self.work.item(first)["file"])
         self.assertIn(f"- **Status:** superseded by {second}", document.read_text("utf-8"))
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if first in m or second in m], [])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.assertEqual(self.states(), {first: "superseded", second: "proposed"})
+        document = self.work.path(self.work.item(first)["file"])
         before = document.read_bytes()
         wb.accept_adr(self.work, second, PERSON)
         self.assertEqual((self.states(), document.read_bytes()), ({first: "superseded", second: "accepted"}, before))
+
+    def test_an_adr_cannot_close_a_proposal_for_a_different_decision(self):
+        dp = self.point()
+        other = self.point()
+        first = self.adr(dp)
+        document = self.work.path(self.work.item(first)["file"])
+        register = self.work.path(wb.PREFIX_REGISTER["ADR"])
+        before = (register.read_bytes(), document.read_bytes())
+
+        with self.assertRaisesRegex(wb.WorkbenchError, "same decision point"):
+            self.adr(other, supersedes=first)
+
+        self.assertEqual((register.read_bytes(), document.read_bytes()), before)
 
     def test_an_accepted_record_stays_while_its_proposed_successor_is_replaced(self):
         dp = self.point()
@@ -743,6 +762,28 @@ class Objections(DecisionCase):
         table = wb._comparison(self.work, self.work.item(dp))
         self.assertIn(f"| **Weighted total** | 12, ruled out by {fact} | 8 | 6 |", table)
         self.assertIn("Score leader: OPT-002", table)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        self.assertEqual(wb._comparison(self.work, self.work.item(dp)), table)
+
+    def test_a_pending_replacement_with_outdated_facts_leaves_the_table_unchanged(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        original = wb._comparison(self.work, self.work.item(dp))
+        fact = self.fact(dp, "Does it need own calculations?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--fact", fact)[0], 0)
+
+        follow_up = self.fact(dp, "What calculations does it need?")
+        self.work.item(dp)["facts"].append(follow_up)
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        for answer in (None, 3):
+            if answer:
+                wb.apply_answer(self.work, follow_up, answer, None, PERSON, from_request=True)
+            with self.subTest(answer=answer):
+                self.assertTrue(wb.is_provisional(self.work, self.work.item(dp), pending=True))
+                self.assertEqual(wb._comparison(self.work, self.work.item(dp)), original)
 
     def test_answering_a_pending_successors_fact_routes_the_reopened_cycle_to_decision_review(self):
         dp = self.point()
