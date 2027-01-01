@@ -66,8 +66,7 @@ answer starts at `medium` until a source confirms it (§11.2).
 
 ## Response type
 
-Choices 2, 3, 4 and 6 always say who gave the answer. Skip and Explain don't
-need it.
+Choices 2, 3, 4 and 6 always say who gave the answer.
 
 - `human`: the named person gave this answer.
 - `delegated`: a named person asked you to choose for them. `--by` is that
@@ -115,23 +114,27 @@ Choice 4 re-classifies the answer as `direct`.
 
 ## Special variants (§13.6)
 
-Still six choices. Positions 2–4 have fixed codes; the helper fills the
-labels.
+Positions 2–4 have fixed codes; the helper fills the labels.
 
 | Variant | Code (pos 2 · 3 · 4) | What happens |
 | --- | --- | --- |
 | `spike` | `proceed-without-spike` · `run-spike` · `already-known` | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
 | `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | 2–4: the person wants a demo of that type. 1: no demo. For `spike` and `demo`, a clear request is the answer |
-| `conflict` | `source-a` · `source-b` · `both-partially` | 2–3: the conflict is resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: the conflict stays open and goes on the agenda |
+| `conflict` | `source-a` · `source-b` · `both-partially` | 2–3: resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: stays open, on the agenda |
 | `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
 | `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
 
-**When two statements are no contradiction.** Read both statements before you
-show the card. If both can be true at the same time, they don't contradict each
-other: record both, without a conflict and without a card. For example, "two
-people approve" and "the team lead approves first" fit together; "two people
-approve" and "one person approves" don't. The labels "Source A" and "Source B"
-stand only on the card. Everywhere else write what is true, who said it and when.
+**When two statements are no contradiction.** Read both first. In these cases
+record both, without a conflict or a card:
+
+- Both can be true. "Two people approve" and "the team lead approves first" fit
+  together; "two people approve" and "one person approves" don't.
+- One is a wish or an opinion against a rule in force (policy, contract,
+  agreement, law). Follow the rule until somebody who may change it does so, and
+  record with the wish why it isn't met.
+
+The labels "Source A" and "Source B" stand only on the card. Everywhere else
+write what is true, who said it and when.
 
 For a finding disposition, give the card its actual `ref: F-###`. Record
 the response with its response type and the respondent's name, never the

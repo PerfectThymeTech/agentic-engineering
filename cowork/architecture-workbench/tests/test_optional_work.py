@@ -510,7 +510,7 @@ class TheVideo(unittest.TestCase):
             ("6. **Video", "7. **Disclosures"), ("8. **CP7b", "## Fallbacks")))
         voice = text.split("**You build all of it here**")[1].split("## What a good demo is")[0]
         fallback = text.split("## Fallbacks")[1].split("## Result envelope")[0]
-        for part, words in ((video, ("H.264", "`yuv420p`", "`+faststart`", "Check codec, length and sound",
+        for part, words in ((video, ("H.264", "`yuv420p`", "`+faststart`", "Check codec, length, sound and captions",
                                      "Add the generated narration as the AAC audio track")),
                             (voice, ("Before saying there's no voice, even on the storyboard card, "
                                      "try Cowork's own audio tool",)),

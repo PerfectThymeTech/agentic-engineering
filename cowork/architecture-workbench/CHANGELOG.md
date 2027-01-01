@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Look up every invented name of a demo on the web, and replace it if it exists
+  (#630).
+- Leave out of a demo what is still undecided, or say in that picture that it's
+  open (#631).
+- Name the browser that checks a prototype in Cowork, also at phone width. The card
+  for the final media names only what was checked (#632).
+- Don't record a wish or an opinion against a rule in force as a contradiction. The
+  rule applies until somebody who may change it does so (#634).
 - Say everything about a decision in one place. Scores, recommendation and
   decision stand only in the generated part of an option page; open questions and
   checks only in that of a proposed decision record, which keeps them when it's

@@ -208,7 +208,18 @@ class SkillTexts(unittest.TestCase):
                  ("only what is missing", "said that they don't know", "goes to the meeting")),
                 ("#621", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
                  ("If a source says who accepted it, choice 2 names that person and the source",
-                  "the user's own name only if nobody else accepted it"))):
+                  "the user's own name only if nobody else accepted it")),
+                ("#630", "arch-demo/SKILL.md", "3. **Storyboard.**", "4. **CP7a.**",
+                 ("Search the web for each invented name", "replace it if it exists", "Without web search")),
+                ("#631", "arch-demo/SKILL.md", "- **It's true to the design.**", "- **One notice",
+                 ("Leave out what is still undecided", "that it's open, without a second notice")),
+                ("#632", "arch-demo/SKILL.md", "5. **Prototype first**", "6. **Video",
+                 ("at phone width", "browser of `diagrams draw`", "`/opt/docgen-browsers/chromium_headless_shell-*`")),
+                ("#632", "arch-demo/SKILL.md", "8. **CP7b.**", "## Fallbacks", ("only what you checked",)),
+                ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
+                 ("without a conflict or a card", "a wish or an opinion against a rule in force",
+                  "until somebody who may change it does so", "record with the wish why it isn't met")),
+                ("#634", "arch-context/SKILL.md", "**Contradiction**", "add both items", ("`question-contract.md`",))):
             text = self.text(name)
             self.assertEqual(text.count(start), 1, issue)
             rule = text.partition(start)[2].partition(end)[0]
