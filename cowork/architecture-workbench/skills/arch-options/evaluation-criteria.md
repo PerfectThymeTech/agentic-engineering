@@ -2,14 +2,12 @@
 
 ## Where criteria come from
 
-State the criteria before you evaluate an option (design §14.1). Each
-criterion has a source and a weight.
+Each criterion has a source and a weight (design §14.1).
 
 | Source | Example criterion | Reference in `criteria` |
 | --- | --- | --- |
-| A `must` or `should` driver | Single experience in Teams | `DRV-###` |
+| A driver (for a technology no `must`) | Single experience in Teams | `DRV-###` |
 | A quality scenario | Availability: RTO <= 4h | `QAS-###` |
-| A constraint | Only approved Azure services | `DRV-###` (type constraint) |
 | A team criterion | Operability, time to MVP, skills fit, cost, lock-in | `null`, named in `name` |
 
 Use 3–6 criteria. More dilutes the comparison.
@@ -31,9 +29,7 @@ Use 3–6 criteria. More dilutes the comparison.
 | 1 | ●○○ | Weak: meets it poorly or not at all |
 
 Record the scores in each option's `scores` (`{"Availability": 3, ...}`) and
-in the comparison table. For a technology the weighted sum decides among the
-options that no fact rules out (`technology-decisions.md`), and "Simple to run"
-is always a criterion with weight 3. For a rule or a risk it only guides the
+in the comparison table. For a rule or a risk the weighted sum only guides the
 recommendation. A weight-3 criterion scored 1 needs a sentence on why the
 option is still in the set.
 

@@ -196,6 +196,18 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
+    def test_a_rule_in_force_does_not_become_doubtful_by_its_age(self):
+        rule = self.text("arch-context/confidence-rubric.md").partition("**Age lowers confidence.**")[2].partition(" - **")[0]
+        before, exception, after = rule.partition("This doesn't apply to rules in")
+        self.assertIn("Older than 90 days: `freshness: possibly-stale` and at most `low`", before)
+        self.assertTrue(exception)
+        for part in ("policy, contract, manual or standard that is in force", "end or review date has passed",
+                     "another source contradicts"):
+            self.assertIn(part, after)
+        step = self.text("arch-context/SKILL.md").partition("**Freshness.**")[2].partition(" 9. ")[0]
+        self.assertIn("older than 90 days", step)
+        self.assertIn("rules in force", step)
+
     def test_question_contract_allows_products_only_to_ask_for_facts(self):
         contract = self.text("arch-clarify/question-contract.md")
         self.assertIn("existing licences, tools in use or prescribed technologies", contract)
@@ -1013,6 +1025,26 @@ class PullRequestFindings(DecisionCase):
         modes = (SKILLS / "arch-orchestrator/modes.md").read_text("utf-8")
         row = next(line for line in modes.splitlines() if line.startswith("| 7 |"))
         self.assertIn("provisional", row)
+
+    def test_a_technology_that_is_not_shown_to_meet_a_must_cannot_lead(self):
+        rule = " ".join(LIST.read_text("utf-8").split()).partition("**Check the musts**")[2].partition(" 5. **Compare**")[0]
+        for part in ("before you score", "No must is a criterion", "name the must in `ruledOutBy`",
+                     "can't be recommended while another one meets it", "its route names the open fact"):
+            self.assertIn(part, rule)
+        # The first one has the highest total, but nobody knows whether it can be closed to the internet.
+        dp = self.point(("Power Pages", "Azure Static Web Apps", "Azure App Service"), title="Screens")
+        fact = self.fact(dp, "Can the screens be reachable only from the company network?")
+        self.advise(dp, rec=1, conditional=True, conditions=[fact])
+        code, result = self.decide(dp, 1)
+        self.assertEqual((code, result.get("provisional")), (0, True), result)
+        self.assertTrue(result["text"].startswith("Provisional: Azure Static Web Apps"), result["text"])
+        self.assertRegex(result["text"], rf"{fact}\) Power Pages wins if: ")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        self.work.item(self.work.item(dp)["options"][0])["ruledOutBy"] = [fact]
+        self.advise(dp, rec=1)
+        self.work.save_register(wb.PREFIX_REGISTER["OPT"])
+        code, result = self.decide(dp, 1)
+        self.assertEqual((code, result.get("provisional")), (0, False), result)
 
     def test_the_page_keeps_the_parts_of_the_decision_text(self):
         dp = self.point()
