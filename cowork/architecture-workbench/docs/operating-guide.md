@@ -794,11 +794,11 @@ approved earlier stay unchanged. A real project refuses a test agent's answers
 and, before each save, its name.
 
 **Names on pages.** Before a review and before a save, the helper compares who
-asked, chose or approved on the pages with the record, in every project. A
-wrong name stops the step, and the message names the file and the line. Other
-mentions of people are fine. In a test project an owner must be "Test agent"
-or somebody from the notes. An approval without its ID (`CP7a`, `DEM-001`) by
-somebody the record knows isn't checked.
+asked, chose or approved on the pages with the record, in every project. If the
+record names somebody else, a person whom the project knows stops the step: from
+the manifest, the answers or the approvals, or whoever is signed in. The message
+names the file and the line. Any other name is only a warning, because it can be
+a product, such as "accepted by Queue Storage".
 
 Answers from older versions have no type; they
 still count and show "response source unknown".

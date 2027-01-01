@@ -72,7 +72,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
@@ -8187,8 +8187,8 @@ ACT_BY_NAME = (
     # "Option 2 by X" and "option 2 (keep it), by X", but not "Option 2 replaces secrets by X".
     re.compile(rf"\b(?i:(?P<act>choice|option|answer)\s\d+(?:[^|;.]*?(?:[^\w\s]|\bgiven\b|\bmade\b))?\s*|"
                rf"(?P<noun>choice|answer|request|approval|decision)\s+)\bby\s+{_NAME}"),
+    re.compile(rf"\b(?P<act>(?i:owner|responsible|accountable))(?::\**|\**:)\s*{_NAME}"),
 )
-OWNER_LABEL = re.compile(rf"\b(?i:owner|responsible|accountable)(?::\**|\**:)\s*{_NAME}")
 OWNER_COLUMN = re.compile(r"\W*(?:owner|responsible|accountable)\W*", re.I)
 GATE_REF = re.compile(r"\bCP\d+[a-c]?\b|\b(?:Q|DEM|SPK|ADR|DP|F)-\d{3,}\b")
 # Still to come, or how somebody's process works: no statement about who did it here.
@@ -8197,57 +8197,59 @@ NOT_DONE_BEFORE = re.compile(r"\b(?:be|being|not|never|no|must|needs?|requires?|
 HABIT = re.compile(r"\b(?:is|are)\W+(?:\w+\W+){0,2}$", re.I)  # "The storyboard is approved by … (CP7a)" isn't one.
 NOT_DONE_AFTER = re.compile(r"^\W*(?:(?:is|was|are)\W+)?(?:still\W+)?(?:needed|pending|required|missing|open|outstanding)\b", re.I)
 APPROVING = ("approved", "accepted", "approval")
-NO_ACT = ("owner", "speakerOrAuthor", "primaryOwner", "secondaryOwner", "deciders", "reviewers")
 APPROVED_BY = ("acceptedBy", "approval", "storyboardApproval", "finalApproval")
-NOT_A_PERSON = re.compile(r"\b(?:the|team|council|board|committee|office|department|unit|group|security|protection|"
-                          r"operations|management|architecture|service|support|lead|owner|officer|manager|head|director|"
-                          r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc|"
-                          # Products and patterns that names_technology doesn't know.
-                          r"private|managed|conditional|identity|endpoints?|vault|gateway|sourcing|front door|blue green)\b", re.I)
+MANIFEST_PEOPLE = ("primaryOwner", "secondaryOwner", "deciders", "reviewers")
 
 
-def _names_of(value: object, key: str = "") -> Iterator[str]:
-    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
+def _texts(value: object, key: str = "") -> Iterator[tuple[str, str]]:
+    """Every text of a record with its key."""
     if isinstance(value, dict):
         for name, inner in value.items():
-            yield from _names_of(inner, name)
+            yield from _texts(inner, name)
     elif isinstance(value, list):
         for inner in value:
-            yield from _names_of(inner, key)
-    elif isinstance(value, str) and key in PERSON_KEYS and key not in NO_ACT:
-        yield value
+            yield from _texts(inner, key)
+    elif isinstance(value, str):
+        yield key, value
 
 
-def _all_text(value: object, key: str = "", skip: tuple[str, ...] = ("owner",)) -> Iterator[str]:
-    if isinstance(value, (dict, list)):
-        for name, inner in value.items() if isinstance(value, dict) else ((key, v) for v in value):
-            yield from _all_text(inner, name, skip)
-    elif isinstance(value, str) and key not in skip:
-        yield value
+def _names_of(value: object) -> list[str]:
+    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
+    return [text for key, text in _texts(value) if key in PERSON_KEYS and key not in (*MANIFEST_PEOPLE, "owner", "speakerOrAuthor")]
+
+
+def _among(name: str, people: Iterable[str]) -> bool:
+    """Whether the name is one of these people. "Kim Berg, CIO" is Kim Berg."""
+    name, plain = f" {name.casefold()} ", (re.split(r"\s*[,(]", person.casefold())[0] for person in people)
+    return any(f" {person} " in name or name in f" {person} " for person in plain if person)
 
 
 class _Names:
-    """Compare the people whom pages name for a request, a choice or an approval with the record."""
+    """Compare the people whom pages name for a request, a choice or an approval with the record. Only somebody whom the
+    project knows can stop a step, because "accepted by Queue Storage" is correct, too. Other names are `unsure`."""
 
     def __init__(self, project: Project) -> None:
-        self.project, self.test = project, _is_test_project(project)
-        self.approvals = [(cycle, entry) for cycle in project.cycle_dirs()
-                          for entry in (project.cycle_record(cycle) or {}).get("approvals", [])]
-        self._mentioned: str | None = None
+        self.project, self.test, self.unsure = project, _is_test_project(project), []
+        manifest, entries = project.require_manifest(), [(c, project.cycle_record(c) or {}) for c in project.cycle_dirs()]
+        self.approvals = [(cycle, approval) for cycle, entry in entries for approval in entry.get("approvals", [])]
+        self.signed_in = read_json(project.path(WORK_MARKER)).get("signedIn", []) if project.exists(WORK_MARKER) else []
+        self.speakers = [item.get("speakerOrAuthor") or "" for item in project.items("EVD")]
+        self.known = [*self.signed_in, *filter(is_named_person, [
+            *_names_of([manifest, entries, *(project.register(rel) for rel in REGISTERS)]),
+            *(text for key, text in _texts(manifest["people"]) if key in (*MANIFEST_PEOPLE, "name"))])]
 
     def _source_text(self, item: dict) -> str:
         """What a question's evidence and its sources say: a name from there is a fact, not an approval."""
-        found, todo = [], [item]
-        seen: set[str] = set()
-        fields = tuple(key for key in PERSON_KEYS if key != "speakerOrAuthor")
+        found, todo, seen = [], [item], set()
         while todo:
             current = todo.pop()
-            found += _all_text(current, skip=fields)
-            if prefix_of(current.get("id", "")) == "EVD":
-                found.append(_evidence_source_text(self.project, current) or "")
-            for ref in {r for text in _all_text(current) for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
+            texts = [text for key, text in _texts(current) if key == "speakerOrAuthor" or key not in PERSON_KEYS]
+            for ref in {r for text in texts for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
                 seen.add(ref)
                 todo += filter(None, [self.project.item(ref)])
+            found += texts
+            if prefix_of(current.get("id", "")) == "EVD":
+                found.append(_evidence_source_text(self.project, current) or "")
         return "\n".join(found).casefold()
 
     def _recorded(self, refs: list[str], act: str, rel: str, cycles: set[str] | None) -> tuple[list[str], str]:
@@ -8277,8 +8279,8 @@ class _Names:
             if act not in APPROVING:
                 people += _names_of(item)
             else:  # Who only asked for it hasn't approved it.
-                people += ([*_names_of({key: item.get(key) for key in APPROVED_BY})]
-                           or [*_names_of(item if ref not in answered else {})])
+                people += _names_of({key: item.get(key) for key in APPROVED_BY}) or _names_of(
+                    item if ref not in answered else {})
             if act in ("decided", "decision"):
                 people += item.get("deciders") or []
             if ref not in answered:
@@ -8286,85 +8288,57 @@ class _Names:
             text.append(self._source_text(item))
         return list(dict.fromkeys(filter(is_named_person, people))), " ".join(text)
 
-    def _unknown(self, name: str) -> bool:
-        """In a test project: nobody whom its notes, registers or manifest mention."""
-        if self._mentioned is None:
-            parts = [*_all_text(self.project.require_manifest())]
-            for rel in REGISTERS:
-                for item in self.project.register(rel)["items"]:
-                    parts += [*_all_text(item), str(item.get("owner") or "")] if isinstance(item, dict) else []
-            for item in self.project.items("EVD"):
-                parts.append(_evidence_source_text(self.project, item) or "")
-            self._mentioned = " ".join(parts).casefold()
-        return not _is_test_agent(name) and name.casefold() not in self._mentioned
-
     def problems(self, rel: str, text: str, old: str = "") -> list[str]:
         """The wrong names in a text. `old` is the page before this cycle: its lines may tell of an earlier one."""
-        unchanged = set(old.splitlines())
-        found: dict[tuple[int, str], str] = {}
-        owners: set[int] = set()
+        unchanged, found, owners = set(old.splitlines()), {}, set()
         for number, line in enumerate(text.splitlines(), 1):
+            cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
             cells = line.strip().strip("|").split("|") if line.lstrip().startswith("|") else []
-            if not cells:
-                owners = set()
-            elif not owners:
-                owners = {n for n, cell in enumerate(cells) if OWNER_COLUMN.fullmatch(cell)}
-            place = f"{rel} line {number}"
+            owners = (owners or {n for n, cell in enumerate(cells) if OWNER_COLUMN.fullmatch(cell)}) if cells else set()
+            line += "".join(f" · Owner: {cells[n].strip(' *')}" for n in owners if n < len(cells))
             for part in re.split(r" · |(?<=[.;]) (?=\S)", line):
                 refs = GATE_REF.findall(part) or ([] if re.search(r"\b(?:EVD|SRC)-\d{3,}\b", part) else GATE_REF.findall(line))
-                for pattern in ACT_BY_NAME:
-                    for match in pattern.finditer(part):
-                        name, groups = match["name"], match.groupdict()
-                        if NOT_A_PERSON.search(name) or names_technology(name) or PLATFORM_RE.search(name):
-                            continue
-                        act = groups.get("act") or groups.get("verb") or groups.get("noun")
-                        before = part[:match.start()]
-                        done = not (NOT_DONE_BEFORE.search(before)
-                                    or HABIT.search(before) and not any(r.startswith("CP") for r in refs)
-                                    or NOT_DONE_AFTER.search(part[match.end():]))
-                        cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
-                        people, other = self._recorded(refs, act.lower(), rel, cycles) if done else ([], "")
-                        same = any(p.casefold() in name.casefold() or name.casefold() in p.casefold() for p in people)
-                        if people and not same and name.casefold() not in other:
-                            found[number, name] = (f"{place}: names {name} for {', '.join(dict.fromkeys(refs))}, but the "
-                                                   f"record says {' and '.join(people)}")
-                        elif self.test and self._unknown(name):
-                            found.setdefault((number, name), self._stranger(place, name))
-                        elif not self.test and _is_test_agent(name):
-                            found.setdefault((number, name), f"{place}: names {name}, but this is a real project")
-            if self.test:
-                named = [m["name"] for m in OWNER_LABEL.finditer(line)]
-                named += [m["name"] for n in owners if n < len(cells)
-                          and (m := re.fullmatch(rf"\W*{_NAME}\W*", cells[n]))]
-                for name in named:
-                    if not NOT_A_PERSON.search(name) and self._unknown(name):
-                        found.setdefault((number, name), self._stranger(place, name))
+                for match in (m for pattern in ACT_BY_NAME for m in pattern.finditer(part)):
+                    name, groups, before = match["name"], match.groupdict(), part[:match.start()]
+                    if (NOT_DONE_BEFORE.search(before) or NOT_DONE_AFTER.search(part[match.end():])
+                            or HABIT.search(before) and not any(r.startswith("CP") for r in refs)):
+                        continue
+                    act = (groups.get("act") or groups.get("verb") or groups.get("noun")).lower()
+                    people, other = ([], "") if OWNER_COLUMN.fullmatch(act) else self._recorded(refs, act, rel, cycles)
+                    if not people and _among(name, self.signed_in) and not _among(name, self.speakers):
+                        people = [TEST_AGENT]  # Only a test project replaces the person who is signed in.
+                    problem = (f"{rel} line {number}: names {name} for {', '.join(dict.fromkeys(refs)) or act}, but the "
+                               f"record says {' and '.join(people)}")
+                    if people and not _among(name, people) and name.casefold() not in other:
+                        if _among(name, self.known):
+                            found[number, name] = problem
+                        elif not names_technology(name):
+                            self.unsure.append(problem)
+                    elif not self.test and _is_test_agent(name):
+                        found[number, name] = f"{rel} line {number}: names {name}, but this is a real project"
         return list(found.values())
 
-    @staticmethod
-    def _stranger(place: str, name: str) -> str:
-        return (f"{place}: names {name}, whom nothing in this test project mentions; "
-                f"\"{TEST_AGENT}\" asks, chooses, approves and is responsible here")
 
-
-def _name_problems(record: Project, work: Project) -> list[str]:
-    """Wrong people on the pages that this cycle writes. Sources, reviews and saved history stay as they are."""
+def _name_problems(record: Project, work: Project) -> tuple[list[str], list[str]]:
+    """Wrong people on the pages that this cycle writes, and names that the project doesn't know. Sources, reviews and
+    saved history stay as they are."""
     names, problems = _Names(work), []
     keep = {source["location"].replace("\\", "/") for source in work.items("SRC")
             if is_project_path(source.get("location"))}
     for rel in changed_files(record, work):
         if (rel.endswith(".md") and rel not in keep and not rel.endswith("/meeting-outcome.md") and not rel.startswith(
                 (SOURCE_FILES + "/", "01-Evidence/snapshots/", REVIEWS_DIR + "/", "11-Cycle-History/"))):
-            old = record.path(rel)
             problems += names.problems(rel, *(p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
-                                              for p in (work.path(rel), old)))
-    return problems
+                                              for p in (work.path(rel), record.path(rel))))
+    return problems, names.unsure
 
 
-def _check_names(record: Project, work: Project) -> None:
-    if problems := _name_problems(record, work):
+def _check_names(record: Project, work: Project) -> list[str]:
+    problems, unsure = _name_problems(record, work)
+    if problems:
         raise WorkbenchError("a page names the wrong person; nothing is saved. Write the name from the record, or only "
                              "its question or checkpoint", EXIT_FAIL, problems)
+    return unsure
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -10691,7 +10665,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     lint["warnings"] += _kept_versions(record, work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
-    _check_names(record, work)
+    lint["warnings"] += _check_names(record, work)
     if entry["reviewIterations"]:
         outcome = latest_review(work)
         if outcome and outcome.get("cycle") == cycle:
@@ -11633,7 +11607,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
     result = lint_tree(project)
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     if marker.get("record") and (record := Project(marker["record"])).exists(MANIFEST):
-        result["problems"] += _name_problems(record, project)
+        for key, found in zip(("problems", "warnings"), _name_problems(record, project)):
+            result[key] += found
         result["ok"] = not result["problems"]
     emit(result)
     return EXIT_OK if result["ok"] else EXIT_FAIL
@@ -11914,7 +11889,9 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     result = check_envelope(project, envelope)
     if result["ok"]:
         # Only here: a stored result can't be corrected any more.
-        result["problems"] = _Names(project).problems("summary", envelope.get("summary") or "")
+        names = _Names(project)
+        result["problems"] = names.problems("summary", envelope.get("summary") or "")
+        result["warnings"] += names.unsure
         result["ok"] = not result["problems"]
     if args.record and isinstance(envelope, dict):
         if result["ok"]:
@@ -13923,35 +13900,47 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _name_test_agent(args: argparse.Namespace) -> None:
-    """In a test project the helper names the test agent wherever a person acts. The owner calls `reconcile`."""
+def _name_test_agent(args: argparse.Namespace) -> set[str]:
+    """In a test project the helper names the test agent wherever a person acts, and returns the names that it replaced.
+    The owner calls `reconcile`."""
     place = getattr(args, "record", None) or getattr(args, "root", None)
     if getattr(args, "action", None) == "reconcile":
-        return
+        return set()
     try:
         if not _is_test_project(Project(place)):
-            return
+            return set()
     except (WorkbenchError, OSError, KeyError, TypeError, AttributeError):
-        return  # The command itself reports a missing or broken manifest.
+        return set()  # The command itself reports a missing or broken manifest.
+    given = {getattr(args, key, None) for key in ("by", "user", "confirmed_by")}
     for key in ("by", "user", "confirmed_by", "owner", "defer_owner"):
         if getattr(args, key, None):
             setattr(args, key, TEST_AGENT)
     if getattr(args, "response_source", None) == "human":
         args.response_source = "scripted"
+    return {name for name in given if is_named_person(name) and not _is_test_agent(name)}
+
+
+def _remember(args: argparse.Namespace, names: set[str]) -> None:
+    """Only the private working copy knows whom the test agent replaced, so that no page names this person (#513)."""
+    marker = Path(getattr(args, "work", None) or getattr(args, "root", None) or "") / WORK_MARKER
+    if names and marker.is_file() and not names <= (old := set((data := read_json(marker)).get("signedIn", []))):
+        write_json(marker, {**data, "signedIn": sorted(names | old)})
 
 
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
-    _name_test_agent(args)
+    replaced = _name_test_agent(args)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in (
                 "confirm-access", "destination", "diagnose", "init", "readiness", "save"):
             project = _project(args)
             _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
-        return args.func(args)
+        code = args.func(args)
+        _remember(args, replaced)
+        return code
     except WorkbenchError as exc:
         payload = {"error": str(exc)}
         if exc.details is not None:
