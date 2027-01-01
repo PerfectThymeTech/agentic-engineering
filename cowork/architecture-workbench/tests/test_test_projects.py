@@ -377,6 +377,26 @@ class NamesOnPages(CycleCase):
             else:
                 self.command(*check)
 
+    def test_unknown_names_warn_in_lint_save_preview_and_envelope(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        work, path = self.started(), self.tmp / "result.json"
+        sentence = "Messages accepted by Queue Storage are kept for seven days (CP7a)."
+        page = self.write_pages(work, f"# Agenda\n\n{sentence}\n") / "agenda.md"
+        deliver_review(work)
+        line = next(n for n, text in enumerate(page.read_text("utf-8").splitlines(), 1) if text == sentence)
+        warning = f"names Queue Storage for CP7a, but the record says {wb.TEST_AGENT}"
+        lint = self.command("lint", "--root", str(work.root))
+        preview = self.command("cycle", "summary", "--record", str(self.root), "--work", str(work.root))
+        for result in (lint, preview):
+            self.assertIn(f"{page.relative_to(work.root).as_posix()} line {line}: {warning}", result["warnings"])
+
+        wb.write_json(path, {"skill": "arch-context", "version": wb.VERSION, "cycle": "C001", "status": "ok",
+                             "summary": sentence, "writes": [], "stateChanges": [], "routes": [], "userPrompts": [],
+                             "errors": []})
+        envelope = self.command("envelope", "check", "--root", str(work.root), str(path), "--record")
+        self.assertIn(f"summary line 1: {warning}", envelope["warnings"])
+        self.assertTrue(envelope["recorded"])
+
     def test_a_wrong_name_stops_the_review_and_the_save_of_a_test_project(self):
         self.stopped(wb.TEST_AGENT)
 
