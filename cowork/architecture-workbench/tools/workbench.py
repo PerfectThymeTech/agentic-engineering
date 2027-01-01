@@ -6911,7 +6911,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                          f"{_plain(citation['title'])}, <{shown['url']}>")
             detail = item["research"]
             research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
-                            f"Source: {reference} (consulted {detail['consulted']}).")
+                            f"Scope: {_plain(detail['scope'])}. "
+                            f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
