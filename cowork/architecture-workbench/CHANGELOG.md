@@ -19,6 +19,17 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   and compare deadlines with the time that people have (#638).
 - Record the same statement from the same source and person only once. A repeated
   `add` returns the existing ID (#639).
+- Look up every invented name of a demo on the web, and replace it if it exists
+  (#630).
+- Leave out of a demo what is still undecided, or say in that picture that it's
+  open (#631).
+- Name the browser that checks a prototype in Cowork, also at phone width. The card
+  for the final media names only what was checked (#632).
+- Don't record a wish or an opinion against a rule in force as a contradiction. The
+  rule applies until somebody who may change it does so (#634).
+- Record an acceptance only for what the page says: if it names something else,
+  change the page first or ask. A yes to a provisional decision is kept as evidence
+  and in the reason (#633).
 - Check every accepted decision after a new or changed must, and say on the agenda
   in one line each whether it still holds and why. Checks that are still open after
   an acceptance become questions, so that they stay on the lists (#624).

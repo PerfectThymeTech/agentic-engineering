@@ -152,8 +152,8 @@ duplicate them as customer evidence.
    - **Newer version of the same statement** (same source series, later
      date, or explicitly corrected): mark the old item
      `freshness: superseded` with `supersededBy`, then add the new one.
-   - **Contradiction** (same subject, incompatible statements):
-     add both items, then add a conflict with
+   - **Contradiction** (same subject, incompatible statements; exceptions in
+     `arch-clarify`'s `question-contract.md`): add both items and a conflict with
      `add --prefix CFL` (`topics`, at least two `evidence` IDs,
      `description`, `status: open`). Reference the conflict in each item's
      `conflictsWith`. The orchestrator routes it to `arch-clarify`.
