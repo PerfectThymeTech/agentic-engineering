@@ -425,6 +425,9 @@ class SpecOnlyChangesTests(unittest.TestCase):
         # Without the files that aren't listed, a test that needs one of them fails.
         self.assertIn("sparse-checkout: ${{ env.HARNESS_FILES }}\n          sparse-checkout-cone-mode: false\n",
                       step_block(harness, "Check out"))
+        # "/*" would hide such a failure in the template's CI (#607). A project may list what it wants.
+        if os.environ.get("GITHUB_REPOSITORY") == "PerfectThymeTech/agentic-engineering":
+            self.assertNotIn("/*", HARNESS_FILES)
 
     def test_harness_checks_run_if_one_of_their_files_differs_from_the_default_branch(self):
         self.commit("harness", {"tooling/a.py": "1\n", "docs/setup.md": "1\n", ".github/a.yml": "1\n"})
