@@ -101,6 +101,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   individual packages, because the single one has no drawing scripts (#602).
 - Ask only one card before a new project is uploaded. Its question has the full
   target folder (#603).
+- Say "not saved yet" instead of "pending: not committed" on the cycle summary
+  and in every status. The check of the pages knows both wordings (#605).
 - Make a PowerPoint file from the slide outline, with the current pictures.
   `render handoff` writes `slides.pptx` next to the outline.
   The context and container templates now run from left to right, so that

@@ -7031,7 +7031,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
                  + (f" ({', '.join(a['refs'])})" if a.get("refs") else "") for a in entry.get("approvals", [])]
     sources = [f"- {_plain(s['title'])} ({s['status']}; {s['id']})" for s in _new_sources(project, cycle)]
-    docs[summary] = "\n".join([f"# {cycle} - pending: not committed"] + [
+    docs[summary] = "\n".join([f"# {cycle} - not saved yet"] + [
         line for heading, lines in (
             ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
             ("Contradictions", conflicts(summary)), ("Open questions that a decision waits for", blockers),
@@ -7105,9 +7105,9 @@ def _link_problems(project: Project, rel: str, text: str) -> list[str]:
 
 
 SAVE_STATE = re.compile(r"(?:\bpending:\s*|\b(?:computed|draft(?:ed)?|c\d{3,}(?: is)?)\W{1,5}|^\W*status\W{1,5})"
-                        r"not (?:yet )?committed\b(?! to (?!the (?:project )?record\b))", re.I)
+                        r"not (?:saved yet|(?:yet )?committed\b(?! to (?!the (?:project )?record\b)))", re.I)
 SUMMARY_PENDING_STATUS = re.compile(
-    r"^((?:\*\*Status:\*\*|Status:)[ \t]*)(?:drafted,[ \t]*)?pending:[ \t]*not committed"
+    r"^((?:\*\*Status:\*\*|Status:)[ \t]*)(?:drafted,[ \t]*)?(?:pending:[ \t]*not committed|not saved yet\.?)"
     r"([ \t]*(?:\(draft folder: [^\r\n]+\)[ \t]*)?)$", re.I | re.M)
 CP8_REQUEST = re.compile(r"\bcp8\b[\s:|()\u2013\u2014-]{1,5}(?:(?:is|still) )*"
                          r"(?:confirm|pending|awaiting|needed|required|not confirmed)\b|"
@@ -9701,7 +9701,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
             "continueWith": _continue_with(entry["projectId"]),
-            "status": "reviewed private handoff, pending: not committed",
+            "status": "reviewed private handoff, not saved yet",
             "next": _next_upload(len(files), commands)}
 
 
@@ -10140,7 +10140,7 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     if preview and (problem := _commit_blocker(work, lint["review"])):
         raise WorkbenchError(problem)  # `cycle handoff` and `cycle preflight`: nothing is uploaded that can't be saved.
     return {**evidence, "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
-            "status": f"{cycle} imported, pending: not committed. The record is still at {base}.",
+            "status": f"{cycle} imported, not saved yet. The record is still at {base}.",
             "imported": imported, "skipped": skipped,
             "valid": True, "problems": [], "lint": lint["problems"],
             "lintWarnings": lint["warnings"], "project": manifest["project"]["id"],
@@ -10856,7 +10856,7 @@ def _summarize_cycle(record: Project, work: Project) -> dict:
     files = changed_files(record, work)
     maturity = compute_maturity(work)
     budget = question_budget(work, cycle)
-    summary = {"cycle": cycle, "recordStatus": f"{cycle} is pending: not committed until `cycle commit` succeeds; the "
+    summary = {"cycle": cycle, "recordStatus": f"{cycle} is not saved yet: only `cycle commit` saves it. The "
                                             f"record is at {record.require_manifest()['state']['currentCycle']}",
             "mode": record_entry.get("mode"), "changedFiles": commit_groups(files, cycle),
             "newIds": new_ids, "statusChanges": status_changes, "questions": _question_counts(work, cycle),
@@ -11060,8 +11060,7 @@ def _commit_cycle(record: Project, work: Project, confirmed_by: str, writer, *,
         summary = work.path(f"11-Cycle-History/{cycle}/cycle-summary.md")
         text = summary.read_text(encoding="utf-8")
         heading = f"# {cycle} - committed\n"
-        text = text.replace(f"{HANDOFF_START}\n# {cycle} - pending: not committed\n",
-                            f"{HANDOFF_START}\n{heading}", 1)
+        text = text.replace(f"{HANDOFF_START}\n# {cycle} - not saved yet\n", f"{HANDOFF_START}\n{heading}", 1)
         state, marker_end, authored = text.partition(HANDOFF_END)
         if marker_end:
             text = state + marker_end + SUMMARY_PENDING_STATUS.sub(r"\g<1>committed\g<2>", authored, count=1)
@@ -13025,7 +13024,7 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             state = f"{pending} is committed. Local bookkeeping is stale; use a fresh working folder."
             pending = None
         elif pending:
-            state = (f"{pending} is open in {work.root.as_posix()}: pending: not committed. The record is at "
+            state = (f"{pending} is open in {work.root.as_posix()} and not saved yet. The record is at "
                      f"{current}.")
         elif lock["heldBy"]:
             state = f"{lock['heldBy']} holds the lock for {lock['cycle']}; the record is at {current}."

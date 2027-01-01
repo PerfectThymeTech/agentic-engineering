@@ -446,7 +446,7 @@ class ReviewedHandoff(ProjectCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(result["reviewStatus"], "verified")
         self.assertFalse(result["cloudVerified"])
-        self.assertIn("not committed", result["status"])
+        self.assertIn("not saved yet", result["status"])
         self.assertEqual(before, wb._snapshot(self.project, "C000"))
         for rel in (*wb.DRAFT_SKIP, wb.WORK_MARKER, ".scratch", "11-Cycle-History/C000", wb.PREFIX_REGISTER["TOP"]):
             self.assertFalse((self.output / rel).exists(), rel)
