@@ -8045,6 +8045,8 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if inspect_tree:
             _check_unlinked_tree(project.root)
     except (WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
+        if unconfirmed:
+            error += f'. First ask the person, also if this is a downloaded copy: "{START_QUESTION}"'
         raise WorkbenchError(error, EXIT_ONBOARDING, unconfirmed) from exc
     if evidence["access"] == "write" and os.access(project.root, os.W_OK):
         return "write"

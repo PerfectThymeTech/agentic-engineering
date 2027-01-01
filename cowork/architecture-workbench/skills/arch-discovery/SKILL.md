@@ -1,7 +1,7 @@
 ---
 name: arch-discovery
 description: Maps what is known about an architecture project, broad before deep. Invoked by arch-orchestrator when context is sparse, when topics have no depth level yet, and for the reviewer route INSUFFICIENT_DEPTH. Assigns each topic of the taxonomy a depth level (L0 relevance to L4 verification) from evidence, extracts drivers and measurable quality scenarios, records scope boundaries, keeps the architecture brief current, and names the gaps the clarification skill must ask about. Never generates a target architecture from sparse context.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -38,11 +38,6 @@ questions (`arch-clarify` does) and you don't design the solution.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -120,12 +115,6 @@ or a target just to make the brief look complete.
 
 None, or minimal: if a statement's meaning is unclear, list it as a gap
 instead of asking yourself.
-
-## Fallbacks
-
-| Assumption | If it's not available |
-| --- | --- |
-| A8 Python | Edit `topic-depth-map.json` and the registers by hand, following the schemas; note it in the summary |
 
 ## Result envelope
 

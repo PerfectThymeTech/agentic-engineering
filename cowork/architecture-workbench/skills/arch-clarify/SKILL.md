@@ -1,7 +1,7 @@
 ---
 name: arch-clarify
 description: Ask what the solution needs, never which technology to use, one question at a time in repeatable rounds of five to ten. Preserve answers, pause at Stop or Continue, and keep customer requirements on the meeting sheet. Uses the six-choice contract, progressive depth, reviewer routes and separate human checkpoints.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -73,11 +73,6 @@ the three options: `question add` rejects anything else.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write the full updated registers into the draft folder, and say so in
-your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -126,11 +121,6 @@ limits; never reset a live interview by changing modes.
 - `complete`: no eligible gaps remain, also not in *Money, success and
   failure*. Record `question stop --root <work>
   --reason no-blocking-questions` without filler or another prompt.
-
-In manual drafts keep `technicalRounds.limit`, `decisions`, `known` and
-`boundaries` on the cycle, `technicalRound` (one-based) and `askedBecause: technical lead
-discovery round` on each live lead card. Append `{after, by, at}` for each
-explicit continuation (cumulative count, name, actual zoned time).
 
 ### Information cards
 
@@ -284,7 +274,6 @@ representative.
 | Assumption | If it's not available |
 | --- | --- |
 | A5 structured choices | The short text card (`question card --format text`): six numbered choices. Wait for a reply. |
-| A8 Python | Build the question JSON by hand from `templates/question.template.md`; keep the six positions exactly; decide "blocks" with the rules in `question-contract.md` |
 
 ## Result envelope
 

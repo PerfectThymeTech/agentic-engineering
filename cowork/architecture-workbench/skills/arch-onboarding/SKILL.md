@@ -1,7 +1,7 @@
 ---
 name: arch-onboarding
 description: Onboards an explicitly new architecture project in an empty, selected shared folder. Returns existing locations to arch-orchestrator for resumption. Collects identity, classification, owners, Workspace, sources, governance rules and optional capabilities, creates the folder tree and registers, checks readiness R1–R12 and writes the manifest and cycle C000.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -44,10 +44,7 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), ask the
-person to run `init` (and later `readiness --write`) on their PC
-against the OneDrive-synced folder, with the values you collected. Don't
-hand-write the manifest and registers: `init` creates them valid.
+Only `init` creates the manifest and the registers.
 
 ## Inputs
 
@@ -188,7 +185,6 @@ Free-text identity answers (name, customer) are recorded verbatim.
 | A4 SharePoint writes | Create the tree under `/tmp` (step 4) and follow *Upload the files* after step 8; R6 stays failed until step 9 on the PC |
 | A6 Workspaces | Leave the name empty; `START-HERE.md` is the entry point |
 | A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
-| A8 Python | Use `init` and `readiness --write` on the PC. Never invent or copy `project.recordId` from another instance |
 
 ## Result envelope
 

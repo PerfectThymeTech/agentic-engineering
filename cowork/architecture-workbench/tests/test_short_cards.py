@@ -536,8 +536,7 @@ class SkillTexts(unittest.TestCase):
     def test_the_upload_step(self):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
         for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
-                     'End with "Write go on"', "what is new, what is open and the target",
-                     "without the helper, every open point of the registers with who can settle it",
+                     'End with "Write go on"',
                      '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")

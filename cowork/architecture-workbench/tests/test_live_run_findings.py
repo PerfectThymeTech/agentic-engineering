@@ -438,13 +438,6 @@ class ClosedFindings(LiveRunCase):
 
 class CheckBeforeReview(LiveRunCase):
     # AC-004
-    def test_the_check_before_the_review_is_only_for_a_draft_folder(self):
-        for page in ("skills/arch-orchestrator/commit-modes.md", "docs/operating-guide.md"):
-            with self.subTest(page=page):
-                self.assertRegex(words(page), r"(?i)private working copy[^.]*the last review runs the same check itself")
-        self.assertRegex(words("skills/arch-orchestrator/SKILL.md"), r"(?i)draft folder[^.]*--before-review|"
-                                                                     r"--before-review[^.]*draft folder")
-
     def test_the_error_without_a_draft_says_what_to_do(self):
         work = self.start_cycle(PERSON)
         code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--work", str(work.root),

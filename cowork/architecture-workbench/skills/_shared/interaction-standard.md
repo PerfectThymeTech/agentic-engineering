@@ -93,8 +93,7 @@ Cowork skills request it with the `ask_user` tool.
   question. Send only `question`, `header`, `message`, the five `options`
   and `allowFreeformInput` to the picker. Keep `questionId`, `choiceMap`,
   positions and Skip handling local. Never pass the register's six rows,
-  the Markdown template, or text fallback as the native options. Without
-  Python, use this same field mapping and save the pending card first.
+  the Markdown template, or text fallback as the native options.
 - **Public sources are part of the question.** The card's `question` names
   each public source and its site. Send it unchanged and post `sourceText`,
   with the full addresses, directly above. Never send sources as an option or
@@ -143,11 +142,8 @@ Cowork skills request it with the `ask_user` tool.
   and the same options in the same order (contract test CT-04). Count one information
   question, not the number of repeats.
 - **Persist before advancing.** On the private working copy, read back
-  `questions.json`, the cycle counts and the backlog. If the helper is
-  unavailable, save the original pending card, every Explain in history
-  and the actual response in `answerEvents` (`action: skip`, `choice` or
-  `freeform`); update the private draft and exported copy before stopping.
-  Do not invent digests. If saving or checking fails, report the response
+  `questions.json`, the cycle counts and the backlog.
+  If saving or checking fails, report the response
   as unsaved or unverified and stop. Never claim a successful interaction
   based solely on the transcript.
 - **Explicit fallback, nothing lost.** If the question UI isn't available,

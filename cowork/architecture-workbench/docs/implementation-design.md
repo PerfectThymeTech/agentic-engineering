@@ -41,6 +41,11 @@ precedence over older text about CP3, facts and test projects below.
   An accepted ADR stays in force until CP5 (#627).
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
+- **No way without the helper (#642).** Python runs in Cowork, so the skills no
+  longer describe a cycle, a draft or a register that is written by hand. Draft
+  mode stays for a record that Cowork can't write: the same cycle with the helper
+  on a private copy, and `cycle handoff` for the upload. Older text about A8 and
+  manual drafts below no longer applies to Cowork.
 - **Facts.** `answered` is the only rule: what a person said, answered on a card
   or wrote in a file (`question answer --evidence`) counts. An answer from a file
   counts while its statement is current and in no conflict. "You choose", an
@@ -303,7 +308,7 @@ The design deliberately depends only on a small set of capabilities. Each must b
 
 > **Rule:** The design MUST NOT depend on Copilot Chat. If a capability is only available in Chat, it is treated as unavailable.
 
-> **Rule (v3):** If A4 or A8 doesn't hold, the cycle runs in draft mode (§21.3). The deterministic checks still run before anything reaches the record: on the person's PC, at import and commit.
+> **Rule (v3, changed by #642):** If A4 doesn't hold, the cycle runs in draft mode (§21.3). Without the helper (A8) there is no cycle.
 
 **Observed evidence (v3.1).**
 
@@ -2460,25 +2465,18 @@ The protocol is the same in both commit modes (§21.3): the orchestrator runs it
 
 ### 21.3 Commit modes: direct and draft
 
-Added in v3 (D2, owner decision). The commit protocol needs two capabilities: Cowork writes the record (A4), and Cowork runs `workbench.py` on it (A8). The orchestrator decides the mode once per cycle, before the cycle starts, and tells the person which one applies. "Runs it on the record" means the helper sees the record's files; a Python sandbox that can't reach the library doesn't count. When in doubt, draft mode: it's always safe.
+Added in v3 (D2, owner decision), changed by #642. The helper runs in both modes; without it there is no cycle. The orchestrator decides the mode once per cycle, before the cycle starts, and tells the person which one applies. When in doubt, draft mode: it's always safe.
 
-| Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | Manual step |
-|---|---|---|---|
-| Yes | Yes | **Direct** | None: Cowork starts, checks, and commits the cycle itself |
-| Yes | No | **Draft** | One block on the person's PC, which runs `save` |
-| No | Yes | **Draft** | The same |
-| No | No | **Draft** | The same |
+| Cowork can write the record (A4) | Mode | Manual step |
+|---|---|---|
+| Yes, in a verified synced folder | **Direct** | None: Cowork starts, checks, and commits the cycle itself |
+| No | **Draft** | One block on the person's PC, which runs `save` |
 
 **Direct mode.** `workbench.py cycle start` binds the lock to one work ID and cycle. Record `projectId`, `recordId`, `lockHolder` and `baseCycle` in the new `cycle.json`. Every skill works on the working copy. `cycle summary` shows the CP8 summary, and only a separate named confirmation authorizes `cycle commit` (§21.1).
 
-**Draft mode.** Whenever a deterministic check can't run in Cowork, Cowork never writes the record:
+**Draft mode.** Cowork never writes the record. It copies the complete record into a private folder and checks the lock. `cycle start` with this copy as `--record` begins the cycle, which follows the same steps, questions, approvals and reviews as in direct mode. `cycle handoff` then checks the changed files with a trial import and exports them for the upload. Apply the orchestrator's `commit-modes.md` before any probe, and report "not saved yet". An explicit output-only test ends in private task output with neither command nor CP8.
 
-1. Copy `project.id`, `project.recordId` and `state.currentCycle` into the draft cycle's `projectId`, `recordId` and `baseCycle`. Never infer them from the path. Missing ID: back up the idle record, run `readiness --write` once and redraft. Never retrofit a legacy draft. Check the lock before starting.
-2. The next cycle is the highest `11-Cycle-History/C###` in the record plus one. Cowork writes into the draft folder `{project}/Architecture-drafts/<cycle>/` if it can create files next to the record; otherwise into its task's output folder as `<project-slug>/Architecture-drafts/<cycle>/` (v3.1, the C001 layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`). It tells the person the exact folder. It writes only the files it creates or changes, each in full, at its record path. It starts with `11-Cycle-History/<cycle>/cycle.json` containing `baseCycle`, and adds each skill run, each checkpoint approval (with its `basis`, §9.4), and the clarification stop (`clarification.stopReason`, §13.2) to it.
-3. It never writes `project-manifest.json`, `START-HERE.md`, `current-status.md`, or `cycle-log.json`: the commit regenerates them.
-4. Apply the orchestrator's `commit-modes.md` before any probe. Do all safe work including routing and re-review. Report "not saved yet". For normal verified handoff give only the PC block. An explicit output-only test ends in private task output with neither command nor CP8.
-
-Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written and who runs the deterministic checks; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
+Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
 
 On the person's PC, once OneDrive has synced the record and the draft, the block from `upload prepare` calls one command. Without `--cycle` it saves a new project:
 

@@ -299,14 +299,13 @@ interface (`coding-capability-interface.md`): Cowork's own sandbox, Copilot Code
 GitHub Copilot (CLI, VS Code, or the cloud agent), or a developer
 (`environment: manual`). Copilot Code conversations don't appear in Cowork,
 so the person copies the spike's evidence and link back into the spike
-folder. Without the helper in Cowork, the cycle runs in draft mode (see A4):
-the skills apply their rules by hand, and every deterministic check runs on
-the PC at `cycle import` and `cycle commit`.
+folder. Without the helper in Cowork, there is no cycle: the skills ask the
+person or stop.
 
 **Tenant check:** confirm the **Code** tab; in Cowork, ask it to run
 `python -c "import sys; print(sys.version)"` and report whether
 `scripts/workbench.py validate --root <record>` can run and sees the record's
-files. Both A4 and A8 yes means direct mode; anything else means draft mode.
+files. Without A8, no cycle runs; A4 decides between direct and draft mode.
 
 ## A9: diagram renderer — works in a live check
 

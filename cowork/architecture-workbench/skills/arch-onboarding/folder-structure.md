@@ -71,7 +71,7 @@ Next to the record, two folders may appear, and neither is part of it:
   (`cycle start`, or `cycle import` on the PC). Never edit the record while
   one exists; the commit writes it.
 - `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it
-  couldn't write the record or run the helper (draft mode, design §21.3).
+  couldn't write the record (draft mode, design §21.3).
   When Cowork can't write next to the record either, it drafts into its task
   output folder instead, for example
   `OneDrive\Documents\Cowork\Tasks\{task}\output\{project}\Architecture-drafts\{cycle}\`.

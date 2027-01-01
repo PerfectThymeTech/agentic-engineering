@@ -1,7 +1,7 @@
 ---
 name: arch-meeting
 description: Prepares the next customer meeting from the current state of an architecture project. Invoked by arch-orchestrator at the end of every cycle, and for the reviewer route MEETING_PACK_GAP. Builds the meeting pack (agenda, question sheet grouped by stakeholder, slide outline, PowerPoint file) with every blocking finding, open conflict, carried-forward finding, and major finding on it, uses the first-call agenda in discovery mode, and regenerates the verification backlog and the cycle summary.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -42,11 +42,6 @@ helper makes the slides from your outline.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -81,12 +76,8 @@ Refresh `render handoff` after review and before the separate commit summary.
    If the date changes later in the cycle, set it the same way until the save
    begins; the folder is renamed too. Name date and title nowhere in your own
    text: the generated part of the agenda shows them, and a reviewed page must
-   stay as it is after the last review. A new cycle gets a new pack. For a manual draft set a fresh
-   32-character lowercase hex `meetingInstance` and `nextMeetingPack` =
-   `09-Meeting-Packs/<date>-<slug>-<cycle>-<first 12 hex>/` (no trailing
-   slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`:
-   those of the manifest or the ones somebody named since; the import on the PC
-   takes them into the record. Never select a pack by filename order.
+   stay as it is after the last review. A new cycle gets a new pack.
+   Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Start from the actions and open
    items of the last agenda. Leave one out only if a source or an answer says
    that it's done or no longer needed. If the sources name a deadline and how much
@@ -153,7 +144,6 @@ agenda's notes.
 | Assumption | If it's not available |
 | --- | --- |
 | A9 renderer | Note in the outline that the diagrams have no picture |
-| A4 SharePoint writes | Draft mode: write the pack into the draft folder; the PC commit writes the record |
 
 ## Result envelope
 

@@ -864,7 +864,18 @@ class SkillTexts(unittest.TestCase):
                         r"Checkpoints waiting", r"At the end, Cowork uploads", r"(?i)must-driver"):
             self.assertEqual([name for name, text in every.items() if re.search(pattern, text)], [], pattern)
         marks = [name for name, text in every.items() if wb.HANDOFF_START in text and wb.HANDOFF_END in text]
-        self.assertEqual(marks, ["arch-orchestrator/commit-modes.md"])
+        self.assertEqual(marks, [])
+
+    def test_no_text_offers_a_way_without_the_helper(self):
+        """#642: Cowork took it when `cycle start` asked for something, and skipped every question and approval."""
+        every = {p.relative_to(self.ROOT).as_posix(): " ".join(p.read_text("utf-8").split()) for p in self.ROOT.rglob("*.md")}
+        for pattern in (r"can't run Python", r"(?i)manual drafts?\b", r"(?i)without (the |a )?(helper|python)\b", r"\bA8\b",
+                        r"helper (is unavailable|can't run)", r"(?i)with helper access", r"cycle stage", r"cycle preflight"):
+            self.assertEqual([name for name, text in every.items() if re.search(pattern, text)], [], pattern)
+        rule = "Never write registers, cycle files or a draft by hand"
+        self.assertEqual([name for name, text in every.items() if rule in text], ["arch-orchestrator/SKILL.md"])
+        start = every["arch-orchestrator/SKILL.md"].split("2. **Lock and start the cycle**")[1].split("3. **Collect")[0]
+        self.assertIn("also if you work on a downloaded copy", start)
 
     def test_the_step_before_the_upload_shows_the_returned_card(self):
         step = self.words("arch-orchestrator/commit-modes.md").split("3. **Ask on a card.**")[1].split("4. **Upload.**")[0]
