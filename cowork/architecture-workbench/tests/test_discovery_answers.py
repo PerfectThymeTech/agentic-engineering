@@ -510,14 +510,12 @@ class SourceCards(DiscoveryCase):
         self.assert_shown(qid, sid, "Combine requests with JSON batching", self.page, "Microsoft",
                           f"consulted {wb.today()}")
 
-    def test_repeated_research_with_updated_metadata_keeps_the_original_entry(self):
+    def test_only_the_same_research_is_recorded_once(self):
         sid = self.source()
         self.include(sid)
-        first = self.research(sid, consulted="2025-02-27")
-        register = self.project.path(wb.PREFIX_REGISTER["EVD"])
-        before = register.read_bytes()
-        self.assertEqual(self.research(sid, limitations="Upload support unverified."), first)
-        self.assertEqual(register.read_bytes(), before)
+        first = self.research(sid, conclusion="unresolved")
+        self.assertEqual(self.research(sid, conclusion="unresolved"), first)
+        self.assertNotEqual(self.research(sid), first, "a later look-up with another result is a new finding")
 
     def test_unsafe_or_untitled_sources_are_withheld_without_their_address(self):
         good, bad, qid = self.source(), self.source("Release notes"), self.gate()

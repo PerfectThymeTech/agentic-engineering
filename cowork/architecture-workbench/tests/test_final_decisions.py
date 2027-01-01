@@ -676,17 +676,31 @@ class CorrectedFacts(FactCase):
         self.assertIn("Proposed replacement: OPT-003", page)
         self.assertNotIn("Corrected on", page)
 
-    def test_the_same_choice_with_unchanged_facts_is_not_a_correction(self):
+    def test_without_a_corrected_fact_it_is_no_correction(self):
         self.next_cycle()
-        self.correct()
-        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
-        point = self.work.item(self.dp)
-        active, history = point["selection"], point["selectionHistory"]
-        code, result = self.decide(self.dp, 0, self.REASON.format(265))
-        self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
-        point = self.work.item(self.dp)
-        self.assertEqual((point["selection"], point["selectionHistory"]), (active, history))
+        active = self.work.item(self.dp)["selection"]
+        for flags in ((), ("--fact", self.old, "--fact", self.statement("There are 530 sensors."))):
+            with self.subTest(flags=flags):
+                code, result = self.decide(self.dp, 0, self.REASON.format(265), *flags)
+                self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+                self.assertEqual(self.work.item(self.dp)["selection"], active)
+                self.assertNotIn("Corrected on", result["text"])
+
+    def test_the_reason_can_be_improved_and_the_fact_corrected_back(self):
+        self.next_cycle()
+        new = self.correct()
+        for cycle, flags in ((None, ()), (None, ()), ("next", ()), ("next", ("--fact", self.statement(self.OLD + " Yes.")))):
+            if cycle:
+                self.next_cycle()
+            code, result = self.decide(self.dp, 0, self.REASON.format(f"{len(flags)} or 265"), *flags)
+            self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
+            self.assertIn(f", before: {self.OLD} ({self.old}). The choice stays.", result["text"])
+        self.assertNotIn(new, result["text"])
+        self.change(self.old, freshness="current", supersededBy=None)
+        code, result = self.decide(self.dp, 0, self.REASON.format(530), "--fact", self.old)
+        self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
         self.assertNotIn("Corrected on", result["text"])
+        self.next_cycle()
 
     def test_a_correction_withdraws_an_open_replacement(self):
         self.next_cycle()
@@ -716,6 +730,7 @@ class RepeatedStatements(FactCase):
         self.assertEqual(self.statement("They configure tools.  They don't write software."), first)
         self.assertEqual(self.work.path(wb.PREFIX_REGISTER["EVD"]).read_bytes(), before)
         self.assertNotEqual(self.statement(speakerOrAuthor="Kim Berg"), first)
+        self.assertNotEqual(self.statement(inferred=True), first, "marked as an inference later")
         sources = [s for s in self.work.items("SRC") if s["status"] == "included" and s["type"] != "web-public"]
         self.assertNotEqual(self.statement(sourceId=sources[1]["id"], sourceType=sources[1]["type"]), first)
 

@@ -1399,17 +1399,9 @@ def _fact_texts(project: Project, dp: dict, *, saved: bool = False) -> list[dict
     return texts
 
 
-def _fact_set(facts: list[dict]) -> set[tuple[str, str]]:
-    return {(fact["ref"], fact["text"]) for fact in facts}
-
-
-def _selection_facts_changed(project: Project, dp: dict, selection: dict, *, ignore_order: bool = False) -> bool:
-    if "facts" not in selection:
-        return False
-    current, saved = _fact_texts(project, dp), _fact_texts(project, dp, saved=True)
-    if ignore_order:
-        return _fact_set(selection["facts"]) not in (_fact_set(current), _fact_set(saved))
-    return selection["facts"] not in (current, saved)
+def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> bool:
+    return "facts" in selection and selection["facts"] not in (
+        _fact_texts(project, dp), _fact_texts(project, dp, saved=True))
 
 
 def _reason_parts(reason: str) -> dict[str, str]:
@@ -1589,18 +1581,19 @@ def _open_checks(project: Project, dp: dict, selection: dict, waits: Iterable[st
     return list(reversed(checks.values()))
 
 
-def _correction(project: Project, dp: dict) -> str | None:
-    """What was corrected in the facts of an accepted decision. Its record keeps the words that the person accepted."""
+def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> str | None:
+    """What was corrected since a person accepted the decision, or would be with these facts. The record keeps the words
+    that the person accepted."""
     selection, record = dp.get("selection") or {}, project.item(dp.get("adr") or "") or {}
-    accepted = (record.get("acceptedBy") or {}).get("at")
-    if dp["status"] != "decided" or not accepted or selection["at"] <= accepted:
+    accepted = (record.get("acceptedBy") or {}).get("at") or ""
+    before = next((choice.get("facts") for choice in reversed([*dp.get("selectionHistory", []), selection])
+                   if choice.get("at", "~") <= accepted), None)
+    if dp["status"] != "decided" or not before:
         return None
-    before = next((choice.get("facts", []) for choice in reversed(dp.get("selectionHistory", []))
-                   if choice["at"] <= accepted), [])
-    new, old = ("; ".join(_fact_line(project, fact) for fact in facts if fact not in others) for facts, others in (
-        (selection.get("facts", []), before), (before, selection.get("facts", []))))
-    return (f"Corrected on {selection['at'][:10]}" + (f": {new}" if new else "") + (f", before: {old}" if old else "")
-            + ". The choice stays.")
+    now, then = ([_fact_line(project, fact) for fact in part] for part in (facts or selection.get("facts", []), before))
+    new, old = [line for line in now if line not in then], [line for line in then if line not in now]
+    return (f"Corrected on {selection['at'][:10]}: {'; '.join(new)}, before: {'; '.join(old)}. The choice stays."
+            if new and old else None)
 
 
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
@@ -3698,7 +3691,8 @@ def _add_with_options(project: Project, item: dict) -> dict:
 
 def _same_statement(old: dict, new: dict) -> bool:
     return (str(old["statement"]).split() == str(new.get("statement")).split()
-            and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor")))
+            and bool(old.get("inferred")) == bool(new.get("inferred"))
+            and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor", "research")))
 
 
 def _related_statements(project: Project, question: dict) -> list[dict]:
@@ -4322,7 +4316,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
         proposed["blockedBy"] = linked
     missing = missing_facts(project, proposed)
     corrects = (corrects and not missing and not advice.get("conditional")
-                and _selection_facts_changed(project, proposed, effective, ignore_order=True))
+                and bool(_correction(project, dp, _fact_texts(project, proposed)) or _correction(project, dp)))
     withdrawn = _replaced_proposals(project, {"decisionPoint": dp_id}) if corrects else []
     cycle = project.current_cycle()
     if not record_only:
@@ -10751,9 +10745,8 @@ def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bo
     """Whether the Workbench only corrected facts: the same technology, and the comparison that a person accepted."""
     choices = [((point.get("selection") or {}).get("by"), (point.get("selection") or {}).get("option"),
                 _decision_digest(project, {**point, "recommendation": None})) for project, point in ((record, prior), (work, dp))]
-    before, after = [(point.get("selection") or {}).get("facts") for point in (prior, dp)]
     return (choices[0] == choices[1] and choices[0][0] == WORKBENCH
-            and before is not None and bool(after) and _fact_set(before) != _fact_set(after))
+            and bool(_correction(work, dp) or _correction(record, prior)))
 
 
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,
