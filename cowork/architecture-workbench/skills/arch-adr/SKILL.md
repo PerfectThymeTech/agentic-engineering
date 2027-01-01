@@ -26,9 +26,8 @@ named person accepts (design §16, principle P4).
 - **AI-generated ADRs are always `proposed`.** `add --prefix ADR`
   refuses any other status.
 - **Accepted only by a named decider (CP5).** `adr accept --by`
-  refuses agents and placeholders. Never accept on someone's behalf, and
-  never treat silence or "looks good" from someone who isn't a decider as
-  acceptance: ask.
+  refuses agents and placeholders. Never accept for somebody who hasn't.
+  Silence, or "looks good" from someone who isn't a decider, is no acceptance.
 - **One decision per ADR.**
 - **Never rewrite an accepted ADR.** To change an accepted decision, write a
   new ADR with `supersedes`. The old ADR changes only its status and its
@@ -98,13 +97,15 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    keeps the ADR proposed, without undoing the choice. A provisional decision
    can't be accepted; `arch-options` decides again first. An objection here goes
    back to `arch-options` with the person's words. Meeting notes alone
-   are not CP3 or CP5. Otherwise keep it proposed. Ask a decider
-   (`people.deciders`) and name the decision by its title, without an ID:
+   are not CP3 or CP5. Otherwise keep it proposed. Always ask on a
+   card, and name the decision by its title, without an ID. If a source says who
+   accepted it, choice 2 names that person and the source, and its evidence goes
+   into `sourceRefs`. Offer the user's own name only if nobody else accepted it:
 
    | Choice | Effect |
    | --- | --- |
    | 1 I don't know yet | Stays `proposed`; listed for the next decision review |
-   | 2 Accept, with my name as decider | `workbench.py adr accept --root <work> --id ADR-### --by "<name>"` |
+   | 2 Accepted by {name}, {source and date}; without such a source: Accept, with my name as decider | `workbench.py adr accept --root <work> --id ADR-### --by "<that name>"` |
    | 3 Keep proposed until the next decision review | Stays `proposed` |
    | 4 Reject | Status `rejected` (see step 5) |
    | 5 Explain | Explain the decision and its consequences; ask again |
@@ -141,9 +142,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
 ## User interactions
 
-CP5, the acceptance question, asked to a decider. Never infer acceptance from
-a comment. It's a checkpoint prompt: if you register it in `questions.json`,
-use topic `TOP-process` (L0, the decider as `verifyWith.stakeholderRole`) so
+CP5, the acceptance question. If you register it in `questions.json`, use topic `TOP-process` (L0, the decider as `verifyWith.stakeholderRole`) so
 it never reaches the customer question sheet or the verification backlog.
 
 ## Fallbacks

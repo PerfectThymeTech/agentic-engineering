@@ -278,10 +278,7 @@ def build_single(out: Path) -> Path:
     meta = front_matter(text)
     version = (meta.get("metadata") or {}).get("version", "0.0.0")
     header = ("---\nname: arch-workbench\n"
-              "description: Runs the architecture design process for a customer project in Cowork (single-skill "
-              "package). Use when the user wants to start, continue, review, or prepare the next meeting for an "
-              "architecture design. Covers onboarding, context, discovery, public technical research, clarification, options, visualization, "
-              "ADRs, spikes, review, demos, and meeting packs.\n"
+              f"description: {meta['description']}\n"
               "compatibility: Microsoft 365 Copilot Cowork, GitHub Copilot CLI, or VS Code. Fallback package for "
               "platforms without skill composition (assumptions A1, A2).\n"
               f"metadata:\n  author: PerfectThymeTech/agentic-engineering\n  source: cowork/architecture-workbench\n"
