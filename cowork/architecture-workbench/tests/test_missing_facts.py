@@ -633,7 +633,8 @@ class StateOnThePages(MissingCase):
                 self.assertIn(f"rovisional, no decision yet; waits for {waits}", line)
                 self.assertNotIn("Azure Functions:", text)
         status = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
-        self.assertRegex(status, rf"provisional; {provisional}\); waits for .*{question}\)")
+        self.assertRegex(status, rf"\[{provisional} Platform\]\(\.\./03-Options/[^)]+\): "
+                                 rf"Power Automate \(provisional\); waits for .*{question}\)")
         written = self.section().partition(wb.EARLIER)[2]
         self.assertIn("Azure SQL Database", written)
         self.assertNotIn("Azure Functions", written, "a decision point covers it")
@@ -660,12 +661,17 @@ class StateOnThePages(MissingCase):
         self.advise(accepted, rec=1)
         self.decided(accepted, SUCCESSOR_REASON, 1)
         wb.accept_adr(self.work, self.adr(accepted, 1), PERSON)
+        wb.render_handoff(self.work)
         wb.render_all(self.work)
         page = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
+
+        def link(ref, title):
+            return f"[{ref} {title}](../{self.work.item(ref)['file']})"
+
         self.assertEqual(page.split("## Decisions\n\n")[1].split("\n\n")[0].splitlines(), [
-            f"- Trigger: not decided yet ({waiting})", f"- Platform: Power Automate (provisional; {provisional}); "
+            f"- {link(waiting, 'Trigger')}: not decided yet", f"- {link(provisional, 'Platform')}: Power Automate (provisional); "
             f"waits for How many steps? (Operations lead can know it; {question})",
-            f"- Runtime: Azure Logic Apps (in force; {accepted})", f"- Retention: waits for a person's choice ({rule})"])
+            f"- {link(accepted, 'Runtime')}: Azure Logic Apps (in force)", f"- {link(rule, 'Retention')}: waits for a person's choice"])
         self.assertNotIn("superseded", page)
         start = self.work.path(wb.START_HERE).read_text("utf-8")
         self.assertIn("decision records", start)

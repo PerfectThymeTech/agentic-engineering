@@ -8511,13 +8511,19 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     for dp in project.items("DP"):
         open_choice = is_technology_decision(project, dp) and (not dp.get("selection") or is_provisional(project, dp))
         waits = "; ".join(_short_missing(project, ref, title=True) for ref in _waits_for(project, dp)) if open_choice else ""
-        decisions.append(_decision_state(project, dp, ref=dp["id"]) + (f"; waits for {waits}" if waits else ""))
-    decisions += [f"{name}: {state}" for name, state in directions]
-    decisions += [f"{entry['technology']}: not decided yet" + "".join(
+        if page := dp.get("file"):
+            label = _local_link(CURRENT_STATUS, page, f"{dp['id']} {dp['title']}")
+            decision = label + _plain(_decision_state(project, dp).removeprefix(dp["title"]))
+        else:
+            decision = _plain(_decision_state(project, dp, ref=dp["id"]))
+        decisions.append(decision + (_plain(f"; waits for {waits}") if waits else ""))
+    other_decisions = [f"{name}: {state}" for name, state in directions]
+    other_decisions += [f"{entry['technology']}: not decided yet" + "".join(
         f"; {fact['short']}" for fact in entry["missing"]) for entry in undecided]
-    decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
-                  if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
-    lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
+    other_decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
+                        if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
+    decisions.extend(map(_plain, other_decisions))
+    lines += ["", "## Decisions", "", *([f"- {line}" for line in decisions] or ["No decision yet."]),
               "", "## Next meeting", ""]
     if shown := _shown_lines(project, CURRENT_STATUS):
         lines[-2:-2] = [f"## {SHOWN_WORK}", "", *shown, ""]
