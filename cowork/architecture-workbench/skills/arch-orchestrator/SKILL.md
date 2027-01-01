@@ -1,6 +1,6 @@
 ---
 name: arch-orchestrator
-description: Start, continue or review a customer architecture design in Microsoft 365 Copilot Cowork. Reopen shared projects, research technical capabilities with arch-research before spikes, guide discovery and decisions, prepare meetings, enforce human checkpoints and commit or hand off reviewed cycles.
+description: Start, continue or review a customer architecture design in Microsoft 365 Copilot Cowork. Use it also when somebody wants to run an experiment, try something out or see a demo or prototype for a saved project, or brings new files or answers for one, even without naming it. Not for requests without any hint at such a project. Guides research, discovery and decisions, prepares meetings, asks people for approval and saves reviewed cycles.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it, and falls back to the rule tables in this skill where it doesn't.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -124,7 +124,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
 
 ## Procedure
 
-1. **Open the exact folder first** (`commit-modes.md`). Even in a fresh
+1. **Open the exact folder first** (`commit-modes.md`). If it isn't clear
+   which project is meant, ask once. Even in a fresh
    session accept a colleague's existing folder or link; check `destination`
    when available. Show location and access first. Before a step
    that makes Cowork ask for a folder or an upload, post the full target
