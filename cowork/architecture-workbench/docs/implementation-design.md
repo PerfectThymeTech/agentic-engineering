@@ -329,7 +329,7 @@ A Cowork-native **architecture facilitator** that guides the people involved thr
 | Independent reviewer with backward routing | Reviewer auto-fixing artifacts |
 | Optional technical spikes (explicit opt-in) | Production code |
 | Optional demo prototypes / videos (explicit opt-in) | Committed product demos |
-| Meeting pack and slide outline | Final slide design (user builds deck from outputs) |
+| Meeting pack with plain slides from its outline | Slide design and company templates |
 | Cowork as only user surface | Copilot Chat, Teams bots, custom web UI |
 
 ### 1.4 Design principles
@@ -507,7 +507,7 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 | `arch-spike` | Feasibility uncertainty + user approval | question, constraints | `07-Technical-Spikes/SPK-###-{slug}/*`, `07-Technical-Spikes/spikes.json` | Spike approval (six-choice), results review | Spike closed with outcome |
 | `arch-review` | End of cycle; material change; before customer review | all registers + artifacts | `08-Reviews/findings.json`, `08-Reviews/{cycle}/review.json`, `review-report.md` | Findings presentation | Outcome + routes |
 | `arch-demo` | Explicit user request | design, diagrams, storyboard | `10-Demonstrations/DEM-###-{slug}/*`, `10-Demonstrations/demos.json` | Demo type, storyboard approval, final approval | Demo with disclosures |
-| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`; `11-Cycle-History/{cycle}/cycle-summary.md` (the helper writes the summary and the question sheet) | Optional prioritization | Pack generated |
+| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`, `slides.pptx`; `11-Cycle-History/{cycle}/cycle-summary.md` (the helper writes the summary and the question sheet) | Optional prioritization | Pack generated |
 
 ### 4.3 Skill composition rules
 
@@ -747,7 +747,7 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 │       ├── agenda.md
 │       ├── question-sheet.md
 │       ├── slide-outline.md
-│       ├── diagrams/                     # Copies/links of rendered diagrams for slides
+│       ├── slides.pptx                   # Made from the outline
 │       └── meeting-outcome.md            # Filled after the meeting
 ├── 10-Demonstrations/
 │   ├── demos.json
@@ -2023,7 +2023,7 @@ Rules added in v3.1 (renderer):
 - **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. A current picture from an earlier cycle is kept and not drawn again.
 - **Reported as a warning.** `arch-visualize` returns status `ok` with `renderer-unavailable` in the envelope's `warnings`, never under `errors` (§8.10). In C001, the renderer gap was reported as an error with status `ok`. The orchestrator mentions it in the summary as "source only, rendered later".
 - **No finding for source-only.** Review check PR-02 flags only a diagram that is neither rendered nor marked source-only (§18.3).
-- **Captioned images.** When a diagram is rendered and Cowork can show images, the summary shows it with a caption (§13.7); the meeting pack copies the PNGs into `diagrams/`, or links the source of a source-only diagram (§20.1).
+- **Captioned images.** When a diagram is rendered and Cowork can show images, the summary shows it with a caption (§13.7); the slides show the current pictures (§20.1).
 
 ### 15.7 `diagrams.json` item
 
@@ -2360,7 +2360,7 @@ Complete as text next to the media. The media itself shows one short notice all 
 | `agenda.md` | Objective, timed agenda, decisions needed, owners |
 | `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording). v3.1: every open customer question (not asked yet, asked, to verify, or deferred); in a first call, the 5–8 that matter most (§12.3), the rest in the backlog. The helper writes the whole page from the register; correct a question there |
 | `slide-outline.md` | Slide-by-slide outline with source artifact links |
-| `diagrams/` | Rendered PNGs for slides |
+| `slides.pptx` | The outline's table as slides, with the current diagram pictures. The helper makes it; correct the outline, not this file |
 | `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → registered as a source of type `meeting` for the next cycle (§11.1) |
 
 Rules added in v3.1:
@@ -2368,7 +2368,7 @@ Rules added in v3.1:
 - **States come only from the registers.** The cycle summary, the question sheet and `context-summary.md` are generated completely, and the first part of every other page is. Own text in the agenda, the slide outline and the brief names no finding; the check before the last review reports the line.
 - **The budget statement, word for word.** When a page or a result envelope says how many questions were asked in Cowork or why questions stopped, it uses the `statement` from `workbench.py question budget` (§13.2), for example "0 of 8 first-call questions asked live; nothing else blocks the next step. 6 more questions go to the meeting's question sheet."
 - **Never claim a limit.** No artifact says a question limit was reached unless the statement says so. Lint flags any sentence in the cycle summary, the envelopes, or the latest meeting pack that claims a limit was reached while live slots remain (C001 said "8-question limit reached" with 6 of 8 asked).
-- **Source-only diagrams** are linked in `diagrams/` with the note "source only, rendered later": a note, not an error (§15.6).
+- **Source-only diagrams** get the note "source only" in the outline: a note, not an error (§15.6). Without `python-pptx`, the pack has no `slides.pptx`, and one sentence says so.
 
 ### 20.2 Agenda logic
 

@@ -1053,6 +1053,7 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
                           if f["checkId"] == "PR-02"], [["DIA-001"]])
 
+    @mock.patch.object(wb, "DRAWING_SECONDS", 90)  # A busy machine needs longer.
     def test_draw_makes_one_current_picture_for_each_diagram(self):
         if not wb._browser():
             self.skipTest("no Edge, Chrome or Chromium")
@@ -1088,6 +1089,86 @@ class RendererAndRouting(ProjectCase):
         with mock.patch.object(wb, "_browser", return_value=None):
             code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
+
+    def outline(self, *rows: str) -> Path:
+        if not self.project.open_cycle():
+            self.project = self.start_cycle()
+        pack = wb.meeting_pack(self.project)
+        wb.write_text(pack / "slide-outline.md", "\n".join(
+            ["# Slides", "", "| # | Slide | Content | Source |", "| --- | --- | --- | --- |", *rows]))
+        return pack
+
+    def picture(self, identifier: str, body: bytes | None = None) -> str:
+        source = self.project.path(self.project.item(identifier)["source"])
+        rel = f"04-Diagrams/rendered/C001/{source.stem}.png"
+        self.project.path(rel).parent.mkdir(parents=True, exist_ok=True)
+        # The smallest valid PNG: one grey pixel.
+        self.project.path(rel).write_bytes(body or bytes.fromhex(
+            "89504e470d0a1a0a0000000d49484452000000010000000108000000003a7e9b55"
+            "0000000a49444154789c6360000000020001e221bc330000000049454e44ae426082"))
+        wb.record_render(self.project, "C001", identifier, [Path(rel).name], wb._digest(source))
+        wb.sync_rendered(self.reload(), "C001")
+        self.reload()
+        return rel
+
+    def test_slides_say_what_the_outline_says_and_show_only_current_pictures(self):
+        first, second = self.picture("DIA-001"), self.picture("DIA-002")
+        source = self.project.path(self.project.item("DIA-001")["source"])
+        svg = self.project.path(str(Path(first).with_suffix(".svg")))
+        wb.write_text(svg, '<svg xmlns="http://www.w3.org/2000/svg"/>')
+        wb.record_render(self.project, "C001", "DIA-001", [svg.name], wb._digest(source))
+        wb.sync_rendered(self.reload(), "C001")
+        self.reload()
+        pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
+                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
+        name = self.project.item("DIA-002")["title"]
+        expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], first),
+                    (f"Architecture: {name}", [], second), ("Demo", [], "")]
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
+        source = self.project.path(self.project.item("DIA-002")["source"])
+        wb.write_text(source, source.read_text(encoding="utf-8") + "%% changed\n")
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2] + expected[3:])
+
+    def test_the_handoff_makes_the_powerpoint_file(self):
+        try:
+            from PIL import Image
+            from pptx import Presentation
+        except ImportError:
+            self.skipTest("no python-pptx")
+        drawn, body = Image.new("RGB", (160, 90), "white"), io.BytesIO()
+        drawn.paste("navy", (40, 30, 120, 50))
+        drawn.save(body, "PNG")
+        self.picture("DIA-001", body.getvalue())
+        self.project = self.start_cycle()
+        wb.set_meeting(self.project, "2030-01-15", "Workshop")
+        pack = self.outline("| 1 | Goals | Cost<br>Skills | agenda.md |", "| 2 | Architecture | Provisional | DIA-001 |")
+        _, result = self.cli("render", "handoff", "--root", str(self.project.root))
+        self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
+        deck = Presentation(pack / "slides.pptx")
+        name = self.project.require_manifest()["project"]["name"]
+        started = self.project.cycle_record(self.project.current_cycle())["startedAt"][:10]
+        self.assertEqual([(s.shapes.title.text, s.placeholders[1].text, sum(x.shape_type == 13 for x in s.shapes))
+                          for s in deck.slides],
+                         [(name, f"Workshop, 2030-01-15\nAs of {started}\nTest record: not a system of record.", 0),
+                          ("Goals", "Cost\nSkills", 0), ("Architecture", "Provisional", 1)])
+        self.assertEqual(deck.core_properties.title, name)
+        self.assertEqual([deck.slides[i].placeholders[1].text_frame.paragraphs[0].font.size.pt for i in (1, 2)], [28, 20])
+        shown = next(x for x in deck.slides[2].shapes if x.shape_type == 13)
+        self.assertEqual([round(x, 3) for x in (shown.width.inches, shown.crop_left, shown.crop_right, shown.crop_top)],
+                         [12.1, 0.25, 0.25, 0.333])  # Only the drawing, as wide as the slide.
+
+    def test_without_a_powerpoint_file_the_handoff_goes_on_and_keeps_no_old_one(self):
+        long = "| 2 | Risks | " + "<br>".join(["Risk"] * 15) + " | risks.json |"
+        for rows, said in (((), "outline only"), ((long,), "too much text on Risks"),
+                           (["| 2 | More | x | y |"] * 12, "13 slides are too many")):
+            with self.subTest(said):
+                pack = self.outline("| 1 | Goals | Cost | agenda.md |", *rows)
+                wb.write_text(pack / "slides.pptx", "old")
+                with mock.patch.dict("sys.modules", {"pptx": None}):
+                    code, result = self.cli("render", "handoff", "--root", str(self.project.root))
+                self.assertEqual((code, len(result["warnings"])), (0 if result["ok"] else 1, 1))
+                self.assertIn(said, result["warnings"][0])
+                self.assertFalse((pack / "slides.pptx").exists())
 
     def test_draw_goes_on_when_a_browser_launch_fails(self):
         def launch(command, *, stdout, **_kwargs):

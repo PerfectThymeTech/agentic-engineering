@@ -51,7 +51,7 @@ OneDrive as the record of a real project (design §6). A test record
 │   ├── findings.json                     # F-### across cycles
 │   └── {cycle}/ (review.json, review-report.md)
 ├── 09-Meeting-Packs/
-│   └── {yyyy-mm-dd}-{meeting-slug}/ (agenda.md, question-sheet.md, slide-outline.md, diagrams/, meeting-outcome.md)
+│   └── {yyyy-mm-dd}-{meeting-slug}/ (agenda.md, question-sheet.md, slide-outline.md, slides.pptx, meeting-outcome.md)
 ├── 10-Demonstrations/
 │   ├── demos.json
 │   └── DEM-###-{slug}/ (storyboard.md, narration-script.md, disclosures.md, prototype-link.md, media/)

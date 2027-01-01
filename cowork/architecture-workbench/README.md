@@ -71,7 +71,7 @@ limit) one stage earlier. The approach and the local setup are in
 | `arch-spike` (optional) | Timeboxed, approved, throwaway spikes | CP4 |
 | `arch-review` | Read-only reviewer: findings, severity, routes | CP6 (via the orchestrator) |
 | `arch-demo` (optional) | Storyboard, prototype, disclosures | CP7a, CP7b |
-| `arch-meeting` | Agenda, question sheet, slide outline, cycle summary | — |
+| `arch-meeting` | Agenda, question sheet, slides, cycle summary | — |
 
 ## Layout
 
