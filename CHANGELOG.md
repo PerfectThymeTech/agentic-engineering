@@ -8,6 +8,34 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.12.0] - 2027-01-01
+
+A feature needs one full CI run less at its end, and the spec-conformance review blocks a merge
+only for findings with a real effect, not for a wrong figure in a log.
+
+**Nobody has to do anything beyond the usual upgrade steps,** including `gh aw compile`. You need
+no new setting, secret or label. If you adapted `REVIEW.md`, the Spec Kit files or the rules for
+agents, read the [upgrade notes from 2.11.0](docs/versioning.md#2110-to-2120).
+
+### Changed
+
+- The last task and the record of convergence go out in one push, so a pull request needs one
+  full CI run after its last code commit, not two (#595).
+- The spec-conformance review no longer blocks for a wrong value that appears only in a log or
+  a measurement, or for a missing document without an effect. A missing approval still blocks
+  (#596).
+- The expected outcome of a bug is what its regression test shows. Figures of a later live run
+  belong in the success criteria, so they don't cost a second approval (#598).
+
+### Fixed
+
+- The table of the spec-conformance review names the file and the line again, instead of
+  "link unavailable" (#597).
+- The README names the oldest Git version that works: 2.38. With an older one,
+  converge can't record its final proof, and the message doesn't say why (#606).
+- The template's own CI runs the harness tests with only the files that a project checks out.
+  So a test that needs another file fails here, not in your project (#607).
+
 ## [2.11.0] - 2026-12-31
 
 Pull requests get through faster when runners are scarce, and reviews block a merge only for
@@ -1388,7 +1416,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
