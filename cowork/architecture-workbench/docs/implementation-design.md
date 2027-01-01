@@ -1515,7 +1515,10 @@ No chat history is needed: everything above is in this library.
 | `confirmed` | Stated by accountable customer stakeholder in writing or recorded meeting and not contradicted |
 | `high` | Multiple consistent sources or one authoritative source |
 | `medium` | Single credible source, or internal team statement |
-| `low` | Indirect, inferred, hearsay, outdated (> 90 days, except for rules in force) |
+| `low` | Indirect, inferred, hearsay, or outdated |
+
+See the [confidence rubric](../skills/arch-context/confidence-rubric.md#rules)
+for the 90-day freshness rule and when its exception for rules in force applies.
 
 `user-stated` isn't a confidence level. It's allowed only on a question's `answer.confidence` (§8.5, §13.2). Evidence derived from an answer is `medium` until the accountable stakeholder confirms it.
 

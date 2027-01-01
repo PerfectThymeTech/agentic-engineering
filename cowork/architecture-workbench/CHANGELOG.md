@@ -12,8 +12,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Check every must before technologies are scored. It's no weighted criterion,
   and a technology that isn't shown to meet it isn't recommended while another
   one meets it (#591).
-- Keep a rule from a policy, contract, manual or standard in force as current,
-  however old the document is (#592).
+- Don't treat a rule from a policy, contract, manual or standard in force as
+  doubtful solely because of age. See the
+  [confidence rubric](skills/arch-context/confidence-rubric.md#rules) for when
+  the exception applies (#592).
 - Add `arch-research` to both layouts and route uncertain feasibility to
   cited public documentation before considering a spike. Product evidence
   does not establish customer requirements or deployment readiness.
