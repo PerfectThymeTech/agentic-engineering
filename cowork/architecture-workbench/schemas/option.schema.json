@@ -15,7 +15,6 @@
     "advantages": { "type": "array", "items": { "type": "string" } },
     "disadvantages": { "type": "array", "items": { "type": "string" } },
     "risks": { "type": "array", "items": { "type": "string" } },
-    "evidenceNeeded": { "type": "array", "items": { "type": "string" } },
     "reversibility": { "type": "string", "enum": ["easy", "moderate", "expensive"] },
     "scores": {
       "description": "Score per criterion: 1 (weak), 2, or 3 (strong), shown as ●○○ to ●●● in the comparison table.",

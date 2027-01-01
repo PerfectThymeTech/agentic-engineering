@@ -143,7 +143,7 @@ Only proceed below for a verified empty, writable new destination.
    (`commit-modes.md` in `arch-orchestrator`). `<folder>` is the folder that
    holds `Architecture` and `sources.json`. Run `upload prepare` first. Then
    ask on the last card for the full path of the project folder on the person's
-   PC. Above the question write: "Cowork now uploads <fileCount> files to
+   PC. Begin its `question` with: "Cowork now uploads <fileCount> files to
    <full target folder>. The prompt shows only file names." Offer "I don't know
    yet": go on without commands and ask again after the upload. With a path,
    run `upload prepare` again with `--pc-path "<path>" --user "<name>"`, so that

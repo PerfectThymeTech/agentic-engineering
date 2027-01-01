@@ -182,7 +182,7 @@ choice. No checkpoint.
   "routes": [],
   "userPrompts": [],
   "errors": [],
-  "warnings": [{ "code": "renderer-unavailable", "message": "The diagrams are saved without pictures, because this environment can't draw them." }]
+  "warnings": [{ "code": "renderer-unavailable", "message": "The diagrams are saved without pictures, because there is no browser here." }]
 }
 ```
 

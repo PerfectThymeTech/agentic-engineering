@@ -52,7 +52,7 @@ confirmation for a synced folder and, if the wish is unclear, the question
 whether to switch on experiments or demos have exactly **Yes** and **No**, and the card
 before an upload **Upload** and **Not now** (`commit-modes.md`, *Open the exact
 folder first* and *Upload the files*). Anything but an explicit Yes or Upload
-changes and uploads nothing.
+does nothing. For a new project, see `arch-onboarding`, step 8.
 
 **Text typed into Stop / Continue or Upload / Not now** is a question or a
 wish, never the choice. Text before a card is folded away, so answer it, or

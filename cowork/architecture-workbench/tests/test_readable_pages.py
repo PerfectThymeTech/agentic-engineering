@@ -338,7 +338,7 @@ class GeneratedPages(SavedPages):
         summary = self.commit()
         for line in ("# C001 - committed", f"CP8: commit summary confirmed by {PERSON}"):
             self.assertEqual(summary.count(line), 1, line)
-        self.assertNotIn("pending: not committed", summary)
+        self.assertNotIn("not saved yet", summary)
         self.assertNotIn("Unresolved findings, not acceptance", summary)
 
     def test_the_question_sheet_is_for_the_people_who_are_asked(self):

@@ -175,6 +175,7 @@ class VisibleState(ProjectCase):
         status, request = "**Maturity:** M1 (computed; not committed)", "CP8: confirm this summary after the import."
         lines = [(name, line) for name in pages for line in (status, request)]
         for name, line in [*lines, ("agenda", "| CP8 | pending |"), ("brief", "**Status:** pending: not committed"),
+                           ("brief", "**Status:** drafted, not saved yet."),
                            ("summary", "Notes: pending: not committed")]:
             with self.subTest(page=name, line=line):
                 original = pages[name].read_bytes()
@@ -187,7 +188,7 @@ class VisibleState(ProjectCase):
                 self.assertIn(line, problem)
         agenda = pages["agenda"]
         for line in ("The customer has not committed to a date.", "Status: not committed to a supplier.",
-                     "CP8 was confirmed in cycle C001.", "The budget is computed; nothing is ordered."):
+                     "CP8 was confirmed in cycle C001.", "Drafts are not saved yet by the app.", "The budget is computed; nothing is ordered."):
             with self.subTest(allowed=line):
                 original = agenda.read_bytes()
                 agenda.write_bytes(original + f"\n{line}\n".encode())
@@ -212,11 +213,18 @@ class VisibleState(ProjectCase):
         self.assertEqual(wb.check_handoff(work)["problems"], [])
 
     def test_a_commit_confirms_cp8_only_in_the_summary(self):
+        for status in ("drafted, not saved yet.", "drafted, pending: not committed"):  # The second is from earlier builds.
+            with self.subTest(status):
+                self.setUp()
+                self.committed(status)
+
+    def committed(self, status):
         work = self.drafted()
         path = work.path("11-Cycle-History/C001/cycle-summary.md")
         note = "Supplier example: pending: not committed to a delivery date."
+        self.assertIn("# C001 - not saved yet\n", path.read_text("utf-8"))
         wb.write_text(path, path.read_text("utf-8") +
-                      f"\n**Status:** drafted, pending: not committed (draft folder: ./drafts/C001)\n\n{note}\n")
+                      f"\n**Status:** {status} (draft folder: ./drafts/C001)\n\n{note}\n")
         wb.summarize_cycle(self.record, work)
         paths = [wb.BRIEF, *(page.relative_to(work.root).as_posix() for page in self.pages.glob("*.md"))]
         shown = {rel: work.path(rel).read_bytes() for rel in paths}

@@ -872,12 +872,12 @@ class CommitGate(ProjectCase):
                 self.assertEqual(wb.resolve_draft(self.reload(), given), target)
         result = wb.import_draft(self.reload(), output, wb.Project(self.tmp / "work"), "Vera Lang")
         self.assertEqual((result["draft"], result["cycle"]), (str(target), "C001"))
-        self.assertIn("pending: not committed", result["status"])
+        self.assertIn("not saved yet", result["status"])
         code, status = self.cli("cycle", "status", "--record", str(self.root), "--work", str(self.tmp / "work"))
         self.assertIn("C001 is open", status["state"])
-        self.assertIn("not committed", status["state"])
+        self.assertIn("not saved yet", status["state"])
         summary = wb.summarize_cycle(self.reload(), wb.Project(self.tmp / "work"))
-        self.assertIn("pending: not committed", summary["recordStatus"])
+        self.assertIn("not saved yet", summary["recordStatus"])
         shutil.copytree(target, output / "other-project" / wb.DRAFTS_DIR / "C001")
         self.assertEqual(wb.resolve_draft(self.reload(), output), target, "the project slug disambiguates")
         empty = self.tmp / "Tasks-empty"
@@ -1057,7 +1057,6 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
                           if f["checkId"] == "PR-02"], [["DIA-001"]])
 
-    @mock.patch.object(wb, "DRAWING_SECONDS", 90)  # A busy machine needs longer.
     def test_draw_makes_one_current_picture_for_each_diagram(self):
         if not wb._browser():
             self.skipTest("no Edge, Chrome or Chromium")
@@ -1076,23 +1075,38 @@ class RendererAndRouting(ProjectCase):
                          "a broken source gets no picture, and an unchanged one keeps its own")
 
     def test_draw_goes_on_when_a_browser_hangs_or_is_missing(self):
-        started = []
+        hung = mock.Mock()
+        hung.wait.side_effect = [wb.subprocess.TimeoutExpired("browser", 60), None]
 
-        def draw(_browser, _script, source, picture):
-            started.append(source.name)
-            if len(started) == 1:
-                return "no picture after 20 seconds"
-            wb.write_text(picture, "picture")
-            return ""
+        def launch(command, *, stdout, **_kwargs):
+            if launches.call_count == 1:
+                return hung
+            shot = next(arg.partition("=")[2] for arg in command if arg.startswith("--screenshot="))
+            Path(shot).write_bytes(b"picture")
+            stdout.write(b"<title>drawn</title>")
+            return mock.Mock()
 
-        with mock.patch.object(wb, "_browser", return_value=["browser"]), mock.patch.object(wb, "_draw", draw):
+        with (mock.patch.object(wb, "_browser", return_value=["browser"]),
+              mock.patch.object(wb.subprocess, "Popen", side_effect=launch) as launches,
+              mock.patch.object(wb.os, "killpg", create=True)):
             drawn = wb.draw_diagrams(self.project, "C001")
-        self.assertEqual([w["code"] for w in drawn["warnings"]], ["render-failed"])
-        self.assertEqual([d["renderStatus"] for d in drawn["diagrams"]],
-                         ["source-only"] + ["rendered"] * (len(started) - 1))
+        self.assertEqual(hung.wait.call_args_list[0], mock.call(60))
+        self.assertEqual(drawn["warnings"], [
+            {"code": "render-failed", "message": "DIA-001 has no picture: no picture after 60 seconds"}
+        ])
+        statuses = {d["id"]: d["renderStatus"] for d in drawn["diagrams"]}
+        self.assertEqual((statuses["DIA-001"], statuses["DIA-002"]), ("source-only", "rendered"))
         with mock.patch.object(wb, "_browser", return_value=None):
             code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
+        self.assertIn("no browser", drawn["warnings"][0]["message"])
+        for diagram in self.reload().items("DIA"):
+            diagram.update(rendered=[], renderProof={})
+        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        with (mock.patch.object(wb, "_browser", return_value=["browser"]),
+              mock.patch.object(wb, "__file__", str(self.root / "scripts/workbench.py"))):  # The single package.
+            drawn = wb.draw_diagrams(self.project, "C002")
+        self.assertIn("this package has no drawing scripts", drawn["warnings"][0]["message"])
 
     def outline(self, *rows: str) -> Path:
         if not self.project.open_cycle():

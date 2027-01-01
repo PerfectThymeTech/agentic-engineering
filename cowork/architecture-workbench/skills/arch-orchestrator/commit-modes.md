@@ -176,8 +176,8 @@ project follow `arch-onboarding`, steps 4 to 9.
    upload. Directly before each upload of a cycle, show the card from
    `question summary --root <work> --upload-to "<full target folder>"`: post its
    `message` directly above it, both unchanged. Without the helper, write in two
-   short sentences what is new, what is open and the target. For a new project, ask with
-   `fileCount` and the folder's short name. Upload only after **Upload**. On **Not now** show `details` or, without the helper, every open
+   short sentences what is new, what is open and the target. A new project has only
+   the card of `arch-onboarding`, step 8. Upload only after **Upload**. On **Not now** show `details` or, without the helper, every open
    point of the registers with who can settle it, as the last message of your turn,
    without a card and without a number of your own. End with "Write go on". Never say that the cycle has to be
    discarded: a new source continues it, and after its last review anything else
