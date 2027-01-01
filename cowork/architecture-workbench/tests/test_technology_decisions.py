@@ -217,7 +217,21 @@ class SkillTexts(unittest.TestCase):
                 ("#626", "arch-review/review-checklist.md", "| EV-07 |", "| You |", ("with calculation and source",)),
                 ("#621", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
                  ("If a source says who accepted it, choice 2 names that person and the source",
-                  "the user's own name only if nobody else accepted it"))):
+                  "the user's own name only if nobody else accepted it")),
+                ("#630", "arch-demo/SKILL.md", "3. **Storyboard.**", "4. **CP7a.**",
+                 ("Search the web for each invented name", "replace it if it exists", "Without web search")),
+                ("#631", "arch-demo/SKILL.md", "- **It's true to the design.**", "- **One notice",
+                 ("Leave out what is still undecided", "that it's open, without a second notice")),
+                ("#632", "arch-demo/SKILL.md", "5. **Prototype first**", "6. **Video",
+                 ("at phone width", "browser of `diagrams draw`", "`/opt/docgen-browsers/chromium_headless_shell-*`")),
+                ("#632", "arch-demo/SKILL.md", "8. **CP7b.**", "## Fallbacks", ("only what you checked",)),
+                ("#633", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
+                 ("record a yes as evidence", "decides again with it under *Why*",
+                  "names something that the current page doesn't have, change the page first or ask")),
+                ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
+                 ("without a conflict or a card", "a wish or an opinion against a rule in force",
+                  "until somebody who may change it does so", "record with the wish why it isn't met")),
+                ("#634", "arch-context/SKILL.md", "**Contradiction**", "add both items", ("`question-contract.md`",))):
             text = self.text(name)
             self.assertEqual(text.count(start), 1, issue)
             rule = text.partition(start)[2].partition(end)[0]
@@ -531,6 +545,11 @@ class FromProvisionalToAccepted(DecisionCase):
         self.advise(dp, conditional=True, conditions=[fact])
         code, result = self.decide(dp)
         self.assertEqual((code, result["provisional"], result["openFacts"]), (0, True, [fact]), result)
+        # A yes that comes too early stays in the reason, in the words of the skill (#633).
+        early = re.search(r'"(Kim Berg agrees [^"]+)"', SkillTexts.text("arch-adr/SKILL.md"))[1]
+        code, result = self.decide(dp, 0, REASON.replace("\n\n", f" {early}\n\n", 1))
+        self.assertEqual((code, result["provisional"]), (0, True), result)
+        self.assertIn(early, result["text"])
         adr = self.adr(dp)
         with self.assertRaisesRegex(wb.WorkbenchError, fact):
             wb.accept_adr(self.work, adr, PERSON)
@@ -566,7 +585,7 @@ class FromProvisionalToAccepted(DecisionCase):
         self.assertEqual((saved["status"], saved["selection"]["by"]), ("decided", "workbench"))
         self.assertEqual(self.project.item(adr)["acceptedBy"]["by"], PERSON)
         self.assertEqual(wb.approvals_for(self.project, "CP3", dp), [])
-        self.assertEqual(len(saved["selectionHistory"]), 1)
+        self.assertEqual(len(saved["selectionHistory"]), 2)
 
     def test_an_outdated_decision_cannot_be_saved(self):
         dp = self.point()

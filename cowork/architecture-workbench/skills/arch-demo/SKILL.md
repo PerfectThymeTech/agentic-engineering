@@ -10,23 +10,18 @@ metadata:
 
 # Demonstrations (optional)
 
-A demo helps people see a future experience or a flow, and it can mislead
-them just as easily (design §19).
-
 ## Hard rules
 
 - **Talk to the person as `interaction-standard.md` says.** Every question or
   approval is one native question (`ask_user`), asked alone; then wait. Skip is
   no answer, never an approval.
 - **Only on request** (CT-09). No demo assets unless demos are switched on
-  **and** a person clearly asked for one or chose choice 2, 3, or 4 in the demo
-  question this cycle.
-  If they're on neither in the manifest nor in the cycle's `enabled`, say so and
-  go on without one: only the start of a cycle can switch them on
-  (`--enable demo`).
-- **Two approvals.** The storyboard is approved (CP7a) before any prototype
-  work; the final media is approved (CP7b) before anything goes into
-  `media/`.
+  **and** a person clearly asked for one or chose 2, 3 or 4 in this cycle's demo
+  question.
+  If neither the manifest nor the cycle's `enabled` switches them on, say so and
+  go on without one: only the start of a cycle can (`--enable demo`).
+- **Two approvals.** CP7a approves the storyboard before any prototype work,
+  CP7b the final media before anything goes into `media/`.
 - **Disclosures are mandatory** (`disclosure-rules.md`). The publish gate
   checks them.
 - **Synthetic data** unless the manifest allows customer data in demos
@@ -39,7 +34,7 @@ them just as easily (design §19).
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). It prints JSON.
+`python` if `python3` isn't available).
 Without Python (A8), the demo stays requested: write its entry in full into the
 draft folder and say so in your result envelope's summary.
 
@@ -64,21 +59,22 @@ The design, spike results, saved demos, and the manifest's `capabilities.demo` a
 | `storyboard` | Only the scenes, as images or slides | 3, if that's enough |
 | `working-demo` | Spike code, extended | 4 Working technical demo |
 
-**You build all of it here**, in Cowork: page, video and captions in the
-sandbox. Before saying there's no voice, even on the storyboard card, try
-Cowork's own audio tool. Use another
-tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
+**You build all of it here**, in Cowork: page, video and captions. Before saying
+there's no voice, even on the storyboard card, try Cowork's own audio tool. Use
+another tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
 
 ## What a good demo is
 
 It looks like a product that people want to use, and nobody mistakes it for
-one that exists.
+one that exists (design §19).
 
 - **People use the solution.** One short story, with a title that names the
-  topic: who has a problem, what they tap, what happens for the others, and at
-  the end what gets better for them.
+  topic: who has a problem, what they tap, what happens for the others, and
+  what gets better in the end.
 - **It's true to the design.** No feature that the design doesn't have, and no
-  saving, duration or other number that the project doesn't have.
+  saving, duration or other number that the project doesn't have. Leave out what is
+  still undecided, or let that picture say in a few words that it's open, without a
+  second notice.
 - **One notice, always visible**, for example "Simulated · invented data".
   A video says it once, in one short sentence at the start.
   That's enough: the complete disclosures are text (`disclosure-rules.md`).
@@ -101,13 +97,15 @@ saved versions as they are. Change prototype and video together.
    `workbench.py question answer --root <work> --id Q-### --choice <2|3|4> --by "<name>" --from-request --response-source human --text <their words, shell-quoted>`.
    If they left the kind open, take choice 3 and name it on the storyboard card.
    Otherwise `arch-clarify` asks it. Choice 1 means no demo.
-2. **Register.** On choice 2, 3, or 4:
+2. **Register.**
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
    `by` from the answer, `at`, `cycle`), and `dataPolicy`. Without the helper,
    leave the demo requested and stop here until a later cycle.
 3. **Storyboard.** Write `storyboard.md` from
-   `templates/storyboard.template.md`. Set `status: storyboard-draft`.
+   `templates/storyboard.template.md`. Search the web for each invented name of a
+   product, company or place, and replace it if it exists. Without web search, use
+   clearly made-up names ("Sample cream A"). Set `status: storyboard-draft`.
 4. **CP7a.** Show the scenes as a short table directly above the card: who
    does what, and what happens. The card repeats the story in one sentence,
    because Cowork folds away the text above it. Ask for storyboard approval
@@ -117,11 +115,12 @@ saved versions as they are. Change prototype and video together.
 5. **Prototype first**, if the type has one. Check
    `workbench.py gate demo --root <work> --id DEM-### --stage prototype` and set
    `status: prototyping`. Build one HTML file that works without internet.
-   Then use it like a stranger, on a wide screen and at phone width: click
-   every path, also back, twice and in another order. Compare every name,
-   day, time and list with the story. Repair and repeat until nothing is
-   wrong. Now let the person try it and say what to change; that isn't CP7b.
-   After a change, offer to try it again before you make the video.
+   Then use it like a stranger, on a wide screen and at phone width, in Cowork
+   with the browser of `diagrams draw`
+   (`/opt/docgen-browsers/chromium_headless_shell-*`): click every path, also
+   back, twice and in another order. Compare every name, day, time and list with
+   the story. Repair and repeat until nothing is wrong. Now let the person try it
+   and say what to change, again after each change; that isn't CP7b.
    Without a prototype, the media are the rendered diagrams, or the scenes as
    images or slides. Check them the same way.
 6. **Video, only after that**, if one is wanted. If the person hasn't said yes
@@ -129,15 +128,17 @@ saved versions as they are. Change prototype and video together.
    from `templates/narration-script.template.md` and record what the person
    tried or saw. Every browser must play it: MP4 with H.264 (`yuv420p`) and
    `+faststart`. Add the generated narration as the AAC audio track. Check codec,
-   length and sound of the finished file and look at frames from the whole video.
-   Repair it before you show it or the next card. Set `status: recorded`.
+   length, sound and captions of the finished file and look at frames from the
+   whole video. Repair it before you show it or the next card. Set
+   `status: recorded`.
 7. **Disclosures.** Write `disclosures.md` (`disclosure-rules.md`).
 8. **CP7b.** Until then, all files for `media/`, also diagrams and slides, lie
-   only in `<work>/.workbench-preview/<demo ID>/`, with nothing else in there
-   and no subfolders. Each version that you show gets its own name (`...-v2.mp4`)
+   only in `<work>/.workbench-preview/<demo ID>/`, with nothing else and no
+   subfolders. Each version that you show gets its own name (`...-v2.mp4`)
    and replaces the earlier one there. Ask for final media approval (approve ·
-   revise · stop); the card names the files. On approval, list each final
-   project-relative `media/<filename>` path in `media`. If one is a prototype, set `prototypeLink` to its path. Then record
+   revise · stop); the card names the files and only what you checked. On approval,
+   list each final project-relative `media/<filename>` path in `media`, that of a
+   prototype also in `prototypeLink`. Then record
    `workbench.py approve --root <work> --checkpoint CP7b --by "<name>" --decision "final media approved" --ref DEM-###`.
    Copy its `by`, `at`, `cycle` into `finalApproval`; set `status: final-approved`,
    check `workbench.py gate demo --root <work> --id DEM-### --stage publish`,
