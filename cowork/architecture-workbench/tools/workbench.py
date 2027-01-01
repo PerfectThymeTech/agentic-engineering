@@ -10008,7 +10008,8 @@ def _import_draft(record: Project, draft: Path, work: Project, user: str, take_o
                              "drafts")
     with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft,
                 replace_work_id=replace_work_id) as staged:
-        result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
+        result = _overlay(record, staged, draft, entry, user, isolated=isolated, preview=preview,
+                          before_review=before_review)
         if not preview and (not isolated or uploaded):
             marker = read_json(staged.root / WORK_MARKER)
             marker["uploadSnapshot"] = _snapshot(staged, cycle)
@@ -10032,7 +10033,7 @@ def _upload_id(draft: Path, entry: dict) -> str:
 
 
 def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool,
-             before_review: bool = False) -> dict:
+             preview: bool = False, before_review: bool = False) -> dict:
     cycle, base = entry["id"], entry["baseCycle"]
     record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
@@ -10105,6 +10106,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
                 "reviewStatus": "unverified", "lintWarnings": lint["warnings"],
                 "next": "Run fresh independent review and record its report and envelope in this local copy. "
                         "Then resume to lock and recheck the base before showing the PC summary."}
+    if preview and (problem := _commit_blocker(work, lint["review"])):
+        raise WorkbenchError(problem)  # `cycle handoff` and `cycle preflight`: nothing is uploaded that can't be saved.
     return {**evidence, "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
             "status": f"{cycle} imported, pending: not committed. The record is still at {base}.",
             "imported": imported, "skipped": skipped,
@@ -10918,10 +10921,14 @@ def _snapshot(work: Project, cycle: str) -> str:
 
 
 def _commit_blocker(work: Project, review: dict) -> str | None:
-    if open_findings(work, ("blocking",)):
-        return "obtain a named CP6 disposition for open blockers before commit"
-    if review["routes"] and not review["carriedForward"]:
-        return "route and re-review unresolved findings before commit"
+    """Why a reviewed cycle can't be saved. It's asked before the upload and again before the save."""
+    blocking = open_findings(work, ("blocking",))
+    found = blocking or ([] if review["carriedForward"] else [work.item(route["finding"]) for route in review["routes"]])
+    if found:
+        names = "; ".join(f"{finding['id']}: {finding['description'].strip().rstrip('.')}" for finding in found)
+        return (f"{_count(found, 'finding is', 'findings are')} still open ({names}). "
+                + ("A named person has to decide about this (CP6)" if blocking else
+                   "Correct this and review again: another review is allowed"))
     return None if latest_meeting_pack(work) else "prepare the final meeting pack before commit"
 
 

@@ -126,7 +126,8 @@ limits; never reset a live interview by changing modes.
   ends the interview for this cycle. Never auto-continue or use a cap
   reason instead. Keep open gaps with their owners and proceed to the
   normal review and separate save decision.
-- `complete`: no eligible gaps remain. Record `question stop --root <work>
+- `complete`: no eligible gaps remain, also not in *Money, success and
+  failure*. Record `question stop --root <work>
   --reason no-blocking-questions` without filler or another prompt.
 
 In manual drafts keep `technicalRounds.limit`, `decisions`, `known` and
@@ -145,6 +146,12 @@ explicit continuation (cumulative count, name, actual zoned time).
    For each fact in `factsWithoutQuestion` that no source answers or makes
    pointless (`question next --known`), add the bank's question with that code
    as `decides`, also on your own question about it.
+   **Money, success and failure.** Each can stop a project: the budget
+   (`QB-CST-01`), how people will know that it was worth it (`QB-BUS-02`), and
+   what users do while the solution is down (`QB-REL-02`). If no statement
+   answers exactly that (a licence price is no budget), ask the lead
+   (`technical-lead`) in the same round, right after the deciding facts and
+   before any other question.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
    the question about the deciding fact and link it with
@@ -197,7 +204,8 @@ explicit continuation (cumulative count, name, actual zoned time).
      person names who will find out and by when, record it as a deferral:
      `workbench.py question defer --root <work> --id Q-### --owner "<name>" --until <date or C###> --by "<name>"`.
      Deferring is a follow-up to choice 1, never a seventh choice.
-     If somebody else can know a deciding fact, add the question for them
+     If somebody else can know a deciding fact or one of *Money, success and
+     failure*, add the question for them
      (`audience: customer`, their role) and hand it over:
      `question follow-up` as in step 2, always for the same fact.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists

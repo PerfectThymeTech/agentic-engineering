@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Check before the upload whether the save will be accepted. `cycle handoff` and
+  the last `cycle preflight` of a draft refuse an open finding with the same
+  sentence as the save, and say what to do (#613).
+- Ask about money, success and a failure of the solution right after the facts
+  that decide a technology, if no source answers exactly that. An ID passed with
+  `--known` has to answer exactly the question (#615).
+- Follow a decision's own earlier condition when it comes true, or say under
+  *Why* what outweighs it. The review checks it (#612).
 - Check every must before technologies are scored. It's no weighted criterion,
   and a technology that isn't shown to meet it isn't recommended while another
   one meets it (#591).
