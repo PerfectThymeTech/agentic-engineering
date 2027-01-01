@@ -8,6 +8,15 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.12.0] - 2027-01-01
+
+A feature needs one full CI run less at its end, and the spec-conformance review blocks a merge
+only for findings with a real effect, not for a wrong figure in a log.
+
+**Nobody has to do anything beyond the usual upgrade steps,** including `gh aw compile`. You need
+no new setting, secret or label. If you adapted `REVIEW.md`, the Spec Kit files or the rules for
+agents, read the [upgrade notes from 2.11.0](docs/versioning.md#2110-to-2120).
+
 ### Changed
 
 - The last task and the record of convergence go out in one push, so a pull request needs one
@@ -1407,7 +1416,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.12.0...HEAD
+[2.12.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.0...v2.9.1
