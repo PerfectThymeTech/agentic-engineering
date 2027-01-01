@@ -4322,7 +4322,7 @@ def _state_lines(text: str) -> list[tuple[int, str]]:
     """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself."""
     text = re.sub(r"(?s)<!--.*?-->", lambda note: "\n" * note[0].count("\n"), _authored_text(text, keep_lines=True))
     return [(number, line) for number, line in enumerate(text.splitlines(), 1)
-            if re.search(r"(?i)\bCP5\b|\bnot yet the (?:recorded )?acceptance\b|"
+            if re.search(r"(?i)\bnot yet the (?:recorded )?acceptance\b|"
                          r"\b(?:decision|record|ADR(?:-\d+)?) (?:is|was|has)(?: not|n['\u2019]t)(?: yet)?(?: been)? accepted\b", line)
             and not line.startswith("- **Accepted by:**")]
 
