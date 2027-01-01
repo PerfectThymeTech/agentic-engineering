@@ -13,8 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 RULESET = ROOT / "tooling/repo/rulesets/main.json"
-# As in a project: without the line for the template's own repository.
-HARNESS_FILES = re.sub(r"\$\{\{.*\}\}", "", "".join(re.findall(r"^  HARNESS_FILES: \|\n((?:    .*\n)+)", CI, re.M)))
+HARNESS_FILES = "".join(re.findall(r"^  HARNESS_FILES: \|\n((?:    .*\n)+)", CI, re.M))
 
 
 def job_block(name):

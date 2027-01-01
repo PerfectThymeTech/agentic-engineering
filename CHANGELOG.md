@@ -8,6 +8,13 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+### Fixed
+
+- The README names the oldest Git version that works: 2.38. With an older one,
+  converge can't record its final proof, and the message doesn't say why (#606).
+- The template's own CI runs the harness tests with only the files that a project checks out.
+  So a test that needs another file fails here, not in your project (#607).
+
 ## [2.11.0] - 2026-12-31
 
 Pull requests get through faster when runners are scarce, and reviews block a merge only for
