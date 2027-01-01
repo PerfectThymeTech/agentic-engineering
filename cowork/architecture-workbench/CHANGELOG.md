@@ -9,6 +9,17 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Draw readable solution and security views: arrows carry only step numbers, and all
+  steps between two boxes share one arrow. The texts, protocols and sign-ins are in
+  the sequences and in the brief's table of flows. `diagrams check` no longer asks for
+  them on the arrows, and it names a view that still has them (#644).
+- Keep files that Cowork makes for the meeting in the meeting's folder, with one
+  PowerPoint file per meeting (#645), and call an open action "not done yet" (#647).
+- Name in `lint` what an older build left open: a second choice of the same option
+  beside a corrected fact, and two open proposals for one decision, each with the
+  command that clears it (#646).
+- List open findings that name an answered question under `compare` of `review checks`
+  (#648).
 - Remove the way without the helper from all skills. Cowork took it when `cycle
   start` asked for something, and so skipped every question, approval and review.
   If the helper doesn't run or refuses, Cowork asks the person or stops. `cycle

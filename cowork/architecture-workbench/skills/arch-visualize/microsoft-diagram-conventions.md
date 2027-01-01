@@ -9,16 +9,12 @@ swimlanes, containers, and (once approved) product icons.
 | Rule | Detail |
 | --- | --- |
 | Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`; record the version in `diagrams.json` (`iconPackageVersion`). **No package is approved in this workbench yet: use text-labelled shapes.** |
-| Product labels | The full product name under every icon or in every shape. An icon alone is never enough. |
+| Product labels | The full product name under every icon or in every shape. |
 | Layers | Seven swimlanes, in this order (left to right or top to bottom): Users & channels · Experience · Orchestration / agents · Tools / MCP / connectors · Applications / APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
-| Interactions | Numbered arrows matching a flow (FLW-###) and its sequence diagram; each labelled with the protocol or interface |
-| Sync and async | Solid arrow = synchronous; dashed arrow = asynchronous |
-| Auth propagation | Annotate each arrow that carries identity with the token type: user-delegated (on behalf of the user) or application identity |
+| Interactions | Arrows carry only step numbers: `1.3` is step 3 of FLW-001. The texts, protocols and sign-ins are in the sequences and in the brief's table of flows |
 | Trust boundaries | Dashed containers: tenant, subscription, virtual network, customer network, SaaS boundary |
-| Human approval | An explicit marker (a person shape labelled "approval") on every step where a person must approve |
-| Status | The status legend of `legend-and-status-styles.md`; every shape has one status style |
+| Human approval | The word `approval` right after the number of every step where a person must approve |
 | Formats | Editable `.drawio` source, plus a `.png` picture (1920 × 1080) |
-| Narrative | 5–10 lines of narrative plus the numbered flow description, in `diagrams.json` and the brief |
 
 ## Shapes without icons (current default)
 
@@ -31,20 +27,15 @@ swimlanes, containers, and (once approved) product icons.
   `Trust boundary: <scope>` with `dashed=1`. Make the component vertices
   children of their actual boundaries; show at least two distinct scopes.
   Do not put a disputed relay inside a confirmed customer boundary.
-- Give each edge the correct `source` and `target` cell IDs. Label it
-  `FLW-001:2 Confirm request | HTTPS | user-delegated | Human approval`
-  with the registered interaction, protocol and auth code. Omit the
-  approval suffix for non-approval messages. Set `dashed=1` for async.
-- Reserve a separate horizontal routing corridor for each long edge label.
-  Stagger nodes vertically, use orthogonal waypoints, and offset labels
-  into clear space with `mxPoint as="offset"` on the relative edge geometry.
-  Set a bounded `labelWidth` and `whiteSpace=wrap` with an opaque label
-  background. Do not stack forward and return labels on the same line
-  between adjacent boxes. Widen the gap or move the boxes, not the text
-  onto the boxes. Give the approval actor a separate full-width label.
-  Check the export at slide size: no text across a node or boundary title.
+- Draw **one arrow** between two boxes for all their steps, with the correct
+  `source` and `target` cell IDs: `2.1 · 2.2 approval · 4.3`. If steps go
+  both ways, add `startArrow=block`. Set `dashed=1` only if all its steps
+  are asynchronous. Name the flows in the title: `1 Book a repair · 2 …`.
+- Leave free rows and columns between the boxes, so that no arrow runs
+  through a box. Set `exitX`, `exitY`, `entryX` and `entryY` so that arrows
+  leave a box at different points and the number sits on a straight part.
 - Rounded rectangle per product or component, label
-  `{Product name}<br>[COMP-###] {status}`, filled with the status style.
+  `{Product name}<br>[COMP-###] {status}`, filled with its style from `legend-and-status-styles.md`.
 - People: a rectangle labelled `{Role}<br>[Person]` in the Users & channels
   lane.
 - `icon-catalog.json` lists the product names and their lane, so labels stay

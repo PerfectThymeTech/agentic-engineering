@@ -2012,13 +2012,12 @@ flowchart TB
 | Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`. The manifest's `capabilities.iconPackageVersion` is the single source of truth (v3); each diagram records the version it used in `diagrams.json` (`iconPackageVersion`). `assets/icons/VERSION.txt` and `04-Diagrams/icons/VERSION.txt` are informational; the commit refreshes the project copy from the manifest. Until a package is approved (A10): text-labelled shapes; the version is `null` in the manifest and `none` in the `VERSION.txt` files |
 | Product labels | Full product name under every icon (icon alone is not sufficient) |
 | Layers (swimlanes, left→right or top→bottom) | Users & channels · Experience · Orchestration/agents · Tools/MCP/connectors · Applications/APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
-| Interactions | Numbered arrows matching a sequence; label with protocol/interface; solid = sync, dashed = async |
-| Auth propagation | Separate arrow style or annotation showing token type (user-delegated vs app identity) |
+| Interactions | One arrow between two boxes, with step numbers only (`1.3` = step 3 of FLW-001); texts, protocols and token types are in the sequences and the brief's table of flows; solid = sync, dashed = async |
 | Trust boundaries | Dashed containers: tenant, subscription, VNet, customer network, SaaS boundary |
-| Human approval points | Explicit marker (e.g., person icon + "approval") |
+| Human approval points | The word `approval` after the step number |
 | Status | Same status legend as 15.2 |
 | Formats | Editable `.drawio` source + `.png` (1920×1080) |
-| Narrative | Each diagram has a 5–10 line narrative + numbered flow description |
+| Narrative | Each diagram has a 5–10 line narrative |
 
 ### 15.6 Visualization pipeline
 
@@ -2374,7 +2373,7 @@ Complete as text next to the media. The media itself shows one short notice all 
 | `agenda.md` | Objective, timed agenda, decisions needed, owners |
 | `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording). v3.1: every open customer question (not asked yet, asked, to verify, or deferred); in a first call, the 5–8 that matter most (§12.3), the rest in the backlog. The helper writes the whole page from the register; correct a question there |
 | `slide-outline.md` | Slide-by-slide outline with source artifact links |
-| `slides.pptx` | The outline's table as slides, with the current diagram pictures. The helper makes it; correct the outline, not this file |
+| `slides.pptx` | The outline's table as slides, with the current diagram pictures. The helper makes it again at every `render handoff`, so correct the outline. Better slides made in Cowork replace it after the last one: one PowerPoint file per meeting |
 | `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → registered as a source of type `meeting` for the next cycle (§11.1) |
 
 Rules added in v3.1:

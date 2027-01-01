@@ -718,6 +718,42 @@ class CorrectedFacts(FactCase):
         self.assertEqual([self.work.item(ref)["status"] for ref in (self.record, proposal)], ["accepted", "superseded"])
         self.next_cycle()
 
+    def test_lint_names_what_an_older_build_left_open_and_the_command_clears_it(self):
+        self.next_cycle()
+        new = self.correct()
+        with mock.patch.object(wb, "_correction", return_value=None):  # As before #635.
+            self.assertTrue(self.decide(self.dp, 0, self.REASON.format(265), "--fact", new)[1]["pendingReplacement"])
+        proposals = [self.adr(self.dp), self.adr(self.dp)]
+        self.reopen(proposals[0])
+        warnings = self.messages("warnings")
+        self.assertIn(f"{self.old} was corrected; decide again with `option select`", warnings)
+        self.assertIn(f"{' and '.join(proposals)} are open for the same decision; `option select` with the same option "
+                      "closes them", warnings)
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
+        self.assertEqual([self.work.item(ref)["status"] for ref in (self.record, *proposals)],
+                         ["accepted", "superseded", "superseded"])
+        warnings = self.messages("warnings")
+        self.assertNotIn("was corrected", warnings)
+        self.assertNotIn("open for the same decision", warnings)
+
+    def reopen(self, ref):
+        """Builds before #627 left a replaced proposal open."""
+        adr = self.work.item(ref)
+        path = self.work.path(adr["file"])
+        wb.write_text(path, path.read_text("utf-8").replace(f"superseded by {adr['supersededBy']}", "proposed"))
+        self.change(ref, status="proposed", supersededBy=None)
+
+    def test_a_new_record_closes_two_proposals_without_a_corrected_fact(self):
+        other = self.point(facts=[self.old])
+        self.assertEqual(self.decide(other, 0, self.REASON.format(530))[0], 0)
+        proposals = [self.adr(other), self.adr(other)]
+        self.assertNotIn("open for the same decision", str(wb.lint_tree(self.work)))
+        self.reopen(proposals[0])
+        self.assertIn(f"{other}: {' and '.join(proposals)} are open for the same decision; write the record of the current "
+                      "choice again with `add --prefix ADR`", str(wb.lint_tree(self.work)["warnings"]))
+        self.adr(other)
+        self.assertNotIn("open for the same decision", str(wb.lint_tree(self.work)))
+
     def test_a_changed_recommendation_for_the_same_option_proposes_a_replacement(self):
         self.next_cycle()
         new = self.correct()
@@ -727,6 +763,7 @@ class CorrectedFacts(FactCase):
         code, result = self.decide(self.dp, 0, self.REASON.format(265), "--fact", new)
         self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
         self.assertEqual(self.work.item(self.dp)["selection"], active)
+        self.assertNotIn("was corrected", self.messages("warnings"), "a real replacement can't be cleared this way")
 
     def test_save_refuses_an_in_place_recommendation_change(self):
         self.next_cycle()

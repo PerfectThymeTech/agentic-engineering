@@ -618,6 +618,7 @@ granted by changing the input or staging the draft.
 editable sources and reports required views, mismatches and image warnings.
 At M2 and above, compare context and container maps, one sequence per key
 flow, and separate Microsoft solution and security/data-flow draw.io files.
+Their arrows carry only step numbers; the sequences carry the texts.
 Show known deployment at M3 and always at M4. Missing sources block handoff.
 `diagrams draw --root WORK --cycle C001` (use the active cycle) makes the
 picture of each new or changed diagram, and says so when it can't. Inspect
@@ -647,9 +648,9 @@ shows the decision, why, the deciding facts and what would change it.
   record that still says that it isn't accepted. `review checks` lists under
   `compare` the checks that stay although a related answer arrived, those that
   went away only because a question has the same evidence (`goneBecauseOf`), and
-  sentences in the brief that still say "not decided yet". It also lists written lines, also in diagram
-  sources, that name a question or contradiction settled in this cycle
-  (`settled`). The reviewer reads and decides.
+  sentences in the brief that still say "not decided yet". It also lists written lines, also in
+  diagram sources, and open findings that name a question or contradiction settled
+  in this cycle (`settled`). The reviewer reads and decides.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and

@@ -182,6 +182,29 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertEqual(self.state()["currentCycle"], "C002")
         self.assertEqual((self.project.root / office).read_bytes(), OFFICE[office][0])
 
+    # #645
+    def test_files_that_cowork_made_for_the_meeting_are_saved_in_its_folder(self):
+        made = {"slides.pptx": b"PK\x03\x04 better slides", "costs-for-the-board.docx": b"PK\x03\x04 one page"}
+        pages = self.write_pages
+
+        def with_own_files(work):
+            pack = pages(work)
+            for name, content in made.items():
+                (pack / name).write_bytes(content)
+            return pack
+
+        with mock.patch.object(self, "write_pages", with_own_files):
+            expected = self.uploaded()
+        for name in made:
+            uploaded, = self.target().rglob(name)
+            self.assertEqual(uploaded.read_bytes(), made[name])
+            uploaded.write_bytes(made[name] + b" with a label")
+        code, text = self.run_save("yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        pack = wb.latest_meeting_pack(wb.Project(self.project.root))
+        saved = {path.name: path.read_bytes() for path in pack.iterdir() if path.suffix in (".docx", ".pptx")}
+        self.assertEqual(saved, {name: content + b" with a label" for name, content in made.items()})
+
     def test_the_summary_names_the_changes_before_the_question(self):
         self.uploaded()
         _, text = self.run_save("no")

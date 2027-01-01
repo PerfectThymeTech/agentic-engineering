@@ -1,7 +1,7 @@
 %% DIA-{###} · cycle {C###} · Containers – {System name}
 %% component map: app = {COMP-###} · api = {COMP-###} · orch = {COMP-###} · state = {COMP-###} · obs = {COMP-###} · ext = {COMP-###}
 %% Every container traces to a driver, quality scenario, or ADR (CV-02) and matches the brief's building blocks (CS-01).
-flowchart LR
+flowchart TD
     subgraph Channel["{Channel, e.g. Microsoft Teams}"]
         app["{Client app or agent}<br/>[Container: {technology}]"]:::proposed
     end
@@ -25,6 +25,7 @@ flowchart LR
         lg3["Assumed"]:::assumed
         lg4["Unresolved ?"]:::unresolved
         lg5["External"]:::external
+        lg1 ~~~ lg2 ~~~ lg3 ~~~ lg4 ~~~ lg5
     end
     classDef confirmed fill:#DDEBF7,stroke:#1F4E78,stroke-width:2px
     classDef proposed fill:#E2F0D9,stroke:#548235,stroke-width:2px

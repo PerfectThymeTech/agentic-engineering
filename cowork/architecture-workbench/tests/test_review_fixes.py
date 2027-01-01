@@ -5,11 +5,12 @@ import itertools
 import shutil
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review as review, forward, review_and_pack, supply_views, tree, wb
+from support import ProjectCase, _flow_label, deliver_review as review, forward, review_and_pack, supply_views, tree, wb
 from test_golden_projects import FIRST_CALL_AGENDA, run_golden
 
 
@@ -854,7 +855,10 @@ class ViewCoverage(ProjectCase):
                                ("security-dataflow", "Trust boundary", "Group"),
                                ("security-dataflow", "dashed=1", "dashed=0"),
                                ("ms-solution", 'parent="lane0"', 'parent="lane4"'),
-                               ("ms-solution", "Human approval", "Request"),
+                               ("ms-solution", " approval", ""),
+                               ("ms-solution", "1.3", "1.4"),
+                               ("ms-solution", "1.3", "Forward confirmation"),
+                               ("ms-solution", "startArrow=block;", ""),
                                ("ms-solution", 'id="n2"', 'id="n1"')):
             with self.subTest(kind=kind, change=new):
                 path = files[kind]
@@ -869,6 +873,33 @@ class ViewCoverage(ProjectCase):
         steps[1]["humanApproval"] = True
         steps[2]["from"] = steps[1]["from"]
         self.assertTrue(any("approval" in p for p in wb.check_diagrams(self.work)["problems"]))
+
+    def test_an_arrow_of_a_drawio_view_carries_only_numbers(self):
+        """One arrow for both directions; the texts are in the sequence. Long labels of earlier projects only warn."""
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
+        path, flow = self.work.path(diagram["source"]), self.work.items("FLW")[0]
+        original = path.read_text("utf-8")
+        self.assertIn('value="1.1 · 1.2 approval"', original)
+        self.assertNotIn("Forward confirmation", original)
+        page = ET.fromstring(original)
+        root = page.find(".//root")
+        for edge in root.findall("mxCell[@edge]"):
+            root.remove(edge)
+        shapes = {self.work.items("COMP")[i]["id"]: f"n{i - 1}" for i in range(2, 6)}
+        for step in flow["steps"]:
+            ET.SubElement(root, "mxCell", id=f"old-{step['n']}", parent="1", edge="1", source=shapes[step["from"]],
+                          target=shapes[step["to"]], value=_flow_label(flow, step), style="endArrow=block;")
+        for text, warned in ((original, False), (ET.tostring(page, encoding="unicode"), True),
+                             (original.replace("1.1 · 1.2", "1.1&amp;nbsp;· &lt;b&gt;1.2&lt;/b&gt;"), False)):
+            with self.subTest(warned=warned):
+                wb.write_text(path, text)
+                result = wb.check_diagrams(self.work)
+                self.assertTrue(result["ok"], result)
+                self.assertEqual(warned, any("step numbers only" in warning for warning in result["warnings"]))
+        for step in flow["steps"][2:]:
+            step["sync"] = False
+        wb.write_text(path, original)
+        self.assertIn("arrow 1.3: dashed only if", str(wb.check_diagrams(self.work)["problems"]))
 
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
