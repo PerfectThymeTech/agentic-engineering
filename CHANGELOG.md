@@ -8,6 +8,31 @@ and how to upgrade a repository created from the template.
 
 ## [Unreleased]
 
+## [2.12.1] - 2027-01-02
+
+Agents look for a failing test before it costs another full CI run, and a pull request that is
+opened as ready gets its first reviews by itself.
+
+**Nobody has to do anything beyond the usual upgrade steps,** including `gh aw compile`. You need
+no new setting, secret or label. Replace the block of agents' rules in
+`.github/copilot-instructions.md` as a unit, because the commands now point to it: see the
+[upgrade notes from 2.12.0](docs/versioning.md#2120-to-2121).
+
+### Changed
+
+- Review triage takes the purpose of an exempt pull request from its description and the issues
+  that it closes. For a rare case it prefers simpler behavior to more code, and it runs a command
+  or a short test before it asks a person (#662).
+
+### Fixed
+
+- Before the last commit of an implementation, agents also run the existing tests of what they
+  changed. When they continue a pull request, and before converge records the full check as
+  `pending`, they look at its last finished run and repair a failure first (#650).
+- A pull request that is opened as ready gets its first Copilot review on every base branch, not
+  only on the default branch. A feature also gets its first spec-conformance review. Before,
+  both started only after a change from draft to ready (#661).
+
 ## [2.12.0] - 2027-01-01
 
 A feature needs one full CI run less at its end, and the spec-conformance review blocks a merge
@@ -1416,7 +1441,8 @@ agents doing the work and people making every decision from any device.
   ideas and questions go to Discussions (*Ideas* and *Q&A*); `CONTRIBUTING.md`,
   `SECURITY.md`, and the MIT license.
 
-[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.12.0...HEAD
+[Unreleased]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.12.1...HEAD
+[2.12.1]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.12.0...v2.12.1
 [2.12.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.11.0...v2.12.0
 [2.11.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/PerfectThymeTech/agentic-engineering/compare/v2.9.1...v2.10.0
