@@ -21,8 +21,8 @@ no new setting, secret or label. Replace the block of agents' rules in
 ### Changed
 
 - Review triage takes the purpose of an exempt pull request from its description and the issues
-  that it closes. For a rare case it prefers simpler behavior to more code, and it runs a command
-  or a short test before it asks a person (#662).
+  that it closes. For a rare case it prefers simpler behavior to more code. It asks a person about
+  a claim only if a command or a short test can't settle it (#662).
 
 ### Fixed
 
@@ -31,7 +31,7 @@ no new setting, secret or label. Replace the block of agents' rules in
   `pending`, they look at its last finished run and repair a failure first (#650).
 - A pull request that is opened as ready gets its first Copilot review on every base branch, not
   only on the default branch. A feature also gets its first spec-conformance review. Before,
-  both started only after a change from draft to ready (#661).
+  these missing reviews started only after a change from draft to ready (#661).
 
 ## [2.12.0] - 2027-01-01
 
