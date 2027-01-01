@@ -22,11 +22,11 @@ re-run the checklist after Message Center notices.
 | A1 | Cowork loads custom skills (`SKILL.md` + supporting files) | **documented** | Thirteen skills; `package-skills.py` checks Cowork's limits and builds upload zips |
 | A2 | A skill can hand off to another skill | **verify in tenant** | The orchestrator names each sub-skill; the single-skill package (sub-skills as `references/`) is the fallback |
 | A3 | Cowork reads Microsoft 365 content | **documented** (mail, calendar, files, Teams, meetings); **verify in tenant** (transcripts); **fallback** (recordings) | `arch-context` asks the person to attach what it can't read |
-| A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3): Cowork drafts the cycle and the PC commits it to the OneDrive-synced record with `cycle import` and `cycle commit` |
+| A4 | Cowork creates and updates files in SharePoint | **verify in tenant** (Office files and folders documented; Markdown and JSON in a named library not documented) | Without writes, draft mode (design §21.3) only if the helper can start the cycle on a private copy. The PC saves the reviewed handoff to the OneDrive-synced record |
 | A5 | Structured user choices | **documented** (choice lists, Submit and Skip); **observed in one tenant** (2026-12-14: `ask_user` single-select dialog, free-text field, 5/6/12 options, no preselection); verify each candidate independently | Every question is one native single-select request (`interaction-standard.md`, `question card --format native`); the short numbered text card is an explicit fallback that keeps all six choices |
 | A6 | Shared Workspaces | **verify in tenant** (the C001 run was a standalone Cowork task, not a named Workspace) | `START-HERE.md` in SharePoint is always the entry point |
 | A7 | MCP servers for Cowork | **documented** (remote MCP connectors in plugins); **verify in tenant** (each server) | MCP is optional acceleration; every skill works with attached content |
-| A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Cowork's own sandbox, Copilot Code, a repository with GitHub Copilot, or a developer. Without the helper in Cowork, draft mode: every deterministic check runs on the PC at import and commit |
+| A8 | Copilot Code for spikes and prototypes, and a script runtime for `workbench.py` | **verify in tenant** (Frontier preview; Cowork's script runtime not documented) | Spikes run through an interface: Cowork's own sandbox, Copilot Code, a repository with GitHub Copilot, or a developer. The helper is required to start any Cowork cycle |
 | A9 | A diagram renderer in the execution environment | **works in a live check** | Mermaid and draw.io sources are canonical; `diagrams draw` uses the browser in the workspace; without one, the sources are saved alone |
 | A10 | Microsoft architecture icons approved for customer material | **documented** (terms); not approved here | No icons are committed; text-labelled shapes with full product names |
 | CLI | Agent Skills in GitHub Copilot CLI and VS Code | **documented** | `install-skills.py --target personal` writes `~/.copilot/skills/` |
@@ -131,17 +131,16 @@ lock. Never create a new record or change permissions to pass a check.
   MCP server is marked backward-compatible only
   ([Work IQ MCP overview](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview), [SharePoint MCP tools](https://learn.microsoft.com/en-us/microsoft-copilot-studio/mcp-sharepoint-tools)).
 
-**Fallback (built in): draft mode (design v3 §21.3, owner decision D2).** The
-commit protocol doesn't need deletes. If Cowork can't write the record (or
-can't run the helper on it), it never writes the record: it drafts the cycle
-in `{project}/Architecture-drafts/<cycle>/`, records the record's current
-cycle as the draft's `baseCycle`, and stops at CP8. On the person's PC, with
-the library synced through the OneDrive client, `workbench.py cycle import`
-checks that nobody committed since the base cycle and nobody holds the lock,
-builds a working copy, and `cycle commit` writes it in protocol order,
-manifest last. These checks do not provide distributed locking. When Cowork
-can write the record **and** run the helper, it can commit locally after
-the named person's separate confirmation.
+**Fallback for unavailable writes: draft mode (design §21.3).** Cowork never
+writes the shared record in this mode. Continue only after the helper's `cycle
+start` succeeds on a private copy; use `cycle handoff` to export the reviewed
+work. If the helper cannot run or refuses, ask the person or stop. There is no
+hand-written draft. On the person's PC, with the library synced through
+OneDrive, `cycle import` checks the base cycle and lock and builds a working
+copy. After separate CP8 confirmation, `cycle commit` writes it in protocol
+order, manifest last. These checks do not provide distributed locking. When
+Cowork can write the record and the helper can start the cycle, it can commit
+locally after the named person's separate confirmation.
 
 ### Grouping writes and approvals (checked 2026-12-18)
 
@@ -305,7 +304,9 @@ person or stop.
 **Tenant check:** confirm the **Code** tab; in Cowork, ask it to run
 `python -c "import sys; print(sys.version)"` and report whether
 `scripts/workbench.py validate --root <record>` can run and sees the record's
-files. Without A8, no cycle runs; A4 decides between direct and draft mode.
+files. These checks establish runtime and file access, not that `cycle start`
+succeeds for the chosen mode. Verify the start separately, including the
+OneDrive confirmation. Without the helper, neither direct nor draft mode runs.
 
 ## A9: diagram renderer — works in a live check
 

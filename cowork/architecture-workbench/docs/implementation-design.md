@@ -41,11 +41,10 @@ precedence over older text about CP3, facts and test projects below.
   An accepted ADR stays in force until CP5 (#627).
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
-- **No way without the helper (#642).** Python runs in Cowork, so the skills no
-  longer describe a cycle, a draft or a register that is written by hand. Draft
-  mode stays for a record that Cowork can't write: the same cycle with the helper
-  on a private copy, and `cycle handoff` for the upload. Older text about A8 and
-  manual drafts below no longer applies to Cowork.
+- **No way without the helper (#642).** Both modes require `cycle start` to
+  succeed before Cowork writes cycle files. If the helper cannot run or refuses,
+  say what it asks for, then ask the person or stop. Never write a register,
+  cycle file or draft by hand.
 - **Facts.** `answered` is the only rule: what a person said, answered on a card
   or wrote in a file (`question answer --evidence`) counts. An answer from a file
   counts while its statement is current and in no conflict. "You choose", an
@@ -153,12 +152,13 @@ keep the original report, record named CP6 actions against its digest and
 show remaining counts/routes separately. Material edits still require
 review; restore the reviewed bytes or restart safely without erasing history.
 
-Manual fallback uses `cycle stage` in a fresh private folder, without a
-record lock or fabricated receipt. A fresh review there must exceed the
-staged iteration, identify that staging instance and have a matching
-report and envelope. Only then can `cycle start --resume` acquire the
-lock and permit CP8. Never move an active cycle between builds. Explicit
-output-only work takes precedence and ends before any PC staging.
+Recovery of an existing legacy draft uses `cycle stage` on the PC in a fresh
+private folder, without a record lock or fabricated receipt. It is not a
+fallback for a new Cowork cycle. A fresh review there must exceed the staged
+iteration, identify that staging instance and have a matching report and
+envelope. Only then can `cycle start --resume` acquire the lock and permit CP8.
+Never move an active cycle between builds. Explicit output-only work takes
+precedence and ends before any PC staging.
 
 | Area | Invariant and operator action |
 |---|---|
@@ -228,7 +228,7 @@ v3 resolves the 33 gaps and contradictions, and the 3 platform facts (P1–P3), 
 | 28 | The icon version is recorded in four places | The manifest's `capabilities.iconPackageVersion` is the source of truth; diagrams record what they used; `VERSION.txt` files are informational | §5, §6.1, §8.3, §15.5, §15.7 |
 | 29 | ID allocation when a file names an ID first | Registers and file and folder names reserve IDs; text mentions don't | §6.3 |
 | 30 | Workspace pinning isn't documented, and Cowork Projects are private | A Workspace or Cowork Project is optional; `START-HERE.md` is always sufficient | §3.1, §7, §10.2, §10.3, §28.4 |
-| 31 | Cowork's script runtime isn't documented (D2, owner decision) | Draft mode: when `workbench.py` can't run in Cowork, every deterministic check runs on the PC at import and commit | §0.2, §21.3, §27 |
+| 31 | Cowork's script runtime isn't documented (D2, owner decision) | v3 deferred checks to the PC when the helper couldn't run in Cowork. #642 supersedes that fallback: no helper, no cycle | §0.2, §21.3, §27 |
 | 32 | `LICENSE` in the repository layout | No separate license file; the host repository's license applies | §5 |
 | 33 | Process checkpoints borrow a customer topic | Reserved topic `TOP-process` for checkpoint questions | §6.3, §8.5, §9.3, §9.4, §12.1, §12.3, §13.6, §18.3, §28.2 |
 | P1 | Cowork can't delete files | Discarding a cycle in Cowork leaves its working files; the orchestrator lists them for manual deletion | §6.1, §21.2, §23 |
@@ -298,17 +298,17 @@ The design deliberately depends only on a small set of capabilities. Each must b
 | A1 | Cowork can load and execute custom skills (SKILL.md + supporting files) | All process logic | Package as one large skill with sections |
 | A2 | A skill can invoke or hand off to another skill (sub-skill composition) | Orchestrator → sub-skills | Orchestrator loads sub-skill instructions as reference files |
 | A3 | Cowork can read Microsoft 365 content: SharePoint, OneDrive, Teams, Outlook, meetings, transcripts | Context collection | User attaches sources manually; record gap |
-| A4 | Cowork can create and update files in SharePoint (directly or via SharePoint MCP) | Persistence and cycle commit | Draft mode (§21.3): Cowork drafts the cycle; the person imports and commits it on a PC with the OneDrive-synced record |
+| A4 | Cowork can create and update files in SharePoint (directly or via SharePoint MCP) | Persistence and cycle commit | With a successful helper start, draft mode (§21.3); the person imports and commits it on a PC with the OneDrive-synced record |
 | A5 | Cowork supports structured user choices (choice lists / adaptive interaction) | Clarification contract; every question and approval (v3.1: one native single-select request, §13.1) | Explicit fallback (v3.1): the skill says the choice list isn't available and shows the short text card with all six numbered choices, "Reply with a number from 1 to 6"; no reply = 1 |
 | A6 | Copilot Workspaces (or equivalent shared Cowork project context) can be shared with collaborators | Continuity | `00 Start Here` folder in SharePoint is the entry point |
 | A7 | MCP servers can be registered for Cowork (e.g., SharePoint, GitHub, Azure DevOps, diagram rendering) | External data and actions | Manual export/import |
-| A8 | Copilot Code (coding capability) is available for spikes and prototypes, and Cowork can run the deterministic helper `workbench.py` (Python 3) on the record | Optional spikes and demos; deterministic checks and the cycle commit | Spikes: repository + GitHub Copilot, or a developer (`manual`). Helper: draft mode (§21.3); the person's PC runs every check at import and commit |
+| A8 | Copilot Code (coding capability) is available for spikes and prototypes, and Cowork can run the deterministic helper `workbench.py` (Python 3) | Optional spikes and demos; deterministic checks and both cycle modes | Spikes: repository + GitHub Copilot, or a developer (`manual`). If the helper cannot run, ask the person or stop; no cycle |
 | A9 | A renderer for diagrams (Mermaid, draw.io, or equivalent) is available in the execution environment | Visualization | Store source only; render manually |
 | A10 | Official Microsoft architecture icon sets are approved for use in customer material | Microsoft solution diagrams | Text-labelled shapes with product names |
 
 > **Rule:** The design MUST NOT depend on Copilot Chat. If a capability is only available in Chat, it is treated as unavailable.
 
-> **Rule (v3, changed by #642):** If A4 doesn't hold, the cycle runs in draft mode (§21.3). Without the helper (A8) there is no cycle.
+> **Rule (v3, changed by #642):** The helper (A8) must start the cycle in either mode. If only A4 is missing, use draft mode (§21.3) if the start succeeds.
 
 **Observed evidence (v3.1).**
 
@@ -531,8 +531,8 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 2. Sub-skills MUST return a **result envelope** (section 8.10).
 3. Sub-skills MUST NOT write to `00-Start-Here/project-manifest.json`; only the orchestrator does, as the last write of a commit (onboarding is the exception on creation).
 4. Reviewer has read-only access to all artifacts; it writes only to `08-Reviews/` (CT-10) and never sets a finding's disposition (§18.7).
-5. Optional work proceeds only with `manifest.capabilities.{spike|demo}.enabled = true` in a helper-backed cycle **and** current-cycle approval. The start of a cycle can switch both on for the project (`cycle start --enable`). In a draft written by hand, `enabled` in `cycle.json` schedules the setting for save, not the work. Without the helper, leave a spike proposed or a demo requested until a later cycle (§17, §19).
-6. Skills write to the working copy, never to the record. In draft mode (§21.3) the working copy is the draft folder.
+5. Optional work proceeds only with `manifest.capabilities.{spike|demo}.enabled = true` in a helper-backed cycle **and** current-cycle approval. The start of a cycle can switch both on for the project (`cycle start --enable`). Without the helper, leave a spike proposed or a demo requested until a later cycle (§17, §19).
+6. Skills write to the working copy, never to the record or the exported draft. In draft mode the helper exports the draft with `cycle handoff` (§21.3).
 7. Sub-skills never ask in batches (v3.1). Every question or approval is one native single-select request, sent alone: one pending question at a time, then wait (§13.1). Each skill's `SKILL.md` points to the packaged `interaction-standard.md` for how to ask and present (§13.7).
 8. Sub-skills use the known context first and ask only what blocks the next step (v3.1, P13). They never ask "continue?", never ask the person to confirm a batch, and never ask for context the record or the request already holds.
 
@@ -784,8 +784,8 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 
 Two folders may appear next to the record. Neither is part of it, and neither is ever committed as such:
 
-- `{project}/Architecture-work/`: the working copy of the open cycle, made by `cycle start` (direct mode) or `cycle import` (draft mode, on the PC). It's the default for `--work`; any other dedicated folder works too. It carries a marker file naming the record it was copied from. The commit writes its changes into the record (§21.1).
-- `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it couldn't write the record or run `workbench.py` (draft mode, §21.3). It holds only the files Cowork created or changed, at their record paths. `cycle import` reads it. Delete it by hand after the commit (Cowork can't delete files, P1). When Cowork can't create files next to the record either, it drafts into its task output folder instead (v3.1, the C001 layout): `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts that cycle folder, its `Architecture-drafts` folder, or the task's `output` folder (§21.3).
+- `{project}/Architecture-work/`: the working copy of the open cycle. `cycle start` creates it; `cycle import` builds one on the PC from a handoff. It's the default for `--work`; draft mode uses a dedicated private folder outside sync. It carries a marker file naming its base. The commit writes its changes into the record (§21.1).
+- `{project}/Architecture-drafts/{cycle}/`: the reviewed export made by `cycle handoff` when Cowork can't write the record (draft mode, §21.3). It holds changed files and transfer evidence. `cycle import` reads it. Delete it by hand after the commit (Cowork can't delete files, P1). The export can also go into the task output layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts that cycle folder, its `Architecture-drafts` folder, or the task's `output` folder (§21.3).
 
 `01-Evidence/sources/` (v3.1) holds the source files that exist nowhere else: a source registered with a project path (`01-Evidence/sources/<file>`) is read from the record. A file from OneDrive or SharePoint, also one attached in the chat, is registered with its address and not copied. `workbench.py lint` flags a registered project path (source location or evidence snapshot) that doesn't exist in the project. `run-golden.py prepare` copies every registered fixture source of a golden project there (and stops if one is missing), so a prepared test record needs nothing pasted.
 
@@ -2465,7 +2465,7 @@ The protocol is the same in both commit modes (§21.3): the orchestrator runs it
 
 ### 21.3 Commit modes: direct and draft
 
-Added in v3 (D2, owner decision), changed by #642. The helper runs in both modes; without it there is no cycle. The orchestrator decides the mode once per cycle, before the cycle starts, and tells the person which one applies. When in doubt, draft mode: it's always safe.
+Added in v3 (D2, owner decision), changed by #642. The helper runs in both modes; without it there is no cycle. The orchestrator decides the mode once per cycle, before the cycle starts, and tells the person which one applies. A refused start isn't a reason to switch modes or draft by hand.
 
 | Cowork can write the record (A4) | Mode | Manual step |
 |---|---|---|
@@ -2474,7 +2474,7 @@ Added in v3 (D2, owner decision), changed by #642. The helper runs in both modes
 
 **Direct mode.** `workbench.py cycle start` binds the lock to one work ID and cycle. Record `projectId`, `recordId`, `lockHolder` and `baseCycle` in the new `cycle.json`. Every skill works on the working copy. `cycle summary` shows the CP8 summary, and only a separate named confirmation authorizes `cycle commit` (§21.1).
 
-**Draft mode.** Cowork never writes the record. It copies the complete record into a private folder and checks the lock. `cycle start` with this copy as `--record` begins the cycle, which follows the same steps, questions, approvals and reviews as in direct mode. `cycle handoff` then checks the changed files with a trial import and exports them for the upload. Apply the orchestrator's `commit-modes.md` before any probe, and report "not saved yet". An explicit output-only test ends in private task output with neither command nor CP8.
+**Draft mode.** Cowork never writes the shared record. Follow the orchestrator's `commit-modes.md` before any probe. Work on a complete private copy only if the helper can start the cycle there; a downloaded copy does not waive mapping or OneDrive confirmation. Once started, follow the same steps, questions, approvals and reviews as in direct mode. `cycle handoff` then checks the changed files with a trial import and exports them for the upload. Report "not saved yet". An explicit output-only test ends in private task output with neither PC commands nor CP8.
 
 Draft mode is a persistence fallback, not an audit mode (v3.1). It changes only where the cycle is written; the cycle runs on its own exactly as in direct mode (§9.1), asks only what blocks, and stops only for a gate, a blocking question, or a failure.
 
@@ -2532,7 +2532,8 @@ python workbench.py cycle summary --record <record>
 | Sub-skill returns `failed` | Orchestrator stops that branch, records, offers retry/skip |
 | User abandons mid-cycle | State remains uncommitted; next start offers resume or discard |
 | Discard in Cowork | Cowork can't delete files (P1): the orchestrator lists the working copy's or the draft's files for the person to delete by hand |
-| Cowork can't write the record or run `workbench.py` | Draft mode (§21.3): all safe work through CP8, then stop; the person's PC imports and commits |
+| Cowork can't write the record | Draft mode (§21.3) only after the helper starts the cycle; the person's PC imports and asks for CP8 before committing |
+| The helper cannot run or refuses to start | Say what is missing, then ask the person or stop. Do not create a draft by hand |
 | Cowork can't create the draft next to the record (v3.1, as in C001) | Draft into the task output folder (`…\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`); `cycle import --draft` accepts that folder, its `Architecture-drafts` folder, or the task's `output` folder (§21.3) |
 | Draft refused at import: the record moved on since the draft's base cycle, or someone else holds the lock | `cycle import` exits 3 and writes nothing; start a new draft from the current record |
 | Lock or base cycle changed before the commit | `cycle commit` exits 3 and writes nothing. If the lock was only released, resume (`cycle start --resume`); after a take-over or another person's commit, discard and start again from the current record |
@@ -2693,18 +2694,18 @@ v3 resolves the 33 design gaps and the platform facts P1–P3 (see the change lo
 
 ### 27.1 Tenant checks (A1–A10)
 
-Each check stays open until it's verified in the target tenant (`docs/platform-verification.md`). Each has a fallback that is already built, so none of them blocks a pilot.
+Each check stays open until it's verified in the target tenant (`docs/platform-verification.md`). A pilot cycle requires a working helper; the other fallbacks do not replace it.
 
 | # | Check | Fallback (built in) | Former item |
 |---|---|---|---|
 | A1 | Cowork loads custom skills | Twelve skill zips within Cowork's limits (`package-skills.py`) | O1 |
 | A2 | A skill hands off to another skill | Single-skill package: the sub-skills as reference files | O1 |
 | A3 | Cowork reads Microsoft 365 content | Attach or paste sources; the gap is recorded in the context summary | – |
-| A4 | Cowork writes the record (native or SharePoint MCP) | Draft mode (§21.3): the person's PC commits on the OneDrive-synced record | O4 |
+| A4 | Cowork writes the record (native or SharePoint MCP) | With a successful helper start, draft mode (§21.3): the person's PC commits on the OneDrive-synced record | O4 |
 | A5 | Native single-select question (`ask_user`), one at a time. v3.1: observed in one tenant on 2026-12-14 in a separate UI-only task (§0.2); not yet observed with the 1.2.0 skills | Explicit numbered text card with all six choices (`question card --format text`); no reply means 1 | O2 |
 | A6 | Workspace sharing and pinning. v3.1: the C001 run was a standalone Cowork task, not a Workspace | `START-HERE.md` (§7) | O3 |
 | A7 | MCP servers | MCP is optional; every skill works with attached content | – |
-| A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | Draft mode (§21.3) for the helper; the coding capability interface (`repo` or `manual`, §17.3) for spikes | O5 |
+| A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | No cycle without the helper; the coding capability interface (`repo` or `manual`, §17.3) is an alternative to Copilot Code for spikes | O5 |
 | A9 | Diagram renderer in the execution environment | Sources are canonical; `diagrams draw` uses an installed browser | O8 |
 | A10 | Microsoft icon package approved for customer material | Text-labelled shapes with product names; no icons committed | O7 (still open, §27.2) |
 
@@ -2745,8 +2746,8 @@ metadata:
 
 ## Responsibilities
 - Detect project (manifest) → onboarding if missing.
-- Decide the commit mode: direct, or draft when Cowork can't write the record or run workbench.py (§21.3; procedure in commit-modes.md).
-- Acquire lock and create cycle (direct mode), or create the draft (draft mode); select mode (routing rules in modes.md).
+- Decide the commit mode: direct when Cowork can write the record, otherwise draft (§21.3; procedure in commit-modes.md). Both require the helper.
+- Use `cycle start` before any cycle work. If it fails, say what it needs, then ask the person or stop. Select the routing mode (rules in modes.md).
 - Invoke sub-skills in order; never do their work yourself.
 - Enforce checkpoints CP1–CP8 (checkpoints.md); reuse only CP1, and only with an explicit basis; a clear request answers the spike or demo question.
 - Route reviewer findings (routing-table.md); max 3 reviews after the newest approved source; routine findings are fixed from available evidence.

@@ -129,7 +129,7 @@ compares the summary with what was said.
 | --- | --- | --- | --- |
 | **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then use the mode rules below |
 | **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
-| **Read-only copy** | Run a cycle in draft mode on a private copy | Save the cycle | Draft mode (below); only if this chat can't start a cycle, the transfer set (above) |
+| **Read-only copy** | Read, research and gather answers; run a private draft cycle only if the helper starts it | Save the cycle | Synced desktop handoff after a successful start; otherwise stop cycle work and use the transfer set (above) for approved research and answers |
 | **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
 
 Judge each row on its own evidence in this session and say what was
@@ -149,7 +149,9 @@ This applies to a new project and to a cycle in draft mode. An upload is a
 **transfer**, never a save. The work is saved **only when the block on the PC says so**. For a new
 project follow `arch-onboarding`, steps 4 to 9.
 
-1. **Prepare the folder.** `cycle handoff` does this itself. For a new
+1. **Prepare the folder.** For an existing project draft, `cycle handoff`
+   prepares the folder and uses the saved `locations.localPath` to generate
+   `pcCommands` when the path is suitable. For a new
    project, run `workbench.py upload prepare --folder "<folder>"` as the last step,
    and again after every change. The command writes `transfer-files.json` and returns
    `fileCount` and `files`. Copy the complete folder into the workspace right

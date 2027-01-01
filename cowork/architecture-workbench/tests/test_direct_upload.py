@@ -937,9 +937,9 @@ class SaveTexts(unittest.TestCase):
 
     def test_the_draft_instructions_use_the_saved_path_before_asking(self):
         for _, _, rules in self.each():
-            self.assert_in_order(rules, "existing project draft", "saved `locations.localPath`", "`--pc-path`",
+            self.assert_in_order(rules, "existing project draft", "`cycle handoff`", "saved `locations.localPath`",
                                  "Give the returned `pcCommands` unchanged", "If the saved path is missing or unsuitable",
-                                 "ask for the full path")
+                                 "ask for the full path", "`--pc-path")
 
     # AC-009
     def test_an_upload_is_a_transfer_until_the_step_on_the_pc(self):
@@ -963,9 +963,11 @@ class SaveTexts(unittest.TestCase):
         text = self.save_section()
         for part in ("one prompt", "`confirm-access`", "wait until OneDrive", "one block", "one line", "can delete"):
             self.assertIn(part, text)
-        self.assert_in_order(text.split("**Draft or finished cycle:**", 1)[1], "verified handoff",
-                             "(#one-reviewed-transfer-one-local-commit)", "draft without a helper receipt",
-                             "`cycle stage`", "fresh independent review", "(#preparing-the-reviewed-work)")
+        self.assert_in_order(text.split("**Draft or finished cycle:**", 1)[1], "`cycle handoff`",
+                             "verified handoff", "(#one-reviewed-transfer-one-local-commit)")
+        self.assertNotIn("`cycle stage`", text)
+        self.assert_in_order(self.guide, "**PC recovery for an existing legacy draft only:**",
+                             "`cycle stage`", "older draft without a helper receipt")
         for text in (self.guide, (BASE / "docs/implementation-design.md").read_text("utf-8")):
             self.assertNotRegex(plain(text), "(?i)(first|second) block")
 
