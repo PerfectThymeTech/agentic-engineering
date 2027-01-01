@@ -39,9 +39,8 @@ the three options: `question add` rejects anything else.
   in the artifacts.
 - **Never answer for the person.** Save Skip, a card returned
   without a choice, as choice 1. Silence leaves the same card pending.
-- **Choice 1 never creates an assumption.** Confirm it without judgement,
-  with the helper's message: "Good call – it's better to verify than to
-  assume. I've added this to the verification list for the {role}."
+- **Choice 1 never creates an assumption.** Confirm it with the
+  helper's message.
 - **Neutral options.** Three materially different answers a stakeholder
   would actually give. You may mark one "(suggested)" (`"suggested": true`)
   but never pre-select it.
@@ -50,8 +49,7 @@ the three options: `question add` rejects anything else.
   (`blocks`), and an L4 question needs maturity M3 or above. The helper
   filters and refuses the others and says why (CT-07).
 - **One at a time.** Use only `question next`'s `ask` item. Reassess the
-  gaps after every answer. Never ask for a batch of answers, duplicate a
-  known fact or add filler.
+  gaps after every answer. Never add filler.
 - **Never ask for a technology.** No question asks to choose, confirm or rank
   a product or a technology, or whether to use AI. A source that lists a
   technology as undecided names a decision for the Workbench, not a question.
@@ -102,8 +100,7 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 
 Use `audience: technical-lead` for facts that the person in Cowork can know
 (verification role `Technical lead`) and `audience: customer` for facts that
-only others know. For example, ask the lead who will maintain the
-solution, and the customer where data must stay. Do not put an audience or round
+only others know. Do not put an audience or round
 on checkpoint cards. Before
 any live information question run `question budget --root <work>`. If this
 cycle has no `round` and a technology is undecided or a question is new, run
@@ -143,6 +140,11 @@ explicit continuation (cumulative count, name, actual zoned time).
    decisions: a gap they already close needs no question. For each remaining
    gap, open conflict, routed finding, and decision point that's blocked,
    write a candidate question at the allowed depth.
+   **One question asks one thing.** A follow-up contains only what is missing.
+   If the person in Cowork has just said that they don't know, it's for the
+   person who does (`audience: customer`, their role) and goes to the meeting.
+   Link each follow-up:
+   `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
    For each fact in `factsWithoutQuestion` that no source answers or makes
    pointless (`question next --known`), add the bank's question with that code
    as `decides`, also on your own question about it.
@@ -154,8 +156,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    before any other question.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
-   the question about the deciding fact and link it with
-   `workbench.py question follow-up --root <work> --id Q-### --follow-up Q-###`.
+   the question about the deciding fact as its `question follow-up`.
    Start from the question bank: pick the file for the topic
    (`question-bank/<area>.md`), the question for the level, and adapt its
    wording and options to what the evidence already says. Fill in
@@ -166,7 +167,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    `verifyWith` (stakeholder role and target meeting, or TBD for the
    date), and `forward` (three distinct options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
-   that duplicates an open one: extend the existing one instead. If the
+   that duplicates an open one. If the
    person's request already answers one, record it as theirs:
    `question answer --id Q-### --choice N --by "<name>" --from-request --response-source human`.
 3. **What to ask.** `workbench.py question next --root <work>`: `ask` holds
@@ -179,7 +180,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    both positions to the meeting. A pending card takes priority. If
    `roundState` is set, follow Technical round control above. Otherwise, if `ask`
    is empty, check `blockers` and `remaining` before step 6: a cap is not
-   a resolution. Don't re-ask skipped facts.
+   a resolution.
 4. **Ask it.** `workbench.py question card --root <work> --id Q-### --mark-asked --format native`
    gives the native single-select request (`header`, `question` with its
    context and sources, `message`, five `options`,
@@ -203,11 +204,7 @@ explicit continuation (cumulative count, name, actual zoned time).
    - **1:** status `unknown-verify`; relay the helper's reassurance. If the
      person names who will find out and by when, record it as a deferral:
      `workbench.py question defer --root <work> --id Q-### --owner "<name>" --until <date or C###> --by "<name>"`.
-     Deferring is a follow-up to choice 1, never a seventh choice.
-     If somebody else can know a deciding fact or one of *Money, success and
-     failure*, add the question for them
-     (`audience: customer`, their role) and hand it over:
-     `question follow-up` as in step 2, always for the same fact.
+     If somebody else can know the same fact, hand it over as in step 2.
    - **2–4:** status `answered`; the topic's depth rises; the helper lists
      decision points this unblocked. State the consequence briefly.
    - **5:** pass the explanation as `--text`, in plain language: what it
@@ -230,18 +227,15 @@ explicit continuation (cumulative count, name, actual zoned time).
    `workbench.py question stop --root <work> --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"`.
    The helper refuses a reason the counts contradict (for example
    `cap-reached` with slots left). Put its `statement` in your envelope's
-   summary, word for word. Open questions stay in the backlog and on the
-   meeting's question sheet.
+   summary, word for word.
 7. **Backlog.** `workbench.py render backlog --root <work>` (the `--render`
-   flag on `question answer` already does it). The backlog lists every open
-   customer question by role: not asked yet, to verify, or deferred.
+   flag on `question answer` already does it).
 8. **Routed findings.** For `AMBIGUOUS_REQUIREMENT`, `QUESTION_QUALITY`, and
    similar routes, fix the finding from what you have: write the missing
    question with `raisedBy: F-###` and the right role and meeting, or
    reassign the role. Ask only eligible lead cards live. Return `ok` with the new
    or changed question IDs, so the re-review can name them. Never return
-   `blocked` because of the live-question limit: writing a question doesn't
-   use a slot.
+   `blocked` because of the live-question limit.
 
 ## Special variants
 

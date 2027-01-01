@@ -196,6 +196,26 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
+    def test_rules_from_the_long_live_test(self):
+        for issue, name, start, end, parts in (
+                ("#618", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
+                 ("actions and open items of the last agenda", "only if a source or an answer says")),
+                ("#618", "arch-review/review-checklist.md", "| MP-02 |", "| FE-01 |", ("last agenda", "| You |")),
+                ("#619", "arch-orchestrator/SKILL.md", "description:", "compatibility:",
+                 ("run an experiment", "try something out", "demo", "new files or answers", "without any hint")),
+                ("#619", "arch-orchestrator/SKILL.md", "1. **Open the exact folder first**", "2. **", ("ask once",)),
+                ("#620", "arch-clarify/SKILL.md", "**One question asks one thing.**", "For each fact in",
+                 ("only what is missing", "said that they don't know", "goes to the meeting")),
+                ("#621", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
+                 ("If a source says who accepted it, choice 2 names that person and the source",
+                  "the user's own name only if nobody else accepted it"))):
+            text = self.text(name)
+            self.assertEqual(text.count(start), 1, issue)
+            rule = text.partition(start)[2].partition(end)[0]
+            for part in parts:
+                with self.subTest(issue=issue, part=part):
+                    self.assertIn(part, rule)
+
     def test_a_decision_says_why_it_departs_from_its_own_condition(self):
         text = self.text("_shared/technology-decisions.md").partition("**Decide again.**")[2].partition(" **")[0]
         for part in ("the earlier routes", "has come true", "`ruledOutBy`", "under *Why*", "outweighs it"):

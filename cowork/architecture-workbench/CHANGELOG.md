@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Keep the actions and open items of the last agenda until a source or an answer
+  says that they're done or no longer needed. The review checks it (#618).
+- Start the Workbench also for an experiment, a demo, or new files and answers for
+  a saved project. If it isn't clear which project is meant, ask once (#619).
+- Ask one thing per question, and only what is missing after a partial answer.
+  After "I don't know yet", the question goes to the person who can know it (#620).
+- Offer the person who accepted a decision according to a source first, with that
+  source, and the user's own name only if nobody else accepted it (#621).
 - Check before the upload whether the save will be accepted. `cycle handoff` and
   the last `cycle preflight` of a draft refuse an open finding with the same
   sentence as the save, and say what to do (#613).

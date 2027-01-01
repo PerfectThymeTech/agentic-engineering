@@ -91,7 +91,9 @@ Refresh `render handoff` after review and before the separate commit summary.
    slash). Include `meeting.json` with `cycle`, `instance`, `date` and `title`:
    those of the manifest or the ones somebody named since; the import on the PC
    takes them into the record. Never select a pack by filename order.
-2. **Agenda** (`templates/agenda.template.md`). Prioritize (§20.2): blocking
+2. **Agenda** (`templates/agenda.template.md`). Start from the actions and open
+   items of the last agenda. Leave one out only if a source or an answer says
+   that it's done or no longer needed. Prioritize (§20.2): blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and
    timebox each item. In discovery mode or sparse context, use the
@@ -110,9 +112,7 @@ Refresh `render handoff` after review and before the separate commit summary.
 3. **Question sheet.** The helper writes it from the register: every open
    customer question by role, the most important first, without questions for
    the technical lead and without checkpoints. So correct a question in the
-   register, never on the page: customer-facing words, why it matters, three
-   options, and the role that can answer. No question asks to choose, confirm or
-   rank a technology: ask for the missing fact instead.
+   register, never on the page.
 4. **Slide outline** (`templates/slide-outline.template.md`): the §20.3 slide
    list, each slide linked to its source artifact. Add the demo slide only
    when a demo is `final-approved`. The helper makes `slides.pptx` from the

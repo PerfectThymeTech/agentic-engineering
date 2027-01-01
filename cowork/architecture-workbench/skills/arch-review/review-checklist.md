@@ -80,6 +80,7 @@ satisfies the check.
 | PR-01 | Cycle record complete; skill versions recorded | Helper | `RECORD_INCOMPLETE` | minor |
 | PR-02 | Every diagram is rendered, or marked `renderStatus: source-only` (a warning, not a finding, when no renderer exists) | Helper | `RECORD_INCOMPLETE` | minor |
 | MP-01 | Every open blocking finding is on the latest meeting pack's agenda (workbench addition, from §18.4 `MEETING_PACK_GAP`) | Helper | `MEETING_PACK_GAP` | major |
+| MP-02 | No action or open item of the last agenda is missing without a reason (`arch-meeting`, step 2) (workbench addition) | You | `MEETING_PACK_GAP` | major |
 | FE-01 | A design element depends on undocumented or unverified product behavior (workbench addition, from §18.4 `UNVERIFIED_FEASIBILITY`) | You | `UNVERIFIED_FEASIBILITY` | blocking if a decision depends on it; otherwise major |
 
 Checks marked *workbench addition* aren't in the design's excerpt of §18.3.
