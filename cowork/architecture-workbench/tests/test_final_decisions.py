@@ -13,7 +13,7 @@ from unittest import mock
 
 import golden
 from support import disposition_card, deliver_review, review_and_pack, supply_views, wb
-from test_research_saves import FOLDER, mapping_evidence
+from test_research_saves import FOLDER, draft_mode, mapping_evidence
 from test_technology_decisions import (DecisionCase, ExampleCase, PERSON, REASON, SUCCESSOR_REASON, bank, candidates,
                                        example)
 
@@ -516,6 +516,10 @@ class RealProject(FactCase):
         self.fresh()
         review_and_pack(self.work, self.project)
         return wb.commit_cycle(self.project, self.work, by)
+
+    def test_a_downloaded_copy_of_a_real_project_runs_the_whole_draft_mode(self):
+        wb.discard_cycle(self.project, self.work, PERSON)
+        draft_mode(self, self.project, PERSON)
 
     def test_the_save_works_without_such_a_name(self):
         self.register("EVD", lambda e: e.update(speakerOrAuthor="Tess Agent", statement="Test agent results are private."))

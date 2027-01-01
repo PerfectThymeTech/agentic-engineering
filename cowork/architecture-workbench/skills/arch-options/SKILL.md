@@ -1,7 +1,7 @@
 ---
 name: arch-options
 description: Generates and evaluates architecture options for a decision point. Invoked by arch-orchestrator when a decision point is identified or its blocking questions are answered, in candidate-design and decision-review modes, and for the reviewer routes WEAK_OPTIONS, UNSUPPORTED_RECOMMENDATION, and COVERAGE_GAP. States weighted criteria first, then exactly three materially different options, a comparison and a conditional recommendation. Decides technology itself and shows why; a person can object. For rules and risks a person selects (CP3).
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -53,11 +53,6 @@ a person (CP3, design §14, principle P4).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -143,8 +138,6 @@ traceability links (`DRV → DP` as `depends-on`).
      choice or its approval, even if someone else objected.
    - After an accepted ADR the comparison stays as it was accepted. Change only
      the recommendation; another technology is a proposed replacement until CP5.
-   - Without helper access, write the block yourself and say that it isn't
-     recorded yet.
 10. **CP3: only for a rule or a risk.** The helper refuses a card about a
    technology. First check both `Q.blocks` and `DP.blockedBy`.
    A missing, skipped, partial or deferred fact keeps the recommendation
@@ -160,8 +153,7 @@ traceability links (`DRV → DP` as `depends-on`).
    vote. Preserve historical choices, the original card, answer events,
    criteria, options and accepted ADR. List the revised advice separately
    and seek fresh CP3 for a replacement. Put acceptance-only blockers on
-   the proposed ADR, not the earlier selection. Without helper access, leave
-   the selection pending; never invent a digest. The
+   the proposed ADR, not the earlier selection. The
    orchestrator has `arch-clarify` ask it (or render it here with `question
    card --mark-asked --format native`). Record the named card answer
    before applying it. On choice 2–4 record the matching selection:
@@ -187,7 +179,6 @@ None for a technology: show the decision. For a rule or a risk, CP3 (step 10).
 | Assumption | If it's not available |
 | --- | --- |
 | A3 public docs | Cite what the person or the evidence provides; mark product capability claims you couldn't check as needing a spike |
-| A8 Python | Edit `options.json` by hand; keep three options and the field names of the schema |
 
 ## Result envelope
 

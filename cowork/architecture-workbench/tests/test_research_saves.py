@@ -25,6 +25,31 @@ def mapping_evidence(path, root, identity, user, access="write", **changes):
     return path
 
 
+def draft_mode(case, record, person):
+    """#642: the steps of *Draft mode* in `commit-modes.md`, on a downloaded copy of an idle project."""
+    before, copy = tree(record.root), case.copy_tree("download/Architecture")
+    work, output = case.tmp / "draft-work", case.tmp / "upload"
+    start = ("cycle", "start", "--record", str(copy), "--work", str(work), "--user", person)
+    code, result = case.cli(*start)
+    case.assertNotEqual(code, 0)
+    case.assertEqual(result["details"]["question"], wb.START_QUESTION)
+    case.assertIn(f'also if this is a downloaded copy: "{wb.START_QUESTION}"', result["error"])
+    manifest = record.require_manifest()
+    proof = mapping_evidence(case.tmp / "copy.json", copy, manifest["project"]["recordId"], person,
+                             currentCycle=manifest["state"]["currentCycle"])
+    code, result = case.cli(*start, "--mapping-evidence", str(proof))
+    case.assertEqual(code, 0, result)
+    review_and_pack(wb.Project(work), wb.Project(copy, proof))
+    code, result = case.cli("cycle", "handoff", "--record", str(copy), "--work", str(work), "--draft", str(output),
+                            "--user", person, "--mapping-evidence", str(proof))
+    case.assertEqual((code, result.get("reviewStatus")), (0, "verified"), result)
+    case.assertEqual(tree(record.root), before)
+    pc = wb.Project(case.tmp / "pc")
+    wb.import_draft(record, output, pc, person)
+    wb.summarize_cycle(record, pc)
+    case.assertEqual(wb.commit_cycle(record, pc, person)["status"], "committed")
+
+
 def crash_commit(case, record, work, operator, boundary, item=0):
     """Exit in a real child: neither exception handlers nor finally blocks run."""
     child = r"""
@@ -418,6 +443,30 @@ class ReviewedHandoff(ProjectCase):
     def export(self, target=None, *extra):
         return self.cli("cycle", "handoff", "--record", str(self.root), "--work", str(self.work.root),
                         "--draft", str(target or self.output), "--user", self.operator, *extra)
+
+    def test_a_downloaded_copy_of_a_test_project_runs_the_whole_draft_mode(self):
+        manifest = self.project.require_manifest()
+        manifest["locations"]["backend"] = "onedrive-sync"
+        self.project.save_manifest(manifest)
+        self.project.mapping_evidence = mapping_evidence(
+            self.tmp / "original.json", self.root, manifest["project"]["recordId"], wb.TEST_AGENT)
+        draft_mode(self, self.project, wb.TEST_AGENT)
+
+    def test_a_handoff_refuses_the_lock_of_another_person_or_of_the_synced_project(self):
+        review_and_pack(self.work)
+        def export():
+            return wb.prepare_handoff(self.private, self.work, self.output, self.operator)
+        manifest = self.private.require_manifest()
+        with patch.object(wb, "_in_sync_folder", lambda path: path == self.private.root.resolve()):
+            with self.assertRaisesRegex(wb.WorkbenchError, "busy"):
+                export()
+        manifest["state"]["lock"]["heldBy"] = "Second Operator"
+        self.private.save_manifest(manifest)
+        with self.assertRaisesRegex(wb.WorkbenchError, "busy"):
+            export()
+        manifest["state"]["lock"]["heldBy"] = self.operator
+        self.private.save_manifest(manifest)
+        self.assertEqual(export()["reviewStatus"], "verified")
 
     def test_handoff_and_import_stop_cleanly_when_a_folder_refuses_renames(self):
         review_and_pack(self.work)

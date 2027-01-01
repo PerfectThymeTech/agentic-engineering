@@ -75,15 +75,16 @@ and the record. On the PC, the block creates it with `confirm-access`.
 An unbound R5/R6 needs the owner to verify the original library first.
 No permission changes. The helper cannot verify tenant access itself.
 
-**Before a cycle in a synced folder**, real or test, ask one question with
-only **Yes** and **No**: "Is OneDrive up to date, and is nobody else editing
-this project right now?" On an explicit Yes, write `syncCurrent: true` and
+**Before every cycle of a project in OneDrive or SharePoint**, real or test,
+ask one question with only **Yes** and **No**: "Is OneDrive up to date, and is
+nobody else editing this project right now?" On an explicit Yes, write `syncCurrent: true` and
 `singleWriter: true` to the evidence file with the person's name and the
 time. Reuse it for the same person and folder for at most one hour, until a
 save completes. On No, Skip, silence or an unclear answer, change nothing:
 say to check the sync status and ask the other participants, then answer
-again. A test record outside sync is not asked. A test record in a synced
-folder leaves out `method`, `access` and `sharepointRoot`.
+again. Ask it for a downloaded copy, too: it is about the original. Only a
+project that isn't in OneDrive or SharePoint needs no question. A test record
+leaves out `method`, `access` and `sharepointRoot`.
 On the PC, `confirm-access` asks this question in PowerShell and writes the
 file. Only a person can answer it there.
 Yes is a statement, not a lock. It never overrides another owner, a pending
@@ -105,8 +106,6 @@ retype them. An output-only request gets the items file and no PC commands.
    answer as recorded: respondent, time and response type included. A
    delegated response stays a proposal. Then run
    `transfer pack --root "<Architecture>" --file ITEMS --out FILE`.
-   If this chat can't run Python, hand over the items file; the person
-   runs `pack` on the PC against the synced record.
 2. **Show.** Run `transfer show --file FILE`. Give the person the complete
    `summaryText`, then its one **Yes** or **No** question.
 3. **Confirm.** Only a named person's explicit Yes to that summary counts.
@@ -130,7 +129,7 @@ compares the summary with what was said.
 | --- | --- | --- | --- |
 | **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then use the mode rules below |
 | **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
-| **Read-only copy** | Support reading, research and answers | Start or save a cycle | Transfer set (above), then the synced desktop handoff |
+| **Read-only copy** | Read, research and gather answers; run a cycle in draft mode | Save the cycle | Draft mode, then the synced desktop handoff; only if this chat can't start a cycle, the transfer set (above) |
 | **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
 
 Judge each row on its own evidence in this session and say what was
@@ -146,26 +145,23 @@ several files.
 
 ### Upload the files
 
-This applies to a new project, a draft and a finished cycle when the helper
-can't write the verified folder directly. An upload is a **transfer**, never a
-save. The work is saved **only when the block on the PC says so**. For a new
+This applies to a new project and to a cycle in draft mode. An upload is a
+**transfer**, never a save. The work is saved **only when the block on the PC says so**. For a new
 project follow `arch-onboarding`, steps 4 to 9.
 
-1. **Prepare the folder.** `cycle handoff` does this itself. For any other
-   draft and for a new project, run `workbench.py upload prepare --folder
-   "<folder>"` as the last step, and again after every change. For an existing
-   project draft, pass the saved `locations.localPath` from the record as
-   `--pc-path` together with `--user` when it is a full Windows path (including
-   `%USERPROFILE%` paths). If the helper rejects that path, say why and
-   prepare without it. The command writes `transfer-files.json` and returns
+1. **Prepare the folder.** For an existing project draft, `cycle handoff`
+   prepares the folder and uses the saved `locations.localPath` to generate
+   `pcCommands` when the path is suitable. For a new
+   project, run `workbench.py upload prepare --folder "<folder>"` as the last step,
+   and again after every change. The command writes `transfer-files.json` and returns
    `fileCount` and `files`. Copy the complete folder into the workspace right
    away: uploads read only the workspace, and `/tmp` may not outlast the session.
-   Without the helper, compare with the names of the files that you wrote.
-2. **Check the target.** A draft or cycle goes to
+2. **Check the target.** A cycle goes to
    `<project folder>/Architecture-drafts/<cycle>`, a new project into its
    empty folder. Look up the full target with the OneDrive or SharePoint tools.
    If it doesn't exist yet, look up its nearest existing parent and add
-   the rest. Use exactly this path on the card and for the upload. Never leave
+   the rest. Before Cowork asks, post the full target path; use exactly this
+   path on the card and for the upload. Never leave
    out or add a first folder such as `Documents`. A new manifest needs the web
    address that the lookup returns, plus only the missing folders. Never build it
    from the path: it also names the library, such as `Shared Documents`.
@@ -175,10 +171,9 @@ project follow `arch-onboarding`, steps 4 to 9.
 3. **Ask on a card.** Never ask on a card of your own whether to save or
    upload. Directly before each upload of a cycle, show the card from
    `question summary --root <work> --upload-to "<full target folder>"`: post its
-   `message` directly above it, both unchanged. Without the helper, write in two
-   short sentences what is new, what is open and the target. A new project has only
-   the card of `arch-onboarding`, step 8. Upload only after **Upload**. On **Not now** show `details` or, without the helper, every open
-   point of the registers with who can settle it, as the last message of your turn,
+   `message` directly above it, both unchanged.
+   A new project has only
+   the card of `arch-onboarding`, step 8. Upload only after **Upload**. On **Not now** show `details` as the last message of your turn,
    without a card and without a number of your own. End with "Write go on". Never say that the cycle has to be
    discarded: a new source continues it, and after its last review anything else
    goes into the next one.
@@ -224,191 +219,83 @@ Quote its exact wording in the chat for `docs/platform-verification.md`.
 Decide the commit mode once per cycle, before you start it (`SKILL.md`,
 step 2), and tell the person which one applies.
 
-| Cowork can write the record (A4) | Cowork can run `workbench.py` on it (A8) | Mode | The person's manual step |
-| --- | --- | --- | --- |
-| Yes | Yes | **Direct** | None: you start, check, and commit the cycle yourself |
-| Yes | No | **Manual draft** | Private PC staging, fresh independent review, then resume and summary |
-| No | Yes | **Draft** | One block on the PC; it only stages if the report and receipt aren't verified |
-| No | No | **Manual draft** | Private PC staging and fresh independent review |
+| Cowork can write the record (A4) | Mode | The person's manual step |
+| --- | --- | --- |
+| Yes, in a verified synced folder | **Direct** | None: you start, check, and commit the cycle yourself |
+| No, or you aren't sure | **Draft** | One block on the PC saves it |
 
-"Can run it on the record" means the helper sees the record's files: a
-Python sandbox that can't reach the library doesn't count. If in doubt, use
-draft mode.
+The helper runs in both. Don't write test files into the record: Cowork can't
+delete them. A failed start restores the previous lock; verify `cycle status`
+before switching modes. Never switch to bypass a refusal or a partial commit.
 
-**How to tell:** only for a verified writable mapping and intended direct
-cycle, use step 2's `cycle start`. If Python isn't available, or the helper can't read or
-write the record (a path or permission error, not exit 3, 4, or 10), switch
-to draft mode and name the failed check (A8: no Python or no access to the
-files; A4: no write access). Don't write test files into the
-record: Cowork can't delete them. A successful start owns a lock. A failed
-staging attempt restores the previous lock; verify `cycle status` before
-switching modes. Never switch to bypass a refusal or a partial commit.
+**Draft mode.** You never write the record. You work on a private copy, with the
+same helper, questions, approvals and reviews:
 
-**Draft mode.** Whenever a deterministic check can't run here, you never
-write the record:
-
-1. Read the record's `00-Start-Here/project-manifest.json` and note
-   `project.id`, immutable `project.recordId`, `state.currentCycle` (the
-   **base cycle**) and the lock. Missing recordId: have the owner back up
-   the idle record and run `readiness --write` once on the PC, then start a
-   fresh draft. Never retrofit an old draft or invent its identity. If someone else
-   holds the lock, tell the person and stop unless they confirm the lock is
-   stale; the PC import checks it again.
-   When allowed, run `cycle start --draft-only --record "<record>"` read-only.
-   Check `baselineChecks` immediately. If nonempty, the first review must
-   precede discovery or repair (`modes.md`). It counts toward the cap.
-   For a helper-created draft retain the returned top-level `buildId`,
-   thirteen `skillVersions`, `baseDigest` and `baseFilesDigest` from the
-   actual base, not a
-   version string, summary, nested object or `checkedByBuild`. Work on an
-   exact private copy with the same helper. If you cannot run it, do not
-   guess these values: announce an unverified manual draft instead.
-2. The next cycle is the highest `11-Cycle-History/C###` folder in the record
-   plus one. Write the draft to `{project}/Architecture-drafts/<cycle>/` next
-   to the record only if the helper can write that folder directly. Otherwise
-   write it to your task's output folder as
-   `<project-slug>/Architecture-drafts/<cycle>/` and follow *Upload the files*.
-   In a Cowork task that synced folder is
-   `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\<cycle>\`.
-   Before the first file, post the full target path and the file names. The draft
-   has the record's layout; write only the files you create or change, each
-   in full, at its record path.
-3. Write `11-Cycle-History/<cycle>/cycle.json` in the draft first:
-   `{"id": "<cycle>", "projectId": "<project.id>", "recordId": "<project.recordId>",
-   "baseCycle": "<base>", "startedAt": "<now>", "startedBy": "<name>",
-   "startMode": "<initial mode>", "mode": "<mode>", "sparse": true, "skillsRun": [], "approvals": [],
-   "reviewIterations": 0, "commit": {"status": "pending", "writtenFiles": 0,
-   "errors": []}}`. Add each sub-skill run, each checkpoint approval (with its
-   `basis`), and the clarification stop (`clarification.stopReason`) as you
-   go. Omit `clarification` until stopped; no null stop reason. Use actual
-   clock times with zone, not planned times or dates from source text.
-   Give every new item the pending `createdCycle` and `createdAt`; retain
-   earlier metadata. Set `handoff: true` and `handoffAt` alongside mode and
-   sparse at the post-discovery handoff. Update all three after
-   clarification if the context changed, before options. Count only
-   information questions asked live (`checkpoints.md`).
-   Keep `08-Reviews/<cycle>/review.json` with its iteration history and
-   actual routes. No reviewer or verifiable evidence: report the specific
-   missing input, never fabricate a clean review or an approval.
-4. Never write `project-manifest.json`, `START-HERE.md`,
-   `current-status.md`, or `cycle-log.json`: the PC commit regenerates them.
-   The import skips them if they're in the draft. Without the helper, write the
-   other generated pages from the registers: `context-summary.md`, and
-   `question-sheet.md` and `cycle-summary.md` between the marks
-   `<!-- workbench:state -->` and `<!-- /workbench:state -->`. The first
-   `render handoff` on the PC replaces them.
-5. Run all safe work. Never invent a review receipt or approval. Use a
-   unique work folder outside sync. With helper access and a draft folder,
-   **before spending the last review** run the command below with
-   `--before-review` appended. In a private working copy skip this: the last
-   review runs the same check itself.
-   `outstanding` is not transferable. Pass any `recheckRequired` IDs to
-   the reviewer for a fresh assessment, not automatic clearance.
-   Record each review envelope immediately, before `finding settle`.
-   Include the logged envelope and the complete helper-created
-   `11-Cycle-History/<cycle>/reviews/<iteration>/` for **every** round.
-   Never replace an earlier report or edit `priorReviews` by hand.
-   Correct defects in the pending work,
-   preserve old history and re-review affected inputs. Then run the command
-   without that flag against the **actual final output**, after the pack
-   and envelopes. Repeat if anything changes. Never patch the delivered
-   draft or the record on the receiving PC.
+1. Copy the complete record into a private folder outside sync and read its
+   `00-Start-Here/project-manifest.json`. If someone else holds the lock, tell the
+   person and stop unless they confirm the lock is stale; the PC checks it again.
+   Without `project.recordId`, the owner backs up the idle record and runs
+   `readiness --write` once on the PC. Never invent an identity.
+2. Run `cycle start` (`SKILL.md`, step 2) with the copy as `--record` and a unique
+   private folder as `--work`. In the evidence file, `localRoot` is the copy. Then
+   follow every step.
+3. After the last review, export the cycle into a new folder under `/tmp`, and
+   again if anything changes. Never patch the exported files:
 
    ```text
-   python workbench.py cycle preflight --record "<base>" --draft "<output>" --user "<operator>"
+   python workbench.py cycle handoff --record "<copy>" --work "<work>" --draft "<new folder>" --user "<operator>"
    ```
 
-   The helper checks a temporary overlay without publishing a work folder,
-   locking the manifest or committing. `--work` optionally checks the intended
-   private work location. `reviewStatus: verified` means receipt integrity,
-   **not** reviewer independence. Compare `draftDigest`, `baseDigest` and
-   `buildId` with import. Failure or no helper means **not verified**;
-   report why, never promise transfer. No remaining review slot: preserve
-   the draft and restart from the original base, never run review four.
-   In output-only tests report the result, not instructions to import.
-   `--draft` takes
-   the cycle folder, its `Architecture-drafts` folder, or the task's
-   `output` folder:
-
-   **No helper receipt:** for a normal handoff (never an output-only test),
-   provide only the returned block, or, if the helper can't run here,
-   `cycle stage --record "<record>" --draft "<draft>" --work "<private local
-   work>" --user "<name>"` with the real paths. This validates the overlay but
-   neither locks nor writes the base. It remains **unverified**. Run fresh
-   independent `arch-review` on that working copy with the PC helper,
-   including the report and recorded envelope. Prior iterations count.
-   After fresh review and the meeting pack, `cycle start --resume` with the
-   same operator and paths rechecks the base before acquiring the lock.
-   Only then show `cycle summary`. Never reuse a manual outcome for CP8.
-
-   **One reviewed handoff.** This is the standard when the helper can read an
-   idle base and a complete reviewed private working copy. Start and review
-   on a separate private mirror, never lock the shared record just to export.
-   Use a fresh output outside the input trees and sync:
-
-   ```text
-   python workbench.py cycle handoff --record "<idle base>" --work "<reviewed private work>" --draft "<new folder>" --user "<operator>"
-   ```
-
-   In Cowork, use a new folder under `/tmp` for `--draft` and follow *Upload
-   the files*.
-
-   This checks the exact changed files with a temporary import. It excludes
-   the private marker, locks and generated record pages. It transfers no CP8
-   and does not release an existing lock. Review the inventory and transfer
-   the files once, not into the live record (the `Architecture` folder).
-   A checksum is not proof of origin: compare `draftDigest`, `baseDigest`,
-   cycle and build with the sender's result on the receiving PC. If these
-   differ, stop. No helper or missing receipt: use the unverified path above.
-   Never use this to override output-only or unsupported mediated requests.
-
-   **Verified helper draft:** give the returned block. It imports the draft,
+   It checks exactly the changed files with a trial import and leaves out the
+   private marker, locks, generated record pages and CP8. `reviewStatus: verified`
+   means that the files are complete and unchanged, **not** that the reviewer was
+   independent. A checksum is no proof of origin. After an output-only request,
+   stop here without PC commands.
+4. Follow *Upload the files* and give the returned block. It imports the cycle,
    shows the summary and asks the named person for CP8 in the terminal. Run it
-   again after an interruption.
+   again after an interruption. It refuses if someone committed since the base
+   cycle or holds the lock (exit 3); then start again from the current record. If
+   the working copy holds other work, the block prints the command that discards
+   it. Never supply CP8 in the upload or a command batch.
 
-   The import refuses the draft if someone committed since the base cycle or
-   holds the lock (exit 3); then start a new draft from the current record.
-   After an invalid import, correct the draft. If the working copy holds other
-   work, the block prints the command that discards it. Never supply CP8 in the
-   draft or a command batch.
-6. Until `cycle commit` succeeds, say "not saved yet" in
-   the chat. It updates the summary's status and adds who confirmed CP8. A
-   save status in the brief or pack would become wrong, so `render handoff`
-   refuses it.
-   `localVerified: true` means each file was checked, the manifest went last
-   and the final local inventory matched. Report **Committed locally; cloud
-   sync unverified**. Wait for sync, check conflicts and independently
-   confirm the destination and shared revision before another writer starts.
-   Neither handoff verification nor local read-back verifies cloud contents.
-   Exit 5: stop and reconcile. Never overwrite an unexpected edit, missing
-   verified item or unknown result. If the manifest advanced but verification
-   failed, do not republish. For an unchanged partial snapshot retry only
-   the identical commit with the same confirmer and work path. The shared
-   lock records the verified prefix and one possible in-flight item **before**
-   dispatch. Recovery must match every attempted file to the intended bytes,
-   even after a process crash. Original bytes or absence after intent are
-   ambiguous, not permission to retry. Only the untouched suffix may be
-   written. A lost or inconsistent checkpoint requires owner reconciliation.
-   Don't regenerate the delta, change files, discard, take over,
-   or start another cycle. If recovery is impossible, the owner restores
-   the entire pre-cycle record from backup/version history before clearing
-   the lock. A synced manifest is not a distributed lock: use one writer.
-   Leave the private `wb-publish-*` sibling intact until success. It holds
-   the exact generated snapshot for partial retries; never use it as input.
-   If the authoritative manifest and cycle identify this publication as
-   committed, a local refresh or cleanup warning is **not** a pending cycle.
-   Do not repeat CP8 or publish again. If the local **refresh** failed, keep
-   both named folders for comparison, check `cycle status` and use a fresh
-   work folder for the next cycle. If only the temporary copy **could not be
-   deleted**, the working copy is current: ask the operator to delete the
-   named folder.
+**Until it's saved.** As long as `cycle commit` hasn't succeeded, say "not saved yet" in
+the chat. It updates the summary's status and adds who confirmed CP8. A
+save status in the brief or pack would become wrong, so `render handoff`
+refuses it.
+`localVerified: true` means each file was checked, the manifest went last
+and the final local inventory matched. Report **Committed locally; cloud
+sync unverified**. Wait for sync, check conflicts and independently
+confirm the destination and shared revision before another writer starts.
+Neither handoff verification nor local read-back verifies cloud contents.
+Exit 5: stop and reconcile. Never overwrite an unexpected edit, missing
+verified item or unknown result. If the manifest advanced but verification
+failed, do not republish. For an unchanged partial snapshot retry only
+the identical commit with the same confirmer and work path. The shared
+lock records the verified prefix and one possible in-flight item **before**
+dispatch. Recovery must match every attempted file to the intended bytes,
+even after a process crash. Original bytes or absence after intent are
+ambiguous, not permission to retry. Only the untouched suffix may be
+written. A lost or inconsistent checkpoint requires owner reconciliation.
+Don't regenerate the delta, change files, discard, take over,
+or start another cycle. If recovery is impossible, the owner restores
+the entire pre-cycle record from backup/version history before clearing
+the lock. A synced manifest is not a distributed lock: use one writer.
+Leave the private `wb-publish-*` sibling intact until success. It holds
+the exact generated snapshot for partial retries; never use it as input.
+If the authoritative manifest and cycle identify this publication as
+committed, a local refresh or cleanup warning is **not** a pending cycle.
+Do not repeat CP8 or publish again. If the local **refresh** failed, keep
+both named folders for comparison, check `cycle status` and use a fresh
+work folder for the next cycle. If only the temporary copy **could not be
+deleted**, the working copy is current: ask the operator to delete the
+named folder.
 
-   **A temporary folder that stays.** `cycle start`, `import`, `stage` and
-   `handoff`, `transfer apply` and a mediated rehearsal can warn that a
-   temporary folder could not be deleted. The result of the command counts
-   as usual, so don't repeat it. The folder can hold a private copy of the
-   design: name it to the operator, who deletes it. The block deletes what its
-   stopped runs left. An error always means that the command failed.
+**A temporary folder that stays.** `cycle start`, `import`,
+`handoff`, `transfer apply` and a mediated rehearsal can warn that a
+temporary folder could not be deleted. The result of the command counts
+as usual, so don't repeat it. The folder can hold a private copy of the
+design: name it to the operator, who deletes it. The block deletes what its
+stopped runs left. An error always means that the command failed.
 
 ### Shared recovery barrier
 

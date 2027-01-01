@@ -93,8 +93,9 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         return result.get("savedLine")
 
     def prepared(self, folder):
-        """A draft that Cowork corrects later: a finished handoff can't be changed."""
-        result = self.command("upload", "prepare", "--folder", str(folder))
+        """A draft that Cowork corrects later: a finished handoff can't be changed. An earlier build prepared it."""
+        with mock.patch.object(wb, "_compatible_build"):
+            result = self.command("upload", "prepare", "--folder", str(folder))
         if self.target().exists():
             shutil.rmtree(self.target())
         upload(folder, self.target())

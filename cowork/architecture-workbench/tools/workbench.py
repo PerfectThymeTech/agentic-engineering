@@ -8087,6 +8087,8 @@ def _mapping_access(project: Project, manifest: dict, *, user: str | None = None
         if inspect_tree:
             _check_unlinked_tree(project.root)
     except (WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError, OverflowError) as exc:
+        if unconfirmed:
+            error += f'. First ask the person, also if this is a downloaded copy: "{START_QUESTION}"'
         raise WorkbenchError(error, EXIT_ONBOARDING, unconfirmed) from exc
     if evidence["access"] == "write" and os.access(project.root, os.W_OK):
         return "write"
@@ -9935,7 +9937,10 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             output.save_cycle_record(entry)
             digests = _upload_digests(output.root)
             files = _write_transfer_list(output.root, digests)
-            checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True)
+            # A downloaded copy may carry this cycle's own lock. In the synced original it would stop the save.
+            own = None if _in_sync_folder(record.root.resolve()) else read_json(work.path(WORK_MARKER)).get("workId")
+            checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True,
+                                   replace_work_id=own)
             if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
@@ -10189,9 +10194,10 @@ def resolve_draft(record: Project, path: Path) -> Path:
 
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
-                 *, isolated: bool = False, preview: bool = False, before_review: bool = False) -> dict:
+                 *, isolated: bool = False, preview: bool = False, before_review: bool = False,
+                 replace_work_id: str | None = None) -> dict:
     return _import_draft(record, draft, work, user, take_over, isolated=isolated, preview=preview,
-                         before_review=before_review)
+                         before_review=before_review, replace_work_id=replace_work_id)
 
 
 def _import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False, *,
@@ -13245,7 +13251,8 @@ def cmd_cycle(args: argparse.Namespace) -> int:
             return EXIT_OK
         if recovery:
             raise WorkbenchError(recovery["next"], EXIT_LOCKED, recovery)
-        _mapping_access(record, record.require_manifest(), user=args.user or None, inspect_tree=True)
+        _mapping_access(record, record.require_manifest(), user=args.user or None, inspect_tree=True,
+                        write=args.action == "start" and not args.draft_only)
     if args.draft_only:
         if args.action != "start" or args.take_over or args.resume or args.discard:
             raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
@@ -13470,6 +13477,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
+    _compatible_build(entry)  # The save refuses another build, too: then nothing is uploaded for nothing.
     # A draft has no manifest, but the test agent started its cycle.
     test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
     user = TEST_AGENT if test and args.user else args.user

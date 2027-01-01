@@ -20,6 +20,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   command that clears it (#646).
 - List open findings that name an answered question under `compare` of `review checks`
   (#648).
+- Remove the way without the helper from all skills. Cowork took it when `cycle
+  start` asked for something, and so skipped every question, approval and review.
+  If the helper doesn't run or refuses, Cowork asks the person or stops. `cycle
+  start` says what to ask about OneDrive, also for a downloaded copy. `cycle
+  handoff` takes the same downloaded copy, and `upload prepare` refuses a draft of
+  another build before anything is uploaded (#642).
 - Keep an accepted decision accepted when a fact behind it is corrected and the
   technology stays. `option select` with the same option needs no new record and no
   new acceptance. The pages show the current fact and reason, and one dated line

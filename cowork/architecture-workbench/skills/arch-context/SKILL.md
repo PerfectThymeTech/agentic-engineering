@@ -1,7 +1,7 @@
 ---
 name: arch-context
 description: Collects and reconciles evidence for an architecture project from Microsoft 365 and approved sources. Invoked by arch-orchestrator at the start of every cycle and for the reviewer route MISSING_EVIDENCE. Asks the person which sources to include (CP1), extracts statements with source, date, and speaker, classifies and tags them by topic, marks superseded evidence, records contradictions as conflicts without resolving them, and regenerates the context summary.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -64,11 +64,6 @@ clarification skill does that (design §11).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 

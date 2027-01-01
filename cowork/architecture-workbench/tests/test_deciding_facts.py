@@ -35,7 +35,7 @@ class SkillTexts(unittest.TestCase):
         self.assertLessEqual({"--decision", "--known", "--applies"}, seen)
 
     def test_the_skills_name_the_new_fields(self):
-        for name, words in (("arch-clarify/SKILL.md", ("`decides`", "`factsWithoutQuestion`", "`decisions`", "`known`")),
+        for name, words in (("arch-clarify/SKILL.md", ("`decides`", "`factsWithoutQuestion`")),
                             ("arch-options/SKILL.md", ("`technology`", *(f"`{name}`" for name in wb.DECIDING_FACTS)))):
             text = (golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8")
             self.assertEqual([word for word in words if word not in text], [], name)

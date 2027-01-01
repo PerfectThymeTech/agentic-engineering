@@ -1,7 +1,7 @@
 ---
 name: arch-demo
 description: Produces an optional demonstration of the architecture (diagram walkthrough, storyboard, clickable prototype, or working demo with a recording) only when a person asks for one. Invoked by arch-orchestrator when demos are switched on. Requires an approved storyboard (CP7a) before any prototype and a final approval (CP7b) before media is stored, and always adds the mandatory disclosures.
-compatibility: Microsoft 365 Copilot Cowork, which builds prototype, video and voice itself. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork, which builds prototype, video and voice itself. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -35,8 +35,6 @@ metadata:
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available).
-Without Python (A8), the demo stays requested: write its entry in full into the
-draft folder and say so in your result envelope's summary.
 
 ## Inputs
 
@@ -100,8 +98,7 @@ saved versions as they are. Change prototype and video together.
 2. **Register.**
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
-   `by` from the answer, `at`, `cycle`), and `dataPolicy`. Without the helper,
-   leave the demo requested and stop here until a later cycle.
+   `by` from the answer, `at`, `cycle`), and `dataPolicy`.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Search the web for each invented name of a
    product, company or place, and replace it if it exists. Without web search, use

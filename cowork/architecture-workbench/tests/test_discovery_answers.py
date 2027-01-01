@@ -755,6 +755,7 @@ class StartConfirmation(ProjectCase):
         self.assertEqual(self.files(), before)
         self.assertFalse(self.work.exists())
         self.assertEqual(result["details"]["question"], wb.START_QUESTION)
+        self.assertIn("also if this is a downloaded copy", result["error"])
         self.assertEqual(result["details"]["choices"], ["Yes", "No"])
         self.assertIn("sync status", result["details"]["next"])
 
@@ -1454,7 +1455,7 @@ class TransferApply(TransferCase):
                     "transfer pack --root", "transfer show --file", "named person's explicit Yes",
                     "transfer apply --root")]
                 self.assertEqual(steps, sorted(steps))
-                for part in ("can't run Python", "separate from any approval prompt the platform shows",
+                for part in ("separate from any approval prompt the platform shows",
                              "no decision, review or save approval", "It does not prove who wrote the items"):
                     self.assertIn(part, route)
 

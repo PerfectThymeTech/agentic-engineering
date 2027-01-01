@@ -1,7 +1,7 @@
 ---
 name: arch-research
 description: Validate a technical product capability, limit, integration, licensing prerequisite or version using public vendor documentation before recommending a spike or writing code. Use for Microsoft and other products, including UNVERIFIED_FEASIBILITY findings. Return scoped citations, trade-offs and remaining deployment unknowns, not a tenant verification or a decision.
-compatibility: Microsoft 365 Copilot Cowork with approved public web search or supplied public documentation. Python 3 helper when available.
+compatibility: Microsoft 365 Copilot Cowork with approved public web search or supplied public documentation. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -39,7 +39,7 @@ access or approve anything.
    Never attach the record to a search. If safe isolation is uncertain, stop
    the lookup and report an unresolved gap.
 
-   With helper access, check only those already-public terms locally:
+   Check only those already-public terms locally:
 
    ```text
    python scripts/workbench.py research --root "<work>" --product "Microsoft Graph" --capability "JSON batching limits"
@@ -48,7 +48,6 @@ access or approve anything.
    This is an offline guard, **not search or permission**. It can catch
    some known names and unsafe syntax, not all sensitive information.
    Inspect the result before use. On refusal, do not submit the query.
-   Without Python apply the same limits manually and mark output unverified.
 3. **Find primary sources.** Use the host's approved web search with only
    the checked phrase. Prioritize Microsoft Learn, product support and
    release notes for Microsoft products, or the responsible publisher's
