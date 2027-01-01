@@ -51,7 +51,7 @@ changes in GitHub even if all workflow runs passed.
    # The template's tags go to their own namespace, so they never clash with yours.
    git fetch --no-tags template '+refs/tags/*:refs/template/tags/*'
    from="refs/template/tags/v$(cat tooling/TEMPLATE_VERSION)"
-   to=refs/template/tags/v2.12.0
+   to=refs/template/tags/v2.12.1
    paths=(.github tooling docs .specify REVIEW.md ':(exclude).specify/assessments')
    # Changed and new files. Conflicts make this command fail; that's expected.
    git diff --no-renames --diff-filter=d "$from" "$to" -- "${paths[@]}" | git apply --3way
@@ -108,6 +108,30 @@ changes in GitHub even if all workflow runs passed.
 ## Upgrade notes
 
 Upgrading across several releases? Follow every section from your version on.
+
+### 2.12.0 to 2.12.1
+
+A patch release. Agents look for a failing test before it costs another full CI run. A pull
+request that is opened as ready gets its first reviews by itself.
+
+Follow the [upgrade steps](#upgrade-a-repository-created-from-the-template), including
+`gh aw compile`. You need no new repository setting, secret or label, so you can skip
+`setup-repo.sh`. The constitution didn't change.
+
+**In the upgrade pull request:**
+
+1. **`.github/copilot-instructions.md`.** Replace the block of agents' rules as a unit, as in
+   step 2 of the upgrade steps. The commands for start, implement and converge now point to
+   *Test what you changed* and *Look at the last full run* there. With an old block, agents
+   don't find the second rule.
+2. **Only if you adapted the Spec Kit files:** these three commands changed. They need the same
+   care as in [step 3 of 2.4.0 to 2.5.0](#240-to-250).
+
+**After the upgrade is merged:** you don't have to update open pull requests. One that was opened
+as ready and never got its first review can get it now, the next time `SDD gates` runs there.
+
+**Not seen in real use yet:** an agent that follows the two rules about tests, and a triage round
+with the new rules.
 
 ### 2.11.0 to 2.12.0
 
