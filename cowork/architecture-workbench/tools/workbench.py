@@ -4872,7 +4872,8 @@ def _settled_now(project: Project) -> set[str]:
 
 
 def _outdated_lines(project: Project) -> list[dict]:
-    """Written lines, also in diagram sources, that name what this cycle settled. Accepted records stay as they are."""
+    """Written lines, also in diagram sources and open findings, that name what this cycle settled. Accepted records stay
+    as they are."""
     settled = _settled_now(project)
     records = {adr["file"]: adr for adr in project.items("ADR")}
     texts = []
@@ -4893,6 +4894,12 @@ def _outdated_lines(project: Project) -> list[dict]:
         if named:
             result.append({"where": where, "text": text[max(0, named[0].start() - 150):named[0].end() + 150].strip(),
                            "settled": list(dict.fromkeys(match[0] for match in named))})
+    for finding in open_findings(project):
+        text = " ".join(filter(None, (finding["description"], finding.get("consequence"), finding.get("suggestedQuestion"))))
+        named = {*re.findall(ITEM_ID, text), *finding["evidence"], *finding["affectedArtifacts"],
+                 *(q["id"] for q in project.items("Q") if q.get("raisedBy") == finding["id"])}
+        if named & settled:
+            result.append({"where": finding["id"], "text": text, "settled": sorted(named & settled)})
     return result + [{"where": f"{rel}:{number}", "text": line.strip(), "untilAccepted": [adr["id"]]}
                      for rel, adr in records.items() if adr["status"] == "proposed" and project.exists(rel)
                      for number, line in _state_lines(project.path(rel).read_text(encoding="utf-8"))]
@@ -6073,7 +6080,11 @@ def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]
                     raise WorkbenchError(f"{flow['id']} step {step['n']}: missing directed container relationship")
 
 
-def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict]) -> None:
+ARROW_STEP = r"(?:(\d+)\.)?(\d+)(\s+approval)?"
+
+
+def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict]) -> bool:
+    """Whether every arrow carries only step numbers and no two boxes have a second arrow. Older sources still pass."""
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
@@ -6121,23 +6132,43 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict])
         raise WorkbenchError("draw.io shapes differ from registered elements")
     if diagram["type"] == "security-dataflow" and len({vertices[key].get("parent") for key in nodes}) < 2:
         raise WorkbenchError("map the data flow across explicit trust boundaries")
-    expected = {(f["id"], step["n"]): (f, step) for f in flows for step in f["steps"]}
-    for edge in (c for c in cells if c.get("edge") == "1"):
-        label = edge.get("value", "")
-        match = re.match(r"(?:(FLW-\d+)\s*[:.]\s*)?(\d+)\b", label)
-        if not match or (not match[1] and len(flows) != 1):
-            raise WorkbenchError("label each draw.io edge with its flow ID and step number")
-        key = (match[1] or flows[0]["id"], int(match[2]))
-        if key not in expected:
-            raise WorkbenchError(f"unexpected or duplicate flow step {key}")
-        flow, step = expected.pop(key)
-        if (nodes.get(edge.get("source")), nodes.get(edge.get("target"))) != (step["from"], step["to"]):
-            raise WorkbenchError(f"{flow['id']} step {step['n']}: draw.io endpoint mismatch")
-        if "sync" in step and step["sync"] == ("dashed=1" in edge.get("style", "")):
-            raise WorkbenchError(f"{flow['id']} step {step['n']}: wrong synchronization style")
-        _check_flow_label(flow, step, label)
+    expected = {(int(f["id"][4:]), step["n"]): step for f in flows for step in f["steps"]}
+    edges, pairs, readable = [c for c in cells if c.get("edge") == "1"], set(), True
+    for edge in edges:
+        label = " ".join(re.sub(r"<[^>]*>", " ", html.unescape(edge.get("value", ""))).split())
+        if re.fullmatch(rf"{ARROW_STEP}(?:[\s·,]+{ARROW_STEP})*", label, re.I):
+            found = re.findall(ARROW_STEP, label, re.I)
+        else:
+            readable = False
+            found = [(flow, n, "human approval" in label.casefold())
+                     for flow, n in re.findall(r"^(?:FLW-(\d+)\s*[:.]\s*)?(\d+)\b", label)]
+        if not found or len(flows) != 1 and not all(flow for flow, *_ in found):
+            raise WorkbenchError(f'write the steps of each draw.io arrow as "1.3 · 4.2" (flow.step), not "{label}"')
+        ends, style = (nodes.get(edge.get("source")), nodes.get(edge.get("target"))), edge.get("style", "")
+        directions, sync = set(), []
+        for flow, n, approval in found:
+            key = (int(flow or flows[0]["id"][4:]), int(n))
+            name = f"FLW-{key[0]:03d} step {key[1]}"
+            if key not in expected:
+                raise WorkbenchError(f"unexpected or duplicate flow step: {name}")
+            step = expected.pop(key)
+            if {step["from"], step["to"]} != set(ends):
+                raise WorkbenchError(f"{name}: draw.io endpoint mismatch")
+            if bool(step.get("humanApproval")) != bool(approval):
+                raise WorkbenchError(f"{name}: human approval marker differs from the step")
+            directions.add((step["from"], step["to"]))
+            sync += [step["sync"]] if "sync" in step else []
+        names = ", ".join(f"{flow or flows[0]['id'][4:]}.{n}" for flow, n, _ in found)
+        both = re.search(r"startArrow=(?!none)", style)
+        if directions != ({ends, ends[::-1]} if both else {ends}):
+            raise WorkbenchError(f"arrow {names}: its heads differ from the directions of its steps (startArrow=block "
+                                 "adds the second head)")
+        if sync and any(sync) == ("dashed=1" in style):
+            raise WorkbenchError(f"arrow {names}: dashed only if every step is asynchronous")
+        pairs.add(frozenset(ends))
     if expected:
-        raise WorkbenchError(f"missing draw.io steps: {sorted(expected)}")
+        raise WorkbenchError("missing draw.io steps: " + ", ".join(f"{flow}.{n}" for flow, n in sorted(expected)))
+    return readable and len(pairs) == len(edges)
 
 
 def _provisional_evidence(project: Project, entry: dict) -> dict:
@@ -6239,7 +6270,8 @@ def check_diagrams(project: Project) -> dict:
             if kind in ("ms-solution", "security-dataflow") or (kind == "deployment" and path.suffix == ".drawio"):
                 if path.suffix != ".drawio":
                     raise WorkbenchError("use editable .drawio XML for this view")
-                _check_drawio(text, diagram, components, flows)
+                if not _check_drawio(text, diagram, components, flows):
+                    warnings.append(f"{ref}: use one arrow between two boxes, with step numbers only")
             elif path.suffix == ".mmd":
                 _check_mermaid(text, diagram, components, flows)
             else:
@@ -7648,10 +7680,20 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             if not re.search(r"\bwould change it\b", own.get("reason") or "", re.I):
                 warnings.append(f"{dp['id']}: the decision text has no part `This would change it`; use the block "
                                 "of technology-decisions.md")
-        if old := [] if replacement else [fact["ref"] for fact in selection.get("facts", [])
-                                          if _latest_statement(project, fact["ref"]) != fact["ref"]]:
+        # The same choice for the same reasons isn't a replacement. An older build left it waiting beside the old number.
+        replaced = replacement and (replacement.get("option") != selection.get("option")
+                                    or dp.get("recommendation") != selection.get("recommendationAtSelection"))
+        if old := [] if replaced else [fact["ref"] for fact in selection.get("facts", [])
+                                       if _latest_statement(project, fact["ref"]) != fact["ref"]]:
             warnings.append(f"{dp['id']}: {', '.join(old)} was corrected; decide again with `option select`. With the same "
                             "option an accepted decision stays accepted")
+        proposals = [adr["id"] for adr in project.items("ADR")
+                     if adr["status"] == "proposed" and adr.get("decisionPoint") == dp["id"]]
+        if len(proposals) > 1:
+            kept = old and dp.get("status") == "decided" and selection.get("by") == WORKBENCH
+            warnings.append(f"{dp['id']}: {' and '.join(proposals)} are open for the same decision; " + (
+                "`option select` with the same option closes them" if kept else
+                "write the record of the current choice again with `add --prefix ADR`, which closes them"))
         if dp.get("status") == "decided" and (project.item(dp.get("adr") or "") or {}).get("status") != "accepted":
             problems.append(f"{dp['id']}: decided without an accepted ADR")
         if dp.get("recommendation") or dp.get("file"):

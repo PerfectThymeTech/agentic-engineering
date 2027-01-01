@@ -932,6 +932,26 @@ class AnsweredChecks(MissingCase):
         self.assertEqual(found["04-Views/approval.mmd"]["settled"], [question])
         self.assertIn("one or two people", found["04-Views/approval.mmd"]["text"])
 
+    def test_an_open_finding_about_an_answered_question_is_shown_to_the_reviewer(self):
+        question, other = self.asked(title="How much may it cost a month?"), self.asked(title="Who pays?")
+        def finding(text, *evidence):
+            return wb.add_item_with_rules(self.work, "F", {
+                "type": "MISSING_EVIDENCE", "severity": "minor", "dimension": "evidence", "description": text,
+                "evidence": list(evidence), "affectedArtifacts": [wb.BRIEF], "consequence": "The costs may be too high."})["id"]
+
+        named = finding("The limit for the running costs is unknown.", question)
+        raised = finding("Nobody named a limit.", self.licence)
+        finding("Nobody named who pays.", other)
+        settled = finding("The amount is missing.", question)
+        self.change(question, raisedBy=raised)
+        self.change(settled, disposition="resolved")
+        def shown():
+            return {e["where"]: e["settled"] for e in self.compared() if e["where"].startswith("F-")}
+
+        self.assertEqual(shown(), {})
+        self.say(question)
+        self.assertEqual(shown(), {named: [question], raised: [question]})
+
     def test_an_earlier_option_page_with_its_own_recommendation_still_works(self):
         self.written()
         path = self.work.path(self.work.item(self.dp)["file"])

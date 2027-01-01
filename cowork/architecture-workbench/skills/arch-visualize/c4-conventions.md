@@ -31,8 +31,8 @@ diagrams, so they render on GitHub and in most Markdown viewers.
 
 ## Relationships
 
-- Label every arrow with a verb phrase and, in the container view, the
-  protocol: `"Reads payment status<br/>(REST, OAuth)"`. Use the template
+- Label every arrow with two or three words and, in the container view, the
+  protocol: `"Reads status (REST)"`. Use the template
   syntax `a -- "Reads status (REST)" --> b` or `a -->|Reads status| b`
   on one line. Each referenced flow step needs that directed connection.
 - Solid arrow `-->`: synchronous. Dotted arrow `-.->`: asynchronous or
@@ -60,7 +60,8 @@ system nobody confirmed is `unresolved`.
 The in-scope system opened up: deployable or runnable units (apps, APIs,
 agents, functions, data stores) with their technology. Every container traces
 to a driver, quality scenario, or ADR (review check CV-02), and the set
-matches the brief's building blocks (CS-01).
+matches the brief's building blocks (CS-01). Draw it top-down
+(`flowchart TD`), so that it fits a slide.
 
 ## Dynamic view (sequence)
 
@@ -72,10 +73,10 @@ responses or asynchronous messages.
 
 ## Numbering flows
 
-A flow's step numbers in `flows.json` match the numbers on the Microsoft
-solution view's arrows and the sequence diagram's `autonumber`, so a reader
+A flow's step numbers in `flows.json` match the numbers on the
+draw.io arrows and the sequence diagram's `autonumber`, so a reader
 can follow one flow across views.
 
 Keep message labels in register order: `FLW-001:2 Confirm request |
 HTTPS | user-delegated | Human approval`. Include the last marker only
-for a step marked `humanApproval`. Use the same label in draw.io.
+for a step marked `humanApproval`. The draw.io arrows carry only `1.2`.

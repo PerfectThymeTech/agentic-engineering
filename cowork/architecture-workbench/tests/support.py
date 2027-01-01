@@ -60,20 +60,19 @@ def _drawio(title, nodes, flow, security):
         label = f"{item.get('product') or item['name']} [{item['id']}] {item['status']}"
         vertex(alias, label, 10, 45 + i*245, 225, 80, f"lane{lane}", "rounded=1;")
     aliases = {c["id"]: key for key, c in nodes.items()}
-    rows = {ref: i for i, ref in enumerate(aliases)}
-    pairs = {(step["from"], step["to"]) for step in flow["steps"]}
+    arrows = {}
     for step in flow["steps"]:
-        edge = ET.SubElement(root, "mxCell", id=f"edge-{step['n']}", parent="1", edge="1",
-                             value=_flow_label(flow, step), source=aliases[step["from"]], target=aliases[step["to"]],
-                             style="endArrow=block;html=1;whiteSpace=wrap;labelWidth=190;labelBackgroundColor=#ffffff;"
-                             + ("" if step["sync"] else "dashed=1;"))
-        # Keep reciprocal confirmation labels apart and clear of the intervening actor.
-        position = "0"
-        if (step["to"], step["from"]) in pairs:
-            position = "-0.45"
-        elif abs(rows[step["from"]] - rows[step["to"]]) > 1:
-            position = "0.55"
-        ET.SubElement(edge, "mxGeometry", relative="1", x=position, attrib={"as": "geometry"})
+        arrows.setdefault(frozenset((step["from"], step["to"])), []).append(step)
+    for i, steps in enumerate(arrows.values(), 1):
+        ends = [(step["from"], step["to"]) for step in steps]
+        edge = ET.SubElement(root, "mxCell", id=f"edge-{i}", parent="1", edge="1",
+                             value=" · ".join(f"{int(flow['id'][4:])}.{step['n']}"
+                                              + (" approval" if step.get("humanApproval") else "") for step in steps),
+                             source=aliases[ends[0][0]], target=aliases[ends[0][1]],
+                             style="endArrow=block;html=1;labelBackgroundColor=#ffffff;"
+                             + ("startArrow=block;" if len(set(ends)) > 1 else "")
+                             + ("" if any(step["sync"] for step in steps) else "dashed=1;"))
+        ET.SubElement(edge, "mxGeometry", relative="1", attrib={"as": "geometry"})
     return ET.tostring(document, encoding="unicode")
 
 

@@ -40,7 +40,11 @@ Container view {DIA-002}. One line per component: {COMP-### name – responsibil
 
 ## 6. Runtime views
 
-Key flows {FLW-###}, sequence diagrams {DIA-###}.
+Sequence diagrams {DIA-###}. One row per step of a key flow:
+
+| Step | What happens | Protocol | Sign-in |
+| --- | --- | --- | --- |
+| {1.1} | {Who sends what to whom} | {protocol} | {user or application} |
 
 ## 7. Deployment view
 

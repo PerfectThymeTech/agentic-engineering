@@ -100,8 +100,8 @@ The pipeline of §15.6:
    Keep sequence participant labels short (registered names, not whole
    decision descriptions). Use a comma or `#59;` for a semicolon in a
    Mermaid note. Break long notes with `<br/>` and span enough lifelines
-   to keep the first and last words inside the image. Keep arrow labels
-   off shapes and other arrows; see `microsoft-diagram-conventions.md`.
+   to keep the first and last words inside the image. Arrows in the
+   draw.io views carry only step numbers.
    Get IDs with `workbench.py next-id --root <work> DIA`; keep the ID when
    you update a diagram.
 3. **Register first.** Add or update `diagrams.json` before lint or sync
@@ -122,8 +122,8 @@ The pipeline of §15.6:
    provide **both** editable draw.io views, context, container and at
    least one key Mermaid sequence. Cover every critical and approval flow
    in the sequences and both draw.io views. Use one numbered sequence per
-   flow. Include the exact interaction, protocol, auth code and the words
-   `Human approval` on approval steps in all three. Ensure the brief and
+   flow, with the exact interaction, protocol, auth code and the words
+   `Human approval` on approval steps. Ensure the brief and
    diagram narrative no longer describe answered questions as open.
 5. **Draw.** `workbench.py diagrams draw --root <work> --cycle <cycle>`
    draws one PNG for every Mermaid or draw.io diagram whose source is new or
@@ -133,13 +133,14 @@ The pipeline of §15.6:
    draw again; if it still fails, go on without this picture. Both are
    warnings for valid sources.
    Look at every new picture at its intended reading size: clipped
-   notes, crowded participant names, labels crossing shapes or each other,
-   and distinguishable approval paths. Correct the source and draw again
-   before review, then repeat `diagrams check`. Without a picture or a viewer,
-   say that visual inspection is outstanding; a source check is not a visual
-   pass.
-6. **Narrate.** For each diagram, 5–10 lines of narrative plus the numbered
-   flow description, in `diagrams.json` `narrative` and in the brief.
+   notes, crowded participant names, arrows or labels crossing boxes or each
+   other. Correct the source and draw again before review, then repeat
+   `diagrams check`. Name a picture that still can't be read in the closing
+   message. Without a picture or a viewer, say that visual inspection is
+   outstanding.
+6. **Narrate.** For each diagram, 5–10 lines of narrative in
+   `diagrams.json` `narrative` and in the brief; the brief's table of flows
+   has one row per step.
 7. **Routed findings.** `DIAGRAM_ADR_MISMATCH`: show the accepted ADR's
    choice and remove superseded ones. `DIAGRAM_NARRATIVE_MISMATCH`: align the
    diagram with the brief, or report which one is wrong. `COVERAGE_GAP`: add
