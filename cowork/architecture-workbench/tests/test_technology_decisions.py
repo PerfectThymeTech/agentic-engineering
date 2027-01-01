@@ -572,7 +572,7 @@ class Objections(DecisionCase):
 
     def page(self):
         wb.render_handoff(self.work)
-        return self.work.path(wb.BRIEF).read_text("utf-8")
+        return self.work.path(self.work.item("DP-001")["file"]).read_text("utf-8")
 
     def test_an_objection_that_changes_nothing_is_kept_with_its_reason(self):
         dp = self.point()
@@ -637,7 +637,7 @@ class Objections(DecisionCase):
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m or first in m], [])
         page = self.page()
         self.assertIn("In force: OPT-001 – Power Automate, decided by the Workbench", page)
-        self.assertIn("Proposed replacement, not effective yet:\n\nProvisional: Azure Logic Apps", page)
+        self.assertIn("Provisional replacement: OPT-002 – Azure Logic Apps", page)
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.advise(dp, rec=1)
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
@@ -751,14 +751,14 @@ class Objections(DecisionCase):
         dp = self.point()
         fact = self.fact(dp)
         self.advise(dp, conditional=True, conditions=[fact])
-        missing = f"\nMissing:\n- Who maintains it? (Operations lead can know it; {fact})"
+        missing = f"  - Missing:\n    - Who maintains it? (Operations lead can know it; {fact})"
         self.assertIn("Not decided yet", self.page())
         self.assertEqual(self.page().count(missing), 1)
         self.assertEqual(self.decide(dp)[0], 0)
         page = self.page()
         self.assertIn("Provisional: OPT-001 – Power Automate, decided by the Workbench", page)
         self.assertEqual(page.count(missing), 1)
-        self.assertIn("\nWhy: few fixed steps", page)
+        self.assertIn("  - Why: few fixed steps", page)
         self.assertNotIn("CP3", page)
 
 

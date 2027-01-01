@@ -494,7 +494,7 @@ class ReadableDecision(MissingCase):
         self.decided(dp)
         self.assertIn("Azure Logic Apps wins if", self.lines(dp, "Missing")[0])
 
-    def test_every_page_shows_the_same_lists(self):
+    def test_the_page_of_the_decision_shows_the_same_lists(self):
         dp, question = self.point(), self.unlinked("Which *model* is [approved]?")
         statement = self.statement("The steps are <open> and use a|b.")
         self.routes(dp, question, other=question)
@@ -503,13 +503,9 @@ class ReadableDecision(MissingCase):
         code, printed = self.cli("option", "text", "--root", str(self.work.root), "--dp", dp)
         self.assertEqual((code, printed.strip()), (0, result["text"]))
         page = "\n".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF))
-        brief = self.work.path(wb.BRIEF).read_text("utf-8")
         fact = f"- {wb._plain(f'The steps are <open> and use a|b. ({statement})')}"
-        self.assertIn(f"\nDeciding facts:\n{fact}\n", brief)
         self.assertIn(f"  - Deciding facts:\n    {fact}\n", page)
-        for text in (brief, page):
-            self.assertIn("\n" if text is brief else "    ", text)
-            self.assertIn("- Which &#42;model&#42; is &#91;approved&#93;?", text)
+        self.assertIn("- Which &#42;model&#42; is &#91;approved&#93;?", page)
 
     def test_an_objection_names_the_technology_and_a_reason_only_once(self):
         dp = self.point()
@@ -637,7 +633,8 @@ class StateOnThePages(MissingCase):
                 self.assertIn(f"rovisional, no decision yet; waits for {waits}", line)
                 self.assertNotIn("Azure Functions:", text)
         status = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
-        self.assertRegex(status, rf"provisional; {provisional}\); waits for .*{question}\)")
+        self.assertRegex(status, rf"\[{provisional} Platform\]\(\.\./03-Options/[^)]+\): "
+                                 rf"Power Automate \(provisional\); waits for .*{question}\)")
         written = self.section().partition(wb.EARLIER)[2]
         self.assertIn("Azure SQL Database", written)
         self.assertNotIn("Azure Functions", written, "a decision point covers it")
@@ -664,12 +661,17 @@ class StateOnThePages(MissingCase):
         self.advise(accepted, rec=1)
         self.decided(accepted, SUCCESSOR_REASON, 1)
         wb.accept_adr(self.work, self.adr(accepted, 1), PERSON)
+        wb.render_handoff(self.work)
         wb.render_all(self.work)
         page = self.work.path(wb.CURRENT_STATUS).read_text("utf-8")
+
+        def link(ref, title):
+            return f"[{ref} {title}](../{self.work.item(ref)['file']})"
+
         self.assertEqual(page.split("## Decisions\n\n")[1].split("\n\n")[0].splitlines(), [
-            f"- Trigger: not decided yet ({waiting})", f"- Platform: Power Automate (provisional; {provisional}); "
+            f"- {link(waiting, 'Trigger')}: not decided yet", f"- {link(provisional, 'Platform')}: Power Automate (provisional); "
             f"waits for How many steps? (Operations lead can know it; {question})",
-            f"- Runtime: Azure Logic Apps (in force; {accepted})", f"- Retention: waits for a person's choice ({rule})"])
+            f"- {link(accepted, 'Runtime')}: Azure Logic Apps (in force)", f"- {link(rule, 'Retention')}: waits for a person's choice"])
         self.assertNotIn("superseded", page)
         start = self.work.path(wb.START_HERE).read_text("utf-8")
         self.assertIn("decision records", start)
@@ -830,10 +832,11 @@ class AnsweredChecks(MissingCase):
         path = self.work.path(self.work.item(self.record)["file"])
         check = f"Run a manual test ({covered})"
         wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: {check}\n")
-        for page in self.written():
-            self.assertIn(check, page)
-            self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
-            self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
+        page, _, agenda = self.written()
+        self.assertIn(check, page)
+        self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
+        self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
+        self.assertIn(f"Waits for {covered} (Operations lead), {uncovered} (Operations lead)", agenda)
 
     def test_the_review_gets_old_sentences_next_to_a_decision(self):
         path = self.work.path(wb.BRIEF)
