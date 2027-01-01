@@ -129,7 +129,7 @@ compares the summary with what was said.
 | --- | --- | --- | --- |
 | **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then use the mode rules below |
 | **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
-| **Read-only copy** | Read, research and gather answers; run a private draft cycle only if the helper starts it | Save the cycle | Synced desktop handoff after a successful start; otherwise stop cycle work and use the transfer set (above) for approved research and answers |
+| **Read-only copy** | Read, research and gather answers; run a cycle in draft mode | Save the cycle | Draft mode, then the synced desktop handoff; only if this chat can't start a cycle, the transfer set (above) |
 | **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | Separately authorized synthetic sample only; otherwise the synced desktop handoff |
 
 Judge each row on its own evidence in this session and say what was
@@ -237,7 +237,8 @@ same helper, questions, approvals and reviews:
    Without `project.recordId`, the owner backs up the idle record and runs
    `readiness --write` once on the PC. Never invent an identity.
 2. Run `cycle start` (`SKILL.md`, step 2) with the copy as `--record` and a unique
-   private folder as `--work`. Then follow every step.
+   private folder as `--work`. In the evidence file, `localRoot` is the copy. Then
+   follow every step.
 3. After the last review, export the cycle into a new folder under `/tmp`, and
    again if anything changes. Never patch the exported files:
 

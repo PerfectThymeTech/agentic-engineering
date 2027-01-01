@@ -225,7 +225,7 @@ wrote the items or whether the chat recorded them correctly.
 | --- | --- | --- | --- |
 | **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then follow [Run a cycle](#run-a-cycle) |
 | **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
-| **Read-only copy** | Read, research and gather answers; run a private draft cycle only if the helper starts it | Save the cycle | Use the synced desktop handoff after a successful start. Otherwise stop cycle work; carry approved research and answers only via the [transfer set](#carry-work-out-of-a-read-only-chat) |
+| **Read-only copy** | Read, research and gather answers; run a cycle in draft mode | Save the cycle | Draft mode, then the synced desktop handoff; only if the chat can't start a cycle, the [transfer set](#carry-work-out-of-a-read-only-chat) |
 | **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | A separately authorized synthetic sample only ([Agent-mediated saves](#agent-mediated-saves)); otherwise the synced desktop handoff |
 
 Cowork judges each row on its own evidence in this session and says what was

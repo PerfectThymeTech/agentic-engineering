@@ -108,6 +108,18 @@ class ListOfFiles(UploadCase):
         self.assertEqual(second["fileCount"], first["fileCount"] + 1)
         self.assertEqual(set(wb.read_json(draft / LIST)["files"]), set(files_of(draft)) - {LIST})
 
+    def test_a_draft_of_another_build_is_refused_before_the_upload(self):
+        """#642: the save refuses it anyway, and then all files were uploaded for nothing."""
+        draft = self.manual_draft()
+        path = draft / "11-Cycle-History/C001/cycle.json"
+        entry = wb.read_json(path)
+        for changes in ({"buildId": "0" * 64}, {"buildId": None}):
+            with self.subTest(changes=changes):
+                wb.write_json(path, {k: v for k, v in {**entry, **changes}.items() if v is not None})
+                before = files_of(draft)
+                self.assertIn("incompatible", self.refused("upload", "prepare", "--folder", str(draft))["error"])
+                self.assertEqual(files_of(draft), before)
+
     # AC-004 of #472
     def test_the_result_before_an_upload_says_how_to_upload_with_one_prompt(self):
         _, handoff = self.handoff()
