@@ -8312,7 +8312,7 @@ class _Names:
                     if people and not _among(name, people) and name.casefold() not in other:
                         if _among(name, self.known):
                             found[number, name] = problem
-                        elif not names_technology(name):
+                        else:
                             self.unsure.append(problem)
                     elif not self.test and _is_test_agent(name):
                         found[number, name] = f"{rel} line {number}: names {name}, but this is a real project"

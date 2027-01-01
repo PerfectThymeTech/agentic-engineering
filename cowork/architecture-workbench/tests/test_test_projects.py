@@ -262,7 +262,8 @@ class NamesOnPages(CycleCase):
                 for line in lines:
                     wrong = "line 1: names {} for DP-001, but the record says Kim Berg"
                     with self.subTest(line, test=test):
-                        for name in ("Queue Storage", "Business Owners", "Agent Framework", "Strangler Fig"):
+                        for name in ("Queue Storage", "Business Owners", "Agent Framework", "Strangler Fig",
+                                     "Azure Functions"):
                             names.unsure.clear()
                             self.assertEqual(names.problems(wb.BRIEF, line.format(name)), [])
                             self.assertIn(wrong.format(name), str(names.unsure))
