@@ -322,6 +322,13 @@ class NamesOnPages(CycleCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(f"names {self.ACCOUNT} for CP7a, but the record says {wb.TEST_AGENT}", problems[0])
 
+    def test_default_work_copy_remembers_the_signed_in_person(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        self.command("cycle", "start", "--record", str(self.root), "--user", self.ACCOUNT)
+        work = wb.Project(self.root.with_name(f"{self.root.name}-work"))
+        self.assertEqual(self.found(work, f"Storyboard approved by {self.ACCOUNT} (CP7a)", wb.BRIEF), [
+            f"{wb.BRIEF} line 3: names {self.ACCOUNT} for CP7a, but the record says {wb.TEST_AGENT}"])
+
     def stopped(self, by):
         self.approve_storyboard(by)
         if by == ASKED:

@@ -13922,8 +13922,18 @@ def _name_test_agent(args: argparse.Namespace) -> set[str]:
 
 def _remember(args: argparse.Namespace, names: set[str]) -> None:
     """Only the private working copy knows whom the test agent replaced, so that no page names this person (#513)."""
-    marker = Path(getattr(args, "work", None) or getattr(args, "root", None) or "") / WORK_MARKER
-    if names and marker.is_file() and not names <= (old := set((data := read_json(marker)).get("signedIn", []))):
+    if not names:
+        return
+    if args.command == "cycle":
+        if args.draft_only or args.action == "preflight":
+            return
+        work = _work_dir(args)
+    elif root := getattr(args, "root", None):
+        work = Path(root)
+    else:
+        return
+    marker = work / WORK_MARKER
+    if marker.is_file() and not names <= (old := set((data := read_json(marker)).get("signedIn", []))):
         write_json(marker, {**data, "signedIn": sorted(names | old)})
 
 
