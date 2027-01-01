@@ -165,8 +165,8 @@ duplicate them as customer evidence.
    If a statement answers an open question, record it at once:
    `workbench.py question answer --root <work> --id Q-### --choice N --evidence EVD-###`.
    If the result has `decideAgain`, tell the orchestrator.
-8. **Freshness.** Evidence older than 90 days is `possibly-stale` and at most
-   `low` confidence unless a later source repeats it.
+8. **Freshness.** Evidence older than 90 days is `possibly-stale`, except for
+   rules in force (`confidence-rubric.md`).
 9. **Mark the sources processed**: `lastProcessedCycle` = this cycle.
 10. **Context summary.** `workbench.py render context-summary --root <work>`
     writes it from the registers. Say why a source was skipped in its
