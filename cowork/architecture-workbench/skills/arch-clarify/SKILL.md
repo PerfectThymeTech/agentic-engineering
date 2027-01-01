@@ -137,7 +137,10 @@ explicit continuation (cumulative count, name, actual zoned time).
 1. **Allowed depth.** `workbench.py assess --root <work>`: per topic, the
    allowed depth and whether context is sparse.
 2. **Candidates.** First check the evidence, answered questions, and accepted
-   decisions: a gap they already close needs no question. For each remaining
+   decisions: a gap they already close needs no question. `question add` returns
+   the closest statements as `related`: read them. If one answers the question,
+   record that (`question answer --evidence`) and don't ask it. If it answers a
+   part, ask only for the rest. For each remaining
    gap, open conflict, routed finding, and decision point that's blocked,
    write a candidate question at the allowed depth.
    **One question asks one thing.** A follow-up contains only what is missing.

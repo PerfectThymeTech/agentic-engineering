@@ -142,7 +142,7 @@ traceability links (`DRV → DP` as `depends-on`).
      pass the same option; the objection is recorded without changing the
      choice or its approval, even if someone else objected.
    - After an accepted ADR the comparison stays as it was accepted. Change only
-     the recommendation; the new decision is a proposed replacement until CP5.
+     the recommendation; another technology is a proposed replacement until CP5.
    - Without helper access, write the block yourself and say that it isn't
      recorded yet.
 10. **CP3: only for a rule or a risk.** The helper refuses a card about a

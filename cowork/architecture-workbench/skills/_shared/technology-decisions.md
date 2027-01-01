@@ -85,6 +85,12 @@ option wins: name the fact in `ruledOutBy` of the others, or with `--fact` if th
 decision is accepted. Otherwise name under *Why* the earlier condition and the
 new fact that outweighs it. After `decideAgain` from `question answer`, decide in the same run, unconditionally.
 
+**Corrected facts.** If a fact behind an accepted decision is corrected and the
+technology stays, decide again with the same option and today's reason. The
+decision stays accepted: no new record, no new approval. The helper shows what
+was corrected. If a demo shows the old value, say so in its record and on the
+agenda; a new version only if a person wants it.
+
 **First conversation.** If a deciding fact is missing and little is known, name
 the direction only as text: `Provisional, no decision yet: {technology}` and
 why. The helper adds what is missing. In section 4 of the brief, put the lines
