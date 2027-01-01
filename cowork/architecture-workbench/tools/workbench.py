@@ -1399,9 +1399,17 @@ def _fact_texts(project: Project, dp: dict, *, saved: bool = False) -> list[dict
     return texts
 
 
-def _selection_facts_changed(project: Project, dp: dict, selection: dict) -> bool:
-    return "facts" in selection and selection["facts"] not in (
-        _fact_texts(project, dp), _fact_texts(project, dp, saved=True))
+def _fact_set(facts: list[dict]) -> set[tuple[str, str]]:
+    return {(fact["ref"], fact["text"]) for fact in facts}
+
+
+def _selection_facts_changed(project: Project, dp: dict, selection: dict, *, ignore_order: bool = False) -> bool:
+    if "facts" not in selection:
+        return False
+    current, saved = _fact_texts(project, dp), _fact_texts(project, dp, saved=True)
+    if ignore_order:
+        return _fact_set(selection["facts"]) not in (_fact_set(current), _fact_set(saved))
+    return selection["facts"] not in (current, saved)
 
 
 def _reason_parts(reason: str) -> dict[str, str]:
@@ -4313,7 +4321,8 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     if not replacing and not record_only:
         proposed["blockedBy"] = linked
     missing = missing_facts(project, proposed)
-    corrects = corrects and not missing and not advice.get("conditional")
+    corrects = (corrects and not missing and not advice.get("conditional")
+                and _selection_facts_changed(project, proposed, effective, ignore_order=True))
     withdrawn = _replaced_proposals(project, {"decisionPoint": dp_id}) if corrects else []
     cycle = project.current_cycle()
     if not record_only:
@@ -10742,7 +10751,9 @@ def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bo
     """Whether the Workbench only corrected facts: the same technology, and the comparison that a person accepted."""
     choices = [((point.get("selection") or {}).get("by"), (point.get("selection") or {}).get("option"),
                 _decision_digest(project, {**point, "recommendation": None})) for project, point in ((record, prior), (work, dp))]
-    return choices[0] == choices[1] and choices[0][0] == WORKBENCH
+    before, after = [(point.get("selection") or {}).get("facts") for point in (prior, dp)]
+    return (choices[0] == choices[1] and choices[0][0] == WORKBENCH
+            and before is not None and bool(after) and _fact_set(before) != _fact_set(after))
 
 
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,

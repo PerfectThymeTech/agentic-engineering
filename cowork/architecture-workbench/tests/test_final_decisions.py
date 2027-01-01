@@ -676,6 +676,18 @@ class CorrectedFacts(FactCase):
         self.assertIn("Proposed replacement: OPT-003", page)
         self.assertNotIn("Corrected on", page)
 
+    def test_the_same_choice_with_unchanged_facts_is_not_a_correction(self):
+        self.next_cycle()
+        self.correct()
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
+        point = self.work.item(self.dp)
+        active, history = point["selection"], point["selectionHistory"]
+        code, result = self.decide(self.dp, 0, self.REASON.format(265))
+        self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+        point = self.work.item(self.dp)
+        self.assertEqual((point["selection"], point["selectionHistory"]), (active, history))
+        self.assertNotIn("Corrected on", result["text"])
+
     def test_a_correction_withdraws_an_open_replacement(self):
         self.next_cycle()
         new = self.correct()
