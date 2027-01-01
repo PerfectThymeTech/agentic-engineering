@@ -765,6 +765,23 @@ class Objections(DecisionCase):
         wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
         self.assertEqual(wb._comparison(self.work, self.work.item(dp)), table)
 
+    def test_the_table_keeps_a_replacement_marked_as_ruled_out(self):
+        fact = self.fact("DP-001", "Does the runtime support the product?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(scores=((3, 3), (2, 2), (1, 3)), ruled_out=((), (fact,)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+
+        for accepted in (False, True):
+            with self.subTest(accepted=accepted):
+                if accepted:
+                    wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+                table = wb._comparison(self.work, self.work.item(dp))
+                self.assertIn(f"| 8, ruled out by {fact} |", table)
+                self.assertNotIn("Score leader: OPT-002", table)
+
     def test_a_pending_replacement_with_outdated_facts_leaves_the_table_unchanged(self):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)

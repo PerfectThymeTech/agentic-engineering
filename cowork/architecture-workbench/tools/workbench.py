@@ -6826,7 +6826,6 @@ def _out_of_comparison(project: Project, dp: dict, totals: dict[str, int]) -> di
                       and parse_ts(choice["at"]) <= parse_ts(accepted_at)), None)
         successor = effective if prior and adr.get("status") == "accepted" else {}
     if successor.get("by") == WORKBENCH and (selected := successor["option"]) in totals:
-        out.pop(selected, None)
         known = {fact["ref"]: fact["text"] for fact in prior.get("facts", [])}
         new = ", ".join(fact["ref"] for fact in successor.get("facts", []) if known.get(fact["ref"]) != fact["text"])
         order = list(totals)
