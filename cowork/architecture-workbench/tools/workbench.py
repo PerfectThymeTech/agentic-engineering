@@ -7049,7 +7049,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             "know yet\" is always a fine answer: we'll note who can find out."]
     if disagreements:
         rows += ["## What we heard differently", *conflicts(sheet)]
-    questions = [row for row in questions if not _lead_question(row[2])]
+    questions = [row for row in questions if row[2]["id"] not in settling and not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
