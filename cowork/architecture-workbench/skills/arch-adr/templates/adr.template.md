@@ -29,8 +29,7 @@
 - Risks: {RSK-###}
 
 ## Conditions and open items
-- Depends on {Q-### (status)}
-- Check before acceptance: {one check} ({who} can settle it)
+<!-- The generated part at the top lists open questions and checks. Don't repeat them or the state of the acceptance. -->
 - Assumptions {ASM-###}
 
 ## Validation

@@ -583,8 +583,9 @@ As soon as there is a decision point, the helper also writes sections 4
 earlier**.
 Keep notes outside `<!-- workbench:state -->`, `<!-- workbench:decisions -->`
 and their closing markers.
-Use `option recommendation --write` for the reserved recommendation
-section in an authored assessment. Only the current meeting is refreshed;
+Scores, recommendation and decision stand only in the generated part of an
+assessment. Use `option recommendation --write` where an earlier page still has
+its own recommendation section. Only the current meeting is refreshed;
 earlier records and accepted decisions stay frozen. Start a new reader at
 the pending cycle summary, not the committed entry pages. Resolve reported
 contradictions in the draft and re-review changed design inputs. Final
@@ -641,11 +642,15 @@ shows the decision, why, the deciding facts and what would change it.
   be clear before you accept its record. The record can't be accepted while a
   question there is open. A check on a line of its own goes away once its
   questions are answered, or once a linked question about the same evidence is
-  answered or open there. A line `- Check before acceptance: ...` in the record
-  is listed, too. `review checks` lists under `compare` the checks that stay
-  although a related answer arrived, those that went away only because a
-  question has the same evidence (`goneBecauseOf`), and sentences in the brief
-  that still say "not decided yet"; the reviewer reads and decides.
+  answered or open there. `Check before acceptance: ...` in the text of the record
+  is listed, too, wherever it stands. `adr accept` returns the open checks as
+  `openChecks` and keeps them at the top of the accepted record. It refuses a
+  record that still says that it isn't accepted. `review checks` lists under
+  `compare` the checks that stay although a related answer arrived, those that
+  went away only because a question has the same evidence (`goneBecauseOf`), and
+  sentences in the brief that still say "not decided yet". It also lists written lines, also in diagram
+  sources, that name a question or contradiction settled in this cycle
+  (`settled`). The reviewer reads and decides.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and

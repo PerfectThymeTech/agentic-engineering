@@ -1,6 +1,6 @@
 ---
 name: arch-options
-description: Generates and evaluates architecture options for a decision point. Invoked by arch-orchestrator when a decision point is identified or its blocking questions are answered, in candidate-design and decision-review modes, and for the reviewer routes WEAK_OPTIONS, UNSUPPORTED_RECOMMENDATION, and COVERAGE_GAP. States weighted criteria first, then exactly three materially different options, a comparison, a conditional recommendation, and what would change our mind. Decides technology itself and shows why; a person can object. For rules and risks a person selects (CP3).
+description: Generates and evaluates architecture options for a decision point. Invoked by arch-orchestrator when a decision point is identified or its blocking questions are answered, in candidate-design and decision-review modes, and for the reviewer routes WEAK_OPTIONS, UNSUPPORTED_RECOMMENDATION, and COVERAGE_GAP. States weighted criteria first, then exactly three materially different options, a comparison and a conditional recommendation. Decides technology itself and shows why; a person can object. For rules and risks a person selects (CP3).
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -35,7 +35,7 @@ a person (CP3, design §14, principle P4).
   ask for it, not which service to use.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
   person's choice or approval, and never ask anybody to confirm it.
-- **Reversibility and "what would change our mind"** for every decision point.
+- **Reversibility and what would change the decision** for every decision point.
 - **Neutral selection at CP3.** The recommended option may be marked
   "(suggested)", but it's never pre-selected.
 - **No other options in sparse context.** In discovery mode, or when topics are
@@ -103,8 +103,8 @@ traceability links (`DRV → DP` as `depends-on`).
 5. **Conditional recommendation.** The option the musts and the
    weighted criteria favor, its conditions, and the option that applies otherwise. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
-6. **What would change our mind.** Evidence that would flip the
-   recommendation.
+6. **What would change it.** Put the evidence that would flip the
+   recommendation into the `routes` and into the reason of the decision.
    After steps 7 and 8, run `render handoff --root <work>` to recompute totals and
    the maximum single-criterion gains. Do not claim that a change flips a
    ranking if the maximum gain cannot close the gap. Tie on a rule or a risk:
@@ -125,17 +125,18 @@ traceability links (`DRV → DP` as `depends-on`).
    Don't maintain a second prose model. Never recommend anything when the evidence is insufficient.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
-   Always generate the recommendation section with `option recommendation
-   --root <work> --dp DP-### --write`, even for an unconditional choice or
-   no recommendation. Put the rationale in Comparison. Keep historical
-   1.2.0 prose unchanged until the criteria and routes are reviewed; never
-   invent missing routes or approvals. Reuse the generated text everywhere.
+   It has criteria, options, trade-offs and links. Scores, recommendation and
+   decision stand only in the generated part, so never write them a second
+   time. If an earlier page still has the section *Conditional recommendation*,
+   update it with `option recommendation --root <work> --dp DP-### --write`, or
+   remove it together with *What would change our mind* and *Decision*. Never
+   invent missing routes or approvals.
 9. **Decide the technology** (`technology-decisions.md`). A technology that a
    person selected in an earlier version stays as their requirement; only their
    own objection replaces it.
    `workbench.py option select --root <work> --dp DP-### --option OPT-### --reason "Why: … This would change it: …" [--fact ID ...]`.
    - Decide again when a fact arrives or the comparison changes (`decideAgain`,
-     `lint`, `DQ-08`). Write the recommendation section first (step 8).
+     `lint`, `DQ-08`).
    - A person objects: weigh it, update the comparison if it changes
      something, and add `--objection "<their words>" --objection-by "<name>"`,
      also when the decision stays. For an earlier human choice that stays,

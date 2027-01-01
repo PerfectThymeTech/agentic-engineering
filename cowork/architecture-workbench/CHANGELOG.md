@@ -9,6 +9,16 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Say everything about a decision in one place. Scores, recommendation and
+  decision stand only in the generated part of an option page; open questions and
+  checks only in that of a proposed decision record, which keeps them when it's
+  accepted. `adr accept` names every open check, wherever it stands in the record,
+  and refuses a text that says the decision isn't accepted yet. `review checks`
+  lists the written lines and diagram sources that name what the cycle settled
+  (#611).
+- Show a settled contradiction as the statement of the chosen source with name
+  and date, not as "Source A is correct". Two statements that can both be true
+  are no contradiction (#614).
 - Check before the upload whether the save will be accepted. `cycle handoff` and
   the last `cycle preflight` of a draft refuse an open finding with the same
   sentence as the save, and say what to do (#613).
