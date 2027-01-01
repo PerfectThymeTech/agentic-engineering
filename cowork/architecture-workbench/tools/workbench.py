@@ -3770,6 +3770,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         item.setdefault("deciders", [])
         item.setdefault("acceptedBy", None)
         item.setdefault("cycle", cycle)
+        replaced = _replaced_proposals(project, item)
     if prefix == "OPT":
         unknown = [ref for ref in item.get("ruledOutBy") or [] if not project.item(ref)]
         if unknown:
@@ -3844,6 +3845,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
     identifier = _add_item(project, prefix, item, cycle)
+    if prefix == "ADR":
+        for old, document in replaced:
+            _close_proposal(project, old, document, identifier, cycle)
+            warnings.append(f"{old['id']} was only proposed, so {identifier} replaces it now. Carry over its open checks")
+        project.save_register(PREFIX_REGISTER["ADR"])
     if prefix == "DP" and (project.cycle_record(cycle) or {}).get("provisionalEvidence") and project.open_cycle():
         entry = project.cycle_record(cycle)
         del entry["provisionalEvidence"]
@@ -4335,9 +4341,39 @@ def _adr_status(document: bytes, before: str, after: str) -> bytes:
     return updated
 
 
+def _replaced_proposals(project: Project, item: dict) -> list[tuple[dict, bytes]]:
+    """The open proposals that a new record replaces, with their files. An accepted record stays in force until CP5, so the
+    new one then names that record."""
+    point = item.get("decisionPoint")
+    predecessor = item.get("supersedes")
+    named = project.item(predecessor or "") or {}
+    if predecessor and (prefix_of(predecessor) != "ADR" or not point or named.get("decisionPoint") != point):
+        raise WorkbenchError("supersede only an ADR for the same decision point")
+    if named.get("status") == "proposed" and named.get("supersedes"):
+        item["supersedes"] = named["supersedes"]
+    return [(adr, _proposal_file(project, adr)) for adr in project.items("ADR")
+            if point and adr["status"] == "proposed" and adr.get("decisionPoint") == point]
+
+
+def _proposal_file(project: Project, adr: dict) -> bytes:
+    path = project.path(adr["file"])
+    document = path.read_bytes() if path.is_file() else b""
+    if document:
+        _adr_status(document, "proposed", "proposed")  # Refuse an unclear status line before anything is written.
+    return document
+
+
+def _close_proposal(project: Project, old: dict, document: bytes, successor: str, cycle: str) -> None:
+    if document:
+        _write_bytes(project.path(old["file"]), _adr_status(document, "proposed", f"superseded by {successor}"))
+    old.update(status="superseded", supersededBy=successor)
+    old.setdefault("history", []).append(history_entry(cycle, f"superseded by {successor}"))
+    touch(old, cycle)
+
+
 def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     """CP5: only a named decider accepts an ADR. Accepting an ADR that supersedes
-    another marks the old one `superseded` (status and link only)."""
+    another marks the old one `superseded` (status and link only), unless it was only proposed and is closed already."""
     adr = project.item(adr_id)
     if adr is None or prefix_of(adr_id) != "ADR":
         raise WorkbenchError(f"unknown ADR {adr_id}", EXIT_USAGE)
@@ -4386,12 +4422,17 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
         state = _with_notice(project, {adr["file"]: _record_state(project, adr, dp)})[adr["file"]]
         document = _page_text(project, document.decode("utf-8"), state, adr["file"]).encode("utf-8")
     old = project.item(adr.get("supersedes") or "")
+    closes_old = False
     if adr.get("supersedes"):
-        if not old or old["status"] != "accepted" or old.get("decisionPoint") != dp["id"]:
-            raise WorkbenchError("supersede only the accepted ADR for this decision point")
-        previous = project.path(old["file"])
-        replacement = _adr_status(previous.read_bytes(), "accepted", f"superseded by {adr_id}")
-        _write_bytes(previous, replacement)
+        if not old or old.get("decisionPoint") != dp["id"]:
+            raise WorkbenchError("supersede only the current ADR for this decision point")
+        if old["status"] in ("accepted", "proposed"):
+            previous = project.path(old["file"])
+            replacement = _adr_status(previous.read_bytes(), old["status"], f"superseded by {adr_id}")
+            _write_bytes(previous, replacement)
+            closes_old = True
+        elif (old["status"], old.get("supersededBy")) != ("superseded", adr_id):
+            raise WorkbenchError("supersede only the current ADR for this decision point")
     _write_bytes(path, document)
     _add_test_note(project)
     adr["status"] = "accepted"
@@ -4400,14 +4441,12 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     adr.setdefault("history", []).append(history_entry(cycle, "proposed -> accepted", by))
     touch(adr, cycle)
     superseded = None
-    if adr.get("supersedes"):
-        old = project.item(adr["supersedes"])
-        if old:
-            old["status"] = "superseded"
-            old["supersededBy"] = adr_id
-            old.setdefault("history", []).append(history_entry(cycle, f"superseded by {adr_id}", by))
-            touch(old, cycle)
-            superseded = old["id"]
+    if closes_old:
+        old["status"] = "superseded"
+        old["supersededBy"] = adr_id
+        old.setdefault("history", []).append(history_entry(cycle, f"superseded by {adr_id}", by))
+        touch(old, cycle)
+        superseded = old["id"]
     project.save_register(PREFIX_REGISTER["ADR"])
     if adr.get("decisionPoint"):
         dp = project.item(adr["decisionPoint"])
@@ -6771,6 +6810,15 @@ def _must_count(project: Project) -> int:
     return sum(d["priority"] == "must" and d.get("status") != "obsolete" for d in project.items("DRV"))
 
 
+def _earlier_record(project: Project, dp: dict) -> dict | None:
+    """The accepted record that the points belong to, once a replacement is proposed or accepted. Its comparison is frozen,
+    so the points say nothing about the replacement."""
+    current = adr = project.item(dp.get("adr") or "")
+    while (previous := project.item((adr or {}).get("supersedes") or "")) and previous.get("acceptedBy"):
+        adr = previous
+    return adr if dp["status"] == "decided" and (dp.get("pendingSelection") or adr is not current) else None
+
+
 def _comparison(project: Project, dp: dict) -> str:
     weights, totals = _weighted_scores(project, dp)
     if not totals:
@@ -6779,17 +6827,22 @@ def _comparison(project: Project, dp: dict) -> str:
     for name, weight in weights.items():
         values = [str(project.item(ref)["scores"][name]) for ref in totals]
         rows.append(f"| {_plain(name)} ({weight}) | " + " | ".join(values) + " |")
-    rows.append("| **Weighted total** | " + " | ".join(map(str, totals.values())) + " |")
-    possible = _eligible(project, dp, totals)
+    earlier = _earlier_record(project, dp)
+    possible = totals if earlier else _eligible(project, dp, totals)
+    rows.append("| **Weighted total** | " + " | ".join(
+        str(score) if ref in possible else f"{score}, ruled out by {', '.join(project.item(ref)['ruledOutBy'])}"
+        for ref, score in totals.items()) + " |")
+    if earlier:
+        latest = dp.get("pendingSelection") or dp["selection"]
+        return "\n".join([*rows, "", f"These points belong to the earlier decision {earlier['id']} of "
+                          f"{earlier['acceptedBy']['at'][:10]}." + (" The facts under Why outweigh them."
+                                                                   if latest["by"] == WORKBENCH else "")])
     best = max(possible.values(), default=0)
     leaders = [ref for ref, score in possible.items() if score == best]
     if leaders:
         rows += ["", ("Tie: " if len(leaders) > 1 else "Score leader: ") + ", ".join(leaders) + ". Not a selection."]
     for ref, score in totals.items():
-        if ref not in possible:
-            rows.append(f"- {ref}: ruled out by {', '.join(project.item(ref)['ruledOutBy'])}. Its total doesn't count.")
-            continue
-        if score >= best:
+        if ref not in possible or score >= best:
             continue
         gains = {k: (3 - project.item(ref)["scores"][k]) * w for k, w in weights.items()}
         rows.append(f"- {ref}: needs {best - score + 1} more to lead with other scores fixed. "

@@ -13,7 +13,7 @@ type column is the finding type to use (see `finding-types.md`).
 | EV-04 | Open conflicts are listed in the meeting pack | Helper | `MEETING_PACK_GAP` | major |
 | EV-05 | Every open conflict has a resolution question | Helper | `CONFLICT` | major |
 | EV-06 | An evidence statement names no party or term its source doesn't (quote, snapshot, or stored document) (v3.1). A sentence in the brief, an option or the reason of a decision that cites evidence names no product that this evidence doesn't mention | Helper | `MISSING_EVIDENCE` | minor; major for a product |
-| EV-07 | Each cited statement about the solution strategy, the decisions and the options says what the words of its evidence say. Otherwise it becomes an assumption or something to check | You | `MISSING_EVIDENCE` | major |
+| EV-07 | Each cited statement about the solution strategy, the decisions and the options says what the words of its evidence say. Otherwise it becomes an assumption or something to check. A number that a decision rests on stands on its page with calculation and source | You | `MISSING_EVIDENCE` | major |
 
 ## Coverage and traceability
 
@@ -63,6 +63,7 @@ satisfies the check.
 | DQ-06 | The recommendation is consistent with the musts, the weighted criteria and an earlier condition that came true (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-07 | Every technology decision fits its facts and `technology-decisions.md` and isn't shown as a person's choice. Only technologies are decided this way, never a rule or a risk (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-08 | No technology decision is provisional although none of its facts is missing (workbench addition) | Helper | `UNSUPPORTED_RECOMMENDATION` | major |
+| DQ-09 | After a new or changed must, the agenda says of every accepted decision that it still holds and why, or that it's decided again (workbench addition) | You | `STALE_DECISION` | major |
 
 ## Question quality
 

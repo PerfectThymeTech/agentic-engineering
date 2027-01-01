@@ -81,9 +81,9 @@ missing it starts with `Provisional: {technology}` and can't be accepted.
 `ask` in the result names questions that decide: go on with `question next`.
 
 **Decide again.** First read the earlier routes. If one has come true, its
-option wins: name the fact in `ruledOutBy` of the others. Otherwise name under
-*Why* the earlier condition and the new fact that outweighs it. After
-`decideAgain` from `question answer`, decide in the same run, unconditionally.
+option wins: name the fact in `ruledOutBy` of the others, or with `--fact` if the
+decision is accepted. Otherwise name under *Why* the earlier condition and the
+new fact that outweighs it. After `decideAgain` from `question answer`, decide in the same run, unconditionally.
 
 **First conversation.** If a deciding fact is missing and little is known, name
 the direction only as text: `Provisional, no decision yet: {technology}` and

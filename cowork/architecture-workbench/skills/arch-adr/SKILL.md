@@ -29,9 +29,7 @@ named person accepts (design §16, principle P4).
   refuses agents and placeholders. Never accept for somebody who hasn't.
   Silence, or "looks good" from someone who isn't a decider, is no acceptance.
 - **One decision per ADR.**
-- **Never rewrite an accepted ADR.** To change an accepted decision, write a
-  new ADR with `supersedes`. The old ADR changes only its status and its
-  link to the new one.
+- **Never rewrite an accepted ADR.** To change it, supersede it (step 4).
 - **Negative consequences are mandatory.** Every ADR lists at least one
   negative consequence or says why there's none (review check DQ-02).
 - **Conditions stay visible, in one place.** The helper lists open questions and
@@ -113,22 +111,23 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
    The card names every check that the generated part of the record lists as
    open; after the acceptance, tell the person which ones `openChecks` returned.
+   Add each one as a question for the person who can settle it (`question add`,
+   no `blocks`), unless an equal one exists. So it stays in backlog and
+   agenda until it's answered.
 
    Show the complete proposed file before confirmation. `adr accept` sets
    `acceptedBy`, updates the status and acceptance lines, keeps the open checks
    in the accepted record, records CP5 over the exact document and register
-   entry, and sets the DP to `decided`.
-   Never edit the accepted text in place, even after another review. Without
-   the helper keep the decision proposed. A decider who isn't
-   listed in the manifest gets a warning: tell the orchestrator.
+   entry, and sets the DP to `decided`. Without the helper keep the decision
+   proposed. A decider who isn't listed in the manifest gets a warning: tell the
+   orchestrator.
 4. **Supersede.** For a changed decision (or the `STALE_DECISION` route), draft
-   a new ADR matching `pendingSelection`, with `supersedes: ADR-###` and the
-   reason in its context. A proposed successor may stay pending across
-   cycles. CP5 alone switches the effective selection and option statuses. Don't
-   touch the old ADR's content. On acceptance, the helper changes only the
-   old document's status line to `superseded by ADR-###`. Preserve both IDs.
-5. **Reject.** The helper has no reject command, on purpose: rejection is
-   rare and needs a reason. Set the register entry's `status: rejected` with
+   a new ADR matching the new choice, with `supersedes: ADR-###` and the
+   reason in its context. An old ADR that is only proposed is closed at once; carry
+   over its open checks. An accepted one stays in force until CP5, also across
+   cycles. Don't touch the old content: the helper changes only its status line to
+   `superseded by ADR-###`.
+5. **Reject.** The helper has no command for it. Set the register entry's `status: rejected` with
    a history entry (`by`, the reason), set the file's status line to
    `rejected`, and record `workbench.py approve --root <work> --checkpoint CP5 --by "<name>"
    --decision "rejected: <reason>" --ref ADR-###`. The decision point goes

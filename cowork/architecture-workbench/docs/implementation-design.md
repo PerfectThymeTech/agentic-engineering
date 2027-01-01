@@ -32,6 +32,8 @@ precedence over older text about CP3, facts and test projects below.
   CP3.
 - Each must is checked before the scoring and is no criterion. An option that
   isn't shown to meet it isn't recommended while another one meets it.
+- A new ADR closes an open proposal for the same decision at once (`superseded`).
+  An accepted ADR stays in force until CP5 (#627).
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
 - **Facts.** `answered` is the only rule: what a person said, answered on a card
@@ -1225,7 +1227,7 @@ Added in v3. Every register file has the same wrapper, `{ "schemaVersion": "1.0"
 | `11-Cycle-History/{cycle}/cycle.json` | C | `cycle.schema.json` |
 | `11-Cycle-History/{cycle}/envelopes/*.json` | – | `result-envelope.schema.json` |
 
-**ADR register (`decisions.json` item).** Derived from §16. An AI-generated ADR starts `proposed` with `acceptedBy: null`; only a named decider accepts it (`adr accept --by`, CP5). Accepting an ADR that `supersedes` another marks the old one `superseded`.
+**ADR register (`decisions.json` item).** Derived from §16. An AI-generated ADR starts `proposed` with `acceptedBy: null`; only a named decider accepts it (`adr accept --by`, CP5). Accepting an ADR that `supersedes` another marks the old one `superseded`; one that is only proposed is marked as soon as its successor is added.
 
 ```json
 { "id": "ADR-005", "title": "Hosting model for experience layer", "status": "accepted",
@@ -2216,6 +2218,7 @@ flowchart TD
 | Decision | DQ-05 | Options are materially different, not variants of one → `WEAK_OPTIONS` (added in v3) |
 | Decision | DQ-06 | Recommendation is consistent with the musts, the weighted criteria and an earlier condition that came true → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
 | Decision | DQ-08 | No technology decision is provisional although none of its facts is missing → `UNSUPPORTED_RECOMMENDATION`, major (#450) |
+| Decision | DQ-09 | After a new or changed must, the agenda has one line for every accepted decision → `STALE_DECISION`, major (#624) |
 | Question | QQ-01 | Every open question has owner/role and target meeting |
 | Question | QQ-02 | Questions are neutral and answerable by the stakeholder |
 | Question | QQ-03 | No question deeper than topic allowed level, including the L3 and L4 rules of §12.2 (extended in v3) |
