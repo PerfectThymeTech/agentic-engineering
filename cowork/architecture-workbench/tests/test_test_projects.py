@@ -312,6 +312,15 @@ class NamesOnPages(CycleCase):
             adr["context"] = "Robin Vale gave the go for the budget."
             self.assertEqual(names.problems(page, "Budget approved by Robin Vale (ADR-001)"), [])
 
+    def test_an_approver_known_only_from_cycle_history_can_be_wrong(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        entry = self.project.cycle_record("C000")
+        entry["approvals"].append({**entry["approvals"][-1], "checkpoint": "CP7b", "by": self.ACCOUNT})
+        self.project.save_cycle_record(entry)
+        problems = self.found(wb.Project(self.root), f"Storyboard approved by {self.ACCOUNT} (CP7a)")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(f"names {self.ACCOUNT} for CP7a, but the record says {wb.TEST_AGENT}", problems[0])
+
     def stopped(self, by):
         self.approve_storyboard(by)
         if by == ASKED:

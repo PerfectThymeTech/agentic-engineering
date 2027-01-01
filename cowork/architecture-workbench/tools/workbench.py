@@ -8235,7 +8235,7 @@ class _Names:
         self.signed_in = read_json(project.path(WORK_MARKER)).get("signedIn", []) if project.exists(WORK_MARKER) else []
         self.speakers = [item.get("speakerOrAuthor") or "" for item in project.items("EVD")]
         self.known = [*self.signed_in, *filter(is_named_person, [
-            *_names_of([manifest, entries, *(project.register(rel) for rel in REGISTERS)]),
+            *_names_of([manifest, *(entry for _, entry in entries), *(project.register(rel) for rel in REGISTERS)]),
             *(text for key, text in _texts(manifest["people"]) if key in (*MANIFEST_PEOPLE, "name"))])]
 
     def _source_text(self, item: dict) -> str:
