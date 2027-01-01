@@ -854,7 +854,8 @@ class SaveTexts(unittest.TestCase):
             self.assert_in_order(rules, "Directly before each upload of a cycle, show the card",
                                  '--upload-to "<full target folder>"', "Upload only after **Upload**", UPLOAD)
             steps = plain(section(onboarding, "## Procedure"))
-            self.assert_in_order(steps, "8. **Optional", "upload prepare", "Cowork now uploads <fileCount> files to "
+            self.assertIn("A new project has only the card of `arch-onboarding`, step 8", rules)
+            self.assert_in_order(steps, "8. **Optional", "upload prepare", "Begin its `question` with: \"Cowork now uploads <fileCount> files to "
                                  "<full target folder>. The prompt shows only file names.", "I don't know yet",
                                  "9. **Readiness")
 

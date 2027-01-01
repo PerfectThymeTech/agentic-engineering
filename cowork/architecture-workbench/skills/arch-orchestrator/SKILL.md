@@ -305,7 +305,7 @@ ID, the mode, and what you want from it.
 | The person leaves mid-cycle | Nothing is committed; the next start offers resume or discard |
 | Cowork can't write the record or run the helper | Draft mode: stop at CP8; the PC imports and commits |
 | The record moved on since the draft's base cycle | The import refuses (exit 3); start a new draft |
-| No diagram renderer | Store sources only (`renderStatus: source-only`, `diagrams sync`); a warning in the envelope and the summary, not an error or a finding |
+| No diagram renderer | Store sources only (`renderStatus: source-only`); a warning in the envelope and the summary, not an error or a finding |
 | No coding capability | Replace spike choice 3 with an explanation and a manual plan |
 
 ## Cycle summary (your final message)

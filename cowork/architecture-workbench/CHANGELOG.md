@@ -88,6 +88,11 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Save each new or changed diagram as a PNG picture, too. `diagrams draw`
   uses the browser in Cowork or on the PC, without internet access, and
   replaces `render-diagrams.sh`. Without a browser, a cycle goes on and says so.
+- Give a busy PC 60 seconds to draw a picture (#604). The message says whether
+  the browser or the drawing scripts are missing. The guide recommends the 13
+  individual packages, because the single one has no drawing scripts (#602).
+- Ask only one card before a new project is uploaded. Its question has the full
+  target folder (#603).
 - Make a PowerPoint file from the slide outline, with the current pictures.
   `render handoff` writes `slides.pptx` next to the outline.
   The context and container templates now run from left to right, so that

@@ -1053,7 +1053,6 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
                           if f["checkId"] == "PR-02"], [["DIA-001"]])
 
-    @mock.patch.object(wb, "DRAWING_SECONDS", 90)  # A busy machine needs longer.
     def test_draw_makes_one_current_picture_for_each_diagram(self):
         if not wb._browser():
             self.skipTest("no Edge, Chrome or Chromium")
@@ -1089,6 +1088,14 @@ class RendererAndRouting(ProjectCase):
         with mock.patch.object(wb, "_browser", return_value=None):
             code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, [w["code"] for w in drawn["warnings"]]), (0, ["renderer-unavailable"]))
+        self.assertIn("no browser", drawn["warnings"][0]["message"])
+        for diagram in self.reload().items("DIA"):
+            diagram.update(rendered=[], renderProof={})
+        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        with (mock.patch.object(wb, "_browser", return_value=["browser"]),
+              mock.patch.object(wb, "__file__", str(self.root / "scripts/workbench.py"))):  # The single package.
+            drawn = wb.draw_diagrams(self.project, "C002")
+        self.assertIn("this package has no drawing scripts", drawn["warnings"][0]["message"])
 
     def outline(self, *rows: str) -> Path:
         if not self.project.open_cycle():

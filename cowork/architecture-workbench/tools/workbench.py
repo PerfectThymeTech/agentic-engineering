@@ -6070,7 +6070,7 @@ def check_diagrams(project: Project) -> dict:
             "problems": problems, "warnings": warnings}
 
 
-DRAWING_SECONDS = 20
+DRAWING_SECONDS = 60  # 5 to 10 on a quiet PC.
 # `###` in a Mermaid label (Q-###) would start an entity. The size is fixed, so that every picture fits a slide.
 DRAWING_PAGE = """<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file: 'nonce-page'; \
@@ -6154,8 +6154,9 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
         script = next((folder / name for folder in (here, here / "vendor", here.parent.parent / "arch-visualize/scripts")
                        if (folder / name).is_file()), None)
         if not browser or not script:
-            warnings = [{"code": "renderer-unavailable",
-                         "message": "The diagrams are saved without pictures, because this environment can't draw them."}]
+            why = "this package has no drawing scripts. The individual packages have them" if browser else (
+                "there is no browser here")
+            warnings = [{"code": "renderer-unavailable", "message": f"The diagrams are saved without pictures, because {why}."}]
             break
         digest, picture = _digest(source), f"{source.stem}.png"
         folder = project.path(f"04-Diagrams/rendered/{cycle}")

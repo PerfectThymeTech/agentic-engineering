@@ -2,11 +2,11 @@
 
 ## Start here
 
-**Choose one layout for an authorized evaluation.** The easiest option is
-`arch-workbench-single-2.0.0.zip`. It has one `SKILL.md` at the root and
-all 13 roles inside. Where Cowork supports separate skills, extract the
-**role packages** collection once and use the 13 individual `arch-*.zip`
-files instead. The outer collection is not a skill. Do not load both layouts
+**Choose one layout for an authorized evaluation.** Use the 13
+individual `arch-*.zip` files: extract the **role packages** collection once.
+The outer collection is not a skill. Only if Cowork doesn't support separate
+skills, use `arch-workbench-single-2.0.0.zip` with all 13 roles in one skill.
+It makes no pictures of the diagrams, also not for the slides. Do not load both layouts
 or replace an active cycle's build. Package selection does not grant file
 access, enable web search or connect an account.
 
@@ -247,7 +247,7 @@ sync and check the shared version online or in a fresh session.
 When Cowork can't write the project folder directly, it uploads the files of a
 new project, a draft or a finished cycle. The last question before the upload
 names the target folder with its short name; the message above it has the full
-address. Cowork looks up the full target first. If it doesn't exist yet, Cowork
+address. For a new project, the question itself has the full address. Cowork looks up the full target first. If it doesn't exist yet, Cowork
 adds the missing part to the nearest existing folder's path. If it finds no
 folder, or only the drive, it asks before uploading. The upload uses one prompt
 that shows only file names, not the folder. With more than 50 files there is
