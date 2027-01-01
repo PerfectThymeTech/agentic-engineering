@@ -1,7 +1,7 @@
 ---
 name: arch-adr
 description: Captures architecture decisions as Architecture Decision Records (Nygard or MADR style, one decision per ADR). Invoked by arch-orchestrator after the Workbench decides a technology, a person selects an option (CP3) or a decision is made in a meeting, and for the reviewer routes STALE_DECISION and UNNECESSARY_COMPONENT. Writes every ADR as proposed; only a named person accepts it (CP5). Changing an accepted decision creates a new ADR that supersedes the old one.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -44,11 +44,6 @@ named person accepts (design §16, principle P4).
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -118,8 +113,8 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
    Show the complete proposed file before confirmation. `adr accept` updates
    the record and its register entry, keeps the open checks, records CP5 over
-   both, and sets the DP to `decided`. Without the helper keep the decision
-   proposed. A decider who isn't listed in the manifest gets a warning: tell the
+   both, and sets the DP to `decided`. A decider who isn't listed in the
+   manifest gets a warning: tell the
    orchestrator.
 4. **Supersede.** For a changed decision (or the `STALE_DECISION` route), draft
    a new ADR matching the new choice, with `supersedes: ADR-###` and the
@@ -127,7 +122,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    over its open checks. An accepted one stays in force until CP5, also across
    cycles. Don't touch the old content: the helper changes only its status line to
    `superseded by ADR-###`.
-5. **Reject.** By hand: set the register entry's `status: rejected` with
+5. **Reject.** Set the register entry's `status: rejected` with
    a history entry (`by`, the reason), set the file's status line to
    `rejected`, and record `workbench.py approve --root <work> --checkpoint CP5 --by "<name>"
    --decision "rejected: <reason>" --ref ADR-###`. The decision point goes
@@ -143,12 +138,6 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
 CP5, the acceptance question. If you register it in `questions.json`, use topic `TOP-process` (L0, the decider as `verifyWith.stakeholderRole`) so
 it never reaches the customer question sheet or the verification backlog.
-
-## Fallbacks
-
-| Assumption | If it's not available |
-| --- | --- |
-| A8 Python | Edit `decisions.json` by hand; keep `status: proposed` until a decider accepts, and record `acceptedBy` with the name and time |
 
 ## Result envelope
 

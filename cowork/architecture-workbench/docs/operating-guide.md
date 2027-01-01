@@ -225,7 +225,7 @@ wrote the items or whether the chat recorded them correctly.
 | --- | --- | --- | --- |
 | **Attached writable task folder** | Hold private output; hold a record only if the helper can read and write it there | Prove your rights, sync or a cloud copy | Check the exact folder, then follow [Run a cycle](#run-a-cycle) |
 | **Link or cloud reference without a folder** | Identify a destination | Give the helper files to read or write | Synced desktop handoff |
-| **Read-only copy** | Support reading, research and answers | Start or save a cycle | [Transfer set](#carry-work-out-of-a-read-only-chat), then the synced desktop handoff |
+| **Read-only copy** | Read, research and gather answers; run a cycle in draft mode | Save the cycle | Draft mode, then the synced desktop handoff; only if the chat can't start a cycle, the [transfer set](#carry-work-out-of-a-read-only-chat) |
 | **Cowork's own file tools** (connector) | Create new files one at a time and refuse an existing name, once seen in this session | Replace a file safely, keep other writers out, save a cycle or verify it | A separately authorized synthetic sample only ([Agent-mediated saves](#agent-mediated-saves)); otherwise the synced desktop handoff |
 
 Cowork judges each row on its own evidence in this session and says what was
@@ -266,8 +266,8 @@ compare the content of Office files and PDFs, because Microsoft 365 may change
 them, for example with a sensitivity label; the block names them. If the block
 says that files are missing, wait until OneDrive has finished and run it again.
 
-Cowork asks once for the full path of the project folder on your PC. The block
-does everything there and stops at the first problem. For a synced folder it
+If the helper can't use the saved path, Cowork asks for the full path of the
+project folder on your PC. The block stops at the first problem. For a synced folder it
 asks the questions of `confirm-access`. At the end it prints one line. Copy it
 into Cowork, for example `C001 saved, 54 files, check 7f3a9c`. After a problem
 the line names the reason and the next step, but it proves nothing: Cowork
@@ -282,17 +282,15 @@ the helper is.
 - **New project:** the files go straight to the project folder. The block
   checks that they are complete, registers the sources, runs `lint` and records
   the final readiness. The project is saved only after that succeeds.
-- **Draft or finished cycle:** the files go to `Architecture-drafts\<cycle>` next
-  to `Architecture`. For a verified handoff, the block imports the cycle, shows
-  what it brings and every open point, and asks you to confirm the save. Only your
-  Yes saves it. The
-  single commands are under
-  [One reviewed transfer](#one-reviewed-transfer-one-local-commit). For an
-  unverified draft without a helper receipt, it only runs `cycle stage`; then
-  get a fresh independent review as described under
-  [Normal manual fallback](#preparing-the-reviewed-work). After No, nothing is
-  saved. If the working copy holds changes of your own, it stays, and the block
-  prints the command that discards it.
+- **Draft or finished cycle:** a new Cowork cycle must start with the helper
+  and export its reviewed work with `cycle handoff`. If the helper cannot run
+  or refuses, ask the person or stop. Do not create or upload a draft by hand.
+  The files from a verified handoff go to `Architecture-drafts\<cycle>` next to
+  `Architecture`. The block imports the cycle, shows what it brings and every
+  open point, and asks you to confirm the save. Only your Yes saves it. The single
+  commands are under [One reviewed transfer](#one-reviewed-transfer-one-local-commit).
+  After No, nothing is saved. If the working copy holds changes of your own,
+  it stays, and the block prints the command that discards it.
 
 Everybody with access to the project can read the uploaded files, and Cowork
 can't delete them. After the save the block names what you can delete:
@@ -696,14 +694,16 @@ acting. A fresh review requires a fresh response. Once a review no longer raises
 the finding, its card offers yes, no and later, and a plain yes closes it. A recorded name and matching hashes do
 not authenticate someone's identity.
 
-**Normal manual fallback, without a helper receipt:** use `cycle stage`
-with the same draft, record and named operator arguments as import, plus an
-explicit fresh `--work` folder outside sync. This isolates the draft without
-writing the base. Obtain a new independent review on that folder including
-the actual report and `envelope check --record`. Only after that succeeds
-use `cycle start --resume` to acquire the lock and `cycle summary` for CP8.
-Do not reset review history. If the last permitted review was already used,
-keep a separate backup and restart from the original record.
+**PC recovery for an existing legacy draft only:** `cycle stage` is not a way
+to start a new Cowork draft or to bypass a refused helper start. To recover an
+older draft without a helper receipt, use it with the same draft, record and
+named operator arguments as import, plus an explicit fresh `--work` folder
+outside sync. This isolates the draft without writing the base. Obtain a new
+independent review on that folder including the actual report and `envelope
+check --record`. Only after that succeeds use `cycle start --resume` to acquire
+the lock and `cycle summary` for CP8. Do not reset review history. If the last
+permitted review was already used, keep a separate backup and restart from the
+original record.
 
 **One writer at a time.** The helper rejects overlapping local changes to
 the same record directory, even before a new holder appears in the manifest.
@@ -832,8 +832,9 @@ requires `question reopen` before a new answer. Explain needs the explanation
 with it; resume returns `nativeCard`. Repeats and gates never spend information slots.
 
 Use a direct local commit only with a verified writable mapping and helper
-access. Otherwise use the [reviewed transfer](#one-reviewed-transfer-one-local-commit)
-or stage an unverified draft for fresh review. Output-only and explicitly
+access. Otherwise save a successfully started cycle through the
+[reviewed transfer](#one-reviewed-transfer-one-local-commit). If the helper
+cannot start the cycle, don't draft by hand. Output-only and explicitly
 mediated requests retain their own stricter rules.
 
 ## After the meeting

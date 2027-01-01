@@ -1,7 +1,7 @@
 ---
 name: arch-review
 description: Independently reviews an architecture package for evidence, coverage, consistency, completeness, decision quality, and question quality, and returns findings with severity, type, and a suggested route. Invoked by arch-orchestrator at the end of every cycle with design changes, after a material input change, before a customer review, before a maturity promotion, or on request. Read-only on all artifacts; writes only 08-Reviews/. Never fixes artifacts, accepts decisions, or sets dispositions.
-compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -48,11 +48,6 @@ repository's spec-conformance reviewer.
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
-If this environment can't run Python (platform assumption A8), the
-orchestrator runs the cycle in draft mode: apply the rules in this file by
-hand, write each file you change in full into the draft folder, and say so
-in your result envelope's summary. The person's PC checks everything at
-`cycle import` before the commit.
 
 ## Inputs
 
@@ -158,12 +153,6 @@ Review the brief normally; this is not a waiver of any finding or approval.
    <base>` on a private copy without a working marker). If that fails,
    preserve the prior review and report the defect to the orchestrator.
    Never override a live deterministic hit.
-   In manual drafts retain earlier review objects in `priorReviews` in order
-   (omit nested history); each `detected` maps deterministic finding IDs to
-   `CHECK:REF[,REF]` from their evidence. Use `origin: deterministic` only
-   for those checks. For judgement resolutions the helper compares `items`
-   fingerprints from both reviews. Without a helper to capture those or
-   independent review, leave the finding open for re-review, never guess.
    Non-blocking ones leave the outcome, the counts, and the
    routes, because the orchestrator settles them next (D1); blocking ones
    stay in until a person confirms (CP6). Name a finding only after you
@@ -184,8 +173,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    and binds them to the reviewed inputs. Only the orchestrator records the
    envelope; the reviewer never writes the history tree.
    This proves file consistency, not runtime independence. Without a
-   separate reviewer or fingerprints, label coverage **unverified**; keep
-   the draft pending for a fresh review, never fabricate a handoff.
+   separate reviewer, call the independence **unverified**.
 
 After the last iteration leave the review and its receipt unchanged.
 The orchestrator records a named CP6 disposition separately. CP8 shows
@@ -218,7 +206,6 @@ orchestrator asks the finding-disposition question for blocking findings
 
 | Assumption | If it's not available |
 | --- | --- |
-| A8 Python | Run the whole checklist by hand; keep IDs stable by searching `findings.json` before you add one |
 | A9 renderer | A diagram marked `renderStatus: source-only` is fine: no finding. PR-02 (minor) only flags a diagram that is neither rendered nor marked source-only |
 
 ## Result envelope

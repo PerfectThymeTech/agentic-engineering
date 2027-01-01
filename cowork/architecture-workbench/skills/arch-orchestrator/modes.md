@@ -1,8 +1,7 @@
 # Modes
 
 The mode says what this cycle should achieve. `workbench.py assess --root
-<work>` computes it; this file explains the rules so you can apply them by
-hand when the helper can't run (design §9.3, §12.3, §8.12).
+<work>` computes it; this file explains the rules (design §9.3, §12.3, §8.12).
 
 ## Before updating an existing design
 
@@ -15,8 +14,7 @@ Use the original base for `review outcome --write --record <base>` if
 the working marker is unavailable. Never repair silently, backdate a
 finding, or use an exclusion to conceal a repair. Re-review corrections
 and run `finding settle` before handoff. It counts as a normal
-review, not as an extra one. With no helper, preserve the
-original for an unverified baseline review and do not claim transfer.
+review, not as an extra one.
 
 ## Mode selection (evaluated in order; the first match wins)
 
@@ -57,15 +55,12 @@ decision points. The rule numbers are stable identifiers, not priorities.
 
 Answers and withdrawn evidence can change the sparse flag or permit a first
 design. After clarification and before options or review, run
-`assess --root <work> --handoff` in the working copy. In a draft, reassess
-using the mode rules above and update `mode`, `sparse` and `handoffAt` only
-if the sparse flag changed or the projection now permits a first design
-and the saved mode does not. Once this cycle has added a decision point
+`assess --root <work> --handoff` in the working copy. Once this cycle has added a decision point
 that isn't marked `early`, the handoff is fixed: restore current evidence, or
 discard the cycle and start again.
 
 For dispatch, read the saved `mode` and `sparse` in
-`11-Cycle-History/<cycle>/cycle.json` in the working copy or draft. The
+`11-Cycle-History/<cycle>/cycle.json` in the working copy. The
 output of `assess` is the current projection: it can show `follow-up`
 while a non-sparse `discovery` handoff stays unchanged. Use the projection
 for live routing, such as open blockers or existing decisions ready for
@@ -121,9 +116,7 @@ python scripts/workbench.py cycle provisional --record "<record>" --work "<priva
 
 Substitute the actual project evidence ID, never an inference or product
 documentation. This creates a pending brief and meeting pack in work,
-not a commit. In a private draft record `provisionalEvidence` on the
-pending cycle, reserve the meeting and render the handoff there. Without
-a helper, keep the draft unverified; follow `commit-modes.md` for staging.
+not a commit.
 Do not run this against output-only input. Resume at independent review,
 refresh `render handoff` after the review envelope and meeting updates,
 then show the current summary and wait for separate named CP8. If later

@@ -1,7 +1,7 @@
 ---
 name: arch-spike
 description: Plans and records optional, timeboxed experiments for material uncertainties left after arch-research. Invoked by arch-orchestrator with spikes enabled when a person asks for an experiment or agrees to one. Requires plan and timebox approval (CP4) and the helper spike gate before execution. Spike code is never production-ready.
-compatibility: Microsoft 365 Copilot Cowork, which also runs small experiments itself. Others run through Copilot Code, a repository with GitHub Copilot, or a developer. Runs scripts/workbench.py with Python 3 where the environment allows it.
+compatibility: Microsoft 365 Copilot Cowork, which also runs small experiments itself. Others run through Copilot Code, a repository with GitHub Copilot, or a developer. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
   source: cowork/architecture-workbench
@@ -41,8 +41,6 @@ evidence (design §17).
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). It prints JSON.
-If this environment can't run Python (A8), the spike stays proposed. Write its
-entry in full into the draft folder and say so in your result envelope's summary.
 
 ## Inputs
 
@@ -67,8 +65,7 @@ The spike flow of §17.1:
    before proposing an experiment. Do not retest a published answer or
    substitute a spike for customer requirements or a settings check.
    If no decision depends on it, record a low risk and stop.
-2. **Spike question.** Without the helper, leave the spike proposed and stop
-   here; the experiment follows in a later cycle. Are spikes on neither in the
+2. **Spike question.** Are spikes on neither in the
    manifest nor in the cycle's `enabled`? Only the start of a cycle can switch
    them on (`--enable spike`): say so, record the uncertainty as a risk
    (`add --prefix RSK`), keep the decision conditional, and go on.
@@ -124,7 +121,7 @@ The spike flow of §17.1:
 
 | Assumption | If it's not available |
 | --- | --- |
-| A8 no environment can run it | Write the plan for a developer (`manual`); the spike stays `approved` until someone runs it |
+| An environment for the experiment | Write the plan for a developer (`manual`); the spike stays `approved` until someone runs it |
 
 ## Result envelope
 
