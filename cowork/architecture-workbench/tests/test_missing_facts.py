@@ -862,8 +862,85 @@ class AnsweredChecks(MissingCase):
         dp = self.point()
         code, result = self.decide(dp, 0, REASON, "--fact", question)
         self.assertEqual(code, 0, result)
-        self.assertIn(f"- The app must be allowed. ({question}, {self.app})", result["text"])
-        self.assertNotIn("Source B", result["text"])
+        self.assertIn(f"- The app must be allowed. (Kim Berg (coordinator), 2026-01-15, {self.app}) ({question})", result["text"])
+        self.dp, fact = dp, self.work.item(dp)["selection"]["facts"][0]
+        # Builds before #614 stored the label of the card. That record stays readable and its decision stays firm.
+        for stored in (fact["text"], "Which statement is right? Source B is correct"):
+            fact["text"] = stored
+            self.work.save_register(wb.PREFIX_REGISTER["DP"])
+            self.assertFalse(wb.is_provisional(self.work, self.work.item(dp)))
+            pages = [*self.written(), wb.render_current_status(self.work, live=False), wb.render_context_summary(self.work)]
+            for page in pages:
+                self.assertNotIn("Source B is correct", page)
+            self.assertIn("The app must be allowed. (Kim Berg", pages[0])
+            self.assertIn("The app must be allowed. (Kim Berg", pages[1])
+
+    def record_with(self, *lines):
+        path = self.work.path(self.work.item(self.record)["file"])
+        text = path.read_text("utf-8").replace("## Conditions and open items", "\n".join(("## Conditions and open items", *lines)))
+        wb.write_text(path, text)
+        return path
+
+    def test_a_check_in_the_middle_of_a_line_is_named_at_the_acceptance_and_kept(self):
+        self.decided(self.dp, REASON)
+        question, check = self.asked(), "how records past their period are deleted"
+        self.say(question)
+        path = self.record_with(f"- {question} answered: the licence covers flows. Check before acceptance: {check}.")
+        for page in self.written():
+            self.assertIn(check, page)
+        self.assertIn(f"ADR-only checks: {check}", path.read_text("utf-8"))
+        code, result = self.cli("adr", "accept", "--root", str(self.work.root), "--id", self.record, "--by", PERSON)
+        self.assertEqual(code, 0, result)
+        self.assertEqual(result["openChecks"], [f"{check}."])
+        self.fresh()
+        accepted = path.read_bytes()
+        self.assertIn(f"ADR-only checks: {check}", accepted.decode("utf-8"))
+        self.written()
+        self.assertEqual(path.read_bytes(), accepted, "an accepted record never changes")
+
+    def test_no_accepted_record_says_that_it_is_not_accepted(self):
+        harmless = "- The decision assumes that late files are not accepted."
+        checkpoint = "- Acceptance is handled at CP5."
+        wrong = "- This is her statement, not yet the recorded acceptance (CP5)."
+        path = self.record_with(harmless, checkpoint, "<!-- Only a named decider accepts (CP5). -->", wrong)
+        self.assertEqual([entry["text"] for entry in self.compared() if "untilAccepted" in entry], [wrong])
+        before = path.read_bytes()
+        with self.assertRaisesRegex(wb.WorkbenchError, "isn't accepted yet.*not yet the recorded acceptance"):
+            wb.accept_adr(self.work, self.record, PERSON)
+        self.assertEqual((path.read_bytes(), self.work.item(self.record)["status"]), (before, "proposed"))
+        wb.write_text(path, path.read_text("utf-8").replace(wrong + "\n", ""))
+        wb.accept_adr(self.work, self.record, PERSON)
+        accepted = path.read_text("utf-8")
+        self.assertIn(harmless, accepted)
+        self.assertIn(checkpoint, accepted)
+
+    def test_after_an_answer_the_old_state_is_gone_or_shown_to_the_reviewer(self):
+        question = self.asked(self.licence, title="How many people approve?")
+        path = self.record_with(f"- Depends on {question} (open)")
+        diagram = self.work.path("04-Views/approval.mmd")
+        wb.write_text(diagram, f"flowchart LR\n  A[Form] -->|one or two people, {question} open| B[Flow]\n")
+        self.assertIn(question, self.written()[0])
+        self.assertEqual([entry for entry in self.compared() if "settled" in entry], [])
+        self.say(question)
+        for page in self.written():
+            self.assertNotIn(f"Waits for {question}", page)
+            self.assertNotIn("How many people approve? (Operations lead can know it", page)
+        self.assertIn("ADR-only checks: ", path.read_text("utf-8"))
+        self.assertNotIn(f"ADR-only checks: {question}", path.read_text("utf-8"))
+        found = {entry["where"].split(":")[0]: entry for entry in self.compared() if "settled" in entry}
+        self.assertEqual(set(found), {self.work.item(self.record)["file"], "04-Views/approval.mmd"})
+        self.assertEqual(found["04-Views/approval.mmd"]["settled"], [question])
+        self.assertIn("one or two people", found["04-Views/approval.mmd"]["text"])
+
+    def test_an_earlier_option_page_with_its_own_recommendation_still_works(self):
+        self.written()
+        path = self.work.path(self.work.item(self.dp)["file"])
+        text = path.read_text("utf-8")
+        self.assertNotIn("## Conditional recommendation", text)
+        wb.write_text(path, text + "\n## Conditional recommendation\n\n## What would change our mind\nOther load.\n")
+        wb._recommendation_section(self.work, self.work.item(self.dp), True)
+        self.assertIn("## What would change our mind\nOther load.", path.read_text("utf-8"))
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if self.dp in p], [])
 
     def test_the_agenda_has_no_counts_and_no_state_of_the_review(self):
         agenda = self.written()[2]

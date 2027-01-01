@@ -258,8 +258,9 @@ project owner as the role, and `customerAnswerable: false`. They never reach
 the customer question sheet or the verification backlog, and an unanswered
 one stays pending in `current-status.md`.
 
-For a conflict, show both statements with their sources and dates in
-`whatWeKnow`. Choice 2 or 3: set the conflict `status: resolved` with
+For a conflict, first read both statements: if both can be true, there is no
+conflict (`question-contract.md`). Otherwise show both with their sources and
+dates in `whatWeKnow`. Choice 2 or 3: set the conflict `status: resolved` with
 `resolution` (`by`, `at`, `outcome`), and record the person's answer as user
 evidence. Choice 4: write the reformulated questions. Choice 1: the conflict
 stays open and goes on the meeting agenda.
