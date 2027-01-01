@@ -615,7 +615,9 @@ class NextReviewTest(LivePullRequest):
         self.ready_and_reviewed()
         self.opened("copilot-pull-request-reviewer")
         self.push()
-        self.assertEqual(self.steps(), ([], ""), "findings are open")
+        with mock.patch.object(code_review.auto_continue, "ledger_dir", return_value=self.feature) as ledger_dir:
+            self.assertEqual(self.steps(), ([], ""), "findings are open")
+            ledger_dir.assert_not_called()
         self.threads[0]["isResolved"] = True
         self.assertEqual(self.steps(), (["label"], ""), "the last finding of the spec review is closed")
         self.close_threads()

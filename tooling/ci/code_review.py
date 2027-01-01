@@ -402,7 +402,8 @@ def due(api: GitHub, number: int) -> tuple[list[str], str, dict, list[dict]]:
 
     steps, person, ready = [], [], ready_at(timeline)
     all_closed = not still_open(threads)
-    required = "sdd:exempt" not in labels and bool(auto_continue.ledger_dir(api.repo, pr))
+    required = ((not ready or all_closed) and "sdd:exempt" not in labels
+                and bool(auto_continue.ledger_dir(api.repo, pr)))
     runs = sweep.spec_runs(api.repo, pr, ready or pr["created_at"])
     # After posting its review, a run goes on for minutes, and nothing checks again when it ends. The review's
     # footer names its run.
