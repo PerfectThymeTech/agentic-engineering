@@ -17,7 +17,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   source (#626).
 - Close a proposal that nobody accepted as soon as its successor is added. An
   accepted record stays in force until CP5. The table names what rules an option
-  out next to its points, also for a proposed replacement (#627).
+  out next to its points. Once a replacement is proposed or accepted, it says that
+  its points belong to the earlier decision, and names no leader (#627).
 - Say everything about a decision in one place. Scores, recommendation and
   decision stand only in the generated part of an option page; open questions and
   checks only in that of a proposed decision record, which keeps them when it's

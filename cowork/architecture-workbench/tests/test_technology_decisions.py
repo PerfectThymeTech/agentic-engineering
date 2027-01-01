@@ -747,86 +747,39 @@ class Objections(DecisionCase):
         wb.accept_adr(self.work, second, PERSON)
         self.assertEqual(self.states(), {first: "superseded", second: "accepted"})
 
-    def test_the_table_says_what_rules_its_leader_out(self):
-        dp = self.point(scores=((3, 3), (2, 2), (1, 3)))
-        self.assertEqual(self.decide(dp)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp), PERSON)
-        fact = self.fact(dp, "Does it need own calculations?")
-        self.advise(dp, rec=1, conditional=True, conditions=[fact])
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
-        self.assertIn("Score leader: OPT-001", wb._comparison(self.work, self.work.item(dp)))
-        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
-        self.advise(dp, rec=1)
-        facts = [part for ref in (*self.work.item(dp)["facts"], fact) for part in ("--fact", ref)]
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, *facts)[0], 0)
-        table = wb._comparison(self.work, self.work.item(dp))
-        self.assertIn(f"| **Weighted total** | 12, ruled out by {fact} | 8 | 6 |", table)
-        self.assertIn("Score leader: OPT-002", table)
-        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
-        self.assertEqual(wb._comparison(self.work, self.work.item(dp)), table)
+    def assert_earlier_points(self, dp, adr):
+        table = wb._comparison(self.fresh(), self.work.item(dp))
+        self.assertIn("| **Weighted total** | 12 | 8 | 6 |", table)
+        date = self.work.item(adr)["acceptedBy"]["at"][:10]
+        self.assertTrue(table.endswith(f"\n\nThese points belong to the earlier decision {adr} of {date}. "
+                                       "The facts under Why outweigh them."), table)
+        for word in ("leader", "to lead", "ruled out"):
+            self.assertNotIn(word, table)
 
-    def test_the_table_keeps_a_replacement_marked_as_ruled_out(self):
-        fact = self.fact("DP-001", "Does the runtime support the product?")
+    def test_the_points_of_an_accepted_decision_say_nothing_about_a_proposed_replacement(self):
+        fact = self.fact("DP-001", "Which rules apply?")
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         dp = self.point(scores=((3, 3), (2, 2), (1, 3)), ruled_out=((), (fact,)))
         self.assertEqual(self.decide(dp)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        table = wb._comparison(self.work, self.work.item(dp))
+        self.assertIn(f"| **Weighted total** | 12 | 8, ruled out by {fact} | 6 |", table)
+        self.assertIn("Score leader: OPT-001", table)
         self.advise(dp, rec=1)
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        self.assert_earlier_points(dp, first)
 
-        for accepted in (False, True):
-            with self.subTest(accepted=accepted):
-                if accepted:
-                    wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
-                table = wb._comparison(self.work, self.work.item(dp))
-                self.assertIn(f"| 8, ruled out by {fact} |", table)
-                self.assertNotIn("Score leader: OPT-002", table)
-
-    def test_the_table_keeps_the_facts_of_successive_accepted_replacements(self):
+    def test_the_points_belong_to_the_first_decision_after_two_accepted_replacements(self):
         dp = self.point(scores=((3, 3), (2, 2), (1, 3)))
         self.assertEqual(self.decide(dp)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp), PERSON)
-
-        first_fact = self.fact(dp, "Does it need own calculations?")
-        wb.apply_answer(self.work, first_fact, 2, None, PERSON, from_request=True)
-        self.advise(dp, rec=1)
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--fact", first_fact)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
-        first_table = wb._comparison(self.work, self.work.item(dp))
-
-        second_fact = self.fact(dp, "Does it need its own code?")
-        self.advise(dp, rec=2, conditional=True, conditions=[second_fact])
-        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON)[0], 0)
-        self.assertEqual(wb._comparison(self.work, self.work.item(dp)), first_table)
-
-        wb.apply_answer(self.work, second_fact, 2, None, PERSON, from_request=True)
-        self.advise(dp, rec=2)
-        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON, "--fact", second_fact)[0], 0)
-        table = wb._comparison(self.work, self.work.item(dp))
-        self.assertIn(f"| **Weighted total** | 12, ruled out by {first_fact} | 8, ruled out by {second_fact} | 6 |", table)
-        self.assertIn("Score leader: OPT-003", table)
-        wb.accept_adr(self.work, self.adr(dp, 2), PERSON)
-        self.assertEqual(wb._comparison(self.fresh(), self.work.item(dp)), table)
-
-    def test_a_pending_replacement_with_outdated_facts_leaves_the_table_unchanged(self):
-        dp = self.point()
-        self.assertEqual(self.decide(dp)[0], 0)
-        wb.accept_adr(self.work, self.adr(dp), PERSON)
-        original = wb._comparison(self.work, self.work.item(dp))
-        fact = self.fact(dp, "Does it need own calculations?")
-        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
-        self.advise(dp, rec=1)
-        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--fact", fact)[0], 0)
-
-        follow_up = self.fact(dp, "What calculations does it need?")
-        self.work.item(dp)["facts"].append(follow_up)
-        self.work.save_register(wb.PREFIX_REGISTER["DP"])
-        for answer in (None, 3):
-            if answer:
-                wb.apply_answer(self.work, follow_up, answer, None, PERSON, from_request=True)
-            with self.subTest(answer=answer):
-                self.assertTrue(wb.is_provisional(self.work, self.work.item(dp), pending=True))
-                self.assertEqual(wb._comparison(self.work, self.work.item(dp)), original)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        for option in (1, 2):
+            self.advise(dp, rec=option)
+            self.assertEqual(self.decide(dp, option, SUCCESSOR_REASON)[0], 0)
+            wb.accept_adr(self.work, self.adr(dp, option), PERSON)
+            self.assert_earlier_points(dp, first)
 
     def test_answering_a_pending_successors_fact_routes_the_reopened_cycle_to_decision_review(self):
         dp = self.point()

@@ -6810,42 +6810,13 @@ def _must_count(project: Project) -> int:
     return sum(d["priority"] == "must" and d.get("status") != "obsolete" for d in project.items("DRV"))
 
 
-def _out_of_comparison(project: Project, dp: dict, totals: dict[str, int]) -> dict[str, str]:
-    """What rules an option out, including facts behind replacements of a frozen comparison."""
-    explicit = {ref: ", ".join(refs) for ref in totals if (refs := (project.item(ref) or {}).get("ruledOutBy"))}
-    pending, effective = dp.get("pendingSelection") or {}, dp.get("selection") or {}
-    if not effective:
-        return explicit
-    choices = [effective]
-    adr = project.item(dp.get("adr") or "") or {}
-    history = reversed(dp.get("selectionHistory", []))
-    if adr.get("status") == "accepted":
-        while previous := project.item(adr.get("supersedes") or ""):
-            accepted_at = (previous.get("acceptedBy") or {}).get("at")
-            if not accepted_at:
-                break
-            # Walk the accepted ADR chain and consume history once; it also contains abandoned proposals.
-            prior = next((choice for choice in history if choice["option"] == previous.get("chosenOption")
-                          and parse_ts(choice["at"]) <= parse_ts(accepted_at)), None)
-            if prior is None:
-                break
-            choices.append(prior)
-            adr = previous
-    choices.reverse()
-    if pending.get("by") == WORKBENCH and not is_provisional(project, dp, pending=True):
-        choices.append(pending)
-    rank = {ref: (-score, index) for index, (ref, score) in enumerate(totals.items())}
-    out = {}
-    for prior, successor in zip(choices, choices[1:]):
-        if successor.get("by") != WORKBENCH or (selected := successor["option"]) not in rank:
-            continue
-        out.pop(selected, None)
-        known = {fact["ref"]: fact["text"] for fact in prior.get("facts", [])}
-        new = ", ".join(fact["ref"] for fact in successor.get("facts", []) if known.get(fact["ref"]) != fact["text"])
-        for ref, position in rank.items():
-            if position < rank[selected]:
-                out.setdefault(ref, new or "the replacement decision")
-    return out | explicit
+def _earlier_record(project: Project, dp: dict) -> dict | None:
+    """The accepted record that the points belong to, once a replacement is proposed or accepted. Its comparison is frozen,
+    so the points say nothing about the replacement."""
+    current = adr = project.item(dp.get("adr") or "")
+    while (previous := project.item((adr or {}).get("supersedes") or "")) and previous.get("acceptedBy"):
+        adr = previous
+    return adr if dp["status"] == "decided" and (dp.get("pendingSelection") or adr is not current) else None
 
 
 def _comparison(project: Project, dp: dict) -> str:
@@ -6856,10 +6827,16 @@ def _comparison(project: Project, dp: dict) -> str:
     for name, weight in weights.items():
         values = [str(project.item(ref)["scores"][name]) for ref in totals]
         rows.append(f"| {_plain(name)} ({weight}) | " + " | ".join(values) + " |")
-    out = _out_of_comparison(project, dp, totals)
+    earlier = _earlier_record(project, dp)
+    possible = totals if earlier else _eligible(project, dp, totals)
     rows.append("| **Weighted total** | " + " | ".join(
-        f"{score}, ruled out by {out[ref]}" if ref in out else str(score) for ref, score in totals.items()) + " |")
-    possible = {ref: score for ref, score in totals.items() if ref not in out}
+        str(score) if ref in possible else f"{score}, ruled out by {', '.join(project.item(ref)['ruledOutBy'])}"
+        for ref, score in totals.items()) + " |")
+    if earlier:
+        latest = dp.get("pendingSelection") or dp["selection"]
+        return "\n".join([*rows, "", f"These points belong to the earlier decision {earlier['id']} of "
+                          f"{earlier['acceptedBy']['at'][:10]}." + (" The facts under Why outweigh them."
+                                                                   if latest["by"] == WORKBENCH else "")])
     best = max(possible.values(), default=0)
     leaders = [ref for ref, score in possible.items() if score == best]
     if leaders:
