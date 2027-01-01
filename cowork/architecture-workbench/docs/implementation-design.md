@@ -36,9 +36,13 @@ precedence over older text about CP3, facts and test projects below.
   same option stores the current facts and reason in `selection`; the accepted
   wording moves to `selectionHistory`, and the ADR stays as it is. The save allows
   this only with an unchanged comparison. Another option is a proposed replacement
-  as before (#635).
+  as before (#635). EV-03 then no longer reports the record: its `sourceRefs` stay,
+  but the newest version of the fact is among the deciding ones (#653).
 - A new ADR closes an open proposal for the same decision at once (`superseded`).
-  An accepted ADR stays in force until CP5 (#627).
+  An accepted ADR stays in force until CP5 (#627). A predecessor that nobody ever
+  accepted doesn't block the acceptance. `render handoff` closes proposals that an
+  older build left beside the accepted record, because nobody can accept them
+  without a proposed replacement (#654).
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
 - **No way without the helper (#642).** Both modes require `cycle start` to

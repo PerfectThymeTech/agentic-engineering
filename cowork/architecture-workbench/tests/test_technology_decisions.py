@@ -775,6 +775,73 @@ class Objections(DecisionCase):
         wb.accept_adr(self.work, second, PERSON)
         self.assertEqual(self.states(), {first: "superseded", second: "accepted"})
 
+    def save_with_view(self, adr):
+        supply_views(self.work)
+        self.work.items("DIA")[0]["adrs"] = [adr]
+        self.work.save_register(wb.PREFIX_REGISTER["DIA"])
+        self.save()
+
+    # #654
+    def test_the_third_proposal_in_a_row_can_be_accepted(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        self.rule_out(dp, 0, 1)
+        second = self.adr(dp, 1, supersedes=first)
+        self.rule_out(dp, 1, 2)
+        third = self.adr(dp, 2, supersedes=second)
+        self.assertEqual(self.work.item(third)["supersedes"], second)
+        self.work.item(third)["supersedes"] = first  # As the builds before this repair wrote it.
+        wb.accept_adr(self.work, third, PERSON)
+        self.assertEqual(self.states(), {first: "superseded", second: "superseded", third: "accepted"})
+        self.save_with_view(third)
+
+    def test_a_proposal_that_an_earlier_build_left_beside_the_accepted_record_is_closed(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        left, accepted = self.adr(dp), self.adr(dp)
+        wb.accept_adr(self.work, accepted, PERSON)
+        old = self.work.item(left)
+        document, record = (self.work.path(self.work.item(ref)["file"]) for ref in (left, accepted))
+        wb.write_text(document, document.read_text("utf-8").replace(f"superseded by {old['supersededBy']}", "proposed"))
+        old.update(status="proposed", supersededBy=None)
+        self.work.save_register(wb.PREFIX_REGISTER["ADR"])
+        before = record.read_bytes()
+        self.assertIn(f"{left} can't be accepted beside {accepted}; `render handoff` closes", self.messages("warnings"))
+        wb.render_handoff(self.work)
+        self.assertEqual(self.states(), {left: "superseded", accepted: "accepted"})
+        self.assertIn(f"- **Status:** superseded by {accepted}", document.read_text("utf-8"))
+        self.assertEqual(record.read_bytes(), before)
+        self.assertEqual((wb._waiting_decisions(self.work), self.messages("warnings")), ([], ""))
+        self.save_with_view(accepted)
+
+    def test_a_proposed_replacement_stays_open_beside_the_accepted_record(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        accepted = self.adr(dp)
+        wb.accept_adr(self.work, accepted, PERSON)
+        self.advise(dp, rec=2)
+        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON)[0], 0)
+        successor = self.adr(dp, 2)
+        wb.render_handoff(self.work)
+        self.assertEqual(self.states(), {accepted: "accepted", successor: "proposed"})
+
+    # #657
+    def test_two_checks_of_one_list_stay_two_and_none_is_no_check(self):
+        finance, council = "Agreement (Finance can settle it)", "Agreement (Works council can settle it)"
+        for reason, record, expected in (((finance, council), (), [finance, council]),
+                                         ((finance,), ("agreement (Finance)",), [finance]),
+                                         ((finance,), (finance, council), [finance, council]),
+                                         (("none",), ("None.", "–"), [])):
+            with self.subTest(reason=reason, record=record):
+                dp = self.point()
+                lines = "\nCheck before acceptance:\n" + "\n".join(f"- {check}" for check in reason)
+                self.assertEqual(self.decide(dp, 0, REASON + "\n" + lines)[0], 0)
+                adr = self.adr(dp)
+                path = self.work.path(self.work.item(adr)["file"])
+                wb.write_text(path, path.read_text("utf-8") + "".join(f"\n\nCheck before acceptance: {c}" for c in record))
+                self.assertEqual(wb.accept_adr(self.work, adr, PERSON).get("openChecks", []), expected)
+
     def assert_earlier_points(self, dp, adr):
         table = wb._comparison(self.fresh(), self.work.item(dp))
         self.assertIn("| **Weighted total** | 12 | 8 | 6 |", table)

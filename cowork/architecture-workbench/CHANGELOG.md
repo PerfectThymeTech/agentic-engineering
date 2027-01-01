@@ -9,6 +9,18 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Record a statement again if the earlier one is outdated. Before, a fact that was
+  confirmed in the same words was thrown away (#652).
+- Save after a corrected fact without another approval, also if the accepted record
+  lists the old fact as its source (#653).
+- Accept the third proposal in a row, and close with `render handoff` the proposals
+  that an older build left beside the accepted record. `lint` names them (#654).
+- Keep correct sentences in a decision record: a condition such as "if the decision
+  is not accepted", the past and another record no longer stop the acceptance (#655).
+- Recognize a correction if the corrected fact was in the list already, keep two
+  open checks that differ only in brackets, and don't show "none" as a check (#657).
+- Skip the test that draws pictures where the browser can't draw at all, except in
+  `Project checks` (#663).
 - Draw readable solution and security views: arrows carry only step numbers, and all
   steps between two boxes share one arrow. The texts, protocols and sign-ins are in
   the sequences and in the brief's table of flows. `diagrams check` no longer asks for

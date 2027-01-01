@@ -1547,11 +1547,15 @@ def _open_records(project: Project, dp: dict, selection: dict) -> list[dict]:
             and adr.get("chosenOption") == selection["option"]]
 
 
-def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str], list[str]]]:
+NO_CHECK = re.compile(r"(?i)\W*(?:none|nothing|n/a|not applicable)?\W*")
+
+
+def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str], list[str], str]]:
     """The checks that somebody wrote for a decision or in its record, whether each is settled, the questions that replace
     it, and the later answers about the same evidence or the same decision. Only IDs count, never the words. A question of
     this decision about all evidence of a check replaces it: once it's answered, or while it's open, because then it stands
-    in the list itself. The same evidence can carry two topics, so the review sees what was replaced."""
+    in the list itself. The same evidence can carry two topics, so the review sees what was replaced. The last value is the
+    check without its brackets, in which the reason and the record can differ, unless one list has it twice."""
     records = _open_records(project, dp, selection)
     linked = {ref for subject in (dp, *records) for ref in prerequisites(project, subject, historical=True)}
     since = _answered_since(project, selection)
@@ -1561,22 +1565,28 @@ def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool
     # Running text can hold several checks, so it stays until the next decision.
     listed = re.match(r"[-*] ", words)
     entries = map(str.strip, re.split(r"(?m)^[ \t]*[-*] ", words) if listed else [words])
-    found = {entry: bool(listed) for entry in entries if entry}
-    found.update((check, True) for adr in records for check in _record_checks(project, adr) if check not in found)
-    result = []
-    for check, alone in found.items():
+    found, twice, result = {}, set(), []
+    for part, separate in ((entries, bool(listed)), *((_record_checks(project, adr), True) for adr in records)):
+        topics = []
+        for check in dict.fromkeys(part):
+            if not NO_CHECK.fullmatch(check):
+                topics.append(check.split(" (")[0].casefold())
+                found.setdefault(check, (separate, topics[-1]))
+        twice.update(topic for topic in topics if topics.count(topic) > 1)
+    for check, (alone, topic) in found.items():
         refs = set(re.findall(ITEM_ID, check))
         done = alone and _is_done(project, check)
         by = [q["id"] for q in replacing if q and refs <= set(q.get("currentEvidence", []))] if (
             alone and not done and refs and "\n" not in check) else []
-        result.append((check, done or bool(by), by, [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))]))
+        result.append((check, done or bool(by), by,
+                       [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))],
+                       check if topic in twice else topic))
     return result
 
 
 def _open_checks(project: Project, dp: dict, selection: dict, waits: Iterable[str]) -> list[str]:
-    """The open checks that no listed question covers. The reason and the record often name the same one; the words in
-    brackets can differ."""
-    checks = {check.split(" (")[0].casefold(): check for check, settled, *_ in reversed(_checks(project, dp, selection))
+    """The open checks that no listed question covers, each one once."""
+    checks = {topic: check for check, settled, *_, topic in reversed(_checks(project, dp, selection))
               if not settled and not (set(re.findall(ITEM_ID, check)) or {""}) <= set(waits)} if selection else {}
     return list(reversed(checks.values()))
 
@@ -1590,9 +1600,14 @@ def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> 
                    if accepted and choice and parse_ts(choice["at"]) <= parse_ts(accepted)), None)
     if dp["status"] != "decided" or not before:
         return None
-    now, then = ([_fact_line(project, fact) for fact in part] for part in (facts or selection.get("facts", []), before))
-    new, old = [line for line in now if line not in then], [line for line in then if line not in now]
-    return (f"Corrected on {selection['at'][:10]}: {'; '.join(new)}, before: {'; '.join(old)}. The choice stays."
+    now, then = ({fact["ref"]: _fact_line(project, fact) for fact in part}
+                 for part in (facts or selection.get("facts", []), before))
+    new = [line for line in now.values() if line not in then.values()]
+    old = {ref: line for ref, line in then.items() if line not in now.values()}
+    latest = dict.fromkeys(_latest_statement(project, ref) for ref in old)
+    if not new and latest.keys() <= now.keys():
+        new = [now[ref] for ref in latest]  # The corrected fact was already in the list.
+    return (f"Corrected on {selection['at'][:10]}: {'; '.join(new)}, before: {'; '.join(old.values())}. The choice stays."
             if new and old else None)
 
 
@@ -3690,7 +3705,9 @@ def _add_with_options(project: Project, item: dict) -> dict:
 
 
 def _same_statement(old: dict, new: dict) -> bool:
-    return (str(old["statement"]).split() == str(new.get("statement")).split()
+    """An outdated statement isn't the same one: somebody confirmed it again."""
+    return (not old.get("supersededBy") and old.get("freshness") in ("current", new.get("freshness"))
+            and str(old["statement"]).split() == str(new.get("statement")).split()
             and bool(old.get("inferred")) == bool(new.get("inferred"))
             and all(old.get(key) == new.get(key) for key in ("sourceId", "speakerOrAuthor", "research")))
 
@@ -4317,7 +4334,6 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     missing = missing_facts(project, proposed)
     corrects = (corrects and not missing and not advice.get("conditional")
                 and bool(_correction(project, dp, _fact_texts(project, proposed)) or _correction(project, dp)))
-    withdrawn = _replaced_proposals(project, {"decisionPoint": dp_id}) if corrects else []
     cycle = project.current_cycle()
     if not record_only:
         _recommendation_section(project, dp)
@@ -4361,9 +4377,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
             dp["pendingSelection"] = selection
         elif corrects:
             _activate_choice(project, dp, selection, cycle)
-            for adr, document in withdrawn:
-                _close_proposal(project, adr, document, dp["adr"], cycle)
-            project.save_register(PREFIX_REGISTER["ADR"])
+            _close_proposals(project, dp, cycle)
     else:
         _activate_choice(project, dp, selection, cycle)
         dp["status"] = "proposed"
@@ -4382,13 +4396,18 @@ def _adr_digest(project: Project, adr: dict) -> str:
     return _fingerprint({"entry": adr, "document": _digest(project.path(adr["file"]))})
 
 
-def _state_lines(text: str) -> list[tuple[int, str]]:
-    """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself."""
+def _state_lines(text: str, adr_id: str) -> list[tuple[int, str]]:
+    """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself. A
+    condition, the past and another record stay right."""
     text = re.sub(r"(?s)<!--.*?-->", lambda note: "\n" * note[0].count("\n"), _authored_text(text, keep_lines=True))
-    return [(number, line) for number, line in enumerate(text.splitlines(), 1)
-            if re.search(r"(?i)\bnot yet the (?:recorded )?acceptance\b|"
-                         r"\b(?:decision|record|ADR(?:-\d+)?) (?:is|was|has)(?: not|n['\u2019]t)(?: yet)?(?: been)? accepted\b", line)
-            and not line.startswith("- **Accepted by:**")]
+    numbers = {
+        text.count("\n", 0, match.start())
+        for match in re.finditer(r"(?i)\bnot yet the (?:recorded )?acceptance\b|"
+                                 r"\b(?:decision|record|(ADR-\d+)|ADR) (?:is|has)(?: not|n['\u2019]t)(?: yet)?(?: been)? accepted\b", text)
+        if (match[1] or adr_id).upper() == adr_id and not re.search(
+            r"(?i)\b(?:if|unless|while|as long as)\b", re.split(r"[.!?]\s|\n\s*(?:\n|#|[-*+] )", text[:match.start()])[-1])}
+    return [(number + 1, line) for number, line in enumerate(text.split("\n"))
+            if number in numbers and not line.startswith("- **Accepted by:**")]
 
 
 def _adr_status(document: bytes, before: str, after: str) -> bytes:
@@ -4407,8 +4426,8 @@ def _replaced_proposals(project: Project, item: dict) -> list[tuple[dict, bytes]
     named = project.item(predecessor or "") or {}
     if predecessor and (prefix_of(predecessor) != "ADR" or not point or named.get("decisionPoint") != point):
         raise WorkbenchError("supersede only an ADR for the same decision point")
-    if named.get("status") == "proposed" and named.get("supersedes"):
-        item["supersedes"] = named["supersedes"]
+    if named.get("status") == "proposed" and (current := (project.item(point) or {}).get("adr")):
+        item["supersedes"] = current
     return [(adr, _proposal_file(project, adr)) for adr in project.items("ADR")
             if point and adr["status"] == "proposed" and adr.get("decisionPoint") == point]
 
@@ -4419,6 +4438,14 @@ def _proposal_file(project: Project, adr: dict) -> bytes:
     if document:
         _adr_status(document, "proposed", "proposed")  # Refuse an unclear status line before anything is written.
     return document
+
+
+def _close_proposals(project: Project, dp: dict, cycle: str) -> None:
+    """Without a pending replacement nobody can accept another record than the current one."""
+    if open_ones := _replaced_proposals(project, {"decisionPoint": dp["id"]}):
+        for adr, document in open_ones:
+            _close_proposal(project, adr, document, dp["adr"], cycle)
+        project.save_register(PREFIX_REGISTER["ADR"])
 
 
 def _close_proposal(project: Project, old: dict, document: bytes, successor: str, cycle: str) -> None:
@@ -4467,7 +4494,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     path = project.path(adr["file"])
     if not path.is_file() or not re.fullmatch(rf"05-Decisions/{adr_id}-[a-z0-9-]+\.md", adr["file"]):
         raise WorkbenchError("CP5 requires the actual proposed ADR file at its own ID")
-    outdated = [f"line {number}: {line.strip()}" for number, line in _state_lines(path.read_text(encoding="utf-8"))]
+    outdated = [f"line {number}: {line.strip()}" for number, line in _state_lines(path.read_text(encoding="utf-8"), adr_id)]
     if outdated:
         raise WorkbenchError(f"{adr['file']} says that it isn't accepted yet. Remove these sentences, then repeat this command "
                              f"without asking again: {'; '.join(outdated)}")
@@ -4489,7 +4516,7 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
             replacement = _adr_status(previous.read_bytes(), old["status"], f"superseded by {adr_id}")
             _write_bytes(previous, replacement)
             closes_old = True
-        elif (old["status"], old.get("supersededBy")) != ("superseded", adr_id):
+        elif old.get("acceptedBy"):
             raise WorkbenchError("supersede only the current ADR for this decision point")
     _write_bytes(path, document)
     _add_test_note(project)
@@ -4676,7 +4703,10 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                                   [item["id"], *stale], [item["id"]],
                                   "The design may rest on something that is no longer true."))
     for adr in adrs:
-        stale = [r for r in adr.get("sourceRefs", []) if evidence.get(r, {}).get("freshness") == "superseded"]
+        selection = (project.item(adr.get("decisionPoint") or "") or {}).get("selection") or {}
+        decided = {fact["ref"] for fact in selection.get("facts", [])}  # Decided again with the corrected fact.
+        stale = [r for r in adr.get("sourceRefs", []) if evidence.get(r, {}).get("freshness") == "superseded"
+                 and _latest_statement(project, r) not in decided]
         if stale and adr.get("status") == "accepted":
             found.append(_finding("EV-03", "STALE_DECISION", "major", "evidence",
                                   f"{_named(adr)} is accepted, but relies on a statement that a newer source "
@@ -4902,7 +4932,7 @@ def _outdated_lines(project: Project) -> list[dict]:
             result.append({"where": finding["id"], "text": text, "settled": sorted(named & settled)})
     return result + [{"where": f"{rel}:{number}", "text": line.strip(), "untilAccepted": [adr["id"]]}
                      for rel, adr in records.items() if adr["status"] == "proposed" and project.exists(rel)
-                     for number, line in _state_lines(project.path(rel).read_text(encoding="utf-8"))]
+                     for number, line in _state_lines(project.path(rel).read_text(encoding="utf-8"), adr["id"])]
 
 
 def _to_compare(project: Project) -> list[dict]:
@@ -4912,7 +4942,7 @@ def _to_compare(project: Project) -> list[dict]:
         selection = dp.get("pendingSelection") or (dp.get("selection") if dp["status"] != "decided" else None)
         if selection:
             result += [{"where": dp["id"], "text": check, **({"goneBecauseOf": by} if by else {"answered": since})}
-                       for check, settled, by, since in _checks(project, dp, selection) if by or since and not settled]
+                       for check, settled, by, since, _ in _checks(project, dp, selection) if by or since and not settled]
     own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
     return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
                      for text in own[1] for number, line in enumerate(text.splitlines(), 1)
@@ -7558,6 +7588,8 @@ def render_handoff(project: Project) -> dict:
     legacy = project.cycle_record(cycle).get("legacyRecommendations", {})
     created = []
     for dp in project.items("DP"):
+        if dp.get("adr") and not dp.get("pendingSelection"):
+            _close_proposals(project, dp, cycle)  # Older builds left them open.
         if dp["id"] in legacy or dp.get("file"):
             continue
         rel = f"03-Options/{dp['id']}-assessment.md"
@@ -7689,7 +7721,10 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                             "option an accepted decision stays accepted")
         proposals = [adr["id"] for adr in project.items("ADR")
                      if adr["status"] == "proposed" and adr.get("decisionPoint") == dp["id"]]
-        if len(proposals) > 1:
+        if proposals and dp.get("adr") and not replacement:
+            warnings.append(f"{dp['id']}: {' and '.join(proposals)} can't be accepted beside {dp['adr']}; `render handoff` "
+                            "closes what is left open")
+        elif len(proposals) > 1:
             kept = old and dp.get("status") == "decided" and selection.get("by") == WORKBENCH
             warnings.append(f"{dp['id']}: {' and '.join(proposals)} are open for the same decision; " + (
                 "`option select` with the same option closes them" if kept else
