@@ -10,9 +10,6 @@ metadata:
 
 # Demonstrations (optional)
 
-A demo shows a future experience or flow, and can mislead just as easily
-(design §19).
-
 ## Hard rules
 
 - **Talk to the person as `interaction-standard.md` says.** Every question or
@@ -37,9 +34,9 @@ A demo shows a future experience or flow, and can mislead just as easily
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). It prints JSON.
-Without Python (A8), the demo stays requested until a later cycle: write its
-entry in full into the draft folder and say so in your result envelope's summary.
+`python` if `python3` isn't available).
+Without Python (A8), the demo stays requested: write its entry in full into the
+draft folder and say so in your result envelope's summary.
 
 ## Inputs
 
@@ -69,7 +66,7 @@ another tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
 ## What a good demo is
 
 It looks like a product that people want to use, and nobody mistakes it for
-one that exists.
+one that exists (design §19).
 
 - **People use the solution.** One short story, with a title that names the
   topic: who has a problem, what they tap, what happens for the others, and
@@ -103,7 +100,8 @@ saved versions as they are. Change prototype and video together.
 2. **Register.**
    `workbench.py add --root <work> --prefix DEM --file -` with `type`,
    `intent`, `audience`, `status: requested`, `requestedBy` (`question`,
-   `by` from the answer, `at`, `cycle`), and `dataPolicy`.
+   `by` from the answer, `at`, `cycle`), and `dataPolicy`. Without the helper,
+   leave the demo requested and stop here until a later cycle.
 3. **Storyboard.** Write `storyboard.md` from
    `templates/storyboard.template.md`. Search the web for each invented name of a
    product, company or place, and replace it if it exists. Without web search, use

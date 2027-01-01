@@ -206,6 +206,15 @@ class SkillTexts(unittest.TestCase):
                 ("#619", "arch-orchestrator/SKILL.md", "1. **Open the exact folder first**", "2. **", ("ask once",)),
                 ("#620", "arch-clarify/SKILL.md", "**One question asks one thing.**", "For each fact in",
                  ("only what is missing", "said that they don't know", "goes to the meeting")),
+                ("#624", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
+                 ("every accepted decision", "`arch-research`", "one line for each", "still holds and why")),
+                ("#624", "arch-review/review-checklist.md", "| DQ-09 |", "## Question quality", ("every accepted decision",)),
+                ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
+                 ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
+                ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",
+                 ("while places are free", "what decides how a must works")),
+                ("#626", "arch-options/SKILL.md", "4. **Compare.**", "5. **", ("calculation and source", "In the chat, name only")),
+                ("#626", "arch-review/review-checklist.md", "| EV-07 |", "| You |", ("with calculation and source",)),
                 ("#621", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
                  ("If a source says who accepted it, choice 2 names that person and the source",
                   "the user's own name only if nobody else accepted it")),
@@ -216,6 +225,9 @@ class SkillTexts(unittest.TestCase):
                 ("#632", "arch-demo/SKILL.md", "5. **Prototype first**", "6. **Video",
                  ("at phone width", "browser of `diagrams draw`", "`/opt/docgen-browsers/chromium_headless_shell-*`")),
                 ("#632", "arch-demo/SKILL.md", "8. **CP7b.**", "## Fallbacks", ("only what you checked",)),
+                ("#633", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
+                 ("record a yes as evidence", "decides again with it under *Why*",
+                  "names something that the current page doesn't have, change the page first or ask")),
                 ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
                  ("without a conflict or a card", "a wish or an opinion against a rule in force",
                   "until somebody who may change it does so", "record with the wish why it isn't met")),
@@ -404,12 +416,12 @@ class DecisionCase(ProjectCase):
         wb.touch(point, self.work.open_cycle())
         self.work.save_register(wb.PREFIX_REGISTER["DP"])
 
-    def adr(self, dp, option=0):
+    def adr(self, dp, option=0, supersedes=None):
         path = f"05-Decisions/ADR-{len(self.work.items('ADR')) + 1:03d}-runtime.md"
         fields = {"title": "Runtime", "file": path, "decisionPoint": dp,
                   "chosenOption": self.work.item(dp)["options"][option]}
-        if self.work.item(dp).get("adr"):
-            fields["supersedes"] = self.work.item(dp)["adr"]
+        if supersedes or self.work.item(dp).get("adr"):
+            fields["supersedes"] = supersedes or self.work.item(dp)["adr"]
         adr = wb.add_item_with_rules(self.work, "ADR", fields)["id"]
         wb.write_text(self.work.path(path), "# Runtime\n- **Status:** proposed\n" + "\n".join(wb.ADR_SECTIONS))
         return adr
@@ -533,6 +545,11 @@ class FromProvisionalToAccepted(DecisionCase):
         self.advise(dp, conditional=True, conditions=[fact])
         code, result = self.decide(dp)
         self.assertEqual((code, result["provisional"], result["openFacts"]), (0, True, [fact]), result)
+        # A yes that comes too early stays in the reason, in the words of the skill (#633).
+        early = re.search(r'"(Kim Berg agrees [^"]+)"', SkillTexts.text("arch-adr/SKILL.md"))[1]
+        code, result = self.decide(dp, 0, REASON.replace("\n\n", f" {early}\n\n", 1))
+        self.assertEqual((code, result["provisional"]), (0, True), result)
+        self.assertIn(early, result["text"])
         adr = self.adr(dp)
         with self.assertRaisesRegex(wb.WorkbenchError, fact):
             wb.accept_adr(self.work, adr, PERSON)
@@ -568,7 +585,7 @@ class FromProvisionalToAccepted(DecisionCase):
         self.assertEqual((saved["status"], saved["selection"]["by"]), ("decided", "workbench"))
         self.assertEqual(self.project.item(adr)["acceptedBy"]["by"], PERSON)
         self.assertEqual(wb.approvals_for(self.project, "CP3", dp), [])
-        self.assertEqual(len(saved["selectionHistory"]), 1)
+        self.assertEqual(len(saved["selectionHistory"]), 2)
 
     def test_an_outdated_decision_cannot_be_saved(self):
         dp = self.point()
@@ -675,6 +692,113 @@ class Objections(DecisionCase):
         wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
         self.assertEqual(self.work.item(dp)["selection"]["option"], "OPT-002")
         self.assertEqual(self.work.item(first)["status"], "superseded")
+
+    def rule_out(self, dp, option, rec):
+        """A new answer rules the chosen technology out before anybody has accepted it."""
+        fact = self.fact(dp, "Which rules apply now?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        self.work.item(self.work.item(dp)["options"][option])["ruledOutBy"] = [fact]
+        self.work.save_register(wb.PREFIX_REGISTER["OPT"])
+        self.advise(dp, rec=rec)
+        self.assertEqual(self.decide(dp, rec)[0], 0)
+
+    def states(self):
+        return {adr["id"]: adr["status"] for adr in self.work.items("ADR")}
+
+    def test_a_replaced_proposal_is_closed_at_once(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.rule_out(dp, 0, 1)
+        second = self.adr(dp, 1, supersedes=first)
+        self.assertEqual(self.states(), {first: "superseded", second: "proposed"})
+        self.assertEqual(self.work.item(first)["supersededBy"], second)
+        document = self.work.path(self.work.item(first)["file"])
+        self.assertIn(f"- **Status:** superseded by {second}", document.read_text("utf-8"))
+        self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if first in m or second in m], [])
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.assertEqual(self.states(), {first: "superseded", second: "proposed"})
+        document = self.work.path(self.work.item(first)["file"])
+        before = document.read_bytes()
+        wb.accept_adr(self.work, second, PERSON)
+        self.assertEqual((self.states(), document.read_bytes()), ({first: "superseded", second: "accepted"}, before))
+
+    def test_an_adr_cannot_close_a_proposal_for_a_different_decision(self):
+        dp = self.point()
+        other = self.point()
+        first = self.adr(dp)
+        document = self.work.path(self.work.item(first)["file"])
+        register = self.work.path(wb.PREFIX_REGISTER["ADR"])
+        before = (register.read_bytes(), document.read_bytes())
+
+        with self.assertRaisesRegex(wb.WorkbenchError, "same decision point"):
+            self.adr(other, supersedes=first)
+
+        self.assertEqual((register.read_bytes(), document.read_bytes()), before)
+
+    def test_an_accepted_record_stays_while_its_proposed_successor_is_replaced(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        accepted = self.adr(dp)
+        wb.accept_adr(self.work, accepted, PERSON)
+        second = self.adr(dp, 1)
+        self.assertEqual(self.states(), {accepted: "accepted", second: "proposed"})
+        self.advise(dp, rec=2)
+        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON)[0], 0)
+        third = self.adr(dp, 2, supersedes=second)
+        self.assertEqual(self.states(), {accepted: "accepted", second: "superseded", third: "proposed"})
+        wb.accept_adr(self.work, third, PERSON)
+        self.assertEqual(self.states(), {accepted: "superseded", second: "superseded", third: "accepted"})
+
+    def test_two_open_proposals_of_an_earlier_build_can_be_accepted(self):
+        dp = self.point()
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        self.rule_out(dp, 0, 1)
+        second = self.adr(dp, 1, supersedes=first)
+        old = self.work.item(first)
+        old.update(status="proposed", supersededBy=None)
+        document = self.work.path(old["file"])
+        document.write_text(document.read_text("utf-8").replace(f"superseded by {second}", "proposed"), "utf-8")
+        wb.accept_adr(self.work, second, PERSON)
+        self.assertEqual(self.states(), {first: "superseded", second: "accepted"})
+
+    def assert_earlier_points(self, dp, adr):
+        table = wb._comparison(self.fresh(), self.work.item(dp))
+        self.assertIn("| **Weighted total** | 12 | 8 | 6 |", table)
+        date = self.work.item(adr)["acceptedBy"]["at"][:10]
+        self.assertTrue(table.endswith(f"\n\nThese points belong to the earlier decision {adr} of {date}. "
+                                       "The facts under Why outweigh them."), table)
+        for word in ("leader", "to lead", "ruled out"):
+            self.assertNotIn(word, table)
+
+    def test_the_points_of_an_accepted_decision_say_nothing_about_a_proposed_replacement(self):
+        fact = self.fact("DP-001", "Which rules apply?")
+        wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
+        dp = self.point(scores=((3, 3), (2, 2), (1, 3)), ruled_out=((), (fact,)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        table = wb._comparison(self.work, self.work.item(dp))
+        self.assertIn(f"| **Weighted total** | 12 | 8, ruled out by {fact} | 6 |", table)
+        self.assertIn("Score leader: OPT-001", table)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
+        self.assert_earlier_points(dp, first)
+
+    def test_the_points_belong_to_the_first_decision_after_two_accepted_replacements(self):
+        dp = self.point(scores=((3, 3), (2, 2), (1, 3)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        first = self.adr(dp)
+        wb.accept_adr(self.work, first, PERSON)
+        for option in (1, 2):
+            self.advise(dp, rec=option)
+            self.assertEqual(self.decide(dp, option, SUCCESSOR_REASON)[0], 0)
+            wb.accept_adr(self.work, self.adr(dp, option), PERSON)
+            self.assert_earlier_points(dp, first)
 
     def test_answering_a_pending_successors_fact_routes_the_reopened_cycle_to_decision_review(self):
         dp = self.point()
@@ -963,7 +1087,7 @@ class ReviewFindings(DecisionCase):
         self.assertEqual(self.decide(dp, 1)[0], 0)
         page = wb._comparison(self.work, self.work.item(dp))
         self.assertIn("Score leader: OPT-002", page)
-        self.assertIn(f"OPT-001: ruled out by {fact}", page)
+        self.assertIn(f"| **Weighted total** | 11, ruled out by {fact} | 8 |", page)
         wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
         self.assertNotIn("reassess", " ".join(wb._choice_lines(self.work, self.work.item(dp), wb.BRIEF)))
 

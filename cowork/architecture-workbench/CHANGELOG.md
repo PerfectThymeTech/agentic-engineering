@@ -17,6 +17,19 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   for the final media names only what was checked (#632).
 - Don't record a wish or an opinion against a rule in force as a contradiction. The
   rule applies until somebody who may change it does so (#634).
+- Record an acceptance only for what the page says: if it names something else,
+  change the page first or ask. A yes to a provisional decision is kept as evidence
+  and in the reason (#633).
+- Check every accepted decision after a new or changed must, and say on the agenda
+  in one line each whether it still holds and why. Checks that are still open after
+  an acceptance become questions, so that they stay on the lists (#624).
+- Use free places in a round for what decides how a must works (#625).
+- Put the numbers that a decision rests on onto its page, with calculation and
+  source (#626).
+- Close a proposal that nobody accepted as soon as its successor is added. An
+  accepted record stays in force until CP5. The table names what rules an option
+  out next to its points. Once a replacement is proposed or accepted, it says that
+  its points belong to the earlier decision, and names no leader (#627).
 - Say everything about a decision in one place. Scores, recommendation and
   decision stand only in the generated part of an option page; open questions and
   checks only in that of a proposed decision record, which keeps them when it's
