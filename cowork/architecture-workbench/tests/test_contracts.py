@@ -243,8 +243,10 @@ class NativeInteractions(ProjectCase):
         for page in (pack / "agenda.md", saved.path("11-Cycle-History/C001/cycle-summary.md")):
             text = page.read_text(encoding="utf-8")
             self.assertIn(f"(Business owner can settle it; {fid}, {qid})", text)
-            for ref in saved.item(fid)["evidence"]:
-                self.assertIn(saved.item(ref)["statement"], text)
+            self.assertIn("01-Evidence/context-summary.md#contradictions", text)
+        text = wb.render_context_summary(saved)
+        for ref in saved.item(fid)["evidence"]:
+            self.assertIn(saved.item(ref)["statement"], text)
 
     def test_pending_conflict_cannot_silently_change_on_explain(self):
         fid = wb._add_item(self.work, "CFL", {"topics": ["TOP-data"], "evidence": ["EVD-001", "EVD-002"],

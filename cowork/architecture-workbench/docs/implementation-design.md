@@ -57,8 +57,7 @@ precedence over older text about CP3, facts and test projects below.
   other fact needs a question with `decides` (#512). It is **open** until somebody
   was asked, and **known** with an answer that counts. A final decision or
   `TOP-ai` that doesn't apply ends the need. `_undecided` gives the one list of
-  what is still missing for the conversation, the cards, the summary and section 4
-  of the brief.
+  what is still missing for the conversation, the cards and the decision's page.
 - **A short question, two lines and a list.** The card before an upload and the one
   for Stop or Continue ask what to do and summarize the cycle in at most two
   sentences, using counts instead of lists of names (#547). If an experiment ended
@@ -79,8 +78,10 @@ precedence over older text about CP3, facts and test projects below.
   round.
 - **One text.** The helper writes the first line, the deciding facts and what is
   missing, one line each, with the option that wins otherwise; `arch-options` gives why, what would change it and what to check
-  before the acceptance. The conversation, `option text`, section 4 of the brief
-  and the decision page show the same text. The helper also writes section 9.
+  before the acceptance. The conversation, `option text` and the decision's page
+  show the same text. Every other page has one line: the decision, its state,
+  what it waits for and the link (#594); section 4 of the brief adds the reason.
+  The helper also writes section 9.
   Older text in both sections stays below "Written earlier", except a direction
   marked "Provisional, no decision yet" once there is a choice.
 - **Test projects.** The helper stores "Test agent" for everybody who starts,
@@ -2866,10 +2867,10 @@ This re-review no longer raises these. The orchestrator marks the major, minor, 
 |---|---|
 | Decisions needed | Checkpoints that wait for a person, and sources that wait for an approval |
 | Blocking findings | What stops the design, who can settle it |
-| Contradictions | Both statements with their sources, who can settle them |
+| Contradictions | One line each: what it is about, who can settle it, what it blocks, and the link to both statements in `context-summary.md` |
 | Open questions that a decision waits for | Question, role, the decision |
 | Other findings, findings with a decision | Major findings; what a person deferred or accepted |
-| Decisions | Each decision with its reasons |
+| Decisions | One line each: its state, what it waits for, what to check before the acceptance, and the link to its page |
 | Approvals, new sources, views, next meeting | From the cycle record and the registers |
 | Questions and review | The `question budget` statement, the review outcome, findings resolved by re-review |
 

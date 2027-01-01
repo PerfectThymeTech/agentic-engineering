@@ -1443,7 +1443,8 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
         note = "; ".join([*([f"{who} can know it"] if who != UNASSIGNED_ROLE else []), *([ref] if refs else [])])
         return item["title"] + (f" ({note})" if note else "")
     if item.get("research"):
-        return (f"{item['statement']} Looked for: {item['research']['scope']}, in {item.get('sourceTitle')}, "
+        found_in = f"in {item['sourceTitle']}, " if item.get("sourceTitle") else ""
+        return (f"{item['statement']} Looked for: {item['research']['scope']}, {found_in}"
                 f"{item['research']['consulted']} ({ref})")
     return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
 
@@ -1464,6 +1465,16 @@ def _fact_line(project: Project, fact: dict) -> str:
         if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
             text = text[len(title):].strip()
     return f"{text} ({fact['ref']})"
+
+
+def _short_missing(project: Project, ref: str, title: bool = False) -> str:
+    """The same in a few words, for a page that only names the decision."""
+    item = project.item(ref) if FULL_ID_RE.match(ref) else None
+    if not item or title and prefix_of(ref) == "Q":
+        return _missing_text(project, ref)
+    if prefix_of(ref) == "Q":
+        return f"{ref} ({_knows(item)})"
+    return f"{ref} ({textwrap.shorten(item['statement'], 90, placeholder=' …')} {_fact_problem(project, ref)})"
 
 
 def _otherwise(project: Project, advice: dict, ref: str) -> str:
@@ -2107,6 +2118,7 @@ def _open_conflicts(project: Project) -> list[dict]:
         leaves = {_leaf(project, ref) for ref in roots}
         questions = [q for q in open_questions if q["id"] in leaves]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
+                      "subject": questions[0]["title"] if questions else conflict["description"],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
     return found
 
@@ -6423,7 +6435,7 @@ def _undecided_points(project: Project) -> tuple[list[str], set[str]]:
 
 
 def shown_decision(project: Project, dp: dict) -> str:
-    """The state of one decision in words: the conversation and the brief show this text unchanged."""
+    """The state of one decision in words: the conversation and the decision's page show this text unchanged."""
     choice, replacement = dp.get("selection") or {}, dp.get("pendingSelection") or {}
     technology = is_technology_decision(project, dp)
 
@@ -6518,10 +6530,12 @@ def _with_decisions(project: Project, text: str) -> str:
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
-        strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
-        if dp.get("objections"):
-            strategy.append(_objection_line(project, dp))
-    strategy += [_plain_block(part) for block in open_blocks for part in block.split("\n\n")]
+        chosen = dp.get("selection") or {}
+        reason = _reason_parts(chosen["reason"]).get("Why") if chosen.get("by") == WORKBENCH else None
+        why = f". Why: {_plain(reason)}" if reason else f". Chosen by {_plain(chosen['by'])}." if chosen else ""
+        strategy.append(f"- {title}{_plain(_decision_state(project, dp).removeprefix(dp['title']))}{why}")
+    strategy = ["\n".join(strategy)] * bool(strategy) + [
+        _plain_block(part) for block in open_blocks for part in block.split("\n\n")]
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
@@ -6711,7 +6725,36 @@ def _objection_line(project: Project, dp: dict) -> str:
             f"{outcome}")
 
 
-def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
+def _conflict_line(conflict: dict, source: str, blocks: str = "") -> str:
+    """A contradiction in one line. Both statements stand in full in the context summary only."""
+    link = _local_link(source, CONTEXT_SUMMARY, "Both statements")[:-1] + "#contradictions)"
+    return (f"- Two sources disagree: {_plain(conflict['subject'])} ({_plain(conflict['owner'])} can settle it; "
+            f"{', '.join([conflict['id'], *conflict['questions']])})" + (f" | Blocks: {blocks}" if blocks else "") + f" | {link}")
+
+
+def _decision_line(project: Project, dp: dict, source: str) -> str:
+    """A decision in one line: its state, everything that it still waits for with who can settle it, and the links. The
+    reasons stand on its own page only."""
+    title = f"{dp['id']} {dp['title']}"
+    line = [(_local_link(source, dp["file"], title) if dp.get("file") else _plain(title))
+            + _plain(_decision_state(project, dp).removeprefix(dp["title"]))]
+    records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] != "superseded"]
+    selection = dp.get("pendingSelection") or dp.get("selection") or {}
+    if dp["status"] != "decided" or dp.get("pendingSelection"):
+        waits = dict.fromkeys(ref for refs in (_waits_for(project, dp), *(
+            unresolved(project, adr) for adr in records if adr["status"] == "proposed")) for ref in refs)
+        # The reason and the record often name the same check; the words in brackets can differ.
+        checks = {check.split(" (")[0].casefold(): check for check, settled, *_ in reversed(_checks(project, dp, selection))
+                  if not settled and not (set(re.findall(ITEM_ID, check)) or {""}) <= set(waits)} if selection else {}
+        line += [f"Waits for {', '.join(_plain(_short_missing(project, ref)) for ref in waits)}"] * bool(waits)
+        line += [f"Check before acceptance: {'; '.join(map(_plain, reversed(checks.values())))}"] * bool(checks)
+    if dp.get("objections"):
+        line.append("Objection by {by}, {at:.10}".format_map({**dp["objections"][-1], "by": _plain(dp["objections"][-1]["by"])}))
+    line += [f"{_local_link(source, adr['file'], adr['id'])} {adr['status']}" for adr in records]
+    return "- " + " | ".join(line)
+
+
+def _choice_lines(project: Project, dp: dict, source: str) -> list[str]:
     label = f"{dp['id']} {dp['title']}"
     label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
     choice = dp.get("selection") or {}
@@ -6737,8 +6780,8 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
             lines += _decision_lines(decision_text(project, dp, pending=True))
     if dp.get("objections"):
         lines.append(f"  - {_objection_line(project, dp)}")
-    advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
-    if not legacy and dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
+    advice = _plain_advice(project, dp)
+    if dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
         _, totals = _weighted_scores(project, dp)
         recommended = (dp.get("recommendation") or {}).get("option")
         if recommended in totals and totals[recommended] < max(totals.values()):
@@ -6868,36 +6911,35 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                          f"{_plain(citation['title'])}, <{shown['url']}>")
             detail = item["research"]
             research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
-                            f"Scope: {_plain(detail['scope'])}. Limits: {_plain(detail['limitations'])} "
-                            f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
+                            f"Source: {reference} (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
             detail = _plain(", ".join(additions)) or "inference"
             caveats.append(f"- {item['id']} ({item['sourceId']}): unverified {detail}; confirm attribution.")
     open_items = _open_information(project)
-    blockers, questions = [], []
+    disagreements = _open_conflicts(project)
+    settling = {ref for c in disagreements for ref in c["questions"]}  # The line of the contradiction names them.
+    blockers, questions, blocked = [], [], {}
     for q in sorted(open_items, key=lambda q: (-priority(project, q, cycle, entry["sparse"])["score"], id_number(q["id"]))):
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
         topic = f"{q['id']} ({_plain(role)}; {_shown_status(project, q)}): {_plain(q['title'])}"
         if targets:
+            blocked[q["id"]] = targets
             topic += " | Blocks: " + ", ".join(targets)
-            blockers.append("- " + topic)
+            if q["id"] not in settling:
+                blockers.append("- " + topic)
         questions.append((role, topic, q))
-    conflicts = [f"- Two sources disagree: {' / '.join(map(_plain, c['sides']))} "
-                 f"({_plain(c['owner'])} can settle it; {', '.join([c['id'], *c['questions']])})"
-                 for c in _open_conflicts(project)]
+
+    def conflicts(rel):
+        return [_conflict_line(c, rel, ", ".join(dict.fromkeys(ref for q in c["questions"] for ref in blocked.get(q, []))))
+                for c in disagreements]
 
     def decisions(rel):
-        shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
-        directions = [f"- {_plain(name)} | {_plain(state)[:1].upper()}{_plain(state)[1:]}"
-                      for name, state in _direction_lines(project)]
-        if rel == BRIEF and (points or directions):
-            return [*(lines[0] for lines in shown), *directions,
-                    "- [Decisions with their reasons](#4-solution-strategy)"]
-        return [*(line for lines in shown for line in lines), *directions]
+        return [*(_decision_line(project, dp, rel) for dp in points),
+                *(f"- {_plain(name)}: {_plain(state)}" for name, state in _direction_lines(project))]
 
     def views(rel):
         rows = []
@@ -6950,10 +6992,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              f"Decision blockers: {_plain(', '.join(waits)) or 'none'}. "
                              f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
-        research.insert(0, "### Product research (not deployment verification)")
+        research.insert(0, "### Product research (not deployment verification; limits in the "
+                           f"{_local_link(BRIEF, CONTEXT_SUMMARY, 'context summary')})")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF), *research,
-                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
-                              *conflicts, *caveats, "### Views", *views(BRIEF)])
+                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, q in questions if q["id"] not in settling],
+                              *conflicts(BRIEF), *caveats, "### Views", *views(BRIEF)])
     if not pack:
         return _with_notice(project, docs)
     folder = pack.relative_to(project.root).as_posix()
@@ -6972,7 +7015,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 f"({_plain(f.get('dispositionBy') or '')}: {f['disposition']}; {f['id']})"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
     decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
-    outstanding = blocking + findings + blockers + conflicts + deferred
+    outstanding = blocking + findings + blockers + conflicts(agenda) + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/{review_limit(project)}). Reviewer independence: unverified.")
     # The numbers and the state of the review are for the team, not for the meeting.
@@ -6989,7 +7032,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     docs[summary] = "\n".join([f"# {cycle} - pending: not committed"] + [
         line for heading, lines in (
             ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
-            ("Contradictions", conflicts), ("Open questions that a decision waits for", blockers),
+            ("Contradictions", conflicts(summary)), ("Open questions that a decision waits for", blockers),
             ("Other findings", findings), ("Findings with a decision", deferred),
             ("Decisions", (decisions(summary) or ["None yet."]) + caveats),
             (SHOWN_WORK, _shown_lines(project, summary)), ("Approvals", approvals),
@@ -7003,8 +7046,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              *outstanding, *decisions_due, *decisions(agenda)])
     rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
             "know yet\" is always a fine answer: we'll note who can find out."]
-    if conflicts:
-        rows += ["## What we heard differently", *conflicts]
+    if disagreements:
+        rows += ["## What we heard differently", *conflicts(sheet)]
     questions = [row for row in questions if not _lead_question(row[2])]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
@@ -7133,6 +7176,8 @@ def _authored_problems(project: Project, rel: str, text: str, *, own_page: bool 
                 for subject in re.findall(r"\b(?:ADR|DP)-\d+\b", plain):
                     if ref not in prerequisites(project, project.item(subject) or {"id": subject}, historical=True):
                         problems.append(f"{rel}: register {ref} as a prerequisite of {subject}")
+        if rel == BRIEF and "no context view" in lower and any(d["type"] == "c4-context" for d in project.items("DIA")):
+            problems.append(f"{rel}:{number}: says that there is no context view, but the list of views has one; leave it out")
         if dp and dp.get("selection") and re.search(r"\b(?:pending|awaiting) CP3\b", plain, re.I):
             problems.append(f"{rel}: stale CP3 status")
     return problems
@@ -8419,8 +8464,9 @@ def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
         refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
         return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
 
-    points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
-               ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
+    statements = _local_link(CURRENT_STATUS, CONTEXT_SUMMARY, "both statements")[:-1] + "#contradictions)"
+    points = [(f"Two sources disagree: {plain(c['subject'])}", c["owner"], "The design can't rely on either statement.",
+               ", ".join([c["id"], *c["questions"], statements])) for c in _open_conflicts(project)]
     points += [(plain(words), who, plain(meaning), refs) for words, who, meaning, refs in _waiting_decisions(project)]
     listed = {q.get("ref") for q in _pending_gates(project) if q.get("variant") == "finding-disposition"}
     for severity, name in (("blocking", "CP6"), ("major", "")):
@@ -8463,7 +8509,7 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     decisions = []
     for dp in project.items("DP"):
         open_choice = is_technology_decision(project, dp) and (not dp.get("selection") or is_provisional(project, dp))
-        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp)) if open_choice else ""
+        waits = "; ".join(_short_missing(project, ref, title=True) for ref in _waits_for(project, dp)) if open_choice else ""
         decisions.append(_decision_state(project, dp, ref=dp["id"]) + (f"; waits for {waits}" if waits else ""))
     decisions += [f"{name}: {state}" for name, state in directions]
     decisions += [f"{entry['technology']}: not decided yet" + "".join(
@@ -8548,7 +8594,9 @@ def render_context_summary(project: Project) -> str:
             who = [item.get("speakerOrAuthor") or item.get("sourceTitle") or item["sourceId"], item.get("sourceDate")]
             notes = [", ".join(map(_plain, filter(None, who))), f"{item['confidence']} confidence"]
             notes += ["inferred"] * bool(item.get("inferred")) + ["possibly outdated"] * (item["freshness"] != "current")
-            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})")
+            limits = (item.get("research") or {}).get("limitations")
+            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})"
+                         + (f" Limits: {_plain(limits)}" if limits else ""))
     conflicts = [f"- {' / '.join(map(_plain, c['sides']))} ({_plain(c['owner'])} can settle it; "
                  f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
     thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"

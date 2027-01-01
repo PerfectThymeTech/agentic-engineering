@@ -643,14 +643,64 @@ class PlainWords(SavedPages):
                                                        "ref": self.work.items("SRC")[0]["id"]})["id"]
         rows, part = status_rows(self.work)
         owner = self.work.require_manifest()["people"]["primaryOwner"]
-        self.assertEqual([row[3] for row in rows], [f"{conflict}, {settles}", f"{gate}, CP1", f"{blocking}, CP6", major])
-        self.assertIn("A loan lasts 7 days.", rows[0][0])
+        self.assertEqual([row[3] for row in rows], [
+            f"{conflict}, {settles}, [both statements](../01-Evidence/context-summary.md#contradictions)",
+            f"{gate}, CP1", f"{blocking}, CP6", major])
+        self.assertNotIn("A loan lasts 7 days.", part)
+        self.assertIn("A loan lasts 7 days.", wb.render_context_summary(self.work))
         self.assertEqual([row[1] for row in rows], ["Business owner", "Project owner", owner, "Kim Berg"])
         self.assertEqual([row[2] for row in rows[1:]], ["They set the loan period.", "The pilot waits.", "The pilot waits."])
         for row in rows:
             self.assertTrue(all(row), row)
             self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
         self.assertRegex(part, r"1 question is open: see the \[backlog\]\(")
+
+    def test_one_line_each_without_losing_what_blocks(self):
+        conflict, settles = self.conflict()
+        blocking = self.add_finding("blocking", "Nobody can sign in.")
+        dp = self.point()
+        question = self.fact(dp)
+        source = wb._add_item(self.work, "SRC", {
+            "type": "web-public", "title": "Limits", "location": "https://learn.microsoft.com/x/limits",
+            "status": "included", "includedBy": {"by": PERSON, "at": wb.iso(wb.now_utc()), "cycle": "C001"}})
+        product = wb._add_item(self.work, "EVD", {
+            "sourceId": source, "sourceType": "web-public", "sourceDate": "2026-12-31", "speakerOrAuthor": None,
+            "statement": "Whether the list can hold 90 days", "statementType": "fact", "topics": ["TOP-business"],
+            "confidence": "medium", "freshness": "current", "supersededBy": None, "conflictsWith": [], "research": {
+                "publisher": "Microsoft", "consulted": "2026-12-31", "scope": "size of a list", "conclusion": "unresolved",
+                "limitations": "The page names no limit."}})
+        self.advise(dp, conditional=True, conditions=[question, product])
+        self.assertEqual(self.decide(dp)[0], 0)
+        self.prepare()
+        wb.render_handoff(self.work)
+        wb.render_all(self.work)
+        pages = {path.relative_to(self.work.root).as_posix(): path.read_text("utf-8") for path in self.work.root.rglob("*.md")}
+        for rel, text in pages.items():
+            with self.subTest(rel):
+                self.assertNotRegex(text, r"\bNone\b(?!\.| yet\.)")
+        agenda = self.page("agenda.md")
+        for ref in (conflict, settles, blocking, question, product):
+            self.assertIn(ref, agenda)
+        short = [agenda, self.page(self.summary_page), pages[wb.BRIEF], pages[wb.CURRENT_STATUS]]
+        for text in short:
+            self.assertEqual(len(re.findall(r"(?m)^.*Two sources disagree: How long does a loan last\?.*$", text)), 1, text)
+            self.assertNotIn("A loan lasts 7 days.", text)
+            self.assertNotIn("Deciding facts", text)
+        self.assertIn("The page names no limit.", pages[wb.CONTEXT_SUMMARY])
+
+    def test_the_brief_does_not_deny_a_view_that_it_lists(self):
+        self.prepare()
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8") + "\nNo context view is drawn yet.\n")
+        wb.render_handoff(self.work)
+
+        def denied():
+            return [p for p in wb.check_handoff(self.work)["problems"] if "no context view" in p]
+
+        self.assertEqual(denied(), [])
+        wb._add_item(self.work, "DIA", {"type": "c4-context", "source": "04-Diagrams/context.mmd", "title": "Context",
+                                        "provisional": True, "cycle": "C001", "elements": []})
+        self.assertEqual(len(denied()), 1)
 
     def test_a_page_without_open_points_says_so(self):
         rows, part = status_rows(self.work)

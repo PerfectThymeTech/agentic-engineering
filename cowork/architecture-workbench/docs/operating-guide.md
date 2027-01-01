@@ -661,8 +661,9 @@ python tools/workbench.py option text --root WORK
 The helper adds the first line, the deciding facts and what is missing. It
 refuses a condition that leads to no other option, and an open linked question
 that is neither a condition nor named after `Check before acceptance:`.
-`option text` prints the stored text, the same as in the conversation and in
-section 4 of the brief.
+`option text` prints the stored text, the same as in the conversation and on
+the decision's page. The other pages have one line for each decision and each
+contradiction, with a link to the full text.
 
 **Experiments, demos and risks.** The start page, the status page and the cycle
 summary name each experiment and each demo with its state and links to its files.
