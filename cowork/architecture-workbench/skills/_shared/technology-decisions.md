@@ -8,8 +8,9 @@ is the one list of facts and candidates that both the questions
 
 1. Start the round with each of the four decisions below that the project needs
    as `--decision`, or with `none`.
-2. Check each fact below. If the record answers it or makes it pointless, give
-   that ID: `--known QB-USR-01=EVD-004`, during the round with `question next`.
+2. Check each fact below. Give an ID of the record with `--known
+   QB-USR-01=EVD-004` (during the round with `question next`) only if its words
+   answer exactly this question or make it pointless.
    The helper names the others: ask for them. Never ask anybody to choose or
    confirm a technology, or whether to use AI.
 3. **Rule out.** A candidate is out when a fact in its row applies. The codes
@@ -76,10 +77,12 @@ You can object at any time.
 
 **Show** the returned `text`, or `option text`, unchanged. While something is
 missing it starts with `Provisional: {technology}` and can't be accepted.
-`ask` in the result names questions that decide: go on with
-`question next`. When `question answer`
-returns `decideAgain`, make the recommendation unconditional and decide again
-in the same run.
+`ask` in the result names questions that decide: go on with `question next`.
+
+**Decide again.** First read the earlier routes. If one has come true, its
+option wins: name the fact in `ruledOutBy` of the others. Otherwise name under
+*Why* the earlier condition and the new fact that outweighs it. After
+`decideAgain` from `question answer`, decide in the same run, unconditionally.
 
 **First conversation.** If a deciding fact is missing and little is known, name
 the direction only as text: `Provisional, no decision yet: {technology}` and

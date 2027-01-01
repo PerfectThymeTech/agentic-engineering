@@ -196,6 +196,13 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
+    def test_a_decision_says_why_it_departs_from_its_own_condition(self):
+        text = self.text("_shared/technology-decisions.md").partition("**Decide again.**")[2].partition(" **")[0]
+        for part in ("the earlier routes", "has come true", "`ruledOutBy`", "under *Why*", "outweighs it"):
+            self.assertIn(part, text)
+        row = next(line for line in self.text("arch-review/review-checklist.md").split("| DQ-")[1:] if line.startswith("06 "))
+        self.assertIn("earlier condition", row)
+
     def test_a_rule_in_force_does_not_become_doubtful_by_its_age(self):
         rule = self.text("arch-context/confidence-rubric.md").partition("**Age lowers confidence.**")[2].partition(" - **")[0]
         before, exception, after = rule.partition("This doesn't apply to rules in")
