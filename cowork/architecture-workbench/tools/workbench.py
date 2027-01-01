@@ -6811,29 +6811,41 @@ def _must_count(project: Project) -> int:
 
 
 def _out_of_comparison(project: Project, dp: dict, totals: dict[str, int]) -> dict[str, str]:
-    """What rules an option out, including facts behind a final replacement of a frozen comparison."""
-    out = {ref: ", ".join(refs) for ref in totals if (refs := (project.item(ref) or {}).get("ruledOutBy"))}
+    """What rules an option out, including facts behind replacements of a frozen comparison."""
+    explicit = {ref: ", ".join(refs) for ref in totals if (refs := (project.item(ref) or {}).get("ruledOutBy"))}
     pending, effective = dp.get("pendingSelection") or {}, dp.get("selection") or {}
+    if not effective:
+        return explicit
+    choices = [effective]
+    adr = project.item(dp.get("adr") or "") or {}
+    history = reversed(dp.get("selectionHistory", []))
+    if adr.get("status") == "accepted":
+        while previous := project.item(adr.get("supersedes") or ""):
+            accepted_at = (previous.get("acceptedBy") or {}).get("at")
+            if not accepted_at:
+                break
+            # Walk the accepted ADR chain and consume history once; it also contains abandoned proposals.
+            prior = next((choice for choice in history if choice["option"] == previous.get("chosenOption")
+                          and parse_ts(choice["at"]) <= parse_ts(accepted_at)), None)
+            if prior is None:
+                break
+            choices.append(prior)
+            adr = previous
+    choices.reverse()
     if pending.get("by") == WORKBENCH and not is_provisional(project, dp, pending=True):
-        successor, prior = pending, effective
-    else:
-        adr = project.item(dp.get("adr") or "") or {}
-        previous = project.item(adr.get("supersedes") or "") or {}
-        accepted_at = (previous.get("acceptedBy") or {}).get("at")
-        # History also holds abandoned proposals; use the choice that the preceding CP5 accepted.
-        prior = next((choice for choice in reversed(dp.get("selectionHistory", []))
-                      if accepted_at and choice["option"] == previous.get("chosenOption")
-                      and parse_ts(choice["at"]) <= parse_ts(accepted_at)), None)
-        successor = effective if prior and adr.get("status") == "accepted" else {}
-    if successor.get("by") == WORKBENCH and (selected := successor["option"]) in totals:
+        choices.append(pending)
+    rank = {ref: (-score, index) for index, (ref, score) in enumerate(totals.items())}
+    out = {}
+    for prior, successor in zip(choices, choices[1:]):
+        if successor.get("by") != WORKBENCH or (selected := successor["option"]) not in rank:
+            continue
+        out.pop(selected, None)
         known = {fact["ref"]: fact["text"] for fact in prior.get("facts", [])}
         new = ", ".join(fact["ref"] for fact in successor.get("facts", []) if known.get(fact["ref"]) != fact["text"])
-        order = list(totals)
-        rank = {ref: (-totals[ref], index) for index, ref in enumerate(order)}
-        for ref in order:
-            if rank[ref] < rank[selected]:
+        for ref, position in rank.items():
+            if position < rank[selected]:
                 out.setdefault(ref, new or "the replacement decision")
-    return out
+    return out | explicit
 
 
 def _comparison(project: Project, dp: dict) -> str:

@@ -782,6 +782,32 @@ class Objections(DecisionCase):
                 self.assertIn(f"| 8, ruled out by {fact} |", table)
                 self.assertNotIn("Score leader: OPT-002", table)
 
+    def test_the_table_keeps_the_facts_of_successive_accepted_replacements(self):
+        dp = self.point(scores=((3, 3), (2, 2), (1, 3)))
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+
+        first_fact = self.fact(dp, "Does it need own calculations?")
+        wb.apply_answer(self.work, first_fact, 2, None, PERSON, from_request=True)
+        self.advise(dp, rec=1)
+        self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON, "--fact", first_fact)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp, 1), PERSON)
+        first_table = wb._comparison(self.work, self.work.item(dp))
+
+        second_fact = self.fact(dp, "Does it need its own code?")
+        self.advise(dp, rec=2, conditional=True, conditions=[second_fact])
+        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON)[0], 0)
+        self.assertEqual(wb._comparison(self.work, self.work.item(dp)), first_table)
+
+        wb.apply_answer(self.work, second_fact, 2, None, PERSON, from_request=True)
+        self.advise(dp, rec=2)
+        self.assertEqual(self.decide(dp, 2, SUCCESSOR_REASON, "--fact", second_fact)[0], 0)
+        table = wb._comparison(self.work, self.work.item(dp))
+        self.assertIn(f"| **Weighted total** | 12, ruled out by {first_fact} | 8, ruled out by {second_fact} | 6 |", table)
+        self.assertIn("Score leader: OPT-003", table)
+        wb.accept_adr(self.work, self.adr(dp, 2), PERSON)
+        self.assertEqual(wb._comparison(self.fresh(), self.work.item(dp)), table)
+
     def test_a_pending_replacement_with_outdated_facts_leaves_the_table_unchanged(self):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
