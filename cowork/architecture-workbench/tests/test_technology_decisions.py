@@ -196,6 +196,13 @@ class SkillTexts(unittest.TestCase):
                      "Provisional: ", "Missing:\n- ", "Check before acceptance:\n- "):
             self.assertTrue(part in text, part)
 
+    def test_a_decision_says_why_it_departs_from_its_own_condition(self):
+        text = self.text("_shared/technology-decisions.md").partition("**Decide again.**")[2].partition(" **")[0]
+        for part in ("the earlier routes", "has come true", "`ruledOutBy`", "under *Why*", "outweighs it"):
+            self.assertIn(part, text)
+        row = next(line for line in self.text("arch-review/review-checklist.md").split("| DQ-")[1:] if line.startswith("06 "))
+        self.assertIn("earlier condition", row)
+
     def test_a_rule_in_force_does_not_become_doubtful_by_its_age(self):
         rule = self.text("arch-context/confidence-rubric.md").partition("**Age lowers confidence.**")[2].partition(" - **")[0]
         before, exception, after = rule.partition("This doesn't apply to rules in")
@@ -565,7 +572,7 @@ class Objections(DecisionCase):
 
     def page(self):
         wb.render_handoff(self.work)
-        return self.work.path(wb.BRIEF).read_text("utf-8")
+        return self.work.path(self.work.item("DP-001")["file"]).read_text("utf-8")
 
     def test_an_objection_that_changes_nothing_is_kept_with_its_reason(self):
         dp = self.point()
@@ -630,7 +637,7 @@ class Objections(DecisionCase):
         self.assertEqual([m for m in wb.lint_tree(self.work)["problems"] if dp in m or first in m], [])
         page = self.page()
         self.assertIn("In force: OPT-001 – Power Automate, decided by the Workbench", page)
-        self.assertIn("Proposed replacement, not effective yet:\n\nProvisional: Azure Logic Apps", page)
+        self.assertIn("Provisional replacement: OPT-002 – Azure Logic Apps", page)
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.advise(dp, rec=1)
         self.assertEqual(self.decide(dp, 1, SUCCESSOR_REASON)[0], 0)
@@ -744,14 +751,14 @@ class Objections(DecisionCase):
         dp = self.point()
         fact = self.fact(dp)
         self.advise(dp, conditional=True, conditions=[fact])
-        missing = f"\nMissing:\n- Who maintains it? (Operations lead can know it; {fact})"
+        missing = f"  - Missing:\n    - Who maintains it? (Operations lead can know it; {fact})"
         self.assertIn("Not decided yet", self.page())
         self.assertEqual(self.page().count(missing), 1)
         self.assertEqual(self.decide(dp)[0], 0)
         page = self.page()
         self.assertIn("Provisional: OPT-001 – Power Automate, decided by the Workbench", page)
         self.assertEqual(page.count(missing), 1)
-        self.assertIn("\nWhy: few fixed steps", page)
+        self.assertIn("  - Why: few fixed steps", page)
         self.assertNotIn("CP3", page)
 
 

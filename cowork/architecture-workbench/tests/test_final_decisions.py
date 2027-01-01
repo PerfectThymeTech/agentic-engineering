@@ -1179,7 +1179,7 @@ class ShownWork(FactCase):
 
 
 class SameTextEverywhere(TextCase):
-    """The brief, the status page and the conversation never differ from the stored decision."""
+    """The decision page and the conversation never differ from the stored decision; the brief has its state and reason."""
 
     def brief(self):
         return self.work.path(wb.BRIEF).read_text("utf-8")
@@ -1187,6 +1187,12 @@ class SameTextEverywhere(TextCase):
     def section(self, number):
         found = re.search(rf"(?ms)^## {number}\. .*?(?=^## \d|\Z)", self.brief())
         return found[0] if found else ""
+
+    def on_its_page(self, dp, text):
+        wb.render_handoff(self.work)
+        page = self.work.path(self.work.item(dp)["file"]).read_text("utf-8")
+        for line in wb._decision_lines(text):
+            self.assertIn(line, page)
 
     def printed(self, *flags):
         code, text = self.cli("option", "text", "--root", str(self.work.root), *flags)
@@ -1199,7 +1205,9 @@ class SameTextEverywhere(TextCase):
         dp = self.point()
         code, result = self.decide(dp)
         self.assertEqual(code, 0, result)
-        self.assertIn(result["text"], self.section(4))
+        self.on_its_page(dp, result["text"])
+        self.assertIn("Power Automate (not accepted yet). Why: few fixed steps", self.section(4))
+        self.assertNotIn("Deciding facts", self.section(4))
         self.assertNotIn("Not yet known", self.section(4) + self.section(9))
         self.assertIn("No decision record yet", self.section(9))
         adr = self.adr(dp)
@@ -1210,7 +1218,6 @@ class SameTextEverywhere(TextCase):
         self.assertIn("accepted", self.section(9))
         wb.render_handoff(self.work)
         self.assertEqual(self.brief().count("Why: few fixed steps"), 1, "the part at the top only links")
-        self.assertIn("#4-solution-strategy", self.brief().split("<!-- /workbench:state -->")[0])
         self.assertEqual([p for p in wb.check_handoff(self.work)["problems"] if wb.BRIEF in p], [])
         wb.render_all(self.work)
         self.assertNotIn("No ADRs yet", self.work.path(wb.CURRENT_STATUS).read_text("utf-8"))
@@ -1220,17 +1227,17 @@ class SameTextEverywhere(TextCase):
         wb.render_all(self.work)
         self.assertNotIn("No ADRs yet", self.work.path(wb.CURRENT_STATUS).read_text("utf-8"))
 
-    def test_the_same_text_in_the_result_the_command_and_the_brief(self):
+    def test_the_same_text_in_the_result_the_command_and_its_page(self):
         question, product = self.unlinked(), self.research()
         dp = self.waiting(question, product)
         text = self.text(dp)
         self.assertEqual(self.printed("--dp", dp), text)
         self.assertIn(text, self.printed())
-        self.assertIn(text, self.section(4))
+        self.on_its_page(dp, text)
         self.say(question)
         wb.render_handoff(self.work)
         self.assertNotEqual(self.text(dp), text)
-        self.assertIn(self.text(dp), self.section(4))
+        self.on_its_page(dp, self.text(dp))
         self.assertNotEqual(self.cli("option", "text", "--root", str(self.work.root), "--dp", "DP-999")[0], 0)
 
     def test_every_state_of_a_decision_is_printed(self):
@@ -1245,7 +1252,8 @@ class SameTextEverywhere(TextCase):
         self.assertTrue(both.startswith(accepted), both)
         self.assertIn("not effective yet", both)
         self.assertTrue(both.endswith(self.text(dp, pending=True)), both)
-        self.assertIn(both, self.section(4))
+        self.on_its_page(dp, self.text(dp, pending=True))
+        self.assertIn("Power Automate (in force; proposed instead: Azure Logic Apps)", self.section(4))
 
     def test_earlier_text_stays_once_below_its_label(self):
         direction = "Provisional: Copilot Studio\n\nMissing: who maintains it."
@@ -1265,23 +1273,24 @@ class SameTextEverywhere(TextCase):
             section = self.section(number)
             self.assertEqual((section.count("Written earlier"), section.count(earlier)), (1, 1), section)
             self.assertLess(section.index("Written earlier"), section.index(earlier))
-        self.assertLess(self.section(4).index(self.text(dp)), self.section(4).index("Written earlier"))
+        self.assertLess(self.section(4).index("Why: few fixed steps"), self.section(4).index("Written earlier"))
         self.assertEqual([self.section(n) for n in (3, 5, 10)], others)
 
-    def test_an_objection_stands_below_its_decision(self):
+    def test_an_objection_stands_with_its_decision(self):
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
         code, result = self.decide(dp, 0, REASON, "--objection", "We have another tool", "--objection-by", PERSON)
         self.assertEqual(code, 0, result)
-        self.assertEqual(self.section(4).count(f"Objection by {PERSON}"), 1)
-        self.assertIn("We have another tool", self.section(4))
+        wb.render_handoff(self.work)
+        self.assertEqual(self.brief().count(f"Objection by {PERSON}"), 1)
+        self.assertIn("We have another tool", self.work.path(self.work.item(dp)["file"]).read_text("utf-8"))
 
     def test_a_brief_without_the_section_gets_one(self):
         brief = self.work.path(wb.BRIEF)
         wb.write_text(brief, "# Architecture brief\n\n## Goals\n\nOne place for bookings.\n")
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
-        self.assertIn(self.text(dp), self.section(4))
+        self.assertIn("Why: few fixed steps", self.section(4))
         self.assertIn("One place for bookings.", self.brief())
 
     def generated(self):
@@ -1873,7 +1882,9 @@ class DiscoveryRoute(ExampleCase):
                 self.assertEqual([(dp["status"], dp["early"]) for dp in saved.items("DP")], [("decided", True)])
                 self.assertEqual([a["acceptedBy"]["by"] for a in saved.items("ADR")], [wb.TEST_AGENT])
                 self.assertTrue(self.shown.startswith("Decision: "), self.shown)
-                self.assertIn(self.shown, saved.path(wb.BRIEF).read_text("utf-8"))
+                page = saved.path(saved.items("DP")[0]["file"]).read_text("utf-8")
+                for line in wb._decision_lines(self.shown):
+                    self.assertIn(line, page)
 
 
 if __name__ == "__main__":

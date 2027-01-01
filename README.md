@@ -131,7 +131,7 @@ LICENSE                  MIT
 - To enforce the checks with rulesets: a public repository, GitHub Pro, or
   GitHub Team (see [setup](docs/setup.md)).
 - For local work: [uv](https://docs.astral.sh/uv/), Python 3.11 or later,
-  git, and bash or PowerShell. Install the Specify CLI with
+  Git 2.38 or later, and bash or PowerShell. Install the Specify CLI with
   `uv tool install specify-cli==$(cat tooling/speckit/VERSION)`.
 
 ## Contributing, security, and license

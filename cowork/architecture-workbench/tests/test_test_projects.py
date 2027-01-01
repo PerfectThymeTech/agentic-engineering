@@ -89,8 +89,8 @@ class Names(CycleCase):
         self.command("readiness", "--root", str(work.root), "--attest", "R6=pass", "--by", ASKED, "--write")
         entry = wb.Project(work.root).cycle_record("C001")
         self.assertEqual((entry["startedBy"], entry["approvals"][-1]["by"]), (wb.TEST_AGENT,)*2)
-        named = [path for path in work.root.rglob("*.json") if ASKED in path.read_text("utf-8")]
-        self.assertEqual(named, [])
+        named = [path.name for path in work.root.rglob("*.json") if ASKED in path.read_text("utf-8")]
+        self.assertEqual(named, [wb.WORK_MARKER], "only the private marker knows whom the test agent replaced")
 
     def test_a_row_that_names_a_person_for_an_approval_gets_the_test_agent(self):
         work = self.started()
@@ -181,7 +181,7 @@ class Names(CycleCase):
 
 class NamesOnPages(CycleCase):
     """Issue #513: the pages of a live run named the signed-in person as the approver of a spike and a storyboard."""
-    ACCOUNT = "Robin Vale"  # Signed in, but nothing in the project mentions this person.
+    ACCOUNT = "Robin Vale"  # Signed in, but nothing in a test project mentions this person.
 
     def project_with_gates(self, by):
         """The project with an answered gate question and an approved storyboard."""
@@ -196,7 +196,9 @@ class NamesOnPages(CycleCase):
     def set_kind(self, test):
         manifest = wb.read_json(self.root / wb.MANIFEST)
         manifest["project"]["testRecord"] = test
+        manifest["people"]["reviewers"] = [] if test else [self.ACCOUNT]
         wb.write_json(self.root / wb.MANIFEST, manifest)
+        wb.write_json(self.root / wb.WORK_MARKER, {"signedIn": [self.ACCOUNT] if test else []})
 
     def approve_storyboard(self, by):
         entry = self.project.cycle_record("C000")
@@ -246,36 +248,34 @@ class NamesOnPages(CycleCase):
             with self.subTest(line):  # Still to come. In a test project nobody else will approve anything.
                 self.assertEqual(self.found(project, line), [])
 
-    def test_names_of_products_and_patterns_are_no_people(self):
-        """Issue #557: a correct sentence of a design stopped the save."""
-        lines = ("{} selected for all data stores (DP-001).", "{} accepted to keep traffic private (DP-001).",
-                 "{} approved on 2026-12-30 (DP-001).", "Option 2 replaces the old way by {} (DP-001).",
-                 "Option 1: the traffic is routed by {} (DP-001).")
-        acting = ("Tokens requested by {} (DP-001).", "Each request by {} is logged (DP-001).",
-                  "{}'s approval takes a minute (DP-001).", "{} selected the nearest region (DP-001).")
-        listed = ("Private Endpoints", "Private Link", "Managed Identity", "Event Grid", "Event Sourcing", "Front Door",
-                  "Blue Green", "Key Vault", "Conditional Access", "Application Gateway", "Azure Functions")
-        cases = [(line, name) for line in lines for name in (*listed, "Strangler Fig")]
-        cases += [(line, name) for line in acting for name in listed]
+    def test_only_a_known_person_can_be_wrong(self):
+        """Issues #557 and #601: a correct sentence of a design stopped the save. Nobody can list all design terms."""
+        lines = ("Messages accepted by {} are kept for seven days (DP-001).", "Reports requested by {} are sent (DP-001).",
+                 "Each request by {} is logged (DP-001).", "{}'s approval takes a minute (DP-001).",
+                 "{} selected the nearest region (DP-001).", "Option 2 by {} (DP-001).", "Option 2 (by {}, DP-001)",
+                 "Answer 2, given by {} (DP-001)", "{} chose option 2 (DP-001).", "Decided by {} (DP-001).")
         dp = {"id": "DP-001", "status": "decided", "selection": {"by": ASKED, "option": "OPT-001"}}
         for test in (True, False):
             self.set_kind(test)
             names = wb._Names(wb.Project(self.root))
             with mock.patch.object(names.project, "item", {"DP-001": dp}.get):
-                found = [line.format(name) for line, name in cases if names.problems(wb.BRIEF, line.format(name))]
-                self.assertEqual(found, [], f"test project: {test}")
-                for line in (*acting, "Decided by {} (DP-001).", "Option 2 by {} (DP-001).", "Option 2 (by {}, DP-001)",
-                             "Answer 2, given by {} (DP-001)", "{} chose option 2 (DP-001)."):
+                for line in lines:
+                    wrong = "line 1: names {} for DP-001, but the record says Kim Berg"
                     with self.subTest(line, test=test):
-                        self.assertIn("names Robin Vale for DP-001, but the record says Kim Berg",
-                                      str(names.problems(wb.BRIEF, line.format(self.ACCOUNT))))
+                        for name in ("Queue Storage", "Business Owners", "Agent Framework", "Strangler Fig",
+                                     "Azure Functions"):
+                            names.unsure.clear()
+                            self.assertEqual(names.problems(wb.BRIEF, line.format(name)), [])
+                            self.assertIn(wrong.format(name), str(names.unsure))
+                        self.assertIn(wrong.format(self.ACCOUNT), str(names.problems(wb.BRIEF, line.format(self.ACCOUNT))))
 
     def test_a_real_project_may_name_any_owner_and_a_test_project_only_known_people(self):
+        self.set_kind(test=True)
         table = "| Action | Owner | Due |\n|---|---|---|\n| Delete the spike | {} | TBD |"
         for line in (table, "**Owner:** {}"):
             with self.subTest(line):
-                self.assertIn("nothing in this test project mentions", self.found(
-                    self.project, line.format(self.ACCOUNT))[0])
+                self.assertIn("names Robin Vale for owner, but the record says Test agent", self.found(
+                    wb.Project(self.root), line.format(self.ACCOUNT))[0])
                 for name in (wb.TEST_AGENT, "Platform / infrastructure owner", "TBD"):
                     self.assertEqual(self.found(self.project, line.format(name)), [])
         self.set_kind(test=False)
@@ -313,10 +313,32 @@ class NamesOnPages(CycleCase):
             adr["context"] = "Robin Vale gave the go for the budget."
             self.assertEqual(names.problems(page, "Budget approved by Robin Vale (ADR-001)"), [])
 
+    def test_an_approver_known_only_from_cycle_history_can_be_wrong(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        entry = self.project.cycle_record("C000")
+        entry["approvals"].append({**entry["approvals"][-1], "checkpoint": "CP7b", "by": self.ACCOUNT})
+        self.project.save_cycle_record(entry)
+        problems = self.found(wb.Project(self.root), f"Storyboard approved by {self.ACCOUNT} (CP7a)")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(f"names {self.ACCOUNT} for CP7a, but the record says {wb.TEST_AGENT}", problems[0])
+
+    def test_default_work_copy_remembers_the_signed_in_person(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        self.command("cycle", "start", "--record", str(self.root), "--user", self.ACCOUNT)
+        work = wb.Project(self.root.with_name(f"{self.root.name}-work"))
+        self.assertEqual(self.found(work, f"Storyboard approved by {self.ACCOUNT} (CP7a)", wb.BRIEF), [
+            f"{wb.BRIEF} line 3: names {self.ACCOUNT} for CP7a, but the record says {wb.TEST_AGENT}"])
+
     def stopped(self, by):
         self.approve_storyboard(by)
+        if by == ASKED:
+            manifest = self.project.require_manifest()
+            manifest["people"]["reviewers"] = [self.ACCOUNT]
+            self.project.save_manifest(manifest)
         evidence = self.real() if by == ASKED else ()
         work = self.started(*evidence)
+        if not evidence:  # Whoever is signed in did something.
+            self.command("readiness", "--root", str(work.root), "--attest", "R6=pass", "--by", self.ACCOUNT, "--write")
         page = self.write_pages(work) / "agenda.md"
         wb.write_text(page, page.read_text("utf-8").replace(wb.TEST_RECORD_BANNER, "")
                       + f"\nStoryboard approved by {self.ACCOUNT} (CP7a)\n")
@@ -343,6 +365,7 @@ class NamesOnPages(CycleCase):
     def test_a_step_result_with_a_wrong_name_is_not_stored(self):
         self.approve_storyboard(wb.TEST_AGENT)
         work, path = self.started(), self.tmp / "result.json"
+        self.command("readiness", "--root", str(work.root), "--attest", "R6=pass", "--by", self.ACCOUNT, "--write")
         for name in (self.ACCOUNT, wb.TEST_AGENT):
             wb.write_json(path, {"skill": "arch-context", "version": wb.VERSION, "cycle": "C001", "status": "ok",
                                  "summary": f"Storyboard approved by {name} (CP7a)", "writes": [], "stateChanges": [],
@@ -353,6 +376,26 @@ class NamesOnPages(CycleCase):
                 self.assertFalse(work.path("11-Cycle-History/C001/envelopes").exists())
             else:
                 self.command(*check)
+
+    def test_unknown_names_warn_in_lint_save_preview_and_envelope(self):
+        self.approve_storyboard(wb.TEST_AGENT)
+        work, path = self.started(), self.tmp / "result.json"
+        sentence = "Messages accepted by Queue Storage are kept for seven days (CP7a)."
+        page = self.write_pages(work, f"# Agenda\n\n{sentence}\n") / "agenda.md"
+        deliver_review(work)
+        line = next(n for n, text in enumerate(page.read_text("utf-8").splitlines(), 1) if text == sentence)
+        warning = f"names Queue Storage for CP7a, but the record says {wb.TEST_AGENT}"
+        lint = self.command("lint", "--root", str(work.root))
+        preview = self.command("cycle", "summary", "--record", str(self.root), "--work", str(work.root))
+        for result in (lint, preview):
+            self.assertIn(f"{page.relative_to(work.root).as_posix()} line {line}: {warning}", result["warnings"])
+
+        wb.write_json(path, {"skill": "arch-context", "version": wb.VERSION, "cycle": "C001", "status": "ok",
+                             "summary": sentence, "writes": [], "stateChanges": [], "routes": [], "userPrompts": [],
+                             "errors": []})
+        envelope = self.command("envelope", "check", "--root", str(work.root), str(path), "--record")
+        self.assertIn(f"summary line 1: {warning}", envelope["warnings"])
+        self.assertTrue(envelope["recorded"])
 
     def test_a_wrong_name_stops_the_review_and_the_save_of_a_test_project(self):
         self.stopped(wb.TEST_AGENT)

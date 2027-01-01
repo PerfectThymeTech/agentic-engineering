@@ -72,7 +72,7 @@ import time
 import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import wraps
 from pathlib import Path
@@ -1443,7 +1443,8 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
         note = "; ".join([*([f"{who} can know it"] if who != UNASSIGNED_ROLE else []), *([ref] if refs else [])])
         return item["title"] + (f" ({note})" if note else "")
     if item.get("research"):
-        return (f"{item['statement']} Looked for: {item['research']['scope']}, in {item.get('sourceTitle')}, "
+        found_in = f"in {item['sourceTitle']}, " if item.get("sourceTitle") else ""
+        return (f"{item['statement']} Looked for: {item['research']['scope']}, {found_in}"
                 f"{item['research']['consulted']} ({ref})")
     return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
 
@@ -1464,6 +1465,16 @@ def _fact_line(project: Project, fact: dict) -> str:
         if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
             text = text[len(title):].strip()
     return f"{text} ({fact['ref']})"
+
+
+def _short_missing(project: Project, ref: str, title: bool = False) -> str:
+    """The same in a few words, for a page that only names the decision."""
+    item = project.item(ref) if FULL_ID_RE.match(ref) else None
+    if not item or title and prefix_of(ref) == "Q":
+        return _missing_text(project, ref)
+    if prefix_of(ref) == "Q":
+        return f"{ref} ({_knows(item)})"
+    return f"{ref} ({textwrap.shorten(item['statement'], 90, placeholder=' …')} {_fact_problem(project, ref)})"
 
 
 def _otherwise(project: Project, advice: dict, ref: str) -> str:
@@ -2107,6 +2118,7 @@ def _open_conflicts(project: Project) -> list[dict]:
         leaves = {_leaf(project, ref) for ref in roots}
         questions = [q for q in open_questions if q["id"] in leaves]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
+                      "subject": questions[0]["title"] if questions else conflict["description"],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
     return found
 
@@ -6424,7 +6436,7 @@ def _undecided_points(project: Project) -> tuple[list[str], set[str]]:
 
 
 def shown_decision(project: Project, dp: dict) -> str:
-    """The state of one decision in words: the conversation and the brief show this text unchanged."""
+    """The state of one decision in words: the conversation and the decision's page show this text unchanged."""
     choice, replacement = dp.get("selection") or {}, dp.get("pendingSelection") or {}
     technology = is_technology_decision(project, dp)
 
@@ -6519,10 +6531,12 @@ def _with_decisions(project: Project, text: str) -> str:
     for dp in points:
         title = _local_link(BRIEF, dp["file"], f"{dp['id']} {dp['title']}") if dp.get("file") else _plain(
             f"{dp['id']} {dp['title']}")
-        strategy += [f"### {title}", *map(_plain_block, shown_decision(project, dp).split("\n\n"))]
-        if dp.get("objections"):
-            strategy.append(_objection_line(project, dp))
-    strategy += [_plain_block(part) for block in open_blocks for part in block.split("\n\n")]
+        chosen = dp.get("selection") or {}
+        reason = _reason_parts(chosen["reason"]).get("Why") if chosen.get("by") == WORKBENCH else None
+        why = f". Why: {_plain(reason)}" if reason else f". Chosen by {_plain(chosen['by'])}." if chosen else ""
+        strategy.append(f"- {title}{_plain(_decision_state(project, dp).removeprefix(dp['title']))}{why}")
+    strategy = ["\n".join(strategy)] * bool(strategy) + [
+        _plain_block(part) for block in open_blocks for part in block.split("\n\n")]
     records = [f"| {_local_link(BRIEF, adr['file'], adr['id'])} | {_plain(adr['title'])} | {adr['status']} | "
                f"{adr.get('decisionPoint') or '–'} |" for adr in project.items("ADR")]
     table = "\n".join(["| Record | Title | Status | Decision point |", "| --- | --- | --- | --- |", *records])
@@ -6712,7 +6726,36 @@ def _objection_line(project: Project, dp: dict) -> str:
             f"{outcome}")
 
 
-def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False) -> list[str]:
+def _conflict_line(conflict: dict, source: str, blocks: str = "") -> str:
+    """A contradiction in one line. Both statements stand in full in the context summary only."""
+    link = _local_link(source, CONTEXT_SUMMARY, "Both statements")[:-1] + "#contradictions)"
+    return (f"- Two sources disagree: {_plain(conflict['subject'])} ({_plain(conflict['owner'])} can settle it; "
+            f"{', '.join([conflict['id'], *conflict['questions']])})" + (f" | Blocks: {blocks}" if blocks else "") + f" | {link}")
+
+
+def _decision_line(project: Project, dp: dict, source: str) -> str:
+    """A decision in one line: its state, everything that it still waits for with who can settle it, and the links. The
+    reasons stand on its own page only."""
+    title = f"{dp['id']} {dp['title']}"
+    line = [(_local_link(source, dp["file"], title) if dp.get("file") else _plain(title))
+            + _plain(_decision_state(project, dp).removeprefix(dp["title"]))]
+    records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] != "superseded"]
+    selection = dp.get("pendingSelection") or dp.get("selection") or {}
+    if dp["status"] != "decided" or dp.get("pendingSelection"):
+        waits = dict.fromkeys(ref for refs in (_waits_for(project, dp), *(
+            unresolved(project, adr) for adr in records if adr["status"] == "proposed")) for ref in refs)
+        # The reason and the record often name the same check; the words in brackets can differ.
+        checks = {check.split(" (")[0].casefold(): check for check, settled, *_ in reversed(_checks(project, dp, selection))
+                  if not settled and not (set(re.findall(ITEM_ID, check)) or {""}) <= set(waits)} if selection else {}
+        line += [f"Waits for {', '.join(_plain(_short_missing(project, ref)) for ref in waits)}"] * bool(waits)
+        line += [f"Check before acceptance: {'; '.join(map(_plain, reversed(checks.values())))}"] * bool(checks)
+    if dp.get("objections"):
+        line.append("Objection by {by}, {at:.10}".format_map({**dp["objections"][-1], "by": _plain(dp["objections"][-1]["by"])}))
+    line += [f"{_local_link(source, adr['file'], adr['id'])} {adr['status']}" for adr in records]
+    return "- " + " | ".join(line)
+
+
+def _choice_lines(project: Project, dp: dict, source: str) -> list[str]:
     label = f"{dp['id']} {dp['title']}"
     label = _local_link(source, dp["file"], label) if dp.get("file") and dp["file"] != source else _plain(label)
     choice = dp.get("selection") or {}
@@ -6738,8 +6781,8 @@ def _choice_lines(project: Project, dp: dict, source: str, legacy: bool = False)
             lines += _decision_lines(decision_text(project, dp, pending=True))
     if dp.get("objections"):
         lines.append(f"  - {_objection_line(project, dp)}")
-    advice = "Historical only; obtain fresh advice." if legacy else _plain_advice(project, dp)
-    if not legacy and dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
+    advice = _plain_advice(project, dp)
+    if dp["status"] == "decided" and WORKBENCH not in (choice.get("by"), replacement.get("by")):
         _, totals = _weighted_scores(project, dp)
         recommended = (dp.get("recommendation") or {}).get("option")
         if recommended in totals and totals[recommended] < max(totals.values()):
@@ -6869,7 +6912,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                          f"{_plain(citation['title'])}, <{shown['url']}>")
             detail = item["research"]
             research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
-                            f"Scope: {_plain(detail['scope'])}. Limits: {_plain(detail['limitations'])} "
+                            f"Scope: {_plain(detail['scope'])}. "
                             f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
@@ -6877,28 +6920,28 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
             detail = _plain(", ".join(additions)) or "inference"
             caveats.append(f"- {item['id']} ({item['sourceId']}): unverified {detail}; confirm attribution.")
     open_items = _open_information(project)
-    blockers, questions = [], []
+    disagreements = _open_conflicts(project)
+    settling = {ref for c in disagreements for ref in c["questions"]}  # The line of the contradiction names them.
+    blockers, questions, blocked = [], [], {}
     for q in sorted(open_items, key=lambda q: (-priority(project, q, cycle, entry["sparse"])["score"], id_number(q["id"]))):
         verify = q.get("verifyWith") or {}
         role = (q.get("deferral") or {}).get("owner") or verify.get("stakeholderRole") or UNASSIGNED_ROLE
         targets = [s["id"] for s in points + project.items("ADR") if q["id"] in prerequisites(project, s)]
         topic = f"{q['id']} ({_plain(role)}; {_shown_status(project, q)}): {_plain(q['title'])}"
         if targets:
+            blocked[q["id"]] = targets
             topic += " | Blocks: " + ", ".join(targets)
-            blockers.append("- " + topic)
+            if q["id"] not in settling:
+                blockers.append("- " + topic)
         questions.append((role, topic, q))
-    conflicts = [f"- Two sources disagree: {' / '.join(map(_plain, c['sides']))} "
-                 f"({_plain(c['owner'])} can settle it; {', '.join([c['id'], *c['questions']])})"
-                 for c in _open_conflicts(project)]
+
+    def conflicts(rel, listed=()):
+        return [_conflict_line(c, rel, ", ".join(dict.fromkeys(ref for q in c["questions"] for ref in blocked.get(q, []))))
+                for c in disagreements if not {*c["questions"]} & {*listed}]
 
     def decisions(rel):
-        shown = [_choice_lines(project, dp, rel, dp["id"] in legacy) for dp in points]
-        directions = [f"- {_plain(name)} | {_plain(state)[:1].upper()}{_plain(state)[1:]}"
-                      for name, state in _direction_lines(project)]
-        if rel == BRIEF and (points or directions):
-            return [*(lines[0] for lines in shown), *directions,
-                    "- [Decisions with their reasons](#4-solution-strategy)"]
-        return [*(line for lines in shown for line in lines), *directions]
+        return [*(_decision_line(project, dp, rel) for dp in points),
+                *(f"- {_plain(name)}: {_plain(state)}" for name, state in _direction_lines(project))]
 
     def views(rel):
         rows = []
@@ -6951,10 +6994,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              f"Decision blockers: {_plain(', '.join(waits)) or 'none'}. "
                              f"ADR-only checks: {', '.join(checks) or 'none'}.")
     if research:
-        research.insert(0, "### Product research (not deployment verification)")
+        research.insert(0, "### Product research (not deployment verification; limits in the "
+                           f"{_local_link(BRIEF, CONTEXT_SUMMARY, 'context summary')})")
     docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF), *research,
-                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, _ in questions],
-                              *conflicts, *caveats, "### Views", *views(BRIEF)])
+                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, q in questions if q["id"] not in settling],
+                              *conflicts(BRIEF), *caveats, "### Views", *views(BRIEF)])
     if not pack:
         return _with_notice(project, docs)
     folder = pack.relative_to(project.root).as_posix()
@@ -6973,7 +7017,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 f"({_plain(f.get('dispositionBy') or '')}: {f['disposition']}; {f['id']})"
                 for f in project.items("F") if f["disposition"] in ("deferred", "accepted-risk")]
     decisions_due = [f"- {_plain(words)} ({refs})" for words, _, _, refs in _waiting_decisions(project)]
-    outstanding = blocking + findings + blockers + conflicts + deferred
+    outstanding = blocking + findings + blockers + conflicts(agenda) + deferred
     review_status = (f"Review: {reviewed.get('outcome') or 'outstanding'} "
                      f"({reviewed.get('iteration', 0)}/{review_limit(project)}). Reviewer independence: unverified.")
     # The numbers and the state of the review are for the team, not for the meeting.
@@ -6990,7 +7034,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     docs[summary] = "\n".join([f"# {cycle} - pending: not committed"] + [
         line for heading, lines in (
             ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
-            ("Contradictions", conflicts), ("Open questions that a decision waits for", blockers),
+            ("Contradictions", conflicts(summary)), ("Open questions that a decision waits for", blockers),
             ("Other findings", findings), ("Findings with a decision", deferred),
             ("Decisions", (decisions(summary) or ["None yet."]) + caveats),
             (SHOWN_WORK, _shown_lines(project, summary)), ("Approvals", approvals),
@@ -7004,9 +7048,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                              *outstanding, *decisions_due, *decisions(agenda)])
     rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
             "know yet\" is always a fine answer: we'll note who can find out."]
-    if conflicts:
-        rows += ["## What we heard differently", *conflicts]
     questions = [row for row in questions if not _lead_question(row[2])]
+    # A contradiction with a question below stands there, with both statements as the options.
+    if unasked := conflicts(sheet, [q["id"] for *_, q in questions]):
+        rows += ["## What we heard differently", *unasked]
     lead = 8 if entry["sparse"] else len(questions)
     for index, group in enumerate((questions[:lead], questions[lead:])):
         if index and group:
@@ -7134,6 +7179,8 @@ def _authored_problems(project: Project, rel: str, text: str, *, own_page: bool 
                 for subject in re.findall(r"\b(?:ADR|DP)-\d+\b", plain):
                     if ref not in prerequisites(project, project.item(subject) or {"id": subject}, historical=True):
                         problems.append(f"{rel}: register {ref} as a prerequisite of {subject}")
+        if rel == BRIEF and "no context view" in lower and any(d["type"] == "c4-context" for d in project.items("DIA")):
+            problems.append(f"{rel}:{number}: says that there is no context view, but the list of views has one; leave it out")
         if dp and dp.get("selection") and re.search(r"\b(?:pending|awaiting) CP3\b", plain, re.I):
             problems.append(f"{rel}: stale CP3 status")
     return problems
@@ -8188,8 +8235,8 @@ ACT_BY_NAME = (
     # "Option 2 by X" and "option 2 (keep it), by X", but not "Option 2 replaces secrets by X".
     re.compile(rf"\b(?i:(?P<act>choice|option|answer)\s\d+(?:[^|;.]*?(?:[^\w\s]|\bgiven\b|\bmade\b))?\s*|"
                rf"(?P<noun>choice|answer|request|approval|decision)\s+)\bby\s+{_NAME}"),
+    re.compile(rf"\b(?P<act>(?i:owner|responsible|accountable))(?::\**|\**:)\s*{_NAME}"),
 )
-OWNER_LABEL = re.compile(rf"\b(?i:owner|responsible|accountable)(?::\**|\**:)\s*{_NAME}")
 OWNER_COLUMN = re.compile(r"\W*(?:owner|responsible|accountable)\W*", re.I)
 GATE_REF = re.compile(r"\bCP\d+[a-c]?\b|\b(?:Q|DEM|SPK|ADR|DP|F)-\d{3,}\b")
 # Still to come, or how somebody's process works: no statement about who did it here.
@@ -8198,57 +8245,59 @@ NOT_DONE_BEFORE = re.compile(r"\b(?:be|being|not|never|no|must|needs?|requires?|
 HABIT = re.compile(r"\b(?:is|are)\W+(?:\w+\W+){0,2}$", re.I)  # "The storyboard is approved by … (CP7a)" isn't one.
 NOT_DONE_AFTER = re.compile(r"^\W*(?:(?:is|was|are)\W+)?(?:still\W+)?(?:needed|pending|required|missing|open|outstanding)\b", re.I)
 APPROVING = ("approved", "accepted", "approval")
-NO_ACT = ("owner", "speakerOrAuthor", "primaryOwner", "secondaryOwner", "deciders", "reviewers")
 APPROVED_BY = ("acceptedBy", "approval", "storyboardApproval", "finalApproval")
-NOT_A_PERSON = re.compile(r"\b(?:the|team|council|board|committee|office|department|unit|group|security|protection|"
-                          r"operations|management|architecture|service|support|lead|owner|officer|manager|head|director|"
-                          r"sponsor|user|customer|project|workbench|gmbh|ltd|inc|corp|llc|"
-                          # Products and patterns that names_technology doesn't know.
-                          r"private|managed|conditional|identity|endpoints?|vault|gateway|sourcing|front door|blue green)\b", re.I)
+MANIFEST_PEOPLE = ("primaryOwner", "secondaryOwner", "deciders", "reviewers")
 
 
-def _names_of(value: object, key: str = "") -> Iterator[str]:
-    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
+def _texts(value: object, key: str = "") -> Iterator[tuple[str, str]]:
+    """Every text of a record with its key."""
     if isinstance(value, dict):
         for name, inner in value.items():
-            yield from _names_of(inner, name)
+            yield from _texts(inner, name)
     elif isinstance(value, list):
         for inner in value:
-            yield from _names_of(inner, key)
-    elif isinstance(value, str) and key in PERSON_KEYS and key not in NO_ACT:
-        yield value
+            yield from _texts(inner, key)
+    elif isinstance(value, str):
+        yield key, value
 
 
-def _all_text(value: object, key: str = "", skip: tuple[str, ...] = ("owner",)) -> Iterator[str]:
-    if isinstance(value, (dict, list)):
-        for name, inner in value.items() if isinstance(value, dict) else ((key, v) for v in value):
-            yield from _all_text(inner, name, skip)
-    elif isinstance(value, str) and key not in skip:
-        yield value
+def _names_of(value: object) -> list[str]:
+    """The people that a record names for asking, choosing or approving. A role alone has done none of these."""
+    return [text for key, text in _texts(value) if key in PERSON_KEYS and key not in (*MANIFEST_PEOPLE, "owner", "speakerOrAuthor")]
+
+
+def _among(name: str, people: Iterable[str]) -> bool:
+    """Whether the name is one of these people. "Kim Berg, CIO" is Kim Berg."""
+    name, plain = f" {name.casefold()} ", (re.split(r"\s*[,(]", person.casefold())[0] for person in people)
+    return any(f" {person} " in name or name in f" {person} " for person in plain if person)
 
 
 class _Names:
-    """Compare the people whom pages name for a request, a choice or an approval with the record."""
+    """Compare the people whom pages name for a request, a choice or an approval with the record. Only somebody whom the
+    project knows can stop a step, because "accepted by Queue Storage" is correct, too. Other names are `unsure`."""
 
     def __init__(self, project: Project) -> None:
-        self.project, self.test = project, _is_test_project(project)
-        self.approvals = [(cycle, entry) for cycle in project.cycle_dirs()
-                          for entry in (project.cycle_record(cycle) or {}).get("approvals", [])]
-        self._mentioned: str | None = None
+        self.project, self.test, self.unsure = project, _is_test_project(project), []
+        manifest, entries = project.require_manifest(), [(c, project.cycle_record(c) or {}) for c in project.cycle_dirs()]
+        self.approvals = [(cycle, approval) for cycle, entry in entries for approval in entry.get("approvals", [])]
+        self.signed_in = read_json(project.path(WORK_MARKER)).get("signedIn", []) if project.exists(WORK_MARKER) else []
+        self.speakers = [item.get("speakerOrAuthor") or "" for item in project.items("EVD")]
+        self.known = [*self.signed_in, *filter(is_named_person, [
+            *_names_of([manifest, *(entry for _, entry in entries), *(project.register(rel) for rel in REGISTERS)]),
+            *(text for key, text in _texts(manifest["people"]) if key in (*MANIFEST_PEOPLE, "name"))])]
 
     def _source_text(self, item: dict) -> str:
         """What a question's evidence and its sources say: a name from there is a fact, not an approval."""
-        found, todo = [], [item]
-        seen: set[str] = set()
-        fields = tuple(key for key in PERSON_KEYS if key != "speakerOrAuthor")
+        found, todo, seen = [], [item], set()
         while todo:
             current = todo.pop()
-            found += _all_text(current, skip=fields)
-            if prefix_of(current.get("id", "")) == "EVD":
-                found.append(_evidence_source_text(self.project, current) or "")
-            for ref in {r for text in _all_text(current) for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
+            texts = [text for key, text in _texts(current) if key == "speakerOrAuthor" or key not in PERSON_KEYS]
+            for ref in {r for text in texts for r in re.findall(r"\b(?:EVD|SRC)-\d{3,}\b", text)} - seen:
                 seen.add(ref)
                 todo += filter(None, [self.project.item(ref)])
+            found += texts
+            if prefix_of(current.get("id", "")) == "EVD":
+                found.append(_evidence_source_text(self.project, current) or "")
         return "\n".join(found).casefold()
 
     def _recorded(self, refs: list[str], act: str, rel: str, cycles: set[str] | None) -> tuple[list[str], str]:
@@ -8278,8 +8327,8 @@ class _Names:
             if act not in APPROVING:
                 people += _names_of(item)
             else:  # Who only asked for it hasn't approved it.
-                people += ([*_names_of({key: item.get(key) for key in APPROVED_BY})]
-                           or [*_names_of(item if ref not in answered else {})])
+                people += _names_of({key: item.get(key) for key in APPROVED_BY}) or _names_of(
+                    item if ref not in answered else {})
             if act in ("decided", "decision"):
                 people += item.get("deciders") or []
             if ref not in answered:
@@ -8287,85 +8336,57 @@ class _Names:
             text.append(self._source_text(item))
         return list(dict.fromkeys(filter(is_named_person, people))), " ".join(text)
 
-    def _unknown(self, name: str) -> bool:
-        """In a test project: nobody whom its notes, registers or manifest mention."""
-        if self._mentioned is None:
-            parts = [*_all_text(self.project.require_manifest())]
-            for rel in REGISTERS:
-                for item in self.project.register(rel)["items"]:
-                    parts += [*_all_text(item), str(item.get("owner") or "")] if isinstance(item, dict) else []
-            for item in self.project.items("EVD"):
-                parts.append(_evidence_source_text(self.project, item) or "")
-            self._mentioned = " ".join(parts).casefold()
-        return not _is_test_agent(name) and name.casefold() not in self._mentioned
-
     def problems(self, rel: str, text: str, old: str = "") -> list[str]:
         """The wrong names in a text. `old` is the page before this cycle: its lines may tell of an earlier one."""
-        unchanged = set(old.splitlines())
-        found: dict[tuple[int, str], str] = {}
-        owners: set[int] = set()
+        unchanged, found, owners = set(old.splitlines()), {}, set()
         for number, line in enumerate(text.splitlines(), 1):
+            cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
             cells = line.strip().strip("|").split("|") if line.lstrip().startswith("|") else []
-            if not cells:
-                owners = set()
-            elif not owners:
-                owners = {n for n, cell in enumerate(cells) if OWNER_COLUMN.fullmatch(cell)}
-            place = f"{rel} line {number}"
+            owners = (owners or {n for n, cell in enumerate(cells) if OWNER_COLUMN.fullmatch(cell)}) if cells else set()
+            line += "".join(f" · Owner: {cells[n].strip(' *')}" for n in owners if n < len(cells))
             for part in re.split(r" · |(?<=[.;]) (?=\S)", line):
                 refs = GATE_REF.findall(part) or ([] if re.search(r"\b(?:EVD|SRC)-\d{3,}\b", part) else GATE_REF.findall(line))
-                for pattern in ACT_BY_NAME:
-                    for match in pattern.finditer(part):
-                        name, groups = match["name"], match.groupdict()
-                        if NOT_A_PERSON.search(name) or names_technology(name) or PLATFORM_RE.search(name):
-                            continue
-                        act = groups.get("act") or groups.get("verb") or groups.get("noun")
-                        before = part[:match.start()]
-                        done = not (NOT_DONE_BEFORE.search(before)
-                                    or HABIT.search(before) and not any(r.startswith("CP") for r in refs)
-                                    or NOT_DONE_AFTER.search(part[match.end():]))
-                        cycles = None if line in unchanged else set(re.findall(r"\bC\d{3,}\b", line))
-                        people, other = self._recorded(refs, act.lower(), rel, cycles) if done else ([], "")
-                        same = any(p.casefold() in name.casefold() or name.casefold() in p.casefold() for p in people)
-                        if people and not same and name.casefold() not in other:
-                            found[number, name] = (f"{place}: names {name} for {', '.join(dict.fromkeys(refs))}, but the "
-                                                   f"record says {' and '.join(people)}")
-                        elif self.test and self._unknown(name):
-                            found.setdefault((number, name), self._stranger(place, name))
-                        elif not self.test and _is_test_agent(name):
-                            found.setdefault((number, name), f"{place}: names {name}, but this is a real project")
-            if self.test:
-                named = [m["name"] for m in OWNER_LABEL.finditer(line)]
-                named += [m["name"] for n in owners if n < len(cells)
-                          and (m := re.fullmatch(rf"\W*{_NAME}\W*", cells[n]))]
-                for name in named:
-                    if not NOT_A_PERSON.search(name) and self._unknown(name):
-                        found.setdefault((number, name), self._stranger(place, name))
+                for match in (m for pattern in ACT_BY_NAME for m in pattern.finditer(part)):
+                    name, groups, before = match["name"], match.groupdict(), part[:match.start()]
+                    if (NOT_DONE_BEFORE.search(before) or NOT_DONE_AFTER.search(part[match.end():])
+                            or HABIT.search(before) and not any(r.startswith("CP") for r in refs)):
+                        continue
+                    act = (groups.get("act") or groups.get("verb") or groups.get("noun")).lower()
+                    people, other = ([], "") if OWNER_COLUMN.fullmatch(act) else self._recorded(refs, act, rel, cycles)
+                    if not people and _among(name, self.signed_in) and not _among(name, self.speakers):
+                        people = [TEST_AGENT]  # Only a test project replaces the person who is signed in.
+                    problem = (f"{rel} line {number}: names {name} for {', '.join(dict.fromkeys(refs)) or act}, but the "
+                               f"record says {' and '.join(people)}")
+                    if people and not _among(name, people) and name.casefold() not in other:
+                        if _among(name, self.known):
+                            found[number, name] = problem
+                        else:
+                            self.unsure.append(problem)
+                    elif not self.test and _is_test_agent(name):
+                        found[number, name] = f"{rel} line {number}: names {name}, but this is a real project"
         return list(found.values())
 
-    @staticmethod
-    def _stranger(place: str, name: str) -> str:
-        return (f"{place}: names {name}, whom nothing in this test project mentions; "
-                f"\"{TEST_AGENT}\" asks, chooses, approves and is responsible here")
 
-
-def _name_problems(record: Project, work: Project) -> list[str]:
-    """Wrong people on the pages that this cycle writes. Sources, reviews and saved history stay as they are."""
+def _name_problems(record: Project, work: Project) -> tuple[list[str], list[str]]:
+    """Wrong people on the pages that this cycle writes, and names that the project doesn't know. Sources, reviews and
+    saved history stay as they are."""
     names, problems = _Names(work), []
     keep = {source["location"].replace("\\", "/") for source in work.items("SRC")
             if is_project_path(source.get("location"))}
     for rel in changed_files(record, work):
         if (rel.endswith(".md") and rel not in keep and not rel.endswith("/meeting-outcome.md") and not rel.startswith(
                 (SOURCE_FILES + "/", "01-Evidence/snapshots/", REVIEWS_DIR + "/", "11-Cycle-History/"))):
-            old = record.path(rel)
             problems += names.problems(rel, *(p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
-                                              for p in (work.path(rel), old)))
-    return problems
+                                              for p in (work.path(rel), record.path(rel))))
+    return problems, names.unsure
 
 
-def _check_names(record: Project, work: Project) -> None:
-    if problems := _name_problems(record, work):
+def _check_names(record: Project, work: Project) -> list[str]:
+    problems, unsure = _name_problems(record, work)
+    if problems:
         raise WorkbenchError("a page names the wrong person; nothing is saved. Write the name from the record, or only "
                              "its question or checkpoint", EXIT_FAIL, problems)
+    return unsure
 
 
 def _workspace_verified(manifest: dict) -> bool:
@@ -8420,8 +8441,9 @@ def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
         refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
         return plain(f["description"]), f.get("owner") or owner, plain(f["consequence"]), ", ".join([*refs, *filter(None, [name])])
 
-    points = [(f"Two sources disagree: {' / '.join(c['sides'])}", c["owner"], "The design can't rely on either statement.",
-               ", ".join([c["id"], *c["questions"]])) for c in _open_conflicts(project)]
+    statements = _local_link(CURRENT_STATUS, CONTEXT_SUMMARY, "both statements")[:-1] + "#contradictions)"
+    points = [(f"Two sources disagree: {plain(c['subject'])}", c["owner"], "The design can't rely on either statement.",
+               ", ".join([c["id"], *c["questions"], statements])) for c in _open_conflicts(project)]
     points += [(plain(words), who, plain(meaning), refs) for words, who, meaning, refs in _waiting_decisions(project)]
     listed = {q.get("ref") for q in _pending_gates(project) if q.get("variant") == "finding-disposition"}
     for severity, name in (("blocking", "CP6"), ("major", "")):
@@ -8464,14 +8486,20 @@ def render_current_status(project: Project, *, live: bool = True) -> str:
     decisions = []
     for dp in project.items("DP"):
         open_choice = is_technology_decision(project, dp) and (not dp.get("selection") or is_provisional(project, dp))
-        waits = "; ".join(_missing_text(project, ref) for ref in _waits_for(project, dp)) if open_choice else ""
-        decisions.append(_decision_state(project, dp, ref=dp["id"]) + (f"; waits for {waits}" if waits else ""))
-    decisions += [f"{name}: {state}" for name, state in directions]
-    decisions += [f"{entry['technology']}: not decided yet" + "".join(
+        waits = "; ".join(_short_missing(project, ref, title=True) for ref in _waits_for(project, dp)) if open_choice else ""
+        if page := dp.get("file"):
+            label = _local_link(CURRENT_STATUS, page, f"{dp['id']} {dp['title']}")
+            decision = label + _plain(_decision_state(project, dp).removeprefix(dp["title"]))
+        else:
+            decision = _plain(_decision_state(project, dp, ref=dp["id"]))
+        decisions.append(decision + (_plain(f"; waits for {waits}") if waits else ""))
+    other_decisions = [f"{name}: {state}" for name, state in directions]
+    other_decisions += [f"{entry['technology']}: not decided yet" + "".join(
         f"; {fact['short']}" for fact in entry["missing"]) for entry in undecided]
-    decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
-                  if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
-    lines += ["", "## Decisions", "", *([f"- {_plain(line)}" for line in decisions] or ["No decision yet."]),
+    other_decisions += [f"{adr['title']}: {states.get(adr['status'], adr['status'])} ({adr['id']})" for adr in project.items("ADR")
+                        if not project.item(adr.get("decisionPoint") or "") and adr["status"] != "superseded"]
+    decisions.extend(map(_plain, other_decisions))
+    lines += ["", "## Decisions", "", *([f"- {line}" for line in decisions] or ["No decision yet."]),
               "", "## Next meeting", ""]
     if shown := _shown_lines(project, CURRENT_STATUS):
         lines[-2:-2] = [f"## {SHOWN_WORK}", "", *shown, ""]
@@ -8549,7 +8577,9 @@ def render_context_summary(project: Project) -> str:
             who = [item.get("speakerOrAuthor") or item.get("sourceTitle") or item["sourceId"], item.get("sourceDate")]
             notes = [", ".join(map(_plain, filter(None, who))), f"{item['confidence']} confidence"]
             notes += ["inferred"] * bool(item.get("inferred")) + ["possibly outdated"] * (item["freshness"] != "current")
-            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})")
+            limits = (item.get("research") or {}).get("limitations")
+            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})"
+                         + (f" Limits: {_plain(limits)}" if limits else ""))
     conflicts = [f"- {' / '.join(map(_plain, c['sides']))} ({_plain(c['owner'])} can settle it; "
                  f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
     thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"
@@ -10009,7 +10039,8 @@ def _import_draft(record: Project, draft: Path, work: Project, user: str, take_o
                              "drafts")
     with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft,
                 replace_work_id=replace_work_id) as staged:
-        result = _overlay(record, staged, draft, entry, user, isolated=isolated, before_review=before_review)
+        result = _overlay(record, staged, draft, entry, user, isolated=isolated, preview=preview,
+                          before_review=before_review)
         if not preview and (not isolated or uploaded):
             marker = read_json(staged.root / WORK_MARKER)
             marker["uploadSnapshot"] = _snapshot(staged, cycle)
@@ -10033,7 +10064,7 @@ def _upload_id(draft: Path, entry: dict) -> str:
 
 
 def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool,
-             before_review: bool = False) -> dict:
+             preview: bool = False, before_review: bool = False) -> dict:
     cycle, base = entry["id"], entry["baseCycle"]
     record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
@@ -10106,6 +10137,8 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
                 "reviewStatus": "unverified", "lintWarnings": lint["warnings"],
                 "next": "Run fresh independent review and record its report and envelope in this local copy. "
                         "Then resume to lock and recheck the base before showing the PC summary."}
+    if preview and (problem := _commit_blocker(work, lint["review"])):
+        raise WorkbenchError(problem)  # `cycle handoff` and `cycle preflight`: nothing is uploaded that can't be saved.
     return {**evidence, "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
             "status": f"{cycle} imported, pending: not committed. The record is still at {base}.",
             "imported": imported, "skipped": skipped,
@@ -10692,7 +10725,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     lint["warnings"] += _kept_versions(record, work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
-    _check_names(record, work)
+    lint["warnings"] += _check_names(record, work)
     if entry["reviewIterations"]:
         outcome = latest_review(work)
         if outcome and outcome.get("cycle") == cycle:
@@ -10919,10 +10952,14 @@ def _snapshot(work: Project, cycle: str) -> str:
 
 
 def _commit_blocker(work: Project, review: dict) -> str | None:
-    if open_findings(work, ("blocking",)):
-        return "obtain a named CP6 disposition for open blockers before commit"
-    if review["routes"] and not review["carriedForward"]:
-        return "route and re-review unresolved findings before commit"
+    """Why a reviewed cycle can't be saved. It's asked before the upload and again before the save."""
+    blocking = open_findings(work, ("blocking",))
+    found = blocking or ([] if review["carriedForward"] else [work.item(route["finding"]) for route in review["routes"]])
+    if found:
+        names = "; ".join(f"{finding['id']}: {finding['description'].strip().rstrip('.')}" for finding in found)
+        return (f"{_count(found, 'finding is', 'findings are')} still open ({names}). "
+                + ("A named person has to decide about this (CP6)" if blocking else
+                   "Correct this and review again: another review is allowed"))
     return None if latest_meeting_pack(work) else "prepare the final meeting pack before commit"
 
 
@@ -11634,7 +11671,8 @@ def cmd_lint(args: argparse.Namespace) -> int:
     result = lint_tree(project)
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     if marker.get("record") and (record := Project(marker["record"])).exists(MANIFEST):
-        result["problems"] += _name_problems(record, project)
+        for key, found in zip(("problems", "warnings"), _name_problems(record, project)):
+            result[key] += found
         result["ok"] = not result["problems"]
     emit(result)
     return EXIT_OK if result["ok"] else EXIT_FAIL
@@ -11915,7 +11953,9 @@ def cmd_envelope(args: argparse.Namespace) -> int:
     result = check_envelope(project, envelope)
     if result["ok"]:
         # Only here: a stored result can't be corrected any more.
-        result["problems"] = _Names(project).problems("summary", envelope.get("summary") or "")
+        names = _Names(project)
+        result["problems"] = names.problems("summary", envelope.get("summary") or "")
+        result["warnings"] += names.unsure
         result["ok"] = not result["problems"]
     if args.record and isinstance(envelope, dict):
         if result["ok"]:
@@ -13924,35 +13964,48 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _name_test_agent(args: argparse.Namespace) -> None:
-    """In a test project the helper names the test agent wherever a person acts. The owner calls `reconcile`."""
+def _name_test_agent(args: argparse.Namespace) -> set[str]:
+    """In a test project the helper names the test agent wherever a person acts, and returns the names that it replaced.
+    The owner calls `reconcile`."""
     place = getattr(args, "record", None) or getattr(args, "root", None)
     if getattr(args, "action", None) == "reconcile":
-        return
+        return set()
     try:
         if not _is_test_project(Project(place)):
-            return
+            return set()
     except (WorkbenchError, OSError, KeyError, TypeError, AttributeError):
-        return  # The command itself reports a missing or broken manifest.
+        return set()  # The command itself reports a missing or broken manifest.
+    given = {getattr(args, key, None) for key in ("by", "user", "confirmed_by")}
     for key in ("by", "user", "confirmed_by", "owner", "defer_owner"):
         if getattr(args, key, None):
             setattr(args, key, TEST_AGENT)
     if getattr(args, "response_source", None) == "human":
         args.response_source = "scripted"
+    return {name for name in given if is_named_person(name) and not _is_test_agent(name)}
+
+
+def _remember(args: argparse.Namespace, names: set[str]) -> None:
+    """Only the private working copy knows whom the test agent replaced, so that no page names this person (#513)."""
+    private = args.command == "cycle" and not args.draft_only
+    marker = Path(_work_dir(args) if private else getattr(args, "root", None) or "") / WORK_MARKER
+    if names and marker.is_file() and not names <= (old := set((data := read_json(marker)).get("signedIn", []))):
+        write_json(marker, {**data, "signedIn": sorted(names | old)})
 
 
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
-    _name_test_agent(args)
+    replaced = _name_test_agent(args)
     try:
         read_only_render = args.command == "render" and getattr(args, "what", None) == "current-status"
         if getattr(args, "root", None) and not read_only_render and args.command not in (
                 "confirm-access", "destination", "diagnose", "init", "readiness", "save"):
             project = _project(args)
             _guard_record(project, writing=(args.command, getattr(args, "action", None)) != ("transfer", "pack"))
-        return args.func(args)
+        code = args.func(args)
+        _remember(args, replaced)
+        return code
     except WorkbenchError as exc:
         payload = {"error": str(exc)}
         if exc.details is not None:

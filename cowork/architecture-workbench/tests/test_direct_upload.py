@@ -121,6 +121,37 @@ class ListOfFiles(UploadCase):
                 self.assertIn("compare the names", rest)
                 self.assertIn("give pcCommands unchanged" if result["pcCommands"] else "--pc-path", rest)
 
+    # #613
+    def test_an_open_finding_stops_before_anything_is_uploaded(self):
+        for severity, step in (("major", "another review is allowed"), ("blocking", "named person")):
+            with self.subTest(severity=severity):
+                self.setUp()
+                work, output = wb.Project(self.tmp / "cowork"), self.tmp / "out" / "handoff"
+                self.command("cycle", "start", "--record", str(self.copy_tree("private-base")), "--work", str(work.root),
+                             "--user", PERSON)
+                pack = self.write_pages(work)
+                page = (pack / "slide-outline.md").relative_to(work.root).as_posix()
+                finding = wb.add_item_with_rules(work, "F", {
+                    "type": "MISSING_EVIDENCE", "severity": severity, "dimension": "evidence",
+                    "description": "Nobody owns the backup", "evidence": [page], "affectedArtifacts": [page],
+                    "consequence": "Delay"})["id"]
+                deliver_review(work)
+                prepare = ("cycle", "handoff", "--record", str(self.root), "--work", str(work.root), "--draft",
+                           str(output), "--user", PERSON)
+                refused = self.refused(*prepare)["error"]
+                for part in ("still open", f"{finding}: Nobody owns the backup", step):
+                    self.assertIn(part, refused)
+                self.assertFalse(output.exists())
+                if severity == "major":  # A draft prepared by hand is checked by `cycle preflight`.
+                    draft = self.target()
+                    shutil.copytree(work.root, draft)
+                    (draft / wb.WORK_MARKER).unlink()
+                    self.assertIn(refused, self.transfer("preflight", ok=False)["error"])
+                    for _ in range(wb.MAX_REVIEW_ITERATIONS - 1):
+                        deliver_review(work)
+                    self.command(*prepare)
+                    self.assertTrue((output / LIST).is_file())
+
     def test_another_folder_is_refused_and_stays_unchanged(self):
         other = self.tmp / "other"
         (other / "notes").mkdir(parents=True)

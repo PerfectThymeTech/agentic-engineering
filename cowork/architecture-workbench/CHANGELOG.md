@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Check before the upload whether the save will be accepted. `cycle handoff` and
+  the last `cycle preflight` of a draft refuse an open finding with the same
+  sentence as the save, and say what to do (#613).
+- Ask about money, success and a failure of the solution right after the facts
+  that decide a technology, if no source answers exactly that. An ID passed with
+  `--known` has to answer exactly the question (#615).
+- Follow a decision's own earlier condition when it comes true, or say under
+  *Why* what outweighs it. The review checks it (#612).
 - Check every must before technologies are scored. It's no weighted criterion,
   and a technology that isn't shown to meet it isn't recommended while another
   one meets it (#591).
@@ -97,6 +105,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `render handoff` writes `slides.pptx` next to the outline.
   The context and container templates now run from left to right, so that
   their text stays readable on a slide.
+- Shorten the generated pages. The brief, the agenda, the slide outline, the
+  cycle summary and the status page give a contradiction and a decision one
+  line each, with the link. Both statements of a contradiction stand in the
+  context summary, and as the options of its question in the question sheet; the
+  reasons for a decision stand on its own page. Research
+  without a source title no longer shows "None", and the brief can't say that
+  there is no context view once there is one.
 - Fix `route --root` and `question add`, which stopped with a traceback, and
   pass `--mapping-evidence` on to both.
 - When a folder can't rename directories, as in some Cowork session folders,
@@ -257,8 +272,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `decides` on a question, `technology` on a decision point. Saved projects stay
   valid.
 - Compare the names on the pages with the record before each review and before a
-  save. A page that names somebody else as asking, choosing or approving stops
-  the step, in real projects too; the message names the file and the line.
+  save. A page that names another person whom the project knows as asking,
+  choosing or approving stops the step, in real projects too; the message names
+  the file and the line. A name that the project doesn't know is a warning, so a
+  product or a pattern no longer stops a save (#601).
 - Enter "Test agent" in a test project also for owners, deciders and statements
   that somebody typed. Every page has the test note exactly once.
 - Keep the names of the people in stored notes in a test project, also for notes

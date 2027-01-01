@@ -10,9 +10,10 @@ from unittest import mock
 import golden
 from support import wb
 from test_missing_facts import MissingCase
-from test_technology_decisions import PERSON, REASON
+from test_technology_decisions import PERSON, REASON, bank
 
 LIST = golden.WORKBENCH_ROOT / "skills" / "_shared" / "technology-decisions.md"
+TOPICS = {"QB-CST-01": "TOP-cost", "QB-BUS-02": "TOP-business", "QB-REL-02": "TOP-reliability"}
 MODEL = "Which AI model did the supervisor approve, and for which region?"
 
 
@@ -39,6 +40,11 @@ class SkillTexts(unittest.TestCase):
             text = (golden.WORKBENCH_ROOT / "skills" / name).read_text("utf-8")
             self.assertEqual([word for word in words if word not in text], [], name)
             self.assertFalse(re.search(r'--decision "?AI platform|--known QB-', text), f"{name}: the example isn't a placeholder")
+
+
+    def test_an_id_is_known_only_if_it_answers_exactly_the_question(self):
+        step = " ".join(LIST.read_text("utf-8").split()).partition("2. Check each fact below.")[2].partition(" 3. ")[0]
+        self.assertIn("only if its words answer exactly this question or make it pointless", step)
 
 
 class DecidingCase(MissingCase):
@@ -302,6 +308,29 @@ class TheRound(DecidingCase):
         self.assertEqual(self.decided(dp)["ask"], [network])
         self.answer(network, "1")
         self.assertRegex(self.ok("next")["next"], "QB-INT-11")
+
+
+class MoneySuccessAndFailure(DecidingCase):
+    """#615: a technology is not the only thing that can stop a project."""
+
+    def test_a_round_does_not_end_before_they_were_asked(self):
+        text = (golden.WORKBENCH_ROOT / "skills/arch-clarify/SKILL.md").read_text("utf-8")
+        rule = " ".join(text.partition("**Money, success and failure.**")[2].partition("\n3. ")[0].split())
+        codes = re.findall(r"`(QB-[A-Z]+-\d+)`", rule)
+        self.assertEqual(codes, ["QB-CST-01", "QB-BUS-02", "QB-REL-02"])
+        for part in ("`technical-lead`", "right after the deciding facts", "before any other question"):
+            self.assertIn(part, rule)
+        self.start("none")
+        limit = wb.question_budget(self.work)["cap"]
+        for code in codes:
+            question, level = bank()[code], "L0" if code == "QB-CST-01" else "L1"
+            self.lead(question["title"], topic=TOPICS[code], depthLevel=level,
+                      forward=[{"label": label} for label in question["answers"].values()])
+        for _ in codes:
+            self.refuse("remain", "stop", "--reason", "no-blocking-questions", "--by", PERSON)
+            self.answer(self.ok("next")["ask"][0]["id"])
+        self.ok("stop", "--reason", "no-blocking-questions", "--by", PERSON)
+        self.assertEqual((wb.question_budget(self.work)["asked"], limit), (3, 5))
 
 
 class FromTheReview(DecidingCase):
@@ -698,7 +727,8 @@ class NamedEverywhere(DecidingCase):
         self.routes(dp, network, other=network)
         self.decided(dp)
         text = self.brief()
-        self.assertEqual((text.count("Must the network be closed?"), text.count("Not decided yet")), (1, 0))
+        self.assertEqual((text.count("Must the network be closed?"), text.count("Not decided yet")), (0, 0))
+        self.assertIn(f"Waits for {network} (", self.work.path(wb.BRIEF).read_text("utf-8"))
         self.assertIn("Also open for Runtime\n\nMissing:\n- How much happens between the start and the result", text)
         self.answer(network)
         self.advise(dp)
