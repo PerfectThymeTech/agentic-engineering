@@ -4312,6 +4312,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     advice = dp.get("recommendation") or {}
     kept = replacing and objected and effective["option"] == option_id
     corrects = (replacing and not objected and earlier == WORKBENCH and effective["option"] == option_id
+                and advice == effective.get("recommendationAtSelection")
                 and _bound_selection(project, dp))
     if corrects and not facts:
         facts = [_latest_statement(project, ref) for ref in dp.get("facts", [])]
@@ -10749,11 +10750,14 @@ def _check_timeline(record: Project, work: Project, entry: dict, *, before_revie
 
 def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bool:
     """Whether the Workbench only corrected facts: the same technology, and the comparison that a person accepted."""
-    choices = [((point.get("selection") or {}).get("by"), (point.get("selection") or {}).get("option"),
-                _decision_digest(project, {**point, "recommendation": None})) for project, point in ((record, prior), (work, dp))]
-    before, after = [(point.get("selection") or {}).get("facts") for point in (prior, dp)]
-    return (choices[0] == choices[1] and choices[0][0] == WORKBENCH
-            and before is not None and bool(after) and _fact_set(before) != _fact_set(after))
+    previous, current = (point.get("selection") or {} for point in (prior, dp))
+    accepted_advice = previous.get("recommendationAtSelection")
+    before, after = previous.get("facts"), current.get("facts")
+    # The record's top-level recommendation can describe a pending successor rather than the accepted selection.
+    return (previous.get("by") == current.get("by") == WORKBENCH and previous.get("option") == current.get("option")
+            and accepted_advice == dp.get("recommendation") == current.get("recommendationAtSelection")
+            and before is not None and bool(after) and _fact_set(before) != _fact_set(after)
+            and _decision_digest(record, {**prior, "recommendation": accepted_advice}) == _decision_digest(work, dp))
 
 
 def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,

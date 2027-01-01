@@ -700,6 +700,29 @@ class CorrectedFacts(FactCase):
         self.assertEqual([self.work.item(ref)["status"] for ref in (self.record, proposal)], ["accepted", "superseded"])
         self.next_cycle()
 
+    def test_a_changed_recommendation_for_the_same_option_proposes_a_replacement(self):
+        self.next_cycle()
+        new = self.correct()
+        point = self.work.item(self.dp)
+        active = point["selection"]
+        self.change(self.dp, recommendation={**point["recommendation"], "otherwise": None})
+        code, result = self.decide(self.dp, 0, self.REASON.format(265), "--fact", new)
+        self.assertEqual((code, result["pendingReplacement"]), (0, True), result)
+        self.assertEqual(self.work.item(self.dp)["selection"], active)
+
+    def test_save_refuses_an_in_place_recommendation_change(self):
+        self.next_cycle()
+        self.correct()
+        self.assertEqual(self.decide(self.dp, 0, self.REASON.format(265))[0], 0)
+        point = self.work.item(self.dp)
+        advice = {**point["recommendation"], "otherwise": None}
+        selection = {**point["selection"], "recommendationAtSelection": advice,
+                     "decisionDigest": wb._decision_digest(self.work, {**point, "recommendation": advice},
+                                                          point["selection"]["facts"])}
+        self.change(self.dp, recommendation=advice, selection=selection)
+        with self.assertRaisesRegex(wb.WorkbenchError, "do not replace the active selection without superseding CP5"):
+            self.save()
+
     def test_a_changed_comparison_is_no_correction(self):
         self.next_cycle()
         self.correct()
