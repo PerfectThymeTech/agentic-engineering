@@ -31,11 +31,9 @@ a person (CP3, design §14, principle P4).
   not three sizes of the same design. See `evaluation-criteria.md`.
 - **Criteria before options.** Write and weight the criteria before you
   evaluate anything (`lint` checks the order).
-- **Decide technology** as `technology-decisions.md` says. If a fact is missing,
-  ask for it, not which service to use.
+- **Decide technology** as `technology-decisions.md` says.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
   person's choice or approval, and never ask anybody to confirm it.
-- **Reversibility and "what would change our mind"** for every decision point.
 - **Neutral selection at CP3.** The recommended option may be marked
   "(suggested)", but it's never pre-selected.
 - **No other options in sparse context.** In discovery mode, or when topics are
@@ -99,7 +97,9 @@ traceability links (`DRV → DP` as `depends-on`).
    (easy, moderate, expensive). Give each `name`,
    `reversibility` and `scores` (criterion → 1–3); step 7 records them.
 4. **Compare.** Score every option on every criterion and note sensitivity
-   points and trade-offs.
+   points and trade-offs. Put the numbers that the decision rests on, with their
+   calculation and source, into the comparison or the reason. In the chat, name
+   only numbers that stand there.
 5. **Conditional recommendation.** The option the musts and the
    weighted criteria favor, its conditions, and the option that applies otherwise. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
@@ -122,7 +122,7 @@ traceability links (`DRV → DP` as `depends-on`).
    For a conditional recommendation, use ordered `routes` of `{when, option}`
    covering every option that isn't ruled out, including the fallback if
    neither prerequisite holds. The first route names the preferred option.
-   Don't maintain a second prose model. Never recommend anything when the evidence is insufficient.
+   Never recommend anything when the evidence is insufficient.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
    Always generate the recommendation section with `option recommendation
@@ -180,9 +180,7 @@ traceability links (`DRV → DP` as `depends-on`).
 
 ## User interactions
 
-None for a technology: show the decision. For a rule or a risk CP3, the
-selection question: six choices, the three options in positions 2–4. "I
-don't know yet" and deferral keep the decision open.
+None for a technology: show the decision. For a rule or a risk, CP3 (step 10).
 
 ## Fallbacks
 

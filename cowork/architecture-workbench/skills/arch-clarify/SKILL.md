@@ -153,7 +153,9 @@ explicit continuation (cumulative count, name, actual zoned time).
    what users do while the solution is down (`QB-REL-02`). If no statement
    answers exactly that (a licence price is no budget), ask the lead
    (`technical-lead`) in the same round, right after the deciding facts and
-   before any other question.
+   before any other question. Then, while places are free, ask the lead what
+   decides how a must works: when something is blocked, released, deleted or
+   reported.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
    the question about the deciding fact as its `question follow-up`.

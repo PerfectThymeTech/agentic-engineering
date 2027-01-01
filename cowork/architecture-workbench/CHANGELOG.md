@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Check every accepted decision after a new or changed must, and say on the agenda
+  in one line each whether it still holds and why (#624).
+- Use free places in a round for what decides how a must works (#625).
+- Put the numbers that a decision rests on onto its page, with calculation and
+  source (#626).
+- Close a proposal that nobody accepted as soon as its successor is added. An
+  accepted record stays in force until CP5. The table names what rules an option
+  out next to its points, also for a proposed replacement (#627).
 - Keep the actions and open items of the last agenda until a source or an answer
   says that they're done or no longer needed. The review checks it (#618).
 - Start the Workbench also for an experiment, a demo, or new files and answers for
