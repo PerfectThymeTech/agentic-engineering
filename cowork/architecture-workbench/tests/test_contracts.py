@@ -1122,8 +1122,7 @@ class RendererAndRouting(ProjectCase):
         pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
                             "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
         name = self.project.item("DIA-002")["title"]
-        test = "Test record: not a system of record."
-        expected = [("Decide on hosting", ["Cost", "Skills | time", test], ""), ("Architecture", ["Provisional"], first),
+        expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], first),
                     (f"Architecture: {name}", [], second), ("Demo", [], "")]
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
         source = self.project.path(self.project.item("DIA-002")["source"])
@@ -1140,14 +1139,21 @@ class RendererAndRouting(ProjectCase):
         drawn.paste("navy", (40, 30, 120, 50))
         drawn.save(body, "PNG")
         self.picture("DIA-001", body.getvalue())
+        self.project = self.start_cycle()
+        wb.set_meeting(self.project, "2030-01-15", "Workshop")
         pack = self.outline("| 1 | Goals | Cost<br>Skills | agenda.md |", "| 2 | Architecture | Provisional | DIA-001 |")
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
         deck = Presentation(pack / "slides.pptx")
+        name = self.project.require_manifest()["project"]["name"]
+        started = self.project.cycle_record(self.project.current_cycle())["startedAt"][:10]
         self.assertEqual([(s.shapes.title.text, s.placeholders[1].text, sum(x.shape_type == 13 for x in s.shapes))
-                          for s in deck.slides], [("Goals", "Cost\nSkills\nTest record: not a system of record.", 0),
-                                                  ("Architecture", "Provisional", 1)])
-        shown = next(x for x in deck.slides[1].shapes if x.shape_type == 13)
+                          for s in deck.slides],
+                         [(name, f"Workshop, 2030-01-15\nAs of {started}\nTest record: not a system of record.", 0),
+                          ("Goals", "Cost\nSkills", 0), ("Architecture", "Provisional", 1)])
+        self.assertEqual(deck.core_properties.title, name)
+        self.assertEqual([deck.slides[i].placeholders[1].text_frame.paragraphs[0].font.size.pt for i in (1, 2)], [28, 20])
+        shown = next(x for x in deck.slides[2].shapes if x.shape_type == 13)
         self.assertEqual([round(x, 3) for x in (shown.width.inches, shown.crop_left, shown.crop_right, shown.crop_top)],
                          [12.1, 0.25, 0.25, 0.333])  # Only the drawing, as wide as the slide.
 

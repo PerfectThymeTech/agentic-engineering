@@ -7195,13 +7195,11 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
                  if (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
         slides.append((title, points, shown[0][1] if shown else ""))
         slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
-    if slides and _is_test_project(project):
-        slides[0][1].append("Test record: not a system of record.")
     return slides
 
 
 def build_deck(project: Project) -> dict:
-    """Make `slides.pptx` from the outline: the same words, with the diagrams as pictures. The outline stays the source."""
+    """Make `slides.pptx` from the outline: a title slide, then the same words, with the diagrams as pictures."""
     pack = latest_meeting_pack(project)
     if not pack or not (pack / "slide-outline.md").is_file():
         return {}
@@ -7224,19 +7222,34 @@ def build_deck(project: Project) -> dict:
         return {"warnings": ["The slides are saved as an outline only, because this environment can't make a PowerPoint file."]}
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+
+    def fill(box, words: list[str], top: float, height: float, size: int) -> None:
+        box.left, box.top, box.width, box.height = Inches(0.6), Inches(top), Inches(12.1), Inches(height)
+        box.text_frame.text = "\n".join(words)
+        for paragraph in box.text_frame.paragraphs:
+            paragraph.font.size, paragraph.alignment = Pt(size), PP_ALIGN.LEFT
+            paragraph.space_after = Pt(12 if size == 28 else 0)
+
+    name, cover = project.require_manifest()["project"]["name"], deck.slides.add_slide(deck.slide_layouts[0])
+    meeting = "{title}, {date}".format(**_meeting(project)).removesuffix(", TBD")
+    fill(cover.shapes.title, [name], 2, 1.6, 40)
+    fill(cover.placeholders[1], [
+        *([meeting] if meeting != "Next meeting" else []),
+        f"As of {project.cycle_record(project.current_cycle())['startedAt'][:10]}",
+        *(["Test record: not a system of record."] if _is_test_project(project) else [])], 3.8, 1.8, 24)
     for (title, points, picture), count in zip(slides, lines):
         slide = deck.slides.add_slide(deck.slide_layouts[1])
         below = 0.4 * count + 0.1 if picture and count else 0
-        for box, words, top, height, size in (
+        # At 28 points, about 60 characters fit on a line and 10 lines on a slide.
+        large = len(points) < 6 and sum(1 + len(point) // 60 for point in points) < 11
+        size = 20 if picture else 28 if large else 24 if count < 9 else 20
+        for box, words, *place in (
                 (slide.shapes.title, [title], 0.3, 0.9, 30),
-                (slide.placeholders[1], points, 7.3 - below if picture else 1.5, below or 5.6, 24 if count < 9 and not picture else 20)):
+                (slide.placeholders[1], points, 7.3 - below if picture else 1.5, below or 5.6, size)):
             if not words:
                 box._element.getparent().remove(box._element)
-                continue
-            box.left, box.top, box.width, box.height = Inches(0.6), Inches(top), Inches(12.1), Inches(height)
-            box.text_frame.text = "\n".join(words)
-            for paragraph in box.text_frame.paragraphs:
-                paragraph.font.size, paragraph.alignment = Pt(size), PP_ALIGN.LEFT
+            else:
+                fill(box, words, *place)
         if picture:
             with Image.open(project.path(picture)) as drawn:
                 width, height = drawn.size
@@ -7250,7 +7263,7 @@ def build_deck(project: Project) -> dict:
             image.left = (deck.slide_width - image.width) // 2
             image._element.nvPicPr.cNvPr.set("descr", f"Diagram: {title}")
     about = deck.core_properties
-    about.title, about.author, about.last_modified_by = slides[0][0], "", ""
+    about.title, about.author, about.last_modified_by = name, "", ""
     deck.save(target)
     return {"slides": target.relative_to(project.root).as_posix()}
 

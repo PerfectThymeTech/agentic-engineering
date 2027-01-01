@@ -2,7 +2,7 @@
 
 **Project:** {Project name} · **Cycle:** {C###}
 
-> `slides.pptx` is made from this table. Titles have no IDs. *Content* is the
+> `slides.pptx` is a title slide and this table. Titles have no IDs. *Content* is the
 > text on the slide, in plain words, not only IDs: at most five short points,
 > separated by `<br>`, or one next to a diagram. Leave out a slide that has
 > nothing to show. AI-assisted content is labelled on the slides that use it.
