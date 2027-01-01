@@ -665,6 +665,26 @@ class CorrectedFacts(FactCase):
         pages = self.current_pages()
         self.assertEqual(sum(line in text for text in pages.values()), 1, "later only the decision's page has the line")
 
+    def test_correction_uses_the_accepted_fact_when_selection_and_acceptance_share_a_second(self):
+        active = self.work.item(self.dp)["selection"]
+        stamp = wb.parse_ts(self.work.item(self.record)["acceptedBy"]["at"])
+        active["at"] = wb.iso(stamp)
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.assertNotIn("Corrected on", wb.decision_text(self.work, self.work.item(self.dp)))
+
+        previous = self.old
+        for time, fact in ((stamp, self.NEW), (stamp + dt.timedelta(seconds=1), "One reading every three minutes.")):
+            with self.subTest(time=time), mock.patch.object(wb, "now_utc", return_value=time):
+                new = self.statement(fact)
+                self.change(previous, freshness="superseded", supersededBy=new)
+                previous = new
+                code, result = self.decide(self.dp, 0, self.REASON.format(265), "--fact", new)
+                self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
+                self.assertIn(f"before: {self.OLD} ({self.old})", result["text"])
+                point = self.work.item(self.dp)
+                point["selection"]["at"] = time.astimezone(dt.timezone(dt.timedelta(hours=-4))).isoformat()
+                self.assertIn(f"before: {self.OLD} ({self.old})", wb.decision_text(self.work, point))
+
     def test_another_choice_is_still_a_proposed_replacement(self):
         self.next_cycle()
         new = self.correct("Each sensor sends a hundred readings a second.")

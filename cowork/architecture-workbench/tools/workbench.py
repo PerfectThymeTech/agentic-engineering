@@ -1593,12 +1593,27 @@ def _correction(project: Project, dp: dict) -> str | None:
     """What was corrected in the facts of an accepted decision. Its record keeps the words that the person accepted."""
     selection, record = dp.get("selection") or {}, project.item(dp.get("adr") or "") or {}
     accepted = (record.get("acceptedBy") or {}).get("at")
-    if dp["status"] != "decided" or not accepted or selection["at"] <= accepted:
+    if dp["status"] != "decided" or not accepted or selection.get("by") != WORKBENCH:
         return None
-    before = next((choice.get("facts", []) for choice in reversed(dp.get("selectionHistory", []))
-                   if choice["at"] <= accepted), [])
-    new, old = ("; ".join(_fact_line(project, fact) for fact in facts if fact not in others) for facts, others in (
-        (selection.get("facts", []), before), (before, selection.get("facts", []))))
+    accepted_at, selected_at = parse_ts(accepted), parse_ts(selection["at"])
+    # A new acceptance can also share the selection's second; require a recorded correction to break that tie.
+    if selected_at < accepted_at or (selected_at == accepted_at and not any(
+            event["change"] == f"{selection['option']} stays, facts corrected"
+            and event["cycle"] == selection.get("cycle") and parse_ts(event["at"]) >= selected_at
+            for event in dp.get("history", []))):
+        return None
+    # History is append-only. Of selections tied with the acceptance, keep the first, not a later correction.
+    original = max((choice for choice in dp.get("selectionHistory", [])
+                    if choice.get("by") == WORKBENCH and choice.get("option") == selection["option"]
+                    and choice.get("recommendationAtSelection") == selection.get("recommendationAtSelection")
+                    and "facts" in choice and parse_ts(choice["at"]) <= accepted_at),
+                   key=lambda choice: parse_ts(choice["at"]), default=None)
+    after = selection.get("facts", [])
+    if original is None or _fact_set(original["facts"]) == _fact_set(after):
+        return None
+    before = original["facts"]
+    new, old = ("; ".join(_fact_line(project, fact) for fact in facts if fact not in others)
+                for facts, others in ((after, before), (before, after)))
     return (f"Corrected on {selection['at'][:10]}" + (f": {new}" if new else "") + (f", before: {old}" if old else "")
             + ". The choice stays.")
 
