@@ -11,7 +11,9 @@ import contextlib
 import copy
 import hashlib
 import io
+import os
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -1057,9 +1059,21 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual([f["affectedArtifacts"] for f in wb.deterministic_checks(self.reload())
                           if f["checkId"] == "PR-02"], [["DIA-001"]])
 
+    def draws(self, browser):
+        shot = self.tmp / "empty.png"
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            subprocess.run([*browser, "--disable-gpu", f"--user-data-dir={self.tmp / 'profile'}", f"--screenshot={shot}",
+                            "about:blank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=wb.DRAWING_SECONDS)
+        return shot.is_file()
+
     def test_draw_makes_one_current_picture_for_each_diagram(self):
-        if not wb._browser():
+        browser = wb._browser()
+        if not browser:
             self.skipTest("no Edge, Chrome or Chromium")
+        # A sandbox can stop every browser, as in the review triage. `Project checks` needs one that works.
+        if os.environ.get("GITHUB_JOB") != "project" and not self.draws(browser):
+            self.skipTest("the browser can't even draw an empty page here")
         code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, drawn["warnings"]), (0, []))
         for diagram in drawn["diagrams"]:

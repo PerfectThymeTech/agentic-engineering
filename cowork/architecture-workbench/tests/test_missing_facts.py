@@ -901,17 +901,27 @@ class AnsweredChecks(MissingCase):
     def test_no_accepted_record_says_that_it_is_not_accepted(self):
         harmless = "- The decision assumes that late files are not accepted."
         checkpoint = "- Acceptance is handled at CP5."
+        risks = ("- Risk: if the decision is not accepted before 1 March, the licence offer expires.",
+                 "- The offer expires if the budget is approved late\n  and the decision is not accepted.",
+                 "- The decision is not accepted if the board delays approval.",
+                 "- The decision is not accepted\n  unless the board meets its deadline.",
+                 "- The earlier record ADR-099 is not accepted.", "- The first record was not accepted by the board.")
         wrong = "- This is her statement, not yet the recorded acceptance (CP5)."
-        path = self.record_with(harmless, checkpoint, "<!-- Only a named decider accepts (CP5). -->", wrong)
+        path = self.record_with(harmless, checkpoint, *risks, "<!-- Only a named decider accepts (CP5). -->", wrong)
         self.assertEqual([entry["text"] for entry in self.compared() if "untilAccepted" in entry], [wrong])
         before = path.read_bytes()
         with self.assertRaisesRegex(wb.WorkbenchError, "isn't accepted yet.*not yet the recorded acceptance"):
             wb.accept_adr(self.work, self.record, PERSON)
+        for line in (f"{self.record} isn't accepted yet.", "If it fits, sign. The decision is not yet accepted.",
+                     "The decision is not yet accepted. If time allows, call the board.",
+                     "The decision isn't accepted until a named person confirms it."):
+            self.assertEqual(wb._state_lines(f"# Title\n{line}\n", self.record), [(2, line)])
         self.assertEqual((path.read_bytes(), self.work.item(self.record)["status"]), (before, "proposed"))
         wb.write_text(path, path.read_text("utf-8").replace(wrong + "\n", ""))
         wb.accept_adr(self.work, self.record, PERSON)
         accepted = path.read_text("utf-8")
-        self.assertIn(harmless, accepted)
+        for line in (harmless, *risks):
+            self.assertIn(line, accepted)
         self.assertIn(checkpoint, accepted)
 
     def test_after_an_answer_the_old_state_is_gone_or_shown_to_the_reviewer(self):

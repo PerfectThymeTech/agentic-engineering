@@ -616,6 +616,7 @@ class CorrectedFacts(FactCase):
         self.dp = self.point(facts=[self.old])
         self.assertEqual(self.decide(self.dp, 0, self.REASON.format(530))[0], 0)
         self.record = self.adr(self.dp)
+        self.change(self.record, sourceRefs=[self.old])
         wb.accept_adr(self.work, self.record, PERSON)
 
     def next_cycle(self):
@@ -629,6 +630,20 @@ class CorrectedFacts(FactCase):
         new = self.statement(text)
         self.change(self.old, freshness="superseded", supersededBy=new)
         return new
+
+    def outdated(self):
+        return [f["affectedArtifacts"] for f in wb.deterministic_checks(self.work) if f["type"] == "STALE_DECISION"]
+
+    # #657
+    def test_a_corrected_fact_that_was_in_the_list_already_is_a_correction(self):
+        new = self.statement(self.NEW)
+        other = self.point(facts=[self.old, new])
+        self.assertEqual(self.decide(other, 0, self.REASON.format(530))[0], 0)
+        wb.accept_adr(self.work, self.adr(other), PERSON)
+        self.change(self.old, freshness="superseded", supersededBy=new)
+        code, result = self.decide(other, 0, self.REASON.format(265))
+        self.assertEqual((code, result["pendingReplacement"]), (0, False), result)
+        self.assertIn(f": {self.NEW} ({new}), before: {self.OLD} ({self.old}). The choice stays.", result["text"])
 
     def current_pages(self):
         pack = wb.meeting_pack(self.work)
@@ -646,7 +661,9 @@ class CorrectedFacts(FactCase):
         document = self.work.path(self.work.item(self.record)["file"]).read_bytes()
         new = self.correct()
         self.assertIn(f"{self.old} was corrected", self.messages("warnings"))
+        self.assertEqual(self.outdated(), [[self.record]])
         code, result = self.decide(self.dp, 0, self.REASON.format(265))
+        self.assertEqual(self.outdated(), [])
         self.assertEqual((code, result["pendingReplacement"], result["provisional"]), (0, False, False), result)
         self.assertEqual(self.work.item(self.dp)["facts"], [new])
         self.assertNotIn("pendingSelection", self.work.item(self.dp))
@@ -797,6 +814,21 @@ class RepeatedStatements(FactCase):
         self.assertNotEqual(self.statement(inferred=True), first, "marked as an inference later")
         sources = [s for s in self.work.items("SRC") if s["status"] == "included" and s["type"] != "web-public"]
         self.assertNotEqual(self.statement(sourceId=sources[1]["id"], sourceType=sources[1]["type"]), first)
+
+    # #652
+    def test_an_outdated_statement_can_be_confirmed_again(self):
+        dp = self.point()
+        question, text = self.fact(dp), "Two people configure all tools."
+        stale = self.statement(text, freshness="possibly-stale")
+        self.assertEqual(self.statement(text, freshness="possibly-stale"), stale, "read again, not confirmed")
+        confirmed = self.statement(text, sourceDate="2026-02-20")
+        self.assertNotEqual(confirmed, stale)
+        self.assertEqual(self.from_file(question, confirmed)[0], 0)
+        first, second = self.statement("There are 500 sensors."), self.statement("There are 520 sensors.")
+        self.change(first, freshness="superseded", supersededBy=second)
+        third = self.statement("There are 500 sensors.")
+        self.assertNotIn(third, (first, second))
+        self.assertEqual(self.work.item(third)["freshness"], "current")
 
     def test_a_new_question_names_the_statements_that_may_answer_it(self):
         answer = self.statement("The security review takes three weeks from complete documents: description, data flow, "

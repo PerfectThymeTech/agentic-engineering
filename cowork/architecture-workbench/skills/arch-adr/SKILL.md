@@ -116,7 +116,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    both, and sets the DP to `decided`. A decider who isn't listed in the
    manifest gets a warning: tell the
    orchestrator.
-4. **Supersede.** For a changed decision (or the `STALE_DECISION` route), draft
+4. **Supersede.** For a changed decision, draft
    a new ADR matching the new choice, with `supersedes: ADR-###` and the
    reason in its context. An old ADR that is only proposed is closed at once; carry
    over its open checks. An accepted one stays in force until CP5, also across
