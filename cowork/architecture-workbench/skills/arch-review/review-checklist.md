@@ -60,7 +60,7 @@ satisfies the check.
 | DQ-03 | Conditional decisions list their conditions | Helper | `UNSUPPORTED_RECOMMENDATION` | minor |
 | DQ-04 | Accepted ADRs name a person who accepted them (workbench addition) | Helper | `STALE_DECISION` | blocking |
 | DQ-05 | Options are materially different (not variants of one) (workbench addition) | You | `WEAK_OPTIONS` | major |
-| DQ-06 | The recommendation is consistent with the weighted criteria (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
+| DQ-06 | The recommendation is consistent with the musts and the weighted criteria (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-07 | Every technology decision fits its facts and `technology-decisions.md` and isn't shown as a person's choice. Only technologies are decided this way, never a rule or a risk (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-08 | No technology decision is provisional although none of its facts is missing (workbench addition) | Helper | `UNSUPPORTED_RECOMMENDATION` | major |
 

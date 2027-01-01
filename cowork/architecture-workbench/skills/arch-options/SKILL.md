@@ -26,12 +26,11 @@ a person (CP3, design §14, principle P4).
   restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
   in the artifacts.
 - **Exactly three options per decision point**: never two, never four
-  (CT-03 applies to options too; `lint` and the schema enforce it).
+  (`lint` and the schema enforce it).
 - **Materially different.** Each option has a different trade-off profile:
   not three sizes of the same design. See `evaluation-criteria.md`.
 - **Criteria before options.** Write and weight the criteria before you
-  evaluate anything. The decision point file keeps that order (`lint` checks
-  it).
+  evaluate anything (`lint` checks the order).
 - **Decide technology** as `technology-decisions.md` says. If a fact is missing,
   ask for it, not which service to use.
 - **Your decision is yours.** Record it with `--reason`. Never record it as a
@@ -88,23 +87,21 @@ traceability links (`DRV → DP` as `depends-on`).
    prescribed technology still gets its decision, so that people see what
    follows from it.
 2. **Criteria first.** From the drivers and quality scenarios, write 3–6
-   weighted criteria (weight 1–3), each with its source
-   (`evaluation-criteria.md`).
-3. **Three options.** Write three options with different dominant
-   trade-offs. For a technology take the best candidates of
+   criteria with source and weight (`evaluation-criteria.md`). For a
+   technology, check the musts first (`technology-decisions.md`).
+3. **Three options.** For a technology take the best candidates of
    `technology-decisions.md` that no fact rules out. If fewer than three
    remain, add ruled-out ones with `ruledOutBy` (the Q-###, EVD-### or
    DRV-### that rules them out); their total doesn't count. A prescribed
    technology is one of the three, and its driver goes into `ruledOutBy` of
-   the other two, whatever their totals. Keep the order of the list, from
-   simple to complex: on a tie the helper takes the earlier option. For each: fits
-   when, advantages, disadvantages, risks, reversibility
+   the other two, whatever their totals. Keep the order of the list. For each:
+   fits when, advantages, disadvantages, risks, reversibility
    (easy, moderate, expensive). Give each `name`,
    `reversibility` and `scores` (criterion → 1–3); step 7 records them.
-4. **Compare.** Score every option on every criterion (●○○ weak, ●●○
-   adequate, ●●● strong) and note sensitivity points and trade-offs.
-5. **Conditional recommendation.** The option the weighted criteria favor,
-   its conditions, and the option that applies otherwise. For a rule or a risk,
+4. **Compare.** Score every option on every criterion and note sensitivity
+   points and trade-offs.
+5. **Conditional recommendation.** The option the musts and the
+   weighted criteria favor, its conditions, and the option that applies otherwise. For a rule or a risk,
    if the criteria don't separate the options, say so and recommend none.
 6. **What would change our mind.** Evidence that would flip the
    recommendation.
@@ -126,8 +123,6 @@ traceability links (`DRV → DP` as `depends-on`).
    covering every option that isn't ruled out, including the fallback if
    neither prerequisite holds. The first route names the preferred option.
    Don't maintain a second prose model. Never recommend anything when the evidence is insufficient.
-   The helper refuses a decision point without criteria or with options that
-   don't exist.
 8. **Write the assessment** `03-Options/DP-###-<slug>.md` from
    `templates/option-assessment.template.md`.
    Always generate the recommendation section with `option recommendation
@@ -223,6 +218,6 @@ don't know yet" and deferral keep the decision open.
 
 ## Files
 
-- `technology-decisions.md`: facts, candidates and the decision rule (shared with `arch-clarify`).
-- `evaluation-criteria.md`: deriving and weighting criteria, the scoring scale, and making options materially different.
+- `technology-decisions.md`: facts, candidates and the decision rule.
+- `evaluation-criteria.md`: criteria, weights, scores, and materially different options.
 - `templates/option-assessment.template.md`: the decision point assessment.

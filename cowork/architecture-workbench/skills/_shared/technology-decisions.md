@@ -16,16 +16,22 @@ is the one list of facts and candidates that both the questions
    name answers in the question bank; the same fact from another source counts
    too. A technology that a person or the organization prescribes rules out all
    others. A candidate is also out when current documentation contradicts it.
-4. **Compare** those that remain with weighted criteria. "Simple to run" is
+4. **Check the musts**, such as "only from the company network", before you
+   score. No must is a criterion. If a candidate breaks one, it's out: name the
+   must in `ruledOutBy`. If a candidate isn't shown to meet one, it can't be
+   recommended while another one meets it. If it would win otherwise, its route
+   names the open fact. If none is shown to meet the must, decide
+   provisionally, with that fact as the first condition.
+5. **Compare** those that remain with weighted criteria. "Simple to run" is
    always one of them, with weight 3. The highest total wins. On a tie, the
    earlier candidate in the table wins: the tables go from simple to complex.
-5. If a need makes a more complex technology necessary, write it down as the
+6. If a need makes a more complex technology necessary, write it down as the
    fact that rules out the simpler one, not as a preference.
-6. If nothing remains, name the facts that exclude each other and ask which of
+7. If nothing remains, name the facts that exclude each other and ask which of
    them can change. Don't ask for a technology.
 
-Other technology decisions, such as monitoring or sign-in, follow the same
-steps: name the facts and candidates yourself.
+Other technology decisions, such as screens, monitoring or sign-in, follow the
+same steps: name the facts and candidates yourself.
 
 The last column says what to look up through `arch-research` before you decide.
 It states no limits, prices or terms, because they change.

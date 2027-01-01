@@ -30,6 +30,8 @@ precedence over older text about CP3, facts and test projects below.
   `option select --reason`: `selection.by` is `workbench`, there is a reason,
   and no card and no approval. Every other decision point needs a person at
   CP3.
+- Each must is checked before the scoring and is no criterion. An option that
+  isn't shown to meet it isn't recommended while another one meets it.
 - A ruled-out option (`ruledOutBy`) can't win. Among the others the weighted
   total decides, on a tie the earlier one: the list goes from simple to complex.
 - **Facts.** `answered` is the only rule: what a person said, answered on a card
@@ -1513,7 +1515,7 @@ No chat history is needed: everything above is in this library.
 | `confirmed` | Stated by accountable customer stakeholder in writing or recorded meeting and not contradicted |
 | `high` | Multiple consistent sources or one authoritative source |
 | `medium` | Single credible source, or internal team statement |
-| `low` | Indirect, inferred, hearsay, outdated (> 90 days default) |
+| `low` | Indirect, inferred, hearsay, outdated (> 90 days, except for rules in force) |
 
 `user-stated` isn't a confidence level. It's allowed only on a question's `answer.confidence` (§8.5, §13.2). Evidence derived from an answer is `medium` until the accountable stakeholder confirms it.
 
@@ -2214,7 +2216,7 @@ flowchart TD
 | Decision | DQ-03 | Conditional decisions list conditions |
 | Decision | DQ-04 | Accepted ADRs name the person who accepted them → `STALE_DECISION`, blocking (added in v3) |
 | Decision | DQ-05 | Options are materially different, not variants of one → `WEAK_OPTIONS` (added in v3) |
-| Decision | DQ-06 | Recommendation is consistent with the weighted criteria → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
+| Decision | DQ-06 | Recommendation is consistent with the musts and the weighted criteria → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
 | Decision | DQ-08 | No technology decision is provisional although none of its facts is missing → `UNSUPPORTED_RECOMMENDATION`, major (#450) |
 | Question | QQ-01 | Every open question has owner/role and target meeting |
 | Question | QQ-02 | Questions are neutral and answerable by the stakeholder |

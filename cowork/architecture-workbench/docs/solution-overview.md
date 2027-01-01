@@ -263,7 +263,7 @@ only Microsoft 365, and where mechanics read their messages.
 The way is the same for every technology decision:
 
 1. Collect the facts that decide.
-2. Rule out candidates that can't work with these facts.
+2. Rule out candidates that can't work with these facts or break a must.
 3. Compare the rest with weighted criteria. "Simple to run" always counts
    strongly.
 4. Check the current public product documentation.
