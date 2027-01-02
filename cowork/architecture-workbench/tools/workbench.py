@@ -1176,7 +1176,7 @@ def current_proposals(project: Project) -> list[dict]:
 
 def _open_information(project: Project) -> list[dict]:
     """Questions that somebody still has to answer. Nobody is asked about a side that was taken back; `lint` names it."""
-    return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
+    return [q for q in project.items("Q") if not checkpoint_card(q) and q["status"] != "obsolete" and _leaf(project, q["id"]) == q["id"]
             and not answered(project, q["id"]) and not (q.get("variant") == "conflict" and not all(
                 _current_sides(project, project.item(q.get("ref") or "") or {})))]
 
@@ -1295,10 +1295,10 @@ def _decide_again(project: Project) -> list[str]:
 
 
 def _was_asked(project: Project, ref: str, cycle: str) -> bool:
-    """Whether this question was asked in the cycle or handed to somebody else after an earlier card."""
+    """Whether this question was asked in the cycle or handed to somebody else after a card of the cycle."""
     question = project.item(ref) or {}
     return (question.get("askedInCycle") == cycle and question.get("askedBecause") != FROM_REQUEST) or any(
-        q.get("supersededBy") and q.get("askedInCycle") and q["status"] in ("unknown-verify", "deferred")
+        q.get("supersededBy") and q.get("askedInCycle") == cycle and q["status"] in ("unknown-verify", "deferred")
         and ref in _question_chain(project, q["id"]) for q in project.items("Q"))
 
 
@@ -1317,12 +1317,8 @@ def _facts_without_question(project: Project, entry: dict) -> list[str]:
                               for code, fact in facts.items() if fact["state"] == "no question" and code not in later))
 
 
-def _deciding_questions(project: Project, entry: dict) -> list[str]:
-    """Questions about deciding facts of the round, or that a provisional decision waits for, and that can still be asked
-    in this cycle."""
-    cycle = entry.get("id")
-    if not _still_asking(project, entry):
-        return []
+def _deciding_refs(project: Project, entry: dict) -> list[str]:
+    """Questions about deciding facts of the round, or that a provisional decision waits for."""
     found = [ref for dp in project.items("DP") if is_technology_decision(project, dp)
              and is_provisional(project, dp, pending=bool(dp.get("pendingSelection")))
              for ref in missing_facts(project, dp) if prefix_of(ref) == "Q"]
@@ -1330,7 +1326,21 @@ def _deciding_questions(project: Project, entry: dict) -> list[str]:
     later = _not_yet(states)
     found += [ref for facts in states.values() for fact in facts.values() for ref in fact["questions"]]
     return [ref for ref in dict.fromkeys(found) if (q := project.item(ref)) and not checkpoint_card(q)
-            and q.get("decides") not in later and _unasked(project, q, cycle)]
+            and q.get("decides") not in later]
+
+
+def _deciding_questions(project: Project, entry: dict) -> list[str]:
+    """Those that can still be asked in this cycle: each one once, whoever can know it and whatever happened before."""
+    return [ref for ref in _deciding_refs(project, entry) if _unasked(project, project.item(ref), entry["id"])
+            ] if _still_asking(project, entry) else []
+
+
+def _left_open(project: Project, entry: dict) -> list[str]:
+    """Those that were left to the Workbench in this cycle and that it neither inferred nor passed on. A Stop ends only the
+    asking."""
+    return [ref for ref in _deciding_refs(project, entry) if (q := project.item(ref))["status"] == "unknown-verify"
+            and q.get("askedInCycle") == entry["id"] and _left_to_us({"answerEvents": (q.get("answerEvents") or [])[-1:]})
+            ] if entry.get("id") and project.open_cycle() == entry["id"] else []
 
 
 # The facts that can rule out a technology or that its acceptance needs, by their code in the question bank, with the role
@@ -1372,6 +1382,12 @@ def _deciding_round(project: Project) -> dict:
                  and (e.get("technicalRounds") or {}).get("decisions")), {})
 
 
+def _carried(project: Project) -> list[str]:
+    """The technologies of the newest round that are still undecided."""
+    return [name for name in (_deciding_round(project).get("technicalRounds") or {}).get("decisions", [])
+            if not _settled(project, name)]
+
+
 def _not_yet(states: dict[str, dict[str, dict]]) -> set[str]:
     """Facts whose turn hasn't come: the one that they depend on has no answer, and nobody was asked about it."""
     return {code for facts in states.values() for code, basis in _ASK_AFTER.items()
@@ -1379,9 +1395,10 @@ def _not_yet(states: dict[str, dict[str, dict]]) -> set[str]:
 
 
 def _withdraw_known(project: Project, facts: dict[str, str], cycle: str) -> None:
-    """Close the questions that nobody saw about facts that the round now has."""
+    """Close the questions that nobody saw in this cycle about facts that the round now has."""
     unseen = {leaf["id"]: facts[q["decides"]] for q in project.items("Q") if q.get("decides") in facts
-              and (leaf := project.item(_leaf(project, q["id"])) or q)["status"] == "open" and not leaf.get("askedInCycle")}
+              and (leaf := project.item(_leaf(project, q["id"])) or q)["status"] in ("open", "unknown-verify", "deferred")
+              and not _was_asked(project, leaf["id"], cycle)}
     for ref, source in unseen.items():
         question = project.item(ref)
         question["status"] = "obsolete"
@@ -1409,7 +1426,10 @@ def _round_scope(project: Project, decisions: list[str], known: list[str]) -> di
         raise WorkbenchError(f"{', '.join(unknown)} is none of {', '.join(DECIDING_FACTS)}, or none", EXIT_USAGE)
     if "none" in decisions and len(decisions) > 1:
         raise WorkbenchError("--decision none can't stand next to a technology", EXIT_USAGE)
-    codes, facts = {code for group in DECIDING_FACTS.values() for code in group}, {}
+    codes, earlier = {code for group in DECIDING_FACTS.values() for code in group}, _deciding_round(project)
+    # What an earlier round left undecided stays in the scope, with the facts that still hold.
+    decisions, facts = [*decisions, *_carried(project)], {
+        code: ref for code, ref in ((earlier.get("technicalRounds") or {}).get("known") or {}).items() if not _fact_problem(project, ref)}
     for pair in known:
         code, _, ref = pair.partition("=")
         if not ref:
@@ -1431,10 +1451,19 @@ def _settled(project: Project, technology: str, accepted: bool = False) -> bool:
                and (dp["status"] == "decided" or not accepted) for dp in project.items("DP"))
 
 
+def _promised(question: dict, cycle: str) -> bool:
+    """Whether somebody answers it by a later date or cycle. Until then nobody else is asked, and nothing waits for it."""
+    until = str((question.get("deferral") or {}).get("until") or "")
+    return question["status"] == "deferred" and (
+        cycle_number(until) > cycle_number(cycle) if CYCLE_RE.fullmatch(until) else _format_ok(until, "date") and until > today())
+
+
 def _unasked(project: Project, question: dict, cycle: str) -> bool:
+    if _promised(question, cycle):
+        return False
     if _lapsed(project, question):
         return question.get("askedInCycle") != cycle or question.get("askedBecause") == FROM_REQUEST
-    return question["status"] == "open" and not _was_asked(project, question["id"], cycle)
+    return question["status"] in ("open", "unknown-verify", "deferred") and not _was_asked(project, question["id"], cycle)
 
 
 def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dict[str, dict[str, dict]]:
@@ -1445,7 +1474,7 @@ def _fact_states(project: Project, entry: dict, unaccepted: bool = False) -> dic
     for q in project.items("Q"):
         if q.get("decides"):
             leaf = project.item(_leaf(project, q["id"])) or q
-            unused = leaf["status"] == "obsolete" and not leaf.get("askedInCycle")
+            unused = leaf["status"] == "obsolete" and not answered(project, leaf["id"])
             if leaf not in questions.setdefault(q["decides"], []) and not unused:
                 questions[q["decides"]].append(leaf)
     for technology in scope.get("decisions") or []:
@@ -1545,7 +1574,9 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
         return ref
     if prefix_of(ref) == "Q":
         who = _knows(item)
-        note = "; ".join([*([f"{who} can know it"] if who != UNASSIGNED_ROLE else []), *([ref] if refs else [])])
+        known = f"{who} answers by {item['deferral']['until']}" if item["status"] == "deferred" and item.get("deferral") else (
+            f"{who} can know it" if who != UNASSIGNED_ROLE else "")
+        note = "; ".join(filter(None, [known, ref if refs else ""]))
         return item["title"] + (f" ({note})" if note else "")
     if item.get("research"):
         found_in = f"in {item['sourceTitle']}, " if item.get("sourceTitle") else ""
@@ -2648,7 +2679,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     ranked, filtered = [], []
     for question in project.items("Q"):
         if (question.get("status") not in ("open", "asked", "explained") and not _lapsed(project, question)
-                or checkpoint_card(question) or question.get("supersededBy")):
+                and question["id"] not in budget["deciding"] or checkpoint_card(question) or question.get("supersededBy")):
             continue
         reason = depth_check(project, question, sparse, maturity)
         # A pending card stays in the list, so that it can be shown again.
@@ -2673,13 +2704,13 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         live = [e for e in entries if e["id"] in budget["eligibleLead"]]
         if round_state != "active":
             cap = 0
-    else:
-        live = [e for e in entries if _no_round_deciding(budget, e["id"])
+    else:  # A question before the round would keep an undecided technology from being looked at.
+        live = [] if _carried(project) else [e for e in entries if _no_round_deciding(budget, e["id"])
                 or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     reviewed = _last_review_done(project)
-    if reviewed:
+    if reviewed or budget["leftToYou"]:
         cap = 0
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
     partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"
@@ -2687,10 +2718,17 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     if len(pending) > 1:
         raise WorkbenchError("multiple pending cards: reconcile the working copy before asking")
     ask = [e for e in entries if e["id"] in pending] if pending else live[:1] if cap else []
+    # A promised answer isn't asked for, but a statement may have it already.
+    promised = [ref for ref in _deciding_refs(project, project.cycle_record(cycle) or {}) if _promised(project.item(ref), cycle)]
+    may_answer = [] if pending or reviewed or not round_state else _may_answer(project, [*budget["deciding"], *promised])
+    read = ("First read the statements in `mayAnswer`. If the words of one answer its question, also if it's old, run its `command` "
+            "with the choice that the statement says. If one makes the question pointless, run `question next --known "
+            "<decides>=<ID>`. Then run this again. ") if may_answer else ""
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "roundState": round_state,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
             "needsFollowUp": partial, "deciding": budget["deciding"], "factsWithoutQuestion": budget["factsWithoutQuestion"],
+            "leftToYou": budget["leftToYou"], "mayAnswer": may_answer,
             "forMeeting": [e for e in entries if e["id"] not in (*budget["liveBlockers"], *budget.get("eligibleLead", []))
                            and not _lead_question(project.item(e["id"]))],
             "batch": (live if round_state else entries)[:cap],
@@ -2698,20 +2736,72 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
             "next": ("Wait for the pending card; re-ask only that card." if pending else
                      "This cycle had its last review: don't offer a question. It belongs to the next cycle. "
                      "This one is saved as it is, never discarded for it." if reviewed else
+                     f"{LEFT_TO_YOU.format(', '.join(budget['leftToYou']))} Then run this again." if budget["leftToYou"] else
+                     f"{read}Ask the first question in `ask` only if none of its statements answers it." if may_answer and ask else
                      f"These facts have no question: {', '.join(budget['factsWithoutQuestion'])}. If a source or an answer "
                      "gives one or makes it pointless, pass its ID with `question next --known CODE=ID`. Add a question with "
                      "`decides` from the question bank for each other one. Then run this again."
                      if budget["factsWithoutQuestion"] and not budget["deciding"] and round_state == "active" else
                      "Summarize the round and wait for Stop or Continue." if round_state == "decision" else
                      "Keep remaining gaps in the backlog; do not ask again." if round_state == "stopped" else
-                     "No eligible lead questions remain. Finish without filler." if round_state == "complete" else
+                     " ".join([f"{read}No eligible lead questions remain. Finish without filler.", *_decide_now(project)])
+                     if round_state == "complete" else
                      "Link a follow-up for the missing part; don't repeat the original question." if partial else
                      "Ask the first question in `ask`, one at a time." if ask else
                      "Live cap reached; carry remaining gaps to the meeting." if budget["remaining"] == 0 else
-                     START_ROUND if _needs_round(project, budget) else
+                     _start_round(project) if _needs_round(project, budget) else
                      "Prerequisites remain; defer the decision and carry the gaps to the meeting." if blockers else
                      "Nothing blocks the next step: don't ask; carry `forMeeting` to the question sheet and "
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
+
+
+def _decide_now(project: Project) -> list[str]:
+    """Technologies that miss nothing any more, but exist only as a direction in the text. A fact that was left to the Workbench
+    and passed on is an open check of the decision (#667)."""
+    own, found = {dp.get("technology") for dp in project.items("DP")}, []
+    for name, facts in _fact_states(project, _deciding_round(project)).items():
+        needed = [fact for code, fact in facts.items() if code not in BEFORE_ACCEPTANCE]
+        passed = [ref for fact in needed for ref in fact["questions"] if _passed_on(project, ref)]
+        if name not in own and all(fact["state"] == "known" or fact["questions"] and all(
+                answered(project, ref) or ref in passed for ref in fact["questions"]) for fact in needed):
+            found.append(f"{name}: no deciding fact is missing. Decide it now with `add --prefix DP`"
+                         + (f", with {', '.join(passed)} in `blockedBy`," if passed else "") + " and `option select --reason`.")
+    return found
+
+
+def _not_looked_at(project: Project, budget: dict) -> str:
+    """Why this cycle can't leave a technology undecided yet, with the next step. A person's Stop ends only the asking."""
+    waiting = budget["deciding"] + budget["factsWithoutQuestion"]
+    if budget["leftToYou"]:
+        return LEFT_TO_YOU.format(", ".join(budget["leftToYou"]))
+    if waiting and ("round" in budget or budget["remaining"] != 0):
+        return (f"a decision waits for {', '.join(waiting)}, and nobody was asked: ask with `question next` (first `question "
+                "start` if nothing was asked yet), or record that the person stopped")
+    if budget["stopReason"] != "person-stopped" and _needs_round(project, budget):
+        return f"{_start_round(project)} Or record that the person stopped"
+    return ""
+
+
+LEFT_TO_YOU = ("{} was left to you, and a decision waits for it. If you can infer it, add an inferred statement with its sources "
+               "and the reason, and answer with `question answer --evidence`. Otherwise pass it on: `question add` with the same "
+               "title, `audience: customer` and the role that can know it.")
+
+
+def _may_answer(project: Project, refs: list[str]) -> list[dict]:
+    """For each question the statements that may answer it. Only a hint: somebody has to read them."""
+    found = []
+    for question in map(project.item, refs):
+        statements = {ref: project.item(ref)["statement"] for ref in map(
+            lambda ref: _latest_statement(project, ref), [*question.get("currentEvidence", []), *(
+                item["id"] for item in _related_statements(project, question))]) if not _statement_problem(project, ref, question)}
+        basis = _ASK_AFTER.get(question.get("decides") or "")  # Its answer can make this question pointless.
+        statements |= {q["id"]: f"{q['title']} {q['answer']['text']}" for q in project.items("Q") if basis and q.get("decides") == basis
+                       and not q.get("supersededBy") and answered(project, q["id"])}
+        if statements:
+            found.append({"id": question["id"], "decides": question.get("decides"), "title": question["title"],
+                          "choices": {n: question["options"][n - 1]["label"] for n in (2, 3, 4)}, "statements": statements,
+                          "command": f"question answer --id {question['id']} --choice <2, 3, 4 or 6> --evidence <ID>"})
+    return found
 
 
 def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
@@ -2722,14 +2812,20 @@ def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str
             and not depth_check(project, q, sparse)]
 
 
-START_ROUND = ("Questions for the lead are open. Start the round with `question start --decision`, with each undecided technology or "
-               "`none`, then run `question next`.")
+def _start_round(project: Project) -> str:
+    names = _carried(project)
+    opening = "Not decided yet: " + ", ".join(names) if names else "Questions for the lead are open"
+    command = "`question start " + " ".join(f'--decision "{name}"' for name in names) + "`" if names else (
+        "`question start --decision`, with each undecided technology or `none`")
+    return (f"{opening}. Start the round with "
+            f"{command}, then run `question next`.")
 
 
 def _needs_round(project: Project, budget: dict) -> bool:
-    """Whether the lead could be asked something, but nobody has started to. Then nothing says that there is no question."""
+    """Whether a technology is undecided or the lead could be asked something, but nobody has started to. Then nothing says
+    that there is no question."""
     return "round" not in budget and not budget["asked"] and not _last_review_done(project) and bool(
-        _lead_questions_left(project, budget["cycle"], budget["sparse"]))
+        _carried(project) or _lead_questions_left(project, budget["cycle"], budget["sparse"]))
 
 
 def _waiting_questions(project: Project, budget: dict) -> list[str]:
@@ -2755,6 +2851,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
                    for h in q.get("history", [])) for q in asked]
     outstanding = _open_information(project)
     deciding, unasked = _deciding_questions(project, entry), _facts_without_question(project, entry)
+    left_open = _left_open(project, entry)
     stop = {} if deciding or unasked else entry.get("clarification") or {}
     # A stop at the sparse limit stays true when the answers end the sparse context.
     cap = SPARSE_MAX_QUESTIONS if sparse or stop.get("stopReason") == "cap-reached" else None
@@ -2773,11 +2870,12 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         # As long as something that decides is open, nothing else uses up a question.
-        eligible = deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
+        eligible = [] if left_open else deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
-                 else "complete" if not (eligible or unasked) else "decision" if not remaining else "active")
+                 else "active" if left_open else "complete" if not (eligible or unasked)
+                 else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
-    elif stop.get("stopReason") != "person-stopped":
+    elif not left_open and stop.get("stopReason") != "person-stopped":
         # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
         ready = deciding if asked else []
         live.extend(list(dict.fromkeys([*ready, *(q["id"] for q in queued)]))[:remaining])
@@ -2787,7 +2885,7 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
                    and q not in from_request]
     budget = {
         "cycle": cycle, "sparse": sparse, "cap": cap, "asked": len(asked), "remaining": remaining, **extra,
-        "deciding": deciding, "factsWithoutQuestion": unasked,
+        "deciding": deciding, "factsWithoutQuestion": unasked, "leftToYou": left_open,
         "meetingItems": len(meeting), "openInformation": len(outstanding), "liveBlockers": live,
         "unresolvedBlockers": list(dict.fromkeys([*deciding, *(q["id"] for q in blockers)])),
         "pendingGates": [q["id"] for q in _pending_gates(project)],
@@ -2853,15 +2951,18 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
             raise WorkbenchError("these facts decide a technology, and nobody was asked: "
                                  f"{', '.join(budget['factsWithoutQuestion'])}. Add a question with `decides` for each, or pass "
                                  "what the record already gives with `question next --known`")
+        if reason == "no-blocking-questions" and budget["leftToYou"]:
+            raise WorkbenchError(LEFT_TO_YOU.format(", ".join(budget["leftToYou"])))
         if reason == "no-blocking-questions" and budget["roundState"] != "complete":
-            raise WorkbenchError("eligible technical questions remain: wait for the lead to stop or continue")
+            raise WorkbenchError(f"eligible technical questions remain ({', '.join(budget['eligibleLead'])}): go on with `question "
+                                 "next`, or wait for the lead to stop or continue")
     elif reason == "cap-reached" and (budget["cap"] is None or budget["remaining"] > 0):
         raise WorkbenchError(f"the cap wasn't reached: {budget['statement']} Use person-stopped or "
                              "no-blocking-questions.")
     if "round" not in budget and reason == "no-blocking-questions" and next_batch(project)["blockers"]:
         raise WorkbenchError("blocking questions are still open: ask them, or record person-stopped")
     if reason == "no-blocking-questions" and _needs_round(project, budget):
-        raise WorkbenchError(START_ROUND)
+        raise WorkbenchError(_start_round(project))
     if reason == "person-stopped" and not is_named_person(by):
         raise WorkbenchError("person-stopped needs the name of the person who stopped", EXIT_USAGE)
     entry = project.cycle_record(cycle) or {}
@@ -2931,7 +3032,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         touch(question, cycle)
         _save_interaction(project, question, asking=True)
         return {"question": question_id, "status": "asked", "askedBecause": question.get("askedBecause")}
-    if question.get("status") != "open" and not _lapsed(project, question):
+    if (question.get("status") != "open" and not _lapsed(project, question)
+            and question_id not in question_budget(project)["deciding"]):
         if question.get("status") not in ("asked", "explained"):
             raise WorkbenchError("only a pending card can be re-asked; reopen it explicitly first")
         render_card(project, question, "native")
@@ -2950,11 +3052,15 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         if (entry.get("clarification") or {}).get("stopReason") == "person-stopped" and not person_requested:
             raise WorkbenchError("the person stopped clarification; do not ask another question")
         budget = question_budget(project, cycle)
+        if budget["leftToYou"]:
+            raise WorkbenchError(LEFT_TO_YOU.format(", ".join(budget["leftToYou"])))
         if "round" in budget:
             if budget["roundState"] != "active" or question_id not in budget["eligibleLead"]:
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")
             why = TECHNICAL_ROUND
             question["technicalRound"] = budget["round"]
+        elif _carried(project):
+            raise WorkbenchError(_start_round(project))
         elif _no_round_deciding(budget, question_id):
             why = DECIDING_QUESTION
         elif _lead_question(question):
@@ -3959,8 +4065,8 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 if (not checkpoint_card(old) and old["status"] != "obsolete" and not old.get("supersededBy")
                         and old["topic"] == item.get("topic")
                         and " ".join(old["title"].casefold().split()) == title):
-                    if (old.get("audience") != "customer" and old["status"] in ("unknown-verify", "deferred")
-                            and item["audience"] == "customer"):
+                    if ((old.get("audience") != "customer" or _left_to_us(old)) and item["audience"] == "customer"
+                            and old["status"] in ("unknown-verify", "deferred")):
                         handed = old
                         continue
                     raise WorkbenchError(f"use the existing question {old['id']} and its recorded context" + (
@@ -7153,13 +7259,21 @@ def _no_ai(project: Project, refs: bool = True) -> str:
 
 
 def undecided_text(project: Project, own_block: bool = True) -> list[str]:
-    """What the conversation and the brief say about technologies without a final decision, one block each. Without
-    `own_block`, for the conversation: also what the text of a provisional decision names itself, and no IDs."""
+    """What the conversation and the brief say about technologies without a final decision: each missing fact once, with the
+    technologies that wait for it. Without `own_block`, for the conversation: also what the text of a provisional decision
+    names itself, and no IDs."""
     blocks = [f"No AI: {reason}"] if (reason := _no_ai(project, refs=own_block)) else []
+    groups: dict[str, dict[str, list[str]]] = {}
     for entry in _undecided(project, own_block):
-        first = f"Also open for {entry['technology']}" if entry["decision"] and own_block else f"Not decided yet: {entry['technology']}"
-        lines = [fact["line"] for fact in entry["missing"]]
-        blocks.append(f"{first}\n\n" + (_listed_part("Missing", lines) if lines else "Every deciding fact is known."))
+        name, first = entry["technology"], "Also open for" if entry["decision"] and own_block else "Not decided yet:"
+        if not entry["missing"]:
+            blocks.append(f"{first} {name}\n\nEvery deciding fact is known.")
+        for fact in entry["missing"]:
+            groups.setdefault(first, {}).setdefault(fact["line"], []).append(name)
+    for first, waiting in groups.items():
+        names = list(dict.fromkeys(name for waits in waiting.values() for name in waits))
+        blocks.append(f"{first} {', '.join(names)}\n\n" + _listed_part("Missing", [
+            line + (f" for {', '.join(waits)}" if len(names) > 1 else "") for line, waits in waiting.items()]))
     if lines := _unasked_before_acceptance(project):
         blocks.append("Before the decision is accepted\n\n" + _listed_part("Missing", lines))
     return blocks
@@ -9548,8 +9662,7 @@ def render_backlog(project: Project) -> str:
     if not groups:
         lines.append("Nothing to verify yet.")
     labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred",
-              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed",
-              "obsolete": "closed without an answer"}
+              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
         lines += [f"## For: {_plain(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
@@ -11530,13 +11643,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, before_review: boo
     if "round" in budget and "decisions" not in entry["technicalRounds"]:
         raise WorkbenchError("the round doesn't say which technologies it is about: add technicalRounds.decisions, empty for "
                              "none, and technicalRounds.known")
-    waiting = budget["deciding"] + budget["factsWithoutQuestion"]
-    if waiting and ("round" in budget or budget["remaining"] != 0):
-        raise WorkbenchError(f"a decision waits for {', '.join(waiting)}, and nobody was asked: ask with "
-                             "`question next` (first `question start` if nothing was asked yet), or record that the person "
-                             "stopped")
-    if budget["stopReason"] != "person-stopped" and _needs_round(work, budget):
-        raise WorkbenchError(f"{START_ROUND} Or record that the person stopped")
+    if gap := _not_looked_at(work, budget):
+        raise WorkbenchError(gap)
     if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")
     for q in work.items("Q"):
@@ -11545,7 +11653,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, before_review: boo
                 and (q.get("decisionDigest") or q["status"] == "answered")):
             _check_choices(work, q)
         if ((q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp")
-                and not proposal(q)):
+                and not proposal(q) and q["status"] != "obsolete"):
             raise WorkbenchError(f"{q['id']}: link the outstanding follow-up before CP8")
     if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
         raise WorkbenchError("only the next cycle may be added to the record")
@@ -12923,6 +13031,8 @@ def cmd_envelope(args: argparse.Namespace) -> int:
         # Only here: a stored result can't be corrected any more.
         names = _Names(project)
         result["problems"] = names.problems("summary", envelope.get("summary") or "")
+        if envelope["skill"] == "arch-options" and envelope["status"] == "ok" and project.open_cycle():
+            result["problems"] += [gap] if (gap := _not_looked_at(project, question_budget(project))) else _decide_now(project)
         result["warnings"] += names.unsure
         result["ok"] = not result["problems"]
     if args.record and isinstance(envelope, dict):

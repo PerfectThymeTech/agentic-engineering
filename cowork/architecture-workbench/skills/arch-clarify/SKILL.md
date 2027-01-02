@@ -111,7 +111,8 @@ Do not restart on resume.
 1. **Allowed depth.** `workbench.py assess --root <work>`: per topic, the
    allowed depth and whether context is sparse.
 2. **Candidates.** First check the evidence, answered questions, and accepted
-   decisions: a gap they already close needs no question. `question add` returns
+   decisions: a gap or an open question that they already close needs nobody.
+   `question next` shows such statements in `mayAnswer`, `question add` returns
    the closest statements as `related`: read them. If one answers the question,
    record that (`question answer --evidence`) and don't ask it. If it answers a
    part, ask only for the rest. For each remaining

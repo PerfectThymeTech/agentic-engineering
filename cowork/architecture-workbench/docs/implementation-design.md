@@ -58,7 +58,7 @@ precedence over older text about CP3, facts and test projects below.
   statement may answer it, only because a person left it to the Workbench, and the
   pages say "inferred". Or it's passed on to somebody who can know; then it holds
   up no acceptance and stands in the decision as an open check. Until then the
-  decision waits.
+  decision waits, and the cycle can't be saved.
 - **A yes that comes too early (#688)** stays with the choice as `agreedBy` (who, on
   which day, recorded when). It's carried over while the same option is decided
   again, and `adr accept` without `--by` uses it. With another option it stays in
@@ -134,8 +134,18 @@ precedence over older text about CP3, facts and test projects below.
   decision waits for, comes first in `question next`, whatever its depth and audience. A round that
   ended by itself goes on for it. `_preflight` refuses the last review and a save
   while nobody was asked. Only the person's Stop, or the used-up limit of a
-  first conversation, ends this. A question handed over after "I don't know yet"
-  isn't asked again. Whether a question was properly asked goes by its recorded
+  first conversation, ends this.
+- **Looked at once in each cycle (#709).** Technologies that an earlier round left
+  undecided belong to the round of every later cycle until they're decided, and the
+  cycle can't end without that round. Each fact that they wait for is looked at once,
+  whoever can know it and whatever happened to its question before. `question next`
+  lists the statements that may answer it (`mayAnswer`), then offers it. After "I
+  don't know yet" or a handover it isn't asked again in this cycle. If somebody has
+  promised the answer for a later date or cycle, nobody is asked before that, and nothing
+  but the decision waits. What was left to
+  the Workbench (`leftToYou`) has to be inferred or passed on. `envelope check
+  --record` refuses an `ok` of `arch-options` until then, and as long as a
+  technology without a missing fact has no decision. Whether a question was properly asked goes by its recorded
   round.
 - **One text.** The helper writes the first line, the deciding facts and what is
   missing, one line each, with the option that wins otherwise; `arch-options` gives why, what would change it and what to check

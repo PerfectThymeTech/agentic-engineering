@@ -7,7 +7,8 @@ is the one list of facts and candidates that both the questions
 ## How to use this list
 
 1. Start the round with each of the four decisions below that the project needs
-   as `--decision`, or with `none`.
+   as `--decision`, or with `none`. The helper adds what an earlier round left
+   undecided, with its known facts.
 2. Check each fact below. Give an ID of the record with `--known
    QB-USR-01=EVD-004` (during the round with `question next`) only if its words
    answer exactly this question or make it pointless.
@@ -96,7 +97,7 @@ agenda; a new version only if a person wants it.
 
 **First conversation.** If a deciding fact is missing and little is known, name
 the direction only as text: `Provisional, no decision yet: {technology}` and
-why. The helper adds what is missing. In section 4 of the brief, put the lines
+why. The helper lists what is missing, so don't repeat it. In section 4 of the brief, put the lines
 `<!-- workbench:direction -->` and `<!-- /workbench:direction -->` around it. No
 decision point, no architecture. With all facts, record the decision.
 
