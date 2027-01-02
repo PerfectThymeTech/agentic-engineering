@@ -92,6 +92,11 @@ class Dates(CardCase):
         self.assertEqual(self.work.items("RSK"), [])
 
         agenda = self.agenda()
+        entry = self.work.cycle_record("C001")
+        entry["startedAt"] = f"{self.day(-5)}T08:00:00Z"
+        self.work.save_cycle_record(entry)
+        with self.assertRaisesRegex(wb.WorkbenchError, "has passed"):
+            self.risk(due=self.day(-1))
         ref, stop = self.risk(), f"Stop the uploads (Kim Berg, by {self.day(2)})"
         self.assertEqual(wb.validate_tree(self.work)["problems"], {})
         self.assertIn(f"stop now: {stop}", self.open())
@@ -119,7 +124,7 @@ class Dates(CardCase):
                         **(fields if name == "Trial now" else {})}
                        for name, start in zip(("Trial now", "Trial later", "No trial"), starts)]
             return wb.add_item_with_rules(self.work, "DP", {
-                "title": "Start of the trial", "kind": "rule", "options": options, "blockedBy": [], "status": "proposed",
+                "title": "Start of the trial", "options": options, "blockedBy": [], "status": "proposed",
                 "file": "03-Options/DP-001-trial.md", "criteria": [{"name": "Testers have time", "ref": None, "weight": 1}],
                 **earliest})
 

@@ -29,7 +29,7 @@ def decision(work):
     options = [wb._add_item(work, "OPT", {"decisionPoint": "DP-001", "name": name,
                                          "reversibility": "easy", "status": "candidate"}) for name in "ABC"]
     return wb.add_item_with_rules(work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
-                                                "options": options, "blockedBy": [], "status": "open"})["id"]
+                                                "options": options, "blockedBy": [], "earliest": None, "status": "open"})["id"]
 
 
 class RecordBoundaryCase(ProjectCase):
@@ -1014,7 +1014,7 @@ class GoldenCycles(unittest.TestCase):
             options = [wb.add_item_with_rules(work, "OPT", {"decisionPoint": dp, "name": f"{title} {label}",
                         "reversibility": "easy", "status": "candidate"})["id"] for label in "ABC"]
             wb.add_item_with_rules(work, "DP", {"id": dp, "title": title, "criteria": ["cost"],
-                                   "options": options, "blockedBy": [], "status": "open"})
+                                   "options": options, "blockedBy": [], "earliest": None, "status": "open"})
             card = question(work, purpose="CP3", ref=dp, blocks=[dp], forward=forward(*options))
             wb.mark_asked(work, card)
             wb.apply_answer(work, card, 3, None, PERSON)

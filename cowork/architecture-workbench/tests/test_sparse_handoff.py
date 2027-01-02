@@ -72,7 +72,7 @@ class SparseHandoff(ProjectCase):
         options = [wb._add_item(self.work, "OPT", {"decisionPoint": "DP-001", "name": name, "reversibility": "easy",
                                                    "status": "candidate"}) for name in "ABC"]
         return {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
-                "options": options, "blockedBy": [], "status": "open"}
+                "options": options, "blockedBy": [], "earliest": None, "status": "open"}
 
     def decision(self):
         wb.add_item_with_rules(self.work, "DP", self.decision_item())

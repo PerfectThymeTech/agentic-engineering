@@ -2366,9 +2366,8 @@ def _stop(risk: dict) -> str:
     return f"{now['action'].rstrip('.')} ({now['owner']}, by {now['due']})"
 
 
-def _date_problem(project: Project, item: dict) -> str:
-    """What is wrong with the dates of a growing danger or of a rule that waits for a notice period, or nothing."""
-    started = ((project.cycle_record(project.current_cycle() or "") or {}).get("startedAt") or today())[:10]
+def _date_problem(project: Project, item: dict, day: str) -> str:
+    """What is wrong on a day with the dates of a growing danger or of a rule that waits for a notice period, or nothing."""
     meeting, now, earliest = _meeting(project)["date"], item.get("now"), item.get("earliest")
     for name, entry, key in (("now", now, "due"), ("earliest", earliest, "date")):
         if entry is None:
@@ -2378,12 +2377,12 @@ def _date_problem(project: Project, item: dict) -> str:
             _dt.date.fromisoformat(date)
         except (KeyError, TypeError, ValueError):
             return f"`{name}` needs a date in `{key}`, written as yyyy-mm-dd"
-        if date < started:
+        if date < day:
             return f"{date} has passed. Calculate it again from today, or remove it if it no longer applies"
     if now:
         if NO_PERSON.search(now.get("owner") or "nobody"):
             return "name the person who can stop it in `now.owner`"
-        if started < meeting != "TBD" and now["due"] >= meeting:
+        if day < meeting != "TBD" and now["due"] >= meeting:  # On the day of the meeting, only today is left.
             return f"`now.due` must be before the meeting on {meeting}"
     for option in filter(None, map(project.item, item["options"] if earliest else [])):
         if not option.get("start"):
@@ -3962,7 +3961,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 raise WorkbenchError(f"{option_id} belongs to {option.get('decisionPoint')}, not {item.get('id')}")
         if not item.get("criteria"):
             raise WorkbenchError("state the evaluation criteria before evaluating options (§14.1)")
-        if item.get("kind") == "rule" and "earliest" not in item:
+        if "earliest" not in item and not is_technology_decision(project, item):
             raise WorkbenchError("say in `earliest` from when the options can start: {\"date\", \"why\"} if a notice period "
                                  "or a check must come first, calculated from today, otherwise null")
     if prefix == "SPK":
@@ -4020,7 +4019,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     if prefix == "RSK" and "now" not in item:
         raise WorkbenchError("say in `now` if this danger grows already, before the meeting: {\"action\", \"owner\", \"due\"} "
                              "with what stops it, the person who can stop it and a date before the meeting, otherwise null")
-    if prefix in ("RSK", "DP") and (problem := _date_problem(project, item)):
+    if prefix in ("RSK", "DP") and (problem := _date_problem(project, item, today())):
         raise WorkbenchError(problem)
     identifier = _add_item(project, prefix, item, cycle)
     if prefix == "ADR":
@@ -7715,7 +7714,8 @@ def check_handoff(project: Project) -> dict:
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
     for item in [*_growing(project), *(dp for dp in project.items("DP") if dp.get("earliest") and not dp.get("selection"))]:
-        if problem := _date_problem(project, item):
+        # The start of the cycle, not the clock: what was right in Cowork stays right when the PC saves it later.
+        if problem := _date_problem(project, item, project.cycle_record(cycle)["startedAt"][:10]):
             problems.append(f"{item['id']}: {problem}")
     backlog = project.path(BACKLOG)
     if (not backlog.is_file() or backlog.read_text("utf-8").partition("\n")[2]

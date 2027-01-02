@@ -1107,7 +1107,7 @@ class OwnFactsOnly(EarlyCase):
         cases = {
             "no fact": self.item(), "an open fact": self.item([unanswered]), "an opinion": self.item([opinion]),
             "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule", earliest=None),
-            "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it")),
+            "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it"), earliest=None),
             "an open question": self.item([fact], blockedBy=[unanswered]),
             "a condition": self.item([fact], recommendation={
                 "option": "Power Automate", "conditional": True, "conditions": [unanswered],
