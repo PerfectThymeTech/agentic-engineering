@@ -20,6 +20,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   record cites and a newer one replaced (#693).
 - Draw context and container views with larger text, and start the browser again if
   it hangs.
+- Make slides that a customer can see as they are: a title page, titles that say the
+  message, a date, figure or topic in its own column, each picture on a whole slide, page
+  numbers, and at most ten slides. A picture that is hard to read stays out, and a
+  warning names it (#691).
+- Compare each scene of a demo with the project's rules before its storyboard is
+  shown. The card says what was left out and why, and the page has one notice about
+  simulated data, not two (#686).
 - Show the open checks of a decision after its acceptance, too: "Still to check" on
   its page, and "in force, 3 checks open" in the brief (#677).
 - Draw sequences that can be read on a slide. Long texts are broken at the width

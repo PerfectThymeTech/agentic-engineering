@@ -765,8 +765,8 @@ that card without spending another slot or starting a new round.
 | Upload | What this cycle brings, what is open in one line and the target folder. "Not now" shows every open point with who can settle it; the PC shows the same list before the save | Upload, or not now |
 | Commit (CP8) | Changed artifacts, new IDs, findings resolved by re-review, maturity before → after | Confirm in Cowork (direct mode), or in PowerShell on your PC, where the block from Cowork asks you (draft mode) |
 
-The slides have no design of their own: for your company's look, apply its
-template in PowerPoint, which works because titles and texts are placeholders.
+The slides have a simple design. For your company's look, apply its template in
+PowerPoint: titles are placeholders, and all colors come from the theme.
 
 **Experiments and demos.** Say what you want, for example "Test whether only one
 person gets confirmed, and make a video of it." A clear request is enough: Cowork

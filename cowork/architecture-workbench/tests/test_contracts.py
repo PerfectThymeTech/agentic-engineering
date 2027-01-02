@@ -1224,17 +1224,31 @@ class RendererAndRouting(ProjectCase):
         wb.sync_rendered(self.reload(), "C001")
         self.reload()
         pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
-                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
+                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |",
+                            "| (opt) | Diagram only | | DIA-002 |")
         name = self.project.item("DIA-002")["title"]
         expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], first),
-                    (f"Architecture: {name}", [], second), ("Demo", [], "")]
+                    (f"Architecture: {name}", [], second), ("Diagram only", [], second)]
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
+        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md")[1], ("Architecture", ["Provisional"], second))
+        del self.project.item("DIA-001")["hardToRead"]
         source = self.project.path(self.project.item("DIA-002")["source"])
         wb.write_text(source, source.read_text(encoding="utf-8") + "%% changed\n")
-        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2] + expected[3:])
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2])
+
+    def test_a_deck_with_only_an_unreadable_picture_warns_without_leaving_slides(self):
+        self.picture("DIA-001")
+        pack = self.outline("| 1 | Architecture | | DIA-001 |")
+        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
+        wb.write_text(pack / "slides.pptx", "old")
+        result = wb.build_deck(self.project)
+        self.assertIn("Not on the slides, because the picture is hard to read: DIA-001.", result["warnings"][0])
+        self.assertFalse((pack / "slides.pptx").exists())
 
     def test_the_handoff_makes_the_powerpoint_file(self):
         try:
+            from lxml import etree
             from PIL import Image
             from pptx import Presentation
         except ImportError:
@@ -1245,26 +1259,40 @@ class RendererAndRouting(ProjectCase):
         self.picture("DIA-001", body.getvalue())
         self.project = self.start_cycle()
         wb.set_meeting(self.project, "2030-01-15", "Workshop")
-        pack = self.outline("| 1 | Goals | Cost<br>Skills | agenda.md |", "| 2 | Architecture | Provisional | DIA-001 |")
+        pack = self.outline("| 1 | Goals | EUR 90: a day<br>1 June: start | agenda.md |",
+                            "| 2 | Steps | 1 June: start<br>Then more | agenda.md |", "| 3 | Architecture | Provisional | DIA-001 |")
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
         deck = Presentation(pack / "slides.pptx")
         name = self.project.require_manifest()["project"]["name"]
-        started = self.project.cycle_record(self.project.current_cycle())["startedAt"][:10]
-        self.assertEqual([(s.shapes.title.text, s.placeholders[1].text, sum(x.shape_type == 13 for x in s.shapes))
-                          for s in deck.slides],
-                         [(name, f"Workshop, 2030-01-15\nAs of {started}\nTest record: not a system of record.", 0),
-                          ("Goals", "Cost\nSkills", 0), ("Architecture", "Provisional", 1)])
+        self.assertEqual([s.shapes.title.text for s in deck.slides], [name, "Goals", "Steps", "Architecture"])
+        self.assertEqual(deck.slides[0].placeholders[1].text,
+                         "Workshop\n15 January 2030\nPrepared with AI assistance\nTest record: not a system of record")
+        # Figures and dates become a column of their own, if every point has one.
+        tables = [[[cell.text for cell in row.cells] for row in x.table.rows] for s in deck.slides for x in s.shapes if x.has_table]
+        self.assertEqual(tables, [[["EUR 90", "a day"], ["1 June", "start"]], [["1 June: start"], ["Then more"]]])
+        self.assertEqual(['type="slidenum"' in etree.tostring(s._element).decode() for s in deck.slides], [False, True, True, True])
+        self.assertFalse([s for s in deck.slides if b"srgbClr" in etree.tostring(s._element)], "every color follows the theme")
         self.assertEqual(deck.core_properties.title, name)
-        self.assertEqual([deck.slides[i].placeholders[1].text_frame.paragraphs[0].font.size.pt for i in (1, 2)], [28, 20])
-        shown = next(x for x in deck.slides[2].shapes if x.shape_type == 13)
+        self.assertEqual([x.text_frame.text for x in deck.slides[3].shapes if x.shape_type == 17], ["Provisional"])
+        shown = next(x for x in deck.slides[3].shapes if x.shape_type == 13)
         self.assertEqual([round(x, 3) for x in (shown.width.inches, shown.crop_left, shown.crop_right, shown.crop_top)],
                          [12.1, 0.25, 0.25, 0.333])  # Only the drawing, as wide as the slide.
+        self.project = wb.Project(self.project.root)
+        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
+        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        _, result = self.cli("render", "handoff", "--root", str(self.project.root))
+        self.assertIn("Not on the slides, because the picture is hard to read: DIA-001.", result["warnings"][0])
+        self.assertFalse([x for s in Presentation(pack / "slides.pptx").slides for x in s.shapes if x.shape_type == 13])
 
     def test_without_a_powerpoint_file_the_handoff_goes_on_and_keeps_no_old_one(self):
         long = "| 2 | Risks | " + "<br>".join(["Risk"] * 15) + " | risks.json |"
-        for rows, said in (((), "outline only"), ((long,), "too much text on Risks"),
-                           (["| 2 | More | x | y |"] * 12, "13 slides are too many")):
+        beside = f"| 2 | Flow | {'word ' * 25} | DIA-001 |"
+        self.picture("DIA-001")
+        for rows, said in (((), "outline only"), ((long,), "too much text on Risks"), ((beside,), "too much text on Flow"),
+                           (["| 2 | More | x | y |"] * 8, "outline only"),
+                           (["| 2 | More | x | y |"] * 8 + ["| (opt) | Demo | | DEM-001 |"], "outline only"),
+                           (["| 2 | More | x | y |"] * 9, "11 slides are too many")):
             with self.subTest(said):
                 pack = self.outline("| 1 | Goals | Cost | agenda.md |", *rows)
                 wb.write_text(pack / "slides.pptx", "old")
@@ -1313,6 +1341,15 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual(diagrams["DIA-001"]["currentRenders"], [])
         self.assertEqual(old_picture.read_text(encoding="utf-8"), "previous picture")
         self.assertEqual(diagrams["DIA-002"]["renderStatus"], "rendered")
+        self.assertEqual([self.reload().item(f"DIA-00{n}").get("hardToRead") for n in (1, 2)],
+                         [None, ["arrow 1.1 runs through COMP-002"]])
+        del self.project.item("DIA-002")["hardToRead"]  # As an older build left it.
+        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        for browser, remarks in ((None, None), (["browser"], ["arrow 1.1 runs through COMP-002"])):
+            with mock.patch.object(wb, "_browser", return_value=browser), mock.patch.object(wb, "_draw", draw):
+                wb.draw_diagrams(self.reload(), "C002")
+            self.assertEqual(self.reload().item("DIA-002").get("hardToRead"), remarks)
+        self.assertEqual(wb.validate_tree(self.project)["problems"].get("04-Diagrams/diagrams.json", []), [])
 
     def test_the_package_carries_the_drawing_scripts_as_recorded(self):
         packager = load_tool("package_skills", "package-skills.py")
