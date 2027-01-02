@@ -7260,7 +7260,7 @@ def _runtime_lines(project: Project) -> str:
                  if d["type"] == "sequence" and flow["id"] in d.get("flows", [])]
         facts = [f"{len(flow['steps'])} step{'s' if len(flow['steps']) != 1 else ''}"]
         for label, key in (("sign-in", "auth"), ("over", "protocol")) if views else ():
-            if values := dict.fromkeys(_plain(step[key]) for step in flow["steps"] if step.get(key)):
+            if values := dict.fromkeys(_plain(one) for step in flow["steps"] for one in (step.get(key) or "").split(", ") if one):
                 facts.append(f"{label} {', '.join(values)}")
         lines.append(f"- {_plain(flow['name'])}: {'; '.join(facts)} ({', '.join([*views, flow['id']])})")
         if not views:

@@ -1564,7 +1564,7 @@ class ShownWork(TextCase):
                            name, kind, text in (("Office", "person", "Books rooms"), ("Service", "container", "Keeps bookings")))
         steps = [{"n": n, "from": a, "to": b, "interaction": text, "humanApproval": False, "sync": True, "protocol": protocol,
                   "auth": "user-delegated"} for n, a, b, text, protocol in (
-                      (1, office, service, "Book a room", "HTTPS"), (2, service, office, "Send the confirmation", "SMTP"))]
+                      (1, office, service, "Book a room", "HTTPS"), (2, service, office, "Send the confirmation", "HTTPS, SMTP"))]
         flow = add("FLW", name="Booking", requiresHumanApproval=False, steps=steps)
         open_question = self.unlinked("Who maintains it?")
         copies = {
@@ -1585,7 +1585,7 @@ class ShownWork(TextCase):
             self.assertNotIn(text, constraints)
         self.assertIn(f"- **Service** (proposed; {service}): Keeps bookings", blocks)
         self.assertNotIn("| Block |", blocks)
-        self.assertIn("| 1.2 | Service | Office | Send the confirmation | SMTP | user-delegated |", runtime)
+        self.assertIn("| 1.2 | Service | Office | Send the confirmation | HTTPS, SMTP | user-delegated |", runtime)
         self.assertNotIn("| 1.1 | Book |", runtime)
         self.assertIn(f"- Somebody opens a booking: Within 2 seconds ({scenario})", scenarios)
         self.assertNotIn("opens fast", scenarios)
