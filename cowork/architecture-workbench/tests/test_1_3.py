@@ -596,6 +596,26 @@ class ReviewRevisions(ProjectCase):
         with self.assertRaises(wb.WorkbenchError):
             wb.summarize_cycle(self.project, work)
 
+    def test_a_generated_refresh_after_writing_a_finding_is_no_correction(self):
+        work = self.start_cycle(PERSON)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(wb.meeting_pack(work) / name, "Scope")
+        wb.render_handoff(work)
+        agenda = (wb.meeting_pack(work) / "agenda.md").relative_to(work.root).as_posix()
+        wb.write_text(work.path(agenda), "Scope")  # Written again; the next refresh adds the generated part.
+        pages = (wb.BRIEF, agenda)
+        found = {page: wb.add_item_with_rules(work, "F", {
+            "type": "CONFLICT", "severity": "major", "dimension": "consistency", "evidence": [page],
+            "description": f"{page} promises too much.", "affectedArtifacts": [page], "consequence": "Delay"})["id"]
+            for page in pages}
+        before = {page: work.path(page).read_text("utf-8") for page in pages}
+        review(work)
+        for page, fid in found.items():
+            with self.subTest(page=page):
+                self.assertNotEqual(work.path(page).read_text("utf-8"), before[page])
+                with self.assertRaisesRegex(wb.WorkbenchError, "verified change"):
+                    review(work, "affected", [f"{fid}={page}"])
+
     def test_current_sheet_only_correction_is_revision_bound(self):
         work = self.start_cycle(PERSON)
         qid = question(work)

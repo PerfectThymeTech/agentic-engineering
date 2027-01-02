@@ -601,15 +601,16 @@ class NextConversation(UploadCase):
         slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
         return f"Continue architecture design for {slug}."
 
-    def test_the_handoff_returns_it(self):
-        self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
+    def test_it_is_for_after_the_save(self):
+        self.assertEqual(self.handoff()[1]["afterSave"], self.expected())
+        self.assertIn("After the save, open a new conversation", wb.render_start_here(self.project))
 
     def test_the_preparation_of_a_draft_returns_it(self):
         draft = self.manual_draft()
-        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["continueWith"], self.expected())
+        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["afterSave"], self.expected())
         path = draft / "11-Cycle-History/C001/cycle.json"
         wb.write_json(path, {key: value for key, value in wb.read_json(path).items() if key != "projectId"})
-        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["continueWith"])
+        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["afterSave"])
 
 
 class SkillTexts(unittest.TestCase):
@@ -633,7 +634,7 @@ class SkillTexts(unittest.TestCase):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
         for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
                      'End with "Write go on"',
-                     '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
+                     '"Open a new conversation and write: {`afterSave`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
 
@@ -656,7 +657,7 @@ class SkillTexts(unittest.TestCase):
 
     def test_a_pending_draft_stays_in_its_conversation(self):
         last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]
-        self.assertRegex(last, "^ after a save .*Before that: .*last line")
+        self.assertRegex(last, "^ before the upload .*Don't close this conversation.*Only after a save .*Open a new conversation")
 
     def test_the_design_describes_both_texts(self):
         text = (self.ROOT.parent / "docs/implementation-design.md").read_text("utf-8")

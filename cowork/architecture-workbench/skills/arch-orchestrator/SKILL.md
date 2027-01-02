@@ -81,7 +81,9 @@ Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 and owns every rule you must not compute yourself: IDs, mode, maturity,
 priority, which questions block, the live-question budget, depth gating,
 routes, the review outcome, the gates, the lock, and the commit order. Run
-it silently: report results in the summary, not command by command.
+it silently: report results in the summary, not command by command. If a command
+fails or arrives empty twice in a row, don't repeat it: do the next step with a
+shorter one, for example with the input in a file.
 
 For explicit **agent-mediated** saves, follow `commit-modes.md` before
 onboarding or any probe. Stop if unsupported; never switch modes.
@@ -192,7 +194,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
    - `action: route`: send the findings to `nextStage`, which fixes routine ones
      (major, minor) from the evidence already available, then review again.
      Never close a finding by hiding it, rewording the check, or accepting a
-     risk on the person's behalf. A **blocking** finding needs CP6 first.
+     risk on the person's behalf. A **blocking** finding needs CP6 first. If its texts
+     are corrected already, review again first: the card then offers to confirm that.
      `routing-table.md` has the details.
    - `action: carry-forward`: the cycle has no review left. Carry
      the remaining findings into the next cycle and make sure the meeting
@@ -270,5 +273,7 @@ Use the four parts of "What the person sees", then add:
   acceptance or an independent review.
 - **Links:** `00-Start-Here/START-HERE.md`, the cycle summary, the meeting
   pack's agenda, and the verification backlog. IDs and details stay there.
-- **How to continue:** after a save "Open a new conversation and write: Continue
-  architecture design for <project>." Before that: run the block, paste its last line here.
+- **How to continue:** before the upload "Write 'go on' here. Don't close this
+  conversation, the work exists only here." After the upload: run the block, paste
+  its last line here. Only after a save "Open a new conversation and write: Continue
+  architecture design for <project>."

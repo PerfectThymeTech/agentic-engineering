@@ -4106,6 +4106,10 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     if prefix in ("RSK", "DP") and (problem := _date_problem(project, item, today())):
         raise WorkbenchError(problem)
     identifier = _add_item(project, prefix, item, cycle)
+    if prefix == "F":
+        finding = project.item(identifier)
+        finding["whenWritten"] = _state_of(project, finding)
+        project.save_register(FINDINGS)
     if prefix == "ADR":
         for old, document in replaced:
             _close_proposal(project, old, document, identifier, cycle)
@@ -5617,28 +5621,32 @@ def undetected_findings(project: Project) -> list[str]:
 
 def _current_page(project: Project, ref: str) -> bool:
     name = ref.rpartition("/")[2]
-    if not ref.startswith("09-Meeting-Packs/") or name not in ("agenda.md", "question-sheet.md"):
+    if not ref.startswith("09-Meeting-Packs/") or name not in HANDOFF_MEETING_PAGES:
         return False
     pack = latest_meeting_pack(project)
     return bool(pack and _pack_ref(ref) == _pack_ref((pack / name).relative_to(project.root).as_posix()))
+
+
+def _own_lines(path: Path) -> list[str]:
+    """Generated counts and prompts are checked separately; neither they nor a placeholder can prove a fix."""
+    return [line for line in _authored_text(path.read_text(encoding="utf-8")).splitlines()
+            if line.strip() not in ("", NOT_KNOWN, TEST_RECORD_BANNER)]
 
 
 def _resolution_content(project: Project, identifier: str) -> dict:
     if _current_page(project, identifier):
         path = latest_meeting_pack(project) / identifier.rpartition("/")[2]
         if not path.is_file() or path.resolve() != project.root.resolve() / path.relative_to(project.root):
-            raise WorkbenchError("missing or redirected resolving question sheet or agenda")
-        # Generated counts and prompts are checked separately; they cannot prove a prose fix.
-        authored = _authored_text(path.read_text(encoding="utf-8"))
+            raise WorkbenchError(f"missing or redirected page {identifier}")
         rows = {}
-        for line in authored.splitlines():
+        for line in _own_lines(path):
             question = re.search(r"\bQ-\d+\b", line)
             rows.setdefault(question[0] if question else "other", []).append(line)
         return rows
     if identifier == BRIEF:
         if not project.path(BRIEF).is_file():
             raise WorkbenchError("missing resolving architecture brief")
-        text = project.path(BRIEF).read_text(encoding="utf-8")
+        text = "\n".join(_own_lines(project.path(BRIEF)))
         return {str(n): section for n, section in enumerate(re.split(r"(?m)(?=^## )", text))}
     item = project.item(identifier)
     if not item:
@@ -5654,10 +5662,26 @@ def _item_digest(project: Project, identifier: str) -> str:
     return _fingerprint(_resolution_content(project, identifier))
 
 
+def _field_digests(content: dict) -> dict[str, str]:
+    return {key: _fingerprint(value) for key, value in content.items()}
+
+
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
     sources = {diagram["source"]: diagram["id"] for diagram in project.items("DIA")}
-    return {sources.get(ref, ref) for ref in finding["affectedArtifacts"] + finding["evidence"]
+    refs = {re.sub(r"(?<=/)slides\.pptx$", "slide-outline.md", ref) for ref in finding["affectedArtifacts"] + finding["evidence"]}
+    return {sources.get(ref, ref) for ref in refs
             if ref in sources or ref == BRIEF or _current_page(project, ref) or project.item(ref)}
+
+
+def _state_of(project: Project, finding: dict) -> dict[str, dict]:
+    """What a finding is about, as it is now. A page that doesn't exist yet counts as empty."""
+    state = {}
+    for ref in sorted(_finding_inputs(project, finding)):
+        try:
+            state[ref] = _field_digests(_resolution_content(project, ref))
+        except WorkbenchError:
+            state[ref] = {}
+    return state
 
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
@@ -5717,16 +5741,19 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     if unrelated and (not earlier or len(unrelated) == len(items)):
         raise WorkbenchError(f"{finding_id}: unrelated resolving ID {unrelated[0]}")
     for ref, item in items.items():
-        digest = review.get("items", {}).get(ref)
-        if not digest or not earlier and (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
-                                          or prior.get("items", {}).get(ref) == digest):
-            raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")
+        digest, old = review.get("items", {}).get(ref), finding.get("whenWritten", {}).get(ref)
+        # The correction can be older than the first review, which waits for outdated texts (#710).
+        unchanged = (old == review.get("fieldDigests", {}).get(ref) if old is not None else
+                     prior.get("items", {}).get(ref) == digest or
+                     ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id)
+        if not digest or not earlier and unchanged:
+            raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the finding was written")
+        old = prior.get("fieldDigests", {}).get(ref, {}) if old is None else old
         for revision in later:
             current = revision.get("items", {}).get(ref)
             if current != digest:
                 if not current or finding_id not in revision.get("rechecked", []):
                     raise WorkbenchError(f"{finding_id}: recheck changed settlement evidence {ref}")
-                old = prior.get("fieldDigests", {}).get(ref, {})
                 fixed = review.get("fieldDigests", {}).get(ref, {})
                 fields = revision.get("fieldDigests", {}).get(ref, {})
                 changed = {key for key in old.keys() | fixed.keys() if old.get(key) != fixed.get(key)}
@@ -5856,6 +5883,15 @@ def _cp6_context(project: Project, fid: str | None) -> dict:
     digest = _fingerprint(_reviewed_finding(finding))
     if digest != review.get("findingDigests", {}).get(fid):
         raise WorkbenchError("CP6 finding changed since review")
+    affected = {**finding, "evidence": []}
+    if (finding["firstSeen"] == cycle and fid not in review.get("noLongerDetected", [])
+            and review["iteration"] < review_limit(project)
+            and not any(fid in earlier["findings"] for earlier in review.get("priorReviews", []))
+            and any(state != finding.get("whenWritten", {}).get(ref, state)
+                    for ref, state in _state_of(project, affected).items())):
+        raise WorkbenchError(f"{fid}: what it is about changed since the finding was written, so don't ask for a fix. Check it "
+                             f"in the next review round: if it's right now, name it with --no-longer-detected {fid}=<ID or page>, "
+                             "and the card asks the person to confirm that")
     answers = [{"code": code, "label": label, "consequence": meaning}
                for code, label, meaning in _finding_answers(review, fid)]
     return {"options": normalize_question({"forward": answers})["options"],
@@ -8233,11 +8269,11 @@ def build_deck(project: Project) -> dict:
     name, cover = project.require_manifest()["project"]["name"], deck.slides.add_slide(deck.slide_layouts[0])
     cover.background.fill.solid()
     cover.background.fill.fore_color.theme_color = COLOR.TEXT_2
-    meeting = _meeting(project)
-    day = meeting["date"]
+    day = _meeting(project)["date"]
     with suppress(ValueError):
         day = f"{(date := _dt.date.fromisoformat(day)).day} {date:%B %Y}"
-    about = [meeting["title"], *([day] if day != "TBD" else [])] if meeting["title"] != "Next meeting" else []
+    # The name of the meeting is for the team, so the cover shows the heading of the outline, unless it's an old one.
+    about = re.findall(r"(?m)^# (?!Slide)(.+)$", outline.read_text(encoding="utf-8"))[:1] + ([day] if day != "TBD" else [])
     subtitle = cover.placeholders[1]
     place(cover.shapes.title, 0.9, 1.7, 11.5, 1.8)
     place(subtitle, 0.9, 3.9, 11.5, 2.6)
@@ -9433,7 +9469,7 @@ def render_start_here(project: Project) -> str:
         "5. [../05-Decisions/](../05-Decisions/) – decision records", "",
         *([f"## {SHOWN_WORK}", *shown, ""] if shown else []),
         "## How to continue",
-        f"{where}Open a new conversation in Cowork and write: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
+        f"{where}After the save, open a new conversation in Cowork and write: \"Continue architecture design for {manifest['project']['id'].removeprefix('PRJ-')}\".",
         "No chat history is needed: everything above is in this library.", ""])
 
 
@@ -10725,7 +10761,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     return {**checked, "lintWarnings": checked["lintWarnings"] + _kept_versions(record, work),
             "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-            "continueWith": _continue_with(entry["projectId"]),
+            "afterSave": _continue_with(entry["projectId"]),
             "status": "reviewed private handoff, not saved yet",
             "next": _next_upload(len(files), commands)}
 
@@ -11184,7 +11220,7 @@ def _review_inputs(work: Project, disposition_risks: set[str] | frozenset = froz
         files[rel] = _fingerprint({**data, "items": items})
     files[FINDINGS] = _fingerprint([_reviewed_finding(f) for f in work.items("F")])
     for finding in work.items("F"):
-        for ref in finding["affectedArtifacts"] + finding["evidence"]:
+        for ref in _finding_inputs(work, finding):
             if ref not in files and _current_page(work, ref):
                 files[ref] = _item_digest(work, ref)
     return files
@@ -12304,7 +12340,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         if missing:
             raise WorkbenchError(f"{finding_id}: unknown resolving IDs {', '.join(missing)}", EXIT_USAGE)
         # The meeting folder may have a new name since the finding was written: keep the finding's own spelling.
-        own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
+        own = {_pack_ref(r): r for r in _finding_inputs(project, finding)}
         refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
     if left := [key for key in [*still["read"], *still["correct"]] if key not in named]:
         raise WorkbenchError("read every text in `review checks` against what is new and record the result; correct what "
@@ -12355,7 +12391,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         "reviewedInputs": _review_inputs(project),
         "findingDigests": {f["id"]: _fingerprint(_reviewed_finding(f)) for f in findings if f["severity"] == "blocking"},
         "priorReviews": prior, "items": {r: _fingerprint(content) for r, content in contents.items()},
-        "fieldDigests": {r: {k: _fingerprint(v) for k, v in content.items()} for r, content in contents.items()},
+        "fieldDigests": {r: _field_digests(content) for r, content in contents.items()},
         "rechecked": sorted(required),
         "detected": {f["id"]: _candidate_id(f) for f in findings if f.get("origin") == "deterministic"
                      and _finding_key(f) in hits},
@@ -13783,7 +13819,7 @@ def cmd_upload(args: argparse.Namespace) -> int:
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "continueWith": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000"),
+          "afterSave": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000"),
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 

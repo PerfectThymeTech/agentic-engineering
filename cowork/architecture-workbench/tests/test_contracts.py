@@ -1375,13 +1375,15 @@ flowchart LR
         wb.set_meeting(self.project, "2030-01-15", "Workshop")
         pack = self.outline("| 1 | Goals | EUR 90: a day<br>1 June: start | agenda.md |",
                             "| 2 | Steps | 1 June: start<br>Then more | agenda.md |", "| 3 | Architecture | Provisional | DIA-001 |")
+        outline = pack / "slide-outline.md"
+        wb.write_text(outline, outline.read_text("utf-8").replace("# Slides", "# Less waiting"))
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
         deck = Presentation(pack / "slides.pptx")
         name = self.project.require_manifest()["project"]["name"]
         self.assertEqual([s.shapes.title.text for s in deck.slides], [name, "Goals", "Steps", "Architecture"])
         self.assertEqual(deck.slides[0].placeholders[1].text,
-                         "Workshop\n15 January 2030\nPrepared with AI assistance\nTest record: not a system of record")
+                         "Less waiting\n15 January 2030\nPrepared with AI assistance\nTest record: not a system of record")
         # Figures and dates become a column of their own, if every point has one.
         tables = [[[cell.text for cell in row.cells] for row in x.table.rows] for s in deck.slides for x in s.shapes if x.has_table]
         self.assertEqual(tables, [[["EUR 90", "a day"], ["1 June", "start"]], [["1 June: start"], ["Then more"]]])

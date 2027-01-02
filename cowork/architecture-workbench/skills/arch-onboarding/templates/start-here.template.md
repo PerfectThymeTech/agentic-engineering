@@ -14,5 +14,5 @@
 5. [../05-Decisions/](../05-Decisions/) – accepted ADRs
 
 ## How to continue
-Open a new conversation in Cowork (in the Workspace "{name}", if any) and write: "Continue architecture design for {project}".
+After the save, open a new conversation in Cowork (in the Workspace "{name}", if any) and write: "Continue architecture design for {project}".
 No chat history is needed.

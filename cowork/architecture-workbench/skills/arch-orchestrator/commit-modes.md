@@ -198,7 +198,7 @@ project follow `arch-onboarding`, steps 4 to 9.
    require an exact match; ask for the line again on any difference. Without
    `savedLine`, compare only the cycle (or new project) and file count; ask
    again if either differs. After a match end with: "Open a new conversation and
-   write: {`continueWith`}", because this one keeps the old copies. Only the
+   write: {`afterSave`}", because this one keeps the old copies. Only the
    project itself is proof: read it there before the next cycle. Delete only what
    the terminal says can go, and say nothing else about deleting; everybody with
    access to the project can read the upload until the person removes it.

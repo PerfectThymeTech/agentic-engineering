@@ -27,6 +27,10 @@
     "description": { "type": "string", "minLength": 1 },
     "evidence": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "affectedArtifacts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "whenWritten": {
+      "description": "Fingerprints of what the finding is about, taken by the helper when it was written. A later change can settle it.",
+      "$ref": "#/$defs/review/properties/fieldDigests"
+    },
     "consequence": { "type": "string", "minLength": 1 },
     "suggestedRoute": { "$ref": "common.schema.json#/$defs/route" },
     "suggestedQuestion": { "type": ["string", "null"] },
@@ -96,7 +100,7 @@
           "type": "object",
           "additionalProperties": { "type": "array", "items": { "anyOf": [
             { "$ref": "common.schema.json#/$defs/anyId" }, { "const": "00-Start-Here/architecture-brief.md" },
-            { "type": "string", "pattern": "^09-Meeting-Packs/[\\w-]+-C[0-9]{3,}-[0-9a-f]{12}/(question-sheet|agenda)\\.md$" }
+            { "type": "string", "pattern": "^09-Meeting-Packs/[\\w-]+-C[0-9]{3,}-[0-9a-f]{12}/(question-sheet|agenda|slide-outline)\\.md$" }
           ] }, "minItems": 1, "uniqueItems": true }
         },
         "carriedForward": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } },
