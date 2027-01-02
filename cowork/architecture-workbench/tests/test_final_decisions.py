@@ -1315,8 +1315,12 @@ class OldSources(TextCase):
 
     def test_without_a_full_yes_its_statements_no_longer_count(self):
         question, = self.asked()
+        topic = self.work.item(self.old)["topics"][0]
+        count = wb.evidence_per_core_topic(self.work)[topic]
         self.assertIn("decide again", self.say(question["id"], 3)["message"])
-        self.assertIn(self.old, wb.missing_facts(self.work, self.work.item(self.dp)))
+        self.assertEqual(wb.missing_facts(self.work, self.work.item(self.dp)), self.work.item(self.dp)["facts"],
+                         "the statement, and the question that another one of the source answered")
+        self.assertEqual(wb.evidence_per_core_topic(self.work)[topic], count - 2)
         self.assertTrue(wb.is_provisional(self.work, self.work.item(self.dp)))
         self.assertNotEqual(self.from_file(self.unlinked(), self.old)[0], 0)
 

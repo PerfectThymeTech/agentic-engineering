@@ -423,7 +423,7 @@ class ContextSummary(SavedPages):
         self.assertEqual((code, result["written"]), (0, [wb.CONTEXT_SUMMARY]), result)
         text = self.page(wb.CONTEXT_SUMMARY)
         items = self.work.items("EVD")
-        self.assertIn(f"{len(self.work.items('SRC'))} sources, {len(items)} statements, 1 of them replaced", text)
+        self.assertIn(f"{len(self.work.items('SRC'))} sources, {len(items)} statements, 1 of them no longer valid", text)
         self.assertIn("changes in this page are overwritten", text)
         business = self.section(text, "What we know")
         self.assertIn("### Business context", business)
