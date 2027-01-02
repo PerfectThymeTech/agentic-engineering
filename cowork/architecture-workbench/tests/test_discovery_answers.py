@@ -185,9 +185,12 @@ class BriefAnswers(DiscoveryCase):
         wb.render_handoff(self.project)
         return self.project.path(wb.BRIEF).read_text(encoding="utf-8")
 
-    def section(self, text, heading):
-        self.assertEqual(text.count(f"\n### {heading}\n"), 1, text)
-        return text.split(f"\n### {heading}\n")[1].split("\n### ")[0]
+    def summary(self, heading):
+        """The context summary has the answers in full; the brief only counts them."""
+        wb.render_handoff(self.project)
+        text = self.project.path(wb.CONTEXT_SUMMARY).read_text(encoding="utf-8")
+        self.assertEqual(text.count(f"\n## {heading}\n"), 1, text)
+        return text.split(f"\n## {heading}\n")[1].split("\n## ")[0]
 
     def two_rounds(self):
         """Eight technical questions over two rounds with mixed outcomes and response types."""
@@ -216,27 +219,23 @@ class BriefAnswers(DiscoveryCase):
     def test_brief_keeps_every_current_answer_once_with_its_attribution(self):
         qids = self.two_rounds()
         text = self.brief()
-        self.assertLess(text.index("mandatory requirement"), text.index("### Answers from this project"))
-        self.assertLess(text.index("### Answers from this project"), text.index("### Open information"))
-        answers = self.section(text, "Answers from this project")
+        self.assertIn("5 answers, 1 proposal that nobody confirmed yet", text)
+        answers = self.summary("Answers from this project")
         self.assertEqual(re.findall(r"^- (Q-\d+):", answers, re.M), [qids[i] for i in (0, 1, 4, 5, 7)])
         names = [wb.TOPIC_NAMES[k] for k in ("TOP-business", "TOP-identity")]
-        self.assertEqual(re.findall(r"^#### (.+)$", answers, re.M), names)
+        self.assertEqual(re.findall(r"^### (.+)$", answers, re.M), names)
         first = self.project.item(qids[0])
         entry = answers.split(f"- {qids[0]}:")[1].split("\n- ")[0]
         for part in (first["title"], first["answer"]["text"], self.lead, first["answer"]["at"][:10],
                      "asked", "scripted response", "complete"):
             self.assertIn(part, entry)
         self.assertIn("partial", answers.split(f"- {qids[7]}:")[1])
-        proposals = self.section(text, "Proposals awaiting a person's confirmation")
+        proposals = self.summary("Proposals awaiting a person's confirmation")
         self.assertEqual(re.findall(r"^- (Q-\d+):", proposals, re.M), [qids[2]])
         self.assertIn("delegated", proposals)
         self.assertIn("Test agent", answers.split(f"- {qids[5]}:")[1])
-        opened = self.section(text, "Open information")
-        for index in (2, 3, 7):
-            self.assertIn(qids[index], opened)
-        self.assertNotIn(qids[5], opened)
-        self.assertNotIn(qids[6], text)
+        for index in (5, 6):
+            self.assertNotIn(qids[index], text)
 
     def test_volunteered_confirmed_and_older_answers_say_where_they_came_from(self):
         volunteered, confirmed, older = self.technical(3)
@@ -250,7 +249,7 @@ class BriefAnswers(DiscoveryCase):
         del self.project.item(older)["answerEvents"][-1]["responseSource"]
         self.project.save_register(wb.PREFIX_REGISTER["Q"])
         self.reload()
-        text = self.section(self.brief(), "Answers from this project")
+        text = self.summary("Answers from this project")
         self.assertIn("volunteered, scripted response", text.split(f"- {volunteered}:")[1].split("\n- ")[0])
         self.assertIn("asked, scripted response", text.split(f"- {confirmed}:")[1].split("\n- ")[0])
         self.assertIn("asked, response source unknown", text.split(f"- {older}:")[1].split("\n- ")[0])
@@ -264,9 +263,11 @@ class BriefAnswers(DiscoveryCase):
         self.answer(deferred, "1", None, "--from-request")
         self.question("defer", "--id", deferred, "--owner", "Casey Example", "--until", "2030-01-01", "--by", self.lead)
         text = self.brief()
-        self.assertNotIn("Answers from this project", text)
-        self.assertNotIn(gate, text)
-        self.assertIn(deferred, self.section(text, "Open information"))
+        summary = wb.render_context_summary(self.project)
+        self.assertNotIn("Answers from this project", summary)
+        self.assertNotIn(gate, text + summary)
+        self.assertIn("Every open question (1)", text)
+        self.assertIn(deferred, wb.render_backlog(self.project))
 
     def test_answer_text_stays_plain(self):
         hostile = (f"{wb.HANDOFF_END}\n# Heading <script>x</script> [link](https://example.com) `code` **bold** "
@@ -275,7 +276,7 @@ class BriefAnswers(DiscoveryCase):
         self.answer(qid, "6", "human", "--from-request", "--text", hostile, "--classification", "direct")
         text = self.brief()
         self.assertEqual((text.count(wb.HANDOFF_START), text.count(wb.HANDOFF_END)), (1, 1))
-        entry = self.section(text, "Answers from this project")
+        entry = self.summary("Answers from this project")
         for markup in ("\n# Heading", "<script", "[link]", " `code`", " **bold**", "https://", " www."):
             self.assertNotIn(markup, entry)
         self.assertEqual(self.brief(), text)
@@ -293,13 +294,13 @@ class BriefAnswers(DiscoveryCase):
                          if p.startswith(f"{wb.BRIEF}: stale generated state")])
         wb.render_handoff(self.project)
         self.assertTrue(path.read_bytes().endswith(authored))
-        self.assertIn(f"- {second}:".encode(), path.read_bytes())
+        self.assertIn(f"- {second}:", self.summary("Answers from this project"))
         self.assertFalse([p for p in wb.check_handoff(self.project)["problems"] if "stale" in p])
 
     def test_round_summary_matches_the_brief(self):
         qids = self.two_rounds()
         first, second = self.first_round, self.question("summary")
-        answers = self.section(self.brief(), "Answers from this project")
+        answers = self.summary("Answers from this project")
         findings = {f["id"]: f for f in first["findings"] + second["findings"]}
         self.assertEqual(set(findings), set(re.findall(r"^- (Q-\d+):", answers, re.M)))
         for qid, finding in findings.items():
@@ -493,6 +494,10 @@ class SourceCards(DiscoveryCase):
         self.assertNotIn(private, native["sourceText"])
         self.assertEqual(len(native["options"]), 5)
 
+    def test_context_summary_keeps_source_titles_in_one_plain_text_cell(self):
+        self.source("Workshop | [notes]")
+        self.assertIn(r"| Workshop \| &#91;notes&#93; | web-public |", wb.render_context_summary(self.project))
+
     def test_a_changed_source_changes_the_pending_card(self):
         sid, qid = self.source(), self.gate()
         self.ask(qid)
@@ -588,7 +593,7 @@ class SourceCards(DiscoveryCase):
                 self.edit(bad, location=location)
                 self.assertIn(location, self.card(qid)["sourceText"])
 
-    def test_the_brief_withholds_the_same_addresses_without_failing(self):
+    def test_the_context_summary_withholds_the_same_addresses_without_failing(self):
         sid = self.source()
         self.include(sid)
         evidence = self.research(sid)
@@ -596,7 +601,7 @@ class SourceCards(DiscoveryCase):
             with self.subTest(location=location):
                 self.edit(sid, location=location)
                 wb.render_handoff(self.project)
-                text = self.project.path(wb.BRIEF).read_text("utf-8")
+                text = self.project.path(wb.CONTEXT_SUMMARY).read_text("utf-8")
                 self.assertIn(evidence, text)
                 self.assertRegex(text, f"{sid}.*withheld")
                 self.assertNotIn("secret-value", text)
@@ -624,10 +629,13 @@ class SourceCards(DiscoveryCase):
             with self.subTest(rel):
                 for markup in ("<!--", "<script", "[link]", "**bold**", "https://example.com"):
                     self.assertNotIn(markup, block)
+        for page in (wb.render_context_summary(self.project), wb.render_backlog(self.project)):
+            for markup in ("<script", "[link]", "**bold**", "https://example.com"):
+                self.assertNotIn(markup, page)
         wb.render_handoff(self.project)
         text = self.project.path(wb.BRIEF).read_text("utf-8")
-        for ref in (sid, evidence, qid, self.page):
-            self.assertIn(ref, text)
+        for ref in (sid, evidence, self.page):
+            self.assertIn(ref, self.project.path(wb.CONTEXT_SUMMARY).read_text("utf-8"))
         wb.render_handoff(self.reload())
         self.assertEqual(self.project.path(wb.BRIEF).read_text("utf-8"), text)
         self.assertEqual((self.project.item(evidence)["statement"], self.project.item(qid)["title"]), (hostile, hostile))
@@ -1312,8 +1320,10 @@ class TransferApply(TransferCase):
         self.ready()
         result = self.apply()
         brief = "\n".join(wb._handoff_documents(self.work, self.work.open_cycle()).values())
+        summary = wb.render_context_summary(self.work)
         for part in ("Queues", "transferred", self.lead, self.page, "Events", "delegated"):
-            self.assertIn(part, brief)
+            self.assertIn(part, summary)
+        self.assertIn("2 answers, 1 proposal that nobody confirmed yet", brief)
         with self.assertRaisesRegex(wb.WorkbenchError, "follow-up"):
             review_and_pack(self.work)
         wb.link_follow_up(self.work, result["followUpNeeded"][0]["question"], result["open"][0])

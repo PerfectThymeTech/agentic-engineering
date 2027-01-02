@@ -1028,12 +1028,11 @@ class PublicResearch(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "depth"):
             wb.set_depth(work, "TOP-integration", "L1", True, [evidence], None)
         wb.render_handoff(work)
-        brief = work.path(wb.BRIEF).read_text("utf-8")
+        summary = work.path(wb.CONTEXT_SUMMARY).read_text("utf-8")
         for detail in (work.item(ref)["location"], "Microsoft", "Graph v1.0", "20 requests",
                        "unresolved", "not deployment verification", wb.today()):
-            self.assertIn(detail, brief)
-        self.assertNotIn("Cowork upload support unverified.", brief)
-        self.assertIn("Cowork upload support unverified.", wb.render_context_summary(work))
+            self.assertIn(detail, summary)
+        self.assertIn("Cowork upload support unverified.", summary)
         work.item(evidence).pop("research")
         work.save_register(wb.PREFIX_REGISTER["EVD"])
         with self.assertRaisesRegex(wb.WorkbenchError, "research"):
@@ -1073,9 +1072,10 @@ class PublicResearch(ProjectCase):
         wb.render_handoff(work)
         brief = work.path(wb.BRIEF).read_text("utf-8")
         self.assertRegex(brief, rf"Two sources disagree: .*{conflict}")
+        summary = work.path(wb.CONTEXT_SUMMARY).read_text("utf-8")
         for detail in ("20 requests", "10 requests", *(work.item(ref)["location"] for ref in refs)):
-            self.assertIn(detail, brief)
-        self.assertNotIn("supported)", brief)
+            self.assertIn(detail, summary)
+        self.assertNotIn(": supported", summary)
         work.item(first)["research"]["conclusion"] = "supported"
         work.save_register(wb.PREFIX_REGISTER["EVD"])
         with self.assertRaisesRegex(wb.WorkbenchError, "unresolved"):
@@ -1250,9 +1250,10 @@ class ProvisionalBrief(ProjectCase):
         wb.start_cycle(wb.Project(mapping, proof), resumed, "Second Operator", None, False, False, False)
         self.assertEqual(resumed.open_cycle(), "C002")
         brief = resumed.path(wb.BRIEF).read_text("utf-8")
-        for text in (self.statement, url, "Provisional discovery"):
+        for text in (self.statement, "Provisional discovery"):
             self.assertIn(text, brief)
-        self.assertIn("Tenant access remains unverified.", resumed.path(wb.CONTEXT_SUMMARY).read_text("utf-8"))
+        for text in (url, "Tenant access remains unverified."):
+            self.assertIn(text, resumed.path(wb.CONTEXT_SUMMARY).read_text("utf-8"))
         previous = resumed.cycle_record("C001")
         self.assertEqual(sum(a["checkpoint"] == "CP8" for a in previous["approvals"]), 1)
         self.assertEqual(previous["technicalRounds"]["boundaries"][0]["after"], 5)

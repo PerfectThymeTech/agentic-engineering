@@ -957,15 +957,11 @@ class ViewCoverage(ProjectCase):
         records = self.work.register(wb.PREFIX_REGISTER["ADR"])["items"]
         records += [{"id": "ADR-098", "status": "accepted", "components": [part["id"]]},
                     {"id": "ADR-099", "status": "proposed", "components": [part["id"]]}]
-        row = f"| {name} ({part['id']}) | {{}} | – |\n"
-        brief = self.work.path(wb.BRIEF)
-        before = brief.read_text("utf-8") if brief.is_file() else ""
-        wb.write_text(brief, before + row.format("proposed"))
         self.assertEqual(wb._confirm_parts(self.work), [], "one of its decisions isn't accepted yet")
         records.pop()
         self.assertEqual(wb._confirm_parts(self.work), [part["id"]])
         self.assertEqual(part["status"], "confirmed")
-        self.assertIn(row.format("confirmed"), brief.read_text("utf-8"))
+        self.assertRegex(wb._block_lines(self.work), rf"confirmed; {part['id']}\)")
         result = wb.check_diagrams(self.work)
         self.assertTrue(result["ok"], result)
         nodes = self.work.path(container["source"]).read_text("utf-8")

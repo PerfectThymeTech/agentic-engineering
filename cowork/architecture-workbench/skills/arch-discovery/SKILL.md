@@ -102,15 +102,16 @@ or a target just to make the brief look complete.
    meeting: blocks the most decisions → the customer can answer → short to
    answer.
 7. **Brief.** Update your sections of `architecture-brief.md`
-   (`templates/architecture-brief.template.md`): 1 goals, 2 constraints,
-   3 context and scope, 10 quality scenarios, 12 open questions and
-   assumptions, 13 glossary. Register risks (RSK-###), each as a danger, never as "the
-   current design"; the helper fills section 11.
+   (`templates/architecture-brief.template.md`): 1 goals, each with its
+   DRV-###, 3 context and scope, 13 glossary.
+   Register constraints, scenarios, assumptions and questions.
+   Register risks (RSK-###), each as a danger, never as "the current design".
+   Don't copy these entries to the brief: the helper puts them into
+   sections 2, 10, 11 and 12. Below its part, delete what a register or the
+   context summary already says; first register what neither of them has.
    If the sources say that a danger grows already, `now` gets `action` (what stops
    it), `owner` (the person who can) and `due` (before the meeting), otherwise null.
-   When it's stopped, set `now` to null.
-   Cite every statement. Don't write that a view is missing: the helper lists
-   the views. Leave the other sections to their owners.
+   When it's stopped, set `now` to null. Cite every statement.
 8. **Routed `INSUFFICIENT_DEPTH`:** name the level the decision point needs
    and what's missing to reach it; the orchestrator then runs
    `arch-clarify` for those questions.

@@ -137,6 +137,10 @@ precedence over older text about CP3, facts and test projects below.
   show the same text. Every other page has one line: the decision, its state,
   what it waits for and the link (#594); section 4 of the brief adds the reason.
   The helper also writes section 9.
+- **The brief repeats no register (#685).** Sections 2, 5, 6, 10, 11 and 12 come from
+  the registers: one line per entry that matters for the overview, and a link to the
+  page with the rest. People write only what no register has. Copies from older
+  builds go when a section gets its generated part for the first time.
   Older text in both sections stays below "Written earlier", except a direction
   marked "Provisional, no decision yet" once there is a choice.
 - **Test projects.** The helper stores "Test agent" for everybody who starts,
@@ -556,7 +560,7 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 | `arch-orchestrator` | User starts or resumes "architecture design" in Cowork | `00-Start-Here/project-manifest.json`, `11-Cycle-History/cycle-log.json`, `08-Reviews/findings.json` | `11-Cycle-History/{cycle}/` (`cycle.json`, `cycle-summary.md`, `delta.md`, `envelopes/`), `08-Reviews/findings.json` (only to settle findings a re-review no longer detects, §18.7), and at commit `cycle-log.json`, `START-HERE.md`, `current-status.md`, `project-manifest.json` (last) | Mode confirmation, checkpoints | Cycle committed, explicitly paused, or drafted for a PC commit (§21.3) |
 | `arch-onboarding` | No valid manifest | — | `00-Start-Here/project-manifest.json`, the §6.1 folder tree, empty registers, `11-Cycle-History/C000/` | Onboarding questions (six-choice) | `readiness.status = ready` or `ready-with-exceptions` |
 | `arch-context` | Every cycle start; reviewer route `MISSING_EVIDENCE` | `01-Evidence/sources.json`, `01-Evidence/sources/` | `01-Evidence/sources.json`, `evidence.json`, `conflicts.json`, `context-summary.md`, `snapshots/{cycle}/`, `sources/` (files that exist nowhere else, v3.1) | Source inclusion confirmation (CP1), unless already authorized (§9.4) | Every evidence item has source, date, confidence |
-| `arch-discovery` | Sparse context or new topic | `01-Evidence/evidence.json` | `02-Requirements/drivers.json`, `quality-scenarios.json`, `topic-depth-map.json`, `traceability.json`; scope sections of `00-Start-Here/architecture-brief.md` | None or minimal | Topics have depth level assigned |
+| `arch-discovery` | Sparse context or new topic | `01-Evidence/evidence.json` | `02-Requirements/drivers.json`, `quality-scenarios.json`, `topic-depth-map.json`, `traceability.json`; sections 1, 3 and 13 of `00-Start-Here/architecture-brief.md` | None or minimal | Topics have depth level assigned |
 | `arch-clarify` | Open topics with gaps; reviewer routes `AMBIGUOUS_REQUIREMENT`, `CONFLICT`, `QUESTION_QUALITY` | drivers, evidence, questions, depth map | `06-Questions-Assumptions-Risks/questions.json`, `assumptions.json`, `verification-backlog.md`; depth levels raised by answers; `cycle.json` `clarification` (v3.1) | Six-choice questions: live only the ones that block, one at a time; the rest go to the meeting (v3.1, §13.2) | Each asked question has status and `askedBecause` |
 | `arch-options` | Decision point identified | drivers, quality scenarios, constraints | `03-Options/options.json`, `03-Options/DP-###-{slug}.md` (one file per decision point) | Option selection (six-choice) | Exactly 3 options per decision point |
 | `arch-visualize` | Design changed; reviewer route `DIAGRAM_NARRATIVE_MISMATCH`, `DIAGRAM_ADR_MISMATCH` | components, flows, decisions | `04-Diagrams/src/*`, `04-Diagrams/rendered/{cycle}/*`, `diagrams.json`, `components.json`, `flows.json` | Optional view selection | Every diagram has legend, status markers, cycle id |
@@ -2053,7 +2057,7 @@ flowchart TB
 | Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`. The manifest's `capabilities.iconPackageVersion` is the single source of truth (v3); each diagram records the version it used in `diagrams.json` (`iconPackageVersion`). `assets/icons/VERSION.txt` and `04-Diagrams/icons/VERSION.txt` are informational; the commit refreshes the project copy from the manifest. Until a package is approved (A10): text-labelled shapes; the version is `null` in the manifest and `none` in the `VERSION.txt` files |
 | Product labels | Full product name under every icon (icon alone is not sufficient) |
 | Layers (swimlanes, left→right or top→bottom) | Users & channels · Experience · Orchestration/agents · Tools/MCP/connectors · Applications/APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
-| Interactions | One arrow between two boxes, with step numbers only (`1.3` = step 3 of FLW-001); texts are in the sequences, protocols and sign-ins in the brief's table of flows; solid = sync, dashed = async. At most two flows share a view; with more, each flow gets its own |
+| Interactions | One arrow between two boxes, with step numbers only (`1.3` = step 3 of FLW-001); texts are in the sequences, sign-ins and protocols in section 6 of the brief; solid = sync, dashed = async. At most two flows share a view; with more, each flow gets its own |
 | Trust boundaries | Dashed containers: tenant, subscription, VNet, customer network, SaaS boundary |
 | Human approval points | The word `approval` after the step number |
 | Status | Same status legend as 15.2 |

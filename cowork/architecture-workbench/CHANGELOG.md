@@ -9,6 +9,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Write the brief once. The helper fills sections 2, 5, 6, 10 and 12 from the
+  registers, as it does with 11: one line per entry, and a link where another page
+  has the rest. The answers and the results of product research are in the context
+  summary, all risks are in the backlog. A project from an earlier build loses its
+  hand-written copies at the first `render handoff`: table rows and list items that
+  name a registered entry. All other text stays (#685).
 - Accept the answer to the OneDrive question of a test project under the person's own
   name. Say first that the set-up must be saved on the PC, name what an early yes waits
   for before the upload and the save, and list the empty sections of the brief once.
@@ -23,7 +29,7 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   for several decisions is recorded for each of them (#688).
 - Name things by their title on the status page instead of "the reference" (#689).
 - Show a building block as confirmed once all its decisions are accepted: in the
-  register, in the brief's table and in the pictures, which are drawn again (#692).
+  register, in the brief and in the pictures, which are drawn again (#692).
 - Put time, place and limits of the meeting at the top of its pages
   (`meeting --details`), and name on a decision page every statement that the accepted
   record cites and a newer one replaced (#693).
@@ -52,7 +58,7 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   its page, and "in force, 3 checks open" in the brief (#677).
 - Draw sequences that can be read on a slide. Long texts are broken at the width
   that leaves the largest text, and an arrow carries only its short text. Protocol
-  and sign-in are in the brief's table of flows (#678).
+  and sign-in are in section 6 of the brief (#678).
 - Draw solution and security views that can be followed: straight arrows, and a view
   for each flow as soon as there are more than two. `diagrams draw` names arrows that
   run through a box or along each other, and texts that are too small (#682).

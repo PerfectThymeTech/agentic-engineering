@@ -86,7 +86,7 @@ For the observed interaction use Script C in
 python -m unittest discover -s cowork/architecture-workbench/tests -p test_discovery_answers.py -v
 ```
 
-`test_discovery_answers.py` checks that technical answers reach the brief
+`test_discovery_answers.py` checks that technical answers reach the context summary
 with their attribution, that delegated responses stay proposals,
 that public sources show their title and address, and that a synced cycle
 starts only after a current Yes. It also checks that a transfer applies as a

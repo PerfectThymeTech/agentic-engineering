@@ -50,7 +50,7 @@ class FactCase(DecisionCase):
     def pages(self):
         wb.render_handoff(self.work)
         wb.render_all(self.work)
-        return "\n".join(self.work.path(p).read_text("utf-8") for p in (wb.BRIEF, wb.CURRENT_STATUS, wb.BACKLOG))
+        return "\n".join(self.work.path(p).read_text("utf-8") for p in (wb.BRIEF, wb.CURRENT_STATUS, wb.BACKLOG, wb.CONTEXT_SUMMARY))
 
 
 class Facts(FactCase):
@@ -1478,7 +1478,7 @@ class DecisionText(TextCase):
         self.assertEqual(len(self.checks("DQ-08")), 1)
 
 
-class ShownWork(FactCase):
+class ShownWork(TextCase):
     """People find what was tried and shown, and the brief has the risks of the register (#519)."""
 
     agent, ask = TestProjects.agent, TestProjects.ask
@@ -1540,8 +1540,112 @@ class ShownWork(FactCase):
         return wb.add_item_with_rules(self.work, "RSK", {"description": text, "likelihood": "medium", "impact": "high",
                                                          "status": "open", "now": None, **fields})["id"]
 
-    def section(self):
-        return self.page(wb.BRIEF).split("## 11. ")[1].split("\n## ")[0]
+    def section(self, number=11):
+        return self.page(wb.BRIEF).split(f"## {number}. ")[1].split("\n## ")[0]
+
+    def write_section(self, title, written):
+        brief = self.work.path(wb.BRIEF)
+        text = wb._without_records(brief.read_text("utf-8"))
+        start = text.index(f"## {title}")
+        wb.write_text(brief, text[:start] + f"## {title}\n\n{written}" + text[text.index("\n## ", start):])
+
+    def test_the_sections_come_from_the_registers(self):
+        """Each section replaces the copy that people wrote, once (#685)."""
+        self.statement()
+        add = lambda prefix, **fields: wb.add_item_with_rules(self.work, prefix, fields)["id"]
+        driver = lambda kind, text, **more: add("DRV", **{"type": kind, "statement": text, "priority": "must", "status": "confirmed",
+                                                          "topics": ["TOP-business"], "sourceRefs": ["EVD-001"], **more})
+        limit = driver("constraint", "Data stays in the EU")
+        quality, unmeasured = driver("quality", "Bookings open fast"), driver("quality", "Simple to run", priority="should")
+        scenario = add("QAS", quality="performance", source="Office", stimulus="Somebody opens a booking", environment="Workdays",
+            artifact="Bookings", response="It opens", measure="Within 2 seconds", status="draft", drivers=[quality],
+            sourceRefs=["EVD-001"], validation=None)
+        office, service = (add("COMP", name=name, kind=kind, status="proposed", layer=None, description=text, drivers=[]) for
+                           name, kind, text in (("Office", "person", "Books rooms"), ("Service", "container", "Keeps bookings")))
+        steps = [{"n": n, "from": a, "to": b, "interaction": text, "humanApproval": False, "sync": True, "protocol": protocol,
+                  "auth": "user-delegated"} for n, a, b, text, protocol in (
+                      (1, office, service, "Book a room", "HTTPS"), (2, service, office, "Send the confirmation", "HTTPS, SMTP"))]
+        flow = add("FLW", name="Booking", requiresHumanApproval=False, steps=steps)
+        open_question = self.unlinked("Who maintains it?")
+        copies = {
+            wb.CONSTRAINTS: f"- Everything stays in Europe ({limit}).\n",
+            wb.BLOCKS: f"| Block | Role |\n| --- | --- |\n| Service ({service}) | Bookings |\n",
+            wb.RUNTIME: "| Step | What |\n| --- | --- |\n| 1.1 | Book |\n| 1.2 | Confirm |\n",
+            wb.SCENARIOS: f"- {scenario}: a booking\n  opens fast.\n",
+            wb.UNKNOWNS: f"- Nobody maintains it yet ({open_question}).\n"}
+        for title, copy in copies.items():
+            self.write_section(title, f"{copy}\nWhat Kim Berg wrote.\n")
+        for _ in range(2):
+            wb.render_handoff(self.work)
+        constraints, blocks, runtime, scenarios, unknowns = (self.section(n) for n in (2, 5, 6, 10, 12))
+        for section in (constraints, blocks, runtime, scenarios, unknowns):
+            self.assertEqual(section.count("What Kim Berg wrote."), 1, section)
+        self.assertIn(f"- Data stays in the EU ({limit})\n- Simple to run (should, {unmeasured})\n", constraints)
+        for text in ("Europe", "Bookings open fast"):
+            self.assertNotIn(text, constraints)
+        self.assertIn(f"- **Service** (proposed; {service}): Keeps bookings", blocks)
+        self.assertNotIn("| Block |", blocks)
+        self.assertIn("| 1.2 | Service | Office | Send the confirmation | HTTPS, SMTP | user-delegated |", runtime)
+        self.assertNotIn("| 1.1 | Book |", runtime)
+        self.assertIn(f"- Somebody opens a booking: Within 2 seconds ({scenario})", scenarios)
+        self.assertNotIn("opens fast", scenarios)
+        self.assertNotIn("Nobody maintains it yet", unknowns)
+        self.assertIn("Who maintains it?", wb.render_backlog(self.work))
+
+        # What somebody writes there later is no copy of an older build.
+        brief = self.work.path(wb.BRIEF)
+        later = f"- {limit} also counts for the backup."
+        wb.write_text(brief, brief.read_text("utf-8").replace("What Kim Berg wrote.", later, 1))
+        view = {"id": "DIA-001", "type": "sequence", "title": "Booking", "source": "04-Diagrams/src/DIA-001.mmd", "flows": [flow]}
+        items = self.work.items
+        with mock.patch.object(wb.Project, "items", lambda project, prefix: [view] if prefix == "DIA" else items(prefix)):
+            shown = wb._runtime_lines(self.work)
+        wb.render_handoff(self.work)
+        self.assertIn(later, self.section(2))
+        self.assertEqual(shown, f"- Booking: 2 steps; sign-in user-delegated; over HTTPS, SMTP "
+                                f"([DIA-001](../04-Diagrams/src/DIA-001.mmd), {flow})")
+
+    def test_the_brief_has_the_high_risks_and_the_backlog_all(self):
+        self.risk("Later", impact="low")
+        self.assertIn("| Later |", wb._risk_lines(self.work), "without a high one all are shown")
+        self.risk("Nobody maintains it")
+        self.risk("Grows already", impact="medium", now={"action": "Stop it", "owner": "Kim Berg", "due": "2099-08-10"})
+        wb.render_handoff(self.work)
+        for shown in ("| Nobody maintains it |", "| Grows already |"):
+            self.assertIn(shown, self.section())
+        self.assertNotIn("| Later |", self.section())
+        self.assertIn("1 more with a lower impact: [backlog]", self.section())
+        backlog = wb.render_backlog(self.work)
+        self.assertLess(backlog.index("| Nobody maintains it |"), backlog.index("| Later |"))
+
+    def test_legacy_risk_rows_are_removed_once_even_without_current_risks(self):
+        closed = self.risk("Settled")
+        self.change(closed, status="closed")
+        self.write_section(wb.RISKS, f"| Risk | Impact |\n| --- | --- |\n| {closed} old copy | high |\n\nKeep this note.\n")
+        wb.render_handoff(self.work)
+        self.assertNotIn("old copy", self.section())
+        self.assertNotIn("| Risk |", self.section())
+        self.assertIn("Keep this note.", self.section())
+
+        brief = self.work.path(wb.BRIEF)
+        later = f"| {closed} is still worth mentioning | high |"
+        wb.write_text(brief, brief.read_text("utf-8").replace("Keep this note.", later))
+        for _ in range(2):
+            wb.render_handoff(self.work)
+        self.assertIn(later, self.section())
+
+    def test_a_brief_of_an_earlier_build_gets_the_missing_sections_in_order(self):
+        brief = self.work.path(wb.BRIEF)
+        brief.write_bytes(b"# Brief\r\n\r\n## 1. Goals and success criteria\r\n\r\nOne place.\r\n\r\n## 13. Glossary\r\n\r\nWords.\r\n")
+        self.risk("Nobody maintains it")
+        self.unlinked()
+        for _ in range(2):
+            wb.render_handoff(self.work)
+        text = brief.read_bytes().decode()
+        self.assertNotRegex(text.partition("## 1. ")[2], r"(?<!\r)\n")
+        places = [text.index(f"## {number}. ") for number in (1, 11, 12, 13)]
+        self.assertEqual(places, sorted(places))
+        self.assertTrue(text.endswith("Words.\r\n"))
 
     def test_the_risk_table_of_the_brief_is_the_register(self):
         first, second = self.risk("One owner | no deputy", mitigation="Name a deputy"), self.risk("Two at once")
@@ -1581,7 +1685,6 @@ class ShownWork(FactCase):
                 wb.render_handoff(self.work)
                 before = brief.read_bytes()
                 reviewed = wb._design_files(self.work.root)[wb.BRIEF]
-                self.assertEqual(reviewed, wb._digest(brief))
                 risk = self.risk("Accepted later", status="accepted")
                 demo = [("Demo", "The journey", "approved", {"id": "DEM-001", "links": []})]
                 with mock.patch.object(wb, "_shown_work", return_value=demo), \
@@ -1592,7 +1695,7 @@ class ShownWork(FactCase):
                 self.assertIn("The journey", text)
                 self.assertEqual(text.count("\n") - text.count(ending),
                                  before.count(b"\n") - before.count(ending.encode()))
-                self.assertEqual(wb._without_records(text), before.decode())
+                self.assertEqual(wb._without_records(text), wb._without_records(before.decode()))
                 self.assertEqual(wb._design_files(self.work.root)[wb.BRIEF], reviewed)
                 brief.write_bytes(before)
                 self.change(risk, status="closed")
@@ -1683,8 +1786,8 @@ class SameTextEverywhere(TextCase):
         wb.write_text(brief, brief.read_text("utf-8").replace(
             "## 4. Solution strategy\n\n_Not yet known._", f"## 4. Solution strategy\n\n{direction}").replace(
             "## 9. Decisions\n\n_Not yet known._", "## 9. Decisions\n\nNone so far."))
-        others = [self.section(n) for n in (3, 5, 10)]
         wb.render_handoff(self.work)
+        others = [self.section(n) for n in (3, 5, 10)]
         self.assertNotIn("Written earlier", self.brief(), "without a decision point it's the current text")
         dp = self.point()
         self.assertEqual(self.decide(dp)[0], 0)
@@ -1828,9 +1931,9 @@ class OfficialDocumentation(EarlyCase):
             view["cycle"] = "C002"
         self.work.save_register(wb.PREFIX_REGISTER["DIA"])
         self.save()
-        brief = self.project.path(wb.BRIEF).read_text("utf-8")
+        summary = self.project.path(wb.CONTEXT_SUMMARY).read_text("utf-8")
         for title, page in (("Limits of automated flows", self.pages[0]), ("Azure Functions", self.pages[1])):
-            line = next(line for line in brief.splitlines() if page in line)
+            line = next(line for line in summary.splitlines() if "consulted" in line and page in line)
             self.assertIn(title, line)
             self.assertIn(f"consulted {wb.today()}", line)
 
