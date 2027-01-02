@@ -1,7 +1,7 @@
 # Modes
 
 The mode says what this cycle should achieve. `workbench.py assess --root
-<work>` computes it; this file explains the rules (design §9.3, §12.3, §8.12).
+<work>` computes it; this file explains the rules.
 
 ## Before updating an existing design
 
@@ -30,9 +30,9 @@ review, not as an extra one.
 
 ## Core topics
 
-The design's core topics map to the topic IDs of the taxonomy (§12.1):
+The core topics map to the topic IDs of the taxonomy:
 
-| Core topic (§9.3) | Topic ID |
+| Core topic | Topic ID |
 | --- | --- |
 | Business context | `TOP-business` |
 | Users and channels | `TOP-users` |
@@ -45,7 +45,7 @@ The design's core topics map to the topic IDs of the taxonomy (§12.1):
 
 A topic closed as not applicable (`applies: false`) never counts.
 
-## Maturity (§8.12)
+## Maturity
 
 `assess` computes maturity from the registers. The manifest's stored maturity
 changes only when a cycle commits. The mode uses the **computed** maturity,
@@ -80,7 +80,7 @@ review route. A skipped or deferred prerequisite in either `Q.blocks` or
 | M3 Decided | Every decision point decided with an accepted ADR; no open blocking finding |
 | M4 Validated | High-impact assumptions validated; no spike approved or running; every quality scenario has a validation approach; the latest review is `ready-to-proceed-with-conditions` |
 
-## Sparse context (§12.3)
+## Sparse context
 
 Context is **sparse** when the computed maturity is M0, or the applicable core
 topics have fewer than 3 current evidence items each on average. Then:
@@ -124,11 +124,10 @@ answers end the sparse context, repeat `assess --handoff`: it ends the
 provisional brief, so prepare an ordinary meeting pack before review. State
 "provisional discovery" on reopen. Existing designs still require views.
 
-## Allowed depth (§12.2, CT-07)
+## Allowed depth
 
 A question may be at most one level deeper than its topic (current level +
-1; an unassessed topic allows L0). In sparse mode the cap is L1. On top of
-that, design v3 enforces §12.2 (gap 21):
+1; an unassessed topic allows L0). In sparse mode the cap is L1. Also:
 
 - An **L3** (design-driving) question must block a decision point: list the
   DP in its `blocks`, or the DP lists the question in `blockedBy`.

@@ -4,7 +4,7 @@
     "approved": false,
     "version": null,
     "source": null,
-    "note": "No Microsoft architecture icon package is approved or committed (platform assumption A10). Diagrams use text-labelled shapes with the full product name. To adopt a package, see microsoft-diagram-conventions.md, then set approved, version, source, and each product's icon path."
+    "note": "No Microsoft architecture icon package is approved or committed (A10). Diagrams use text-labelled shapes with the full product name. To adopt a package, see docs/platform-verification.md (A10) in the source repository, then set approved, version, source, and each product's icon path."
   },
   "fallbackShape": {
     "shape": "rounded-rectangle",

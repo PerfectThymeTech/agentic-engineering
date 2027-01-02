@@ -1,7 +1,7 @@
 # Microsoft solution diagram conventions
 
 The Microsoft solution view shows which products implement the design and how
-they interact (design §15.5). It's a draw.io diagram, because it needs
+they interact. It's a draw.io diagram, because it needs
 swimlanes, containers, and (once approved) product icons.
 
 ## Rules
@@ -43,34 +43,3 @@ swimlanes, containers, and (once approved) product icons.
   lane.
 - `icon-catalog.json` lists the product names and their lane, so labels stay
   consistent across diagrams.
-
-## Using official icons later (assumption A10)
-
-Microsoft publishes architecture icon sets with these terms (quoted from the
-download pages): "Microsoft permits the use of these icons in architectural
-diagrams, training materials, or documentation. You can copy, distribute,
-and display the icons only for the permitted use unless granted explicit
-permission by Microsoft. Microsoft reserves all other rights."
-
-The pages also list do's and don'ts: include the product name near the icon;
-use the icons as they appear in the product; don't crop, flip, rotate,
-distort, or recolor them; don't use Microsoft product icons to represent your
-own product or service.
-
-| Set | Download page |
-| --- | --- |
-| Azure | <https://learn.microsoft.com/en-us/azure/architecture/icons/> |
-| Microsoft 365 | <https://learn.microsoft.com/en-us/microsoft-365/solutions/architecture-icons-templates> |
-| Power Platform (includes Copilot Studio and Dataverse) | <https://learn.microsoft.com/en-us/power-platform/guidance/icons> |
-
-To adopt a package: the workbench owner downloads it after accepting the
-terms, gets brand and legal guidance on storing it (committing the files to
-a repository or a skill package is redistribution), stores it in the
-engagement's library (not in this repository), sets the manifest's
-`capabilities.iconPackageVersion` (the single source of truth, design v3
-gap 28), and fills the `icon` paths in `icon-catalog.json`. Each diagram
-records the version it used (`diagrams.json` `iconPackageVersion`), so
-history stays per diagram. `assets/icons/VERSION.txt` and
-`04-Diagrams/icons/VERSION.txt` are informational copies; the commit
-refreshes the project's copy from the manifest. Until then, `icon` is `null`
-for every product.

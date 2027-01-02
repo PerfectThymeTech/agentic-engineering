@@ -1,7 +1,6 @@
 # Legend and status styles
 
-Every diagram shows this legend, and every element has exactly one status
-(design §15.2).
+Every diagram shows this legend, and every element has exactly one status.
 
 | Status | Meaning | Style |
 | --- | --- | --- |
@@ -67,7 +66,8 @@ Q-### in the label of any unresolved step.
 - The legend is mandatory, also when a diagram uses only two statuses.
 - One status per element. If an element is both assumed and unresolved, use
   `unresolved` and name both the question and the assumption.
-- `unresolved` elements and edges carry ` ?` and the question ID in the label.
+- `unresolved` elements carry ` ?` and the question ID in the label; edges only
+  in Mermaid views, because draw.io arrows carry just step numbers.
 - `assumed` elements name the assumption ID in the label or the component map.
 - The diagram's status for an element equals the component's `status` in
   `components.json` and the `elements` entry in `diagrams.json`.

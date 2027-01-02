@@ -18,9 +18,9 @@ already has, route the reviewer's findings back to the right stage, and
 commit the cycle to the project's record. You stop only where a person must
 decide, or where missing, contradictory, or stale context blocks the next
 step. You never do a sub-skill's work yourself: no domain reasoning, no
-question wording, no diagrams, no review judgement (design §3.3).
+question wording, no diagrams, no review judgement.
 
-## Execution first (design v3.1)
+## Execution first
 
 There is no separate audit or checklist mode. Work through the cycle:
 
@@ -35,28 +35,19 @@ There is no separate audit or checklist mode. Work through the cycle:
   permissions a person gives; information questions are answers. Keep them
   apart (`checkpoints.md`).
 - **Progress automatically** except at a card, round decision or failure.
-- **Keep the conversation short.** Logs, IDs, envelopes, check results, and
-  evidence tables live in the artifacts. In the conversation, show only the
-  summary in "What the person sees" below.
 
 ## What the person sees
 
 Before the first command, say in one sentence what you read and check now and
 that the first question can take some minutes.
 
-Use `interaction-standard.md`: destination and access first, **✅ what we know**
-(facts with their sources), **➡️ what it means**, **▶️ next**, and **❓ your
-decision** only if needed, followed by one native single-select question
-when an answer is required. No closing prompt or command narration.
+Then use the layout of `interaction-standard.md`: destination and access first,
+**✅ what we know** (facts with their sources), **➡️ what it means**, **▶️ next**,
+and **❓ your decision** only if needed. No closing prompt or command narration.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every registered question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **Cowork only.** Every choice, checkpoint, and output happens in this
   Cowork session. Don't rely on Copilot Chat features.
 - **Unknown beats assumption.** Never fill a gap with a plausible default.
@@ -84,8 +75,7 @@ when an answer is required. No closing prompt or command narration.
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON
+`python` if `python3` isn't available). It prints JSON
 and owns every rule you must not compute yourself: IDs, mode, maturity,
 priority, which questions block, the live-question budget, depth gating,
 routes, the review outcome, the gates, the lock, and the commit order. Run
@@ -98,7 +88,7 @@ onboarding or any probe. Stop if unsupported; never switch modes.
 for. Then ask the person, or stop. Never write registers, cycle files or a draft
 by hand instead: that skips every question, approval and check.
 
-## Commit modes: direct or draft (design §21.3)
+## Commit modes: direct or draft
 
 **Explicit draft-only or output-only always wins, before any probe.** Read
 the supplied record only. Never start a direct cycle, lock, render to input,
@@ -106,7 +96,7 @@ import, commit or seek CP8. Write only in private task output. Stop at a
 pending summary or real human gate. No PC commands in an output-only test.
 Work on a private copy of the record with the helper, as in draft mode.
 
-Otherwise use direct mode if you can write the record (A4), else **draft mode**:
+Otherwise use direct mode if you can write the record, else **draft mode**:
 the same cycle with the helper on a private copy, which the PC saves. Apply
 `commit-modes.md` before step 2. CP8 is separate.
 A chat that can only read the record hands its work over with `transfer`
@@ -194,23 +184,14 @@ the helper marks the pages. Personal OneDrive is for tests only.
 7. **Prepare and review.** Run **`arch-meeting`**: agenda, requested pages,
    question sheet, slides. Then run **`arch-review`** (read-only). Send each text in
    `correct` to the skill that owns it and the result back to the review. It writes the
-   iteration's `review.json`, including `noLongerDetected`: open findings the re-review
-   no longer raises. Then settle them (D1):
-   `workbench.py finding settle --root <work>`.
-   - Major, minor, and observation findings in `autoResolved` are now
-     `resolved` by you ("resolved by re-review"), never by the reviewer.
-     They're listed at CP8.
-   - Blocking findings in `needsPerson`: ask the finding-disposition question
-     (CP6) for each.
-
-   Then `workbench.py route --root <work>`:
+   iteration's `review.json`. Then settle what it no longer raises:
+   `workbench.py finding settle --root <work>`. For each blocking finding in
+   `needsPerson`, ask CP6. Then `workbench.py route --root <work>`:
    - `action: route`: send the findings to `nextStage`, which fixes routine ones
-     (major, minor) from the evidence already available (`routing-table.md`),
-     then review again. The re-review names what resolved each one. Never close a finding by
-     hiding it, rewording the check, or accepting a risk on the person's
-     behalf. For a **blocking** finding follow `routing-table.md`: bind
-     `finding dispose` to the CP6 respondent, card and current review.
-     Never default to the owner.
+     (major, minor) from the evidence already available, then review again.
+     Never close a finding by hiding it, rewording the check, or accepting a
+     risk on the person's behalf. A **blocking** finding needs CP6 first.
+     `routing-table.md` has the details.
    - `action: carry-forward`: the cycle has no review left. Carry
      the remaining findings into the next cycle and make sure the meeting
      pack lists them.
@@ -220,7 +201,7 @@ the helper marks the pages. Personal OneDrive is for tests only.
    **No** to it in step 2: run **`arch-demo`**.
 9. **Refresh** the pack: `workbench.py render handoff --root <work>`. Text that
    you change yourself now, such as a demo slide, goes back to step 7.
-10. **Commit** (§21). Check the final pack and
+10. **Commit.** Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
     Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`). In direct mode,
     run `workbench.py cycle delta --record <record> --work <work>`, then show the CP8 summary from
@@ -241,15 +222,9 @@ copies. Export logged receipts.
 Non-fatal conditions, such as no diagram renderer, go in `warnings` with
 status `ok`; `errors` are failures only. On a problem (such as a review file
 outside `08-Reviews/`, a route that doesn't match the finding type, an `ok`
-envelope with errors, or a `failed` result, §23), stop that branch, fix or
+envelope with errors, or a `failed` result), stop that branch, fix or
 retry it, and say so in the summary. Retry before using that skill for
 something else: its next success settles the failure.
-
-**Checkpoint questions** (CP1 source inclusion, CP6 finding disposition, the
-demo question) use the reserved topic `TOP-process`: they're for the project
-owner, they're always L0, and they never appear on the customer question
-sheet or in the verification backlog. One answered "I don't know yet" stays
-pending under "What is open" in `current-status.md`.
 
 ## Modes
 
@@ -258,29 +233,17 @@ onboard a new empty project; otherwise recover.
 
 ## Human checkpoints
 
-You can't skip these. `checkpoints.md` says how to ask and how to record
-each one.
-
-| # | Checkpoint | Skill |
-| --- | --- | --- |
-| CP1 | Confirm the sources to include that nobody authorized yet | arch-context |
-| CP2 | Answer or defer the questions that block | arch-clarify |
-| CP3 | Select an option for a rule or a risk | arch-options |
-| CP4 | Approve a spike plan and timebox | arch-spike |
-| CP5 | Accept an ADR, with a named decider | arch-adr |
-| CP6 | Disposition of blocking findings | arch-review → you |
-| CP7a, CP7b | Approve the demo storyboard, then the final media | arch-demo |
-| CP8 | Confirm the commit summary | you |
+You can't skip CP1 to CP8. `checkpoints.md` says what each one decides, which
+skill asks it, how to ask and how to record it.
 
 ## Sub-skill composition
 
 Call each sub-skill by name. If sub-skills aren't available as separate
-skills (the single-skill package for platforms without skill composition,
-assumption A2), read `references/<sub-skill>.md` and follow it as if the
+skills (the single-skill package), read `references/<sub-skill>.md` and follow it as if the
 skill were invoked. Either way, pass it: the working copy path, the cycle
 ID, the mode, and what you want from it.
 
-## Error handling (§23)
+## Error handling
 
 | Failure | What you do |
 | --- | --- |

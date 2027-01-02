@@ -1,6 +1,6 @@
 # Question card
 
-The card a person sees (design §13.3). `question card` renders it
+The card a person sees. `question card` renders it
 from `questions.json`; never re-order or drop a choice.
 
 ```markdown
@@ -27,7 +27,7 @@ request (`--format native`: the full question with the context below it as
 `question`, five named options in order with choice 1 as the default, `allowFreeformInput` for
 choice 6; see `interaction-standard.md`).
 
-Text fallback (assumption A5), only when a choice list can't be shown
+Text fallback, only when a choice list can't be shown
 (`--format text`), short and plain for screen readers:
 
 ```text

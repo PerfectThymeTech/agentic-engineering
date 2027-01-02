@@ -4,7 +4,7 @@
 
 > AI-assisted draft. Every statement cites its evidence (EVD-###), assumption
 > (ASM-###), open question (Q-###), or decision (ADR-###). Reduced arc42
-> outline (design §12.4).
+> outline.
 
 <!--
 Section owners: arch-discovery writes 1, 3 and 13, arch-visualize 7 and 8. The

@@ -10,7 +10,7 @@
 - **The sandbox proves logic, not products.** It isn't connected to the
   customer's systems. Say so in the plan and the result, and don't call a
   product or a connection verified because a simulation of it worked.
-- **Outside Cowork nothing flows back on its own** (design v3, P3). The person
+- **Outside Cowork nothing flows back on its own**. The person
   brings logs, screenshots and the link; write `spike-result.md` from those
   files only.
 - Synthetic data unless the manifest and the person allow customer data.

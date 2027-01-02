@@ -14,16 +14,11 @@ You turn the project's sources into an **evidence ledger**: one statement per
 item, each with its source, date, speaker or author, type, topics,
 confidence, and freshness. You surface contradictions as conflicts. You don't
 decide what's true, design anything, or ask architecture questions: the
-clarification skill does that (design §11).
+clarification skill does that.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **Every evidence item carries its source, its date, and its speaker or
   author** where available. An item you can't attribute isn't evidence.
 - **Conflicts are never auto-resolved.** Two statements that contradict each
@@ -34,7 +29,7 @@ clarification skill does that (design §11).
   `statementType: opinion`, `confidence: low`, `inferred: true`, unless a
   person confirms it. If it matters for the design, write a question to
   verify it (`arch-clarify`, for the meeting).
-- **Keep the source's meaning and attribution** (design v3.1). Copy the words
+- **Keep the source's meaning and attribution**. Copy the words
   the statement rests on into `quote`, verbatim. Write the statement in the
   source's terms: don't resolve a pronoun or a role to a party the source
   doesn't name ("what you need from us" stays "what we need from Contoso",
@@ -62,8 +57,7 @@ clarification skill does that (design §11).
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 
@@ -79,8 +73,6 @@ New and updated items in `sources.json`, `evidence.json`, and
 `01-Evidence/context-summary.md`.
 
 ## Procedure
-
-Follow the collection flow of design §11.3.
 
 Register candidate product pages from `arch-research` as `web-public`.
 Apply the same governance and CP1 checks before inclusion. Return approved
@@ -131,7 +123,7 @@ duplicate them as customer evidence.
    (`exclude` withdraws it). The helper then includes these pages, also later.
 3. **Fetch.** Read each included source with the person's permissions. If it
    fails, set `lastError` on the source, continue with the others, and
-   mention it in your summary (§23). Ask for an attachment only when the
+   mention it in your summary. Ask for an attachment only when the
    source can't be read and it matters for the next step.
 4. **Extract.** One statement per item, in the source's own terms (see "Keep
    the source's meaning and attribution"), with the supporting words in
@@ -175,8 +167,6 @@ duplicate them as customer evidence.
     `inferred` at low confidence; report the corrected item's ID so the
     re-review can name it. If you find nothing, say so: the orchestrator
     converts the gap into a question.
-
-
 
 ## Fallbacks
 

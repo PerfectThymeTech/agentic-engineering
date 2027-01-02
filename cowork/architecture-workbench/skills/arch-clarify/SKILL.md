@@ -11,32 +11,20 @@ metadata:
 # Clarification
 
 You turn the project's gaps into good questions, with the same six choices
-every time (design §13). Ask one useful question at a time about what the
+every time. Ask one useful question at a time about what the
 solution needs. You never ask for a technology: `technology-decisions.md` says
 which facts decide it, and `arch-options` decides. Keep gaps that others must
 close on the meeting sheet. Record exactly what the person chose. You never answer a
 question yourself, and an unknown stays an unknown: it goes to the backlog,
 not into the design as an assumption.
 
-## Contract (never deviate)
-
-1. **I don't know yet – mark for verification** (DEFAULT)
-2. – 4. Exactly **three** neutral options, each with pros, cons, and its consequence
-5. **Explain this question in more detail before I answer**
-6. **Built-in free-text field** (ALWAYS LAST, never a named option)
-
-The full contract, the answer handling, and the variants are in
-`question-contract.md`. `workbench.py` enforces the order, the default, and
-the three options: `question add` rejects anything else.
+Every card has the six choices of `question-contract.md`: 1 "I don't know yet"
+(the default), 2–4 exactly three neutral options, 5 an explanation, 6 the
+built-in free text, never a named option. `question add` rejects anything else.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every registered question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **Never answer for the person.** Save Skip, a card returned
   without a choice, as choice 1. Silence leaves the same card pending.
 - **Choice 1 never creates an assumption.** Confirm it with the
@@ -47,7 +35,7 @@ the three options: `question add` rejects anything else.
 - **Broad before deep.** Never ask deeper than the topic allows (its level
   + 1; L1 in sparse context). An L3 question must block a decision point
   (`blocks`), and an L4 question needs maturity M3 or above. The helper
-  filters and refuses the others and says why (CT-07).
+  filters and refuses the others and says why.
 - **One at a time.** Use only `question next`'s `ask` item. Reassess the
   gaps after every answer. Never add filler.
 - **Never ask for a technology.** No question asks to choose, confirm or rank
@@ -71,8 +59,7 @@ the three options: `question add` rejects anything else.
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 
@@ -154,8 +141,10 @@ Do not restart on resume.
    wording and options to what the evidence already says. Fill in
    `templates/question.template.md`: `topic`, `depthLevel`, `title` (a full
    question), `whyItMatters`, `whatWeKnow` (who said it and when; the EVD IDs go in `currentEvidence`), `blocks`
-   (DP-### for selection or ADR-### for acceptance), `dependentTopics`, `raisedBy` (F-### when a finding raised it),
-   `decides`, `audience`, `customerAnswerable` (false for technical guidance),
+   (DP-### for selection or ADR-### for acceptance), `dependentTopics` (topics that can't
+   deepen without the answer), `raisedBy` (F-### when a finding raised it),
+   `decides`, `audience`, `customerAnswerable` (false for technical
+   guidance or if only a spike can answer),
    `verifyWith` (stakeholder role and target meeting, or TBD for the
    date), and `forward` (three distinct options). Add each:
    `workbench.py question add --root <work> --file -`. Don't add a question
@@ -203,8 +192,8 @@ Do not restart on resume.
    - **5:** pass the explanation as `--text`, in plain language: what it
      means, an example, the consequence of each option, who likely knows,
      and where it might be documented. Then send the returned native
-     `card`, which shows it: same ID, five named options and free text
-     (CT-04); `explainCount` keeps the history. After two explanations, suggest choice 1.
+     `card`, which shows it: same ID, five named options and free text;
+     `explainCount` keeps the history. After two explanations, suggest choice 1.
    - **6:** record the person's words verbatim and classify them (direct,
      partial, new information, assumption, out of scope). For "probably…"
      or "I think…" answers, record the words as uncertain, not a fact.
@@ -229,30 +218,11 @@ Do not restart on resume.
 
 ## Special variants
 
-For other skills and checkpoints, create the question with its variant and,
-except for a spike or demo, the entity it concerns
-(`"variant": "conflict", "ref": "CFL-001"`); `question add` fills the fixed
-positions 2–4. See `question-contract.md` for what each choice does.
+Other skills and the checkpoints use fixed answers for positions 2–4.
+`question-contract.md` names each variant, its answers and how to create it.
 
-| Variant | Positions 2–4 | Used by |
-| --- | --- | --- |
-| `spike` | Proceed without spike, document uncertainty · Run a short technical spike · I already know the answer and will provide details | spike gate (CP4) |
-| `demo` | Diagram walkthrough · Clickable prototype and video · Working technical demo | demo gate (CP7) |
-| `conflict` | Source A is correct · Source B is correct · Both partially – needs reformulation | `CONFLICT` findings |
-| `finding-disposition` | Fix now (route back) · Accept as documented risk · Defer to next cycle with owner; once a review no longer raises it: yes · no · defer | CP6 |
-| `source-inclusion` | Include all proposed · Include selected only · Exclude all and continue with what I provide | CP1 |
-
-`source-inclusion`, `finding-disposition`, and `demo` are **checkpoint
-questions**: without an explicit topic they get `TOP-process`, L0, the
-project owner as the role, and `customerAnswerable: false`. They never reach
-the customer question sheet or the verification backlog, and an unanswered
-one stays pending in `current-status.md`.
-
-For a conflict, first check in `question-contract.md` whether it is one. If so,
-the card shows both sides with their sources and dates. Choice 2 or 3 settles
-it; record the person's answer as user evidence. Choice 4: write the
-reformulated questions. Choice 1: the conflict stays open and goes on the meeting
-agenda.
+For a conflict, first check there whether it is one. If so, the card shows both
+sides with their sources and dates. An open one goes on the meeting agenda.
 
 ## Stakeholder roles
 
@@ -262,12 +232,6 @@ Security / compliance officer; Data protection officer; Identity architect;
 Platform / infrastructure owner; Integration owner; Operations lead;
 Finance / procurement; Delivery lead; AI / data science lead; End-user
 representative.
-
-## Fallbacks
-
-| Assumption | If it's not available |
-| --- | --- |
-| A5 structured choices | The short text card (`question card --format text`): six numbered choices. Wait for a reply. |
 
 ## Result envelope
 
@@ -294,6 +258,6 @@ representative.
 ## Files
 
 - `technology-decisions.md`: the facts and candidates of each technology decision (shared with `arch-options`).
-- `question-contract.md`: the six-choice contract, answer handling, free-text classification, variants, and priority.
+- `question-contract.md`: the six-choice contract, answer handling, free-text classification, and variants.
 - `question-bank/`: eleven files of starting questions by topic and level (`business-context.md`, `users-and-channels.md`, `identity-and-access.md`, `data.md`, `integration.md`, `ai-and-agents.md`, `reliability.md`, `security-and-compliance.md`, `operations.md`, `cost.md`, `delivery-constraints.md`).
 - `templates/question.template.md`: the question card and the JSON you pass to `question add`.

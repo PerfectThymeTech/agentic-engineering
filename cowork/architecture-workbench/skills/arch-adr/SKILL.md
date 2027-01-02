@@ -13,16 +13,11 @@ metadata:
 You write down a decision so that someone who wasn't there can understand it
 months later: the context, the options that were considered, the choice, the
 consequences, the conditions, and how we'll know it was right. You draft; a
-named person accepts (design §16, principle P4).
+named person accepts.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **AI-generated ADRs are always `proposed`.** `add --prefix ADR`
   refuses any other status.
 - **Accepted only by a named decider (CP5).** `adr accept --by`
@@ -42,8 +37,7 @@ named person accepts (design §16, principle P4).
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 

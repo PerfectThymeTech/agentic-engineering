@@ -1,8 +1,7 @@
 # The six-choice question contract
 
-Every clarification question presents exactly six choices, in this order
-(design §13.1). This holds for every question and every variant. The
-contract tests CT-01 to CT-07 check it.
+Every clarification question presents exactly six choices, in this order.
+This holds for every question and every variant.
 
 | Pos | Choice | Default | Behavior |
 | --- | --- | --- | --- |
@@ -35,11 +34,12 @@ contract tests CT-01 to CT-07 check it.
 - **Show choices natively** with `question card --format native`
   (`interaction-standard.md`).
 - **Deferring isn't a seventh choice.** After choice 1, a person can name an
-  owner and a date: `unknown-verify` → `deferred` (§8.11).
+  owner and a date: `unknown-verify` → `deferred`.
 - **Checkpoint questions** (variants `source-inclusion`,
   `finding-disposition`, and `demo`) default to the reserved topic
   `TOP-process`: L0, for the project owner (`customerAnswerable: false`),
-  never on the customer question sheet or in the verification backlog.
+  never on the customer question sheet or in the verification backlog. An
+  unanswered one stays pending in `current-status.md`.
 
 ## Answer handling
 
@@ -49,12 +49,12 @@ contract tests CT-01 to CT-07 check it.
 | 1, but somebody else can know it | unchanged | The question for that person replaces it. The old one leaves the backlog and the blockers; its history stays | `question follow-up --id Q --follow-up Q-new` |
 | 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
 | 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated>` |
-| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation (§8.11: asked → explained → asked). Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |
+| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation. Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |
 | 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class> --response-source <human|delegated>` |
 | Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request --response-source <human|delegated>` |
 
 `user-stated` is allowed on `answer.confidence` only. Evidence derived from an
-answer starts at `medium` until a source confirms it (§11.2).
+answer starts at `medium` until a source confirms it.
 
 ## Response type
 
@@ -73,7 +73,7 @@ An answer from a file has no response type: `question answer --id Q --choice N
 --evidence EVD-###` takes author, date and words from the statement. It counts
 while the statement is current and nothing contradicts it.
 
-## Free-text classification (§13.5)
+## Free-text classification
 
 | Class | Effect |
 | --- | --- |
@@ -106,17 +106,19 @@ presenter. Do not spend another information slot or infer consent.
 
 Choice 4 re-classifies the answer as `direct`.
 
-## Special variants (§13.6)
+## Special variants
 
-Positions 2–4 have fixed codes; the helper fills the labels.
+Create the question with its variant and, except for a spike or demo, the entity
+it concerns (`"variant": "conflict", "ref": "CFL-001"`). `question add` fills
+positions 2–4 with fixed codes and labels.
 
-| Variant | Code (pos 2 · 3 · 4) | What happens |
-| --- | --- | --- |
-| `spike` | `proceed-without-spike` · `run-spike` · `already-known` | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
-| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | 2–4: the person wants a demo of that type. 1: no demo. For `spike` and `demo`, a clear request is the answer |
-| `conflict` | `source-a` · `source-b` · `both-partially` | 2–3: resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: stays open, on the agenda |
-| `finding-disposition` | `fix-now` · `accept-risk` · `defer` | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
-| `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
+| Variant | Code (pos 2 · 3 · 4) | Used by | What happens |
+| --- | --- | --- | --- |
+| `spike` | `proceed-without-spike` · `run-spike` · `already-known` | CP4 | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
+| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | CP7 | 2–4: the person wants a demo of that type. 1: no demo. For `spike` and `demo`, a clear request is the answer |
+| `conflict` | `source-a` · `source-b` · `both-partially` | `CONFLICT` findings | 2–3: resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: stays open, on the agenda |
+| `finding-disposition` | `fix-now` · `accept-risk` · `defer` | CP6 | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
+| `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | CP1 | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
 
 **When two statements are no contradiction.** Read both first. In these cases
 record both, without a conflict or a card:
@@ -134,30 +136,3 @@ write what is true, who said it and when.
 For a finding disposition, give the card its actual `ref: F-###`. Record
 the response with its response type and the respondent's name, never the
 default owner or `delegated`.
-
-## Priority (§13.4)
-
-`priority = 3×blocksDecision + 2×dependentTopics + 2×reviewerRaised + 1×customerAnswerable + 1×ageInCycles − 2×depthAboveAllowed`
-
-| Factor | Value | Field |
-| --- | --- | --- |
-| blocksDecision | Decision points blocked (cap 3) | `blocks` |
-| dependentTopics | Topics that can't deepen without it (cap 3) | `dependentTopics` |
-| reviewerRaised | 1 if a finding raised it | `raisedBy` |
-| customerAnswerable | 1 if the customer can answer it (not only a spike) | `customerAnswerable` |
-| ageInCycles | Cycles open (cap 3) | `createdCycle` |
-| depthAboveAllowed | 1 if deeper than allowed (such questions are filtered anyway) | `depthLevel` |
-
-`question next` computes it; ties go to the lower ID.
-
-## Contract tests
-
-| Test | Rule | Enforced by |
-| --- | --- | --- |
-| CT-01 | Positions: unknown, A, B, C, explain, free text | schema `prefixItems`; `question add` |
-| CT-02 | Card returned without a choice → `unknown-verify` | `question answer --skip` on the pending ID, then read back `answerEvents` |
-| CT-03 | Exactly three options | schema; `question add` |
-| CT-04 | Same ID and options after an explanation; the question is `asked` again | `question answer --choice 5 --text "<explanation>"` returns the same card with the explanation |
-| CT-05 | Free text is always position 6 | schema |
-| CT-06 | No assumption from choice 1 | `question answer`; `add --prefix ASM` refuses; `lint` |
-| CT-07 | No question deeper than allowed: level + 1, L3 blocks a DP, L4 from M3 | `question next` filter; `question card` refuses; review QQ-03 |

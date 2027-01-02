@@ -12,10 +12,8 @@ metadata:
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native question (`ask_user`), asked alone; then wait. Skip is
-  no answer, never an approval.
-- **Only on request** (CT-09). No demo assets unless demos are switched on
+- **Talk to the person as `interaction-standard.md` says.**
+- **Only on request**. No demo assets unless demos are switched on
   **and** a person clearly asked for one or chose 2, 3 or 4 in this cycle's demo
   question.
   If neither the manifest nor the cycle's `enabled` switches them on, say so and
@@ -47,7 +45,7 @@ The design, spike results, saved demos, and the manifest's `capabilities.demo` a
 `storyboard.md`, `disclosures.md`, `narration-script.md` for a video, and
 `media/` (the approved files).
 
-## Demo types (§19.2)
+## Demo types
 
 | Type | What people get | Demo question choice |
 | --- | --- | --- |
@@ -64,7 +62,7 @@ another tool only if `capabilities.demo.prototypeTool` or `videoTool` names one.
 ## What a good demo is
 
 It looks like a product that people want to use, and nobody mistakes it for
-one that exists (design §19).
+one that exists.
 
 - **People use the solution.** One short story, with a title that names the
   topic: who has a problem, what they tap, what happens for the others, and

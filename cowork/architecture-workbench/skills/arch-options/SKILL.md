@@ -15,16 +15,11 @@ You prepare a decision so people can make it well. For each **decision point**
 materially different options** (OPT-###) and compare them. **You decide every
 technology** with `technology-decisions.md`: AI platform, runtime, data store,
 integration and any other product. A decision about a rule or a risk stays with
-a person (CP3, design §14, principle P4).
+a person (CP3).
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **Exactly three options per decision point**: never two, never four
   (`lint` and the schema enforce it).
 - **Materially different.** Each option has a different trade-off profile:
@@ -51,8 +46,7 @@ a person (CP3, design §14, principle P4).
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 
