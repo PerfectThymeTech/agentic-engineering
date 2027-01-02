@@ -570,10 +570,10 @@ and the backlog completely, and delimited sections of the brief, option pages,
 proposed decisions, agenda and slides. States, counts and dates appear only
 there. If your own text in the brief, the agenda or the slides names a finding
 (`F-###`), the check reports the line, because a later review can close it.
-The brief lists every current technical answer under **Answers from this
+The context summary lists every current technical answer under **Answers from this
 project**, by topic: the question, the answer, who gave it and when,
 whether it was asked, volunteered, transferred or taken from a file, and whether a person
-answered. A partial answer also stays in **Open information**. A delegated
+answered. A partial answer also stays in **Open information** of the brief. A delegated
 response appears separately under **Proposals awaiting a
 person's confirmation** and never counts as an answer. Skipped, deferred,
 replaced and out-of-scope questions are not listed as answers.
@@ -674,8 +674,12 @@ contradiction, with a link to the full text.
 summary name each experiment and each demo with its state and links to its files.
 The card before the save names them in one line. Once an experiment is closed or
 a demo is approved, the brief shows it under "What we tried and what we showed".
-The risk table in section 11 of the brief comes from `risks.json`. Change a risk
-there, not in the table. Your own text in both sections stays.
+Sections 2 (constraints), 5 (building blocks), 6 (flows), 10 (quality scenarios),
+11 (risks) and 12 (assumptions) of the brief come from the registers. Change an
+entry there, not in the brief. Section 11 has the risks with a high impact, the
+backlog has all of them. Your own text in these sections stays below. Only the
+first `render handoff` of a project from an earlier build removes the rows and list
+items that copy a registered entry.
 
 Add `--objection "<words>" --objection-by "<name>"` for an objection. An open
 question of an earlier cycle that asks for a technology is replaced with

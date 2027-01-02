@@ -11,7 +11,7 @@ swimlanes, containers, and (once approved) product icons.
 | Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`; record the version in `diagrams.json` (`iconPackageVersion`). **No package is approved in this workbench yet: use text-labelled shapes.** |
 | Product labels | The full product name under every icon or in every shape. |
 | Layers | Seven swimlanes, in this order (left to right or top to bottom): Users & channels · Experience · Orchestration / agents · Tools / MCP / connectors · Applications / APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
-| Interactions | Arrows carry only step numbers: `1.3` is step 3 of FLW-001. The texts are in the sequences, protocols and sign-ins in the brief's table of flows |
+| Interactions | Arrows carry only step numbers: `1.3` is step 3 of FLW-001. The texts are in the sequences, sign-ins and protocols in section 6 of the brief |
 | Trust boundaries | Dashed containers: tenant, subscription, virtual network, customer network, SaaS boundary |
 | Human approval | The word `approval` right after the number of every step where a person must approve |
 | Formats | Editable `.drawio` source, plus a `.png` picture (1920 × 1080) |

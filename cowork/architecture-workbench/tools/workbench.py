@@ -6763,13 +6763,21 @@ DECISIONS_BLOCK = re.compile(
 RECORDS_START = "<!-- workbench:records -->"
 RECORDS_END = "<!-- /workbench:records -->"
 SHOWN_WORK = "What we tried and what we showed"
-RISKS = "11. Risks and technical debt"
+BRIEF_SECTIONS = ("Goals and success criteria", "Constraints", "Context and scope", "Solution strategy",
+                  "Building blocks", "Runtime views", "Deployment view", "Cross-cutting concepts", "Decisions",
+                  "Quality scenarios", "Risks and technical debt", "Open questions and assumptions", "Glossary")
+RISKS, CONSTRAINTS, BLOCKS, RUNTIME, SCENARIOS, UNKNOWNS = (
+    f"{number}. {BRIEF_SECTIONS[number - 1]}" for number in (11, 2, 5, 6, 10, 12))
 NOT_KNOWN = "_Not yet known._"
+# What a line of a section had to name when people still copied the register by hand.
+OLD_COPY = {SHOWN_WORK: r"(?!)", CONSTRAINTS: r"\b(DRV-\d{3,})", BLOCKS: r"^(?:\|.*|[-*]\W*)\b(COMP-\d{3,})",
+            RUNTIME: r"^\|\W*(\d+)\.\d+\W*\|", SCENARIOS: r"^\W*(QAS-\d{3,})", RISKS: r"^\|\W*(RSK-\d{3,})",
+            UNKNOWNS: r"\b((?:Q|ASM|CFL)-\d{3,})"}
 RECORDS_SECTION = re.compile(
-    rf"(?ms)^(## (?:{SHOWN_WORK}|{re.escape(RISKS)})[ \t]*\r?\n)(?:\r?\n)?{re.escape(RECORDS_START)}\r?\n"
+    rf"(?ms)^(## ({'|'.join(map(re.escape, OLD_COPY))})[ \t]*\r?\n)(?:\r?\n)?{re.escape(RECORDS_START)}\r?\n"
     rf".*?^{re.escape(RECORDS_END)}\r?\n(.*?)(?=^## |\Z)"
 )
-RISK_ROW = re.compile(r"(?m)^[ \t]*\|[ \t]*(?:\*\*)?(RSK-\d{3,})\b[^\r\n]*(?:\r?\n|\Z)")
+LIST_OR_ROW = re.compile(r"(?m)^(?:\|[^\r\n]*|[-*][ \t][^\r\n]*(?:\r?\n[ \t]+\S[^\r\n]*)*)(?:\r?\n|\Z)")
 EMPTY_TABLE = re.compile(r"(?m)^\|[^\r\n]*\r?\n\|[ :|-]+\r?\n(?!\|)")
 
 
@@ -7015,37 +7023,121 @@ def _shown_section(project: Project) -> str:
     return "\n".join(lines)
 
 
-def _risk_table(project: Project) -> str:
-    risks = [r for r in project.items("RSK") if r["status"] in ("open", "accepted")]
+def _current_risks(project: Project) -> list[dict]:
+    return sorted((r for r in project.items("RSK") if r["status"] in ("open", "accepted")),
+                  key=lambda r: [("high", "medium", "low").index(r[key]) for key in ("impact", "likelihood")])
+
+
+def _risk_table(risks: list[dict]) -> str:
     return "\n".join(["| Risk | Likelihood | Impact | Mitigation | Status | Reference |", "| --- | --- | --- | --- | --- | --- |"] + [
         "| " + " | ".join(_plain(cell or "–") for cell in (r["description"], r["likelihood"], r["impact"], r.get("mitigation"),
                                                          r["status"], r["id"])) + " |" for r in risks]) if risks else ""
 
 
+def _risk_lines(project: Project) -> str:
+    """The risks with a high impact. The backlog has all of them."""
+    risks = _current_risks(project)
+    shown = [r for r in risks if r["impact"] == "high"] or risks
+    more = f"\n\n{len(risks) - len(shown)} more with a lower impact: {_local_link(BRIEF, BACKLOG, 'backlog')}"
+    return _risk_table(shown) + more * (len(shown) < len(risks))
+
+
+def _view_link(project: Project, diagram: dict) -> str:
+    return _local_link(BRIEF, (_current_renders(project, diagram) or [diagram["source"]])[0], diagram["id"])
+
+
+def _constraint_lines(project: Project, text: str) -> str:
+    """The requirements that the brief names nowhere else. The measure of a scenario says what a quality asks for; the
+    exact words of a constraint count, so it stays."""
+    drivers = [d for d in project.items("DRV") if d.get("status") != "obsolete"]
+    goals = re.search(rf"(?ms)^## 1\. {BRIEF_SECTIONS[0]}[ \t]*$(.*?)(?=^## |\Z)", text)
+    named = set(re.findall(r"\bDRV-\d+", goals[1] if goals else ""))
+    measured = {ref for q in project.items("QAS") for ref in q.get("drivers", [])}
+    shown = [d for d in drivers if (d["type"], d["priority"]) == ("constraint", "must")
+             or not (d["id"] in named or d["type"] == "quality" and d["id"] in measured)]
+    lines = [f"- {_plain(d['statement'])} ({'' if d['priority'] == 'must' else d['priority'] + ', '}{d['id']})" for d in shown]
+    if len(shown) < len(drivers):
+        lines += [""] * bool(lines) + ["Goals are in section 1, measurable requirements in section 10."]
+    return "\n".join(lines)
+
+
+def _block_lines(project: Project) -> str:
+    lines = [f"- **{_plain(c['name'])}** ("
+             + "; ".join([*([_plain(c.get("product") or c["technology"])] if c.get("product") or c.get("technology") else []),
+                          c["status"], *([f"open: {c['openQuestion']}"] if c.get("openQuestion") else []), c["id"]]) + ")"
+             + (f": {_plain(c['description'])}" if c.get("description") else "") for c in project.items("COMP")]
+    views = [_view_link(project, d) for d in project.items("DIA") if d["type"] in ("c4-container", "ms-solution")]
+    return "\n".join(lines + ["", f"Pictures: {', '.join(views)}"] * bool(lines and views))
+
+
+def _runtime_lines(project: Project) -> str:
+    """Each flow with its sign-ins and protocols, which its sequence leaves out. Without a sequence, its steps too."""
+    lines, tables = [], []
+    for flow in project.items("FLW"):
+        views = [_view_link(project, d) for d in project.items("DIA")
+                 if d["type"] == "sequence" and flow["id"] in d.get("flows", [])]
+        facts = [f"{len(flow['steps'])} step{'s' if len(flow['steps']) != 1 else ''}"]
+        for label, key in (("sign-in", "auth"), ("over", "protocol")) if views else ():
+            if values := dict.fromkeys(_plain(step[key]) for step in flow["steps"] if step.get(key)):
+                facts.append(f"{label} {', '.join(values)}")
+        lines.append(f"- {_plain(flow['name'])}: {'; '.join(facts)} ({', '.join([*views, flow['id']])})")
+        if not views:
+            name = {c["id"]: c["name"] for c in project.items("COMP")}
+            tables += ["", f"| {flow['id']} | From | To | What happens | Protocol | Sign-in |",
+                       "| --- | --- | --- | --- | --- | --- |"]
+            tables += ["| " + " | ".join(_plain(cell or "–") for cell in (
+                f"{id_number(flow['id'])}.{step['n']}", name.get(step["from"], step["from"]), name.get(step["to"], step["to"]),
+                step["interaction"], step.get("protocol"), step.get("auth"))) + " |" for step in flow["steps"]]
+    return "\n".join(lines + tables)
+
+
+def _scenario_lines(project: Project) -> str:
+    lines = [f"- {_plain(q['stimulus'])}: {_plain(q['measure'])} ({q['id']})" for q in project.items("QAS")]
+    return "\n".join([*lines, "", f"More about each one: {_local_link(BRIEF, QAS_MD, 'quality scenarios')}"]) if lines else ""
+
+
+def _unknown_lines(project: Project) -> str:
+    lines = [f"- Assumption: {_plain(a['statement'])} (impact if wrong: {a['impactIfWrong']}; "
+             + (f"to check with {a['validationQuestion']}; " if a.get("validationQuestion") else "") + f"{a['id']})"
+             for a in project.items("ASM") if a["status"] == "unvalidated"]
+    if project.items("Q"):
+        lines += [""] * bool(lines) + [f"Every open question, with who can answer it: {_local_link(BRIEF, BACKLOG, 'backlog')}"]
+    return "\n".join(lines)
+
+
 def _without_records(text: str) -> str:
     """The brief as it was before the parts from the registers came in."""
     def written(section: re.Match) -> str:
-        if section[2].strip():
-            return section[1] + section[2]
+        if section[3].strip():
+            return section[1] + section[3]
         end = "\r\n" if section[1].endswith("\r\n") else "\n"
-        return "" if SHOWN_WORK in section[1] else f"{section[1]}{end}{NOT_KNOWN}{end}{end}"
+        return "" if section[2] == SHOWN_WORK else f"{section[1]}{end}{NOT_KNOWN}{end}{end}"
 
     return RECORDS_SECTION.sub(written, text)
 
 
 def _with_records(project: Project, text: str) -> str:
-    """The brief with its experiments, demos and risks. Text that somebody wrote there stays below."""
+    """The brief with what the registers say. Text that somebody wrote in such a section stays below, except for the
+    copies of the register from older builds: they go when its entries come in for the first time."""
+    def copied(entry: re.Match) -> str:
+        refs = re.findall(OLD_COPY[title], entry[0])
+        return "" if any(project.item(f"FLW-{ref:0>3}" if title == RUNTIME else ref) for ref in refs) else entry[0]
+
+    present = {section[2] for section in RECORDS_SECTION.finditer(text)}
     text = _without_records(text)
-    for title, content in ((SHOWN_WORK, _shown_section(project)), (RISKS, _risk_table(project))):
+    end = "\r\n" if "\r\n" in text else "\n"
+    for title, content in ((SHOWN_WORK, _shown_section(project)), (CONSTRAINTS, _constraint_lines(project, text)),
+                           (BLOCKS, _block_lines(project)), (RUNTIME, _runtime_lines(project)),
+                           (SCENARIOS, _scenario_lines(project)), (RISKS, _risk_lines(project)),
+                           (UNKNOWNS, _unknown_lines(project))):
         heading = f"## {title}"
         found = re.search(rf"(?ms)^({re.escape(heading)}[ \t]*\r?\n)(.*?)(?=^## |\Z)", text)
-        end = "\r\n" if "\r\n" in text else "\n"
         written = found[2] if found else ""
-        if found and title == RISKS:
+        if found and title not in present:
             written = re.sub(r"\A(\s*)Not yet known\.?(\s*)\Z", rf"\1{NOT_KNOWN}\2", written)
-            rows = RISK_ROW.sub(lambda row: "" if project.item(row[1]) else row[0], written)
-            if rows != written:
-                written = EMPTY_TABLE.sub("", rows)
+            rest = LIST_OR_ROW.sub(copied, written) if content else written
+            if rest != written:
+                written = EMPTY_TABLE.sub("", rest)
                 written = written if written.strip() else f"{end}{NOT_KNOWN}{end}{end}"
             text = text[:found.start(2)] + written + text[found.end(2):]
         if not content:
@@ -7056,8 +7148,9 @@ def _with_records(project: Project, text: str) -> str:
             stop = found.start(2) + len(written)
             text = text[:found.start(2)] + block + (end if written.strip() in ("", NOT_KNOWN) else written) + text[stop:]
         else:
-            first = re.search(r"(?m)^## \d", text) if title == SHOWN_WORK else None
-            before, after = (text[:first.start()], text[first.start():]) if first else (text.rstrip() + end + end, "")
+            number = int(title.partition(".")[0]) if title != SHOWN_WORK else 0
+            later = next((h for h in re.finditer(r"(?m)^## (\d+)\. ", text) if int(h[1]) > number), None)
+            before, after = (text[:later.start()], text[later.start():]) if later else (text.rstrip() + end + end, "")
             text = f"{before}{heading}{end}{block}{end}{after}"
     return text
 
@@ -7153,7 +7246,7 @@ def _conflict_line(conflict: dict, source: str, blocks: str = "") -> str:
 
 def _decision_line(project: Project, dp: dict, source: str) -> str:
     """A decision in one line: its state, everything that it still waits for with who can settle it, and the links. The
-    reasons stand on its own page only."""
+    reasons stand on its own page only, for the brief also the checks."""
     title = f"{dp['id']} {dp['title']}"
     line = [(_local_link(source, dp["file"], title) if dp.get("file") else _plain(title))
             + _plain(_decision_state(project, dp).removeprefix(dp["title"]))]
@@ -7164,7 +7257,8 @@ def _decision_line(project: Project, dp: dict, source: str) -> str:
             unresolved(project, adr) for adr in records if adr["status"] == "proposed")) for ref in refs)
         checks = _open_checks(project, dp, selection, waits)
         line += [f"Waits for {', '.join(_plain(_short_missing(project, ref)) for ref in waits)}"] * bool(waits)
-        line += [f"Check before acceptance: {'; '.join(map(_plain, checks))}"] * bool(checks)
+        line += [f"{len(checks)} check{'s' * (len(checks) > 1)} before acceptance" if source == BRIEF else
+                 f"Check before acceptance: {'; '.join(map(_plain, checks))}"] * bool(checks)
     if (dp.get("selection") or {}).get("cycle") == project.current_cycle() and (correction := _correction(project, dp)):
         line.append(_plain(correction))
     if dp.get("objections"):
@@ -7257,13 +7351,14 @@ def _decision_lines(text: str) -> list[str]:
 
 
 def _answer_lines(project: Project) -> list[str]:
+    """Each answer and proposal in full, for the context summary."""
     lines, topic = [], None
     for entry in current_answers(project):
         if not lines:
-            lines.append("### Answers from this project")
+            lines += ["", "## Answers from this project"]
         if entry["topic"] != topic:
             topic = entry["topic"]
-            lines.append(f"#### {TOPIC_NAMES.get(topic, topic)}")
+            lines += ["", f"### {TOPIC_NAMES.get(topic, topic)}", ""]
         source, date = entry["responseSource"], entry["at"][:10]
         source = f"{entry['source']}, " + ("response source unknown" if source == "unknown" else f"{source} response")
         lines += [f"- {entry['id']}: {_plain(entry['question'])}", f"  - Answer: {_plain(entry['answer'])}"]
@@ -7276,7 +7371,7 @@ def _answer_lines(project: Project) -> list[str]:
         lines.append(f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}")
     proposals = current_proposals(project)
     if proposals:
-        lines.append("### Proposals awaiting a person's confirmation")
+        lines += ["", "## Proposals awaiting a person's confirmation", ""]
     for entry in proposals:
         origin = ("scripted test response in the name of" if entry["responseSource"] == "scripted"
                   else "delegated to the assistant by")
@@ -7333,20 +7428,14 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                     f"**Next:** {_plain(owner)} to verify scope, constraints and success criteria "
                     f"with the customer.\n\n{facts[0]}")
     caveats = []
-    research = []
+    research = 0
     for item in project.items("EVD"):
         if item.get("sourceType") == "web-public" and item.get("research") and item["freshness"] == "current":
             citation = project.item(item["sourceId"]) or {}
             if citation.get("status") != "included":
                 continue
             _check_research(item, citation)
-            shown = _source_reference(citation, item)
-            reference = (f"withheld; {shown['reason']}" if "reason" in shown else
-                         f"{_plain(citation['title'])}, <{shown['url']}>")
-            detail = item["research"]
-            research.append(f"- {item['id']} ({item['sourceId']}, {detail['conclusion']}): {_plain(item['statement'])} "
-                            f"Scope: {_plain(detail['scope'])}. "
-                            f"Source: {_plain(detail['publisher'])}, {reference} (consulted {detail['consulted']}).")
+            research += 1
         source = _evidence_source_text(project, item)
         additions = _unsupported_terms(item["statement"], source) if source else []
         if item.get("inferred") or additions:
@@ -7373,7 +7462,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 for c in disagreements if not {*c["questions"]} & {*listed}]
 
     def decisions(rel):
-        return [*(_decision_line(project, dp, rel) for dp in points),
+        settled = [dp for dp in points if rel == BRIEF and dp["status"] == "decided" and dp.get("file") and not is_provisional(project, dp)
+                   and not dp.get("pendingSelection") and not dp.get("objections") and not _correction(project, dp)]
+        names = ", ".join(_local_link(rel, dp["file"], f"{dp['id']} {dp['title']}") for dp in settled)
+        return [*([f"- In force, with the reasons in section 4: {names}"] if settled else []),
+                *(_decision_line(project, dp, rel) for dp in points if dp not in settled),
                 *(f"- {_plain(name)}: {_plain(state)}" for name, state in _direction_lines(project))]
 
     def views(rel):
@@ -7418,12 +7511,16 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         if not dp or not dp.get("file"):
             raise WorkbenchError(f"{adr['id']}: missing option page")
         docs[adr["file"]] = _record_state(project, adr, dp)
-    if research:
-        research.insert(0, "### Product research (not deployment verification; limits in the "
-                           f"{_local_link(BRIEF, CONTEXT_SUMMARY, 'context summary')})")
-    docs[BRIEF] = "\n".join([f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF), *research,
-                              *_answer_lines(project), "### Open information", *["- " + topic for _, topic, q in questions if q["id"] not in settling],
-                              *conflicts(BRIEF), *caveats, "### Views", *views(BRIEF)])
+    elsewhere = [f"{count} {name}{'s' if count != 1 else ''}{more}" for count, name, more in (
+        (len(current_answers(project)), "answer", ""),
+        (len(current_proposals(project)), "proposal", " that nobody confirmed yet"),
+        (research, "statement", " from product research")) if count]
+    docs[BRIEF] = "\n".join([
+        f"## Current architecture - {cycle}", *brief_context, facts[0], *decisions(BRIEF), "### Open information", *blockers,
+        *conflicts(BRIEF), *caveats,
+        *([f"- Every open question ({remaining}), with who can answer it: {_local_link(BRIEF, BACKLOG, 'backlog')}"] if remaining else []),
+        *([f"- In the {_local_link(BRIEF, CONTEXT_SUMMARY, 'context summary')}: {', '.join(elsewhere)}"] if elsewhere else []),
+        "### Views", *views(BRIEF)])
     if not pack:
         return _with_notice(project, docs)
     folder = pack.relative_to(project.root).as_posix()
@@ -8513,11 +8610,6 @@ def skill_versions() -> dict[str, str]:
     return build_info()["skillVersions"]
 
 
-BRIEF_SECTIONS = ("Goals and success criteria", "Constraints", "Context and scope", "Solution strategy",
-                  "Building blocks", "Runtime views", "Deployment view", "Cross-cutting concepts", "Decisions",
-                  "Quality scenarios", "Risks and technical debt", "Open questions and assumptions", "Glossary")
-
-
 def init_project(root: Path, args: argparse.Namespace) -> dict:
     project = Project(root)
     if project.exists(MANIFEST):
@@ -9058,7 +9150,7 @@ def render_backlog(project: Project) -> str:
               "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed",
               "obsolete": "closed without an answer"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
-        lines += [f"## For: {_cell(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
+        lines += [f"## For: {_plain(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
         for question in sorted(groups[role], key=lambda q: id_number(q["id"])):
             meeting = (question.get("verifyWith") or {}).get("targetMeeting")
@@ -9071,9 +9163,23 @@ def render_backlog(project: Project) -> str:
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
                      status, ", ".join(blocks) or "–", meeting)
-            lines.append("| " + " | ".join(map(_cell, cells)) + " |")
+            lines.append("| " + " | ".join(map(_plain, cells)) + " |")
         lines.append("")
+    if risks := _current_risks(project):
+        lines += [""] * bool(lines[-1]) + ["## Risks", "", _risk_table(risks)]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _research_note(project: Project, item: dict) -> str:
+    """What the research looked at, its limits and its source, which other pages only count."""
+    detail, source = item.get("research"), project.item(item["sourceId"]) or {}
+    if not detail:
+        return ""
+    shown = _source_reference(source, item) if source.get("status") == "included" else {"reason": "it isn't included"}
+    return (f" Product research, not deployment verification: {detail['conclusion']}. Scope: {_plain(detail['scope'])}. "
+            f"Limits: {_plain(detail['limitations'])} Source: {_plain(detail['publisher'])}, "
+            + (f"withheld; {shown['reason']}" if "reason" in shown else f"{_plain(source['title'])}, <{shown['url']}>")
+            + f" (consulted {detail['consulted']}).")
 
 
 def render_context_summary(project: Project) -> str:
@@ -9097,9 +9203,8 @@ def render_context_summary(project: Project) -> str:
             who = [item.get("speakerOrAuthor") or item.get("sourceTitle") or item["sourceId"], item.get("sourceDate")]
             notes = [", ".join(map(_plain, filter(None, who))), f"{item['confidence']} confidence"]
             notes += ["inferred"] * bool(item.get("inferred")) + ["possibly outdated"] * (item["freshness"] != "current")
-            limits = (item.get("research") or {}).get("limitations")
-            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])})"
-                         + (f" Limits: {_plain(limits)}" if limits else ""))
+            lines.append(f"- {_plain(item['statement'])} ({'; '.join([*notes, item['id']])}){_research_note(project, item)}")
+    lines += _answer_lines(project)
     conflicts = [f"- {' / '.join(map(_plain, c['sides']))} ({_plain(c['owner'])} can settle it; "
                  f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
     thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"
@@ -9112,7 +9217,7 @@ def render_context_summary(project: Project) -> str:
     if sources:
         lines += ["", "## Sources", "", "| Source | Type | Date | State | Note | Reference |",
                   "| --- | --- | --- | --- | --- | --- |"]
-        lines += ["| " + " | ".join(_cell(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
+        lines += ["| " + " | ".join(_plain(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
                                                               s.get("lastError"), s["id"])) + " |" for s in sources]
     return "\n".join(lines).rstrip() + "\n"
 

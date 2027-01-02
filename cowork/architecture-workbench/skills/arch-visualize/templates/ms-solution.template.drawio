@@ -82,7 +82,7 @@
         <mxCell id="lg-external" value="External" style="rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#EDEDED;strokeColor=#7F7F7F;" vertex="1" parent="legend">
           <mxGeometry x="530" y="36" width="120" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="lg-arrows" value="Solid arrow = synchronous · dashed arrow = asynchronous · dashed box = trust boundary&lt;br&gt;1.3 = step 3 of FLW-001; its text is in the sequence diagram and in the table of flows" style="text;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="legend">
+        <mxCell id="lg-arrows" value="Solid arrow = synchronous · dashed arrow = asynchronous · dashed box = trust boundary&lt;br&gt;1.3 = step 3 of FLW-001; its text is in the sequence diagram" style="text;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontSize=16;" vertex="1" parent="legend">
           <mxGeometry x="670" y="32" width="1190" height="48" as="geometry" />
         </mxCell>
       </root>

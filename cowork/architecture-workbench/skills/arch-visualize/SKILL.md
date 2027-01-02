@@ -57,8 +57,8 @@ assumptions), the brief, and the manifest's `capabilities.renderer` and
 
 `04-Diagrams/src/DIA-###-<slug>.mmd` or `.drawio`,
 `04-Diagrams/rendered/<cycle>/DIA-###-<slug>.png`, updated
-`diagrams.json`, `components.json`, and `flows.json`, and the building-block
-and runtime sections of the brief (5–8).
+`diagrams.json`, `components.json`, and `flows.json`, and sections 7 and 8 of
+the brief. The helper fills 5 and 6 from the registers.
 
 ## Diagram set per maturity (§15.1)
 
@@ -105,9 +105,7 @@ The pipeline of §15.6:
    Keep historical `rendered` paths, but set `renderStatus: source-only`
    until the new source has a current render.
 4. **Validate.** Every element maps to a COMP-### and has a status class;
-   the legend is present; unresolved elements name their question; the
-   container view's components match the brief's building blocks (names and
-   count). Run `workbench.py diagrams check --root <work>` and `lint`.
+   the legend is present; unresolved elements name their question. Run `workbench.py diagrams check --root <work>` and `lint`.
    A missing view, unsupported format or missing source is an error, not
    a renderer warning. Use the computed maturity, not the base manifest.
    A first-call handoff needs a provisional context even at M0, except
@@ -132,9 +130,9 @@ The pipeline of §15.6:
    `diagrams check`. Name a picture that still can't be read in the closing
    message. Without a picture or a viewer, say that visual inspection is
    outstanding.
-6. **Narrate.** For each diagram, 5–10 lines of narrative in
-   `diagrams.json` `narrative` and in the brief; the brief's table of flows
-   has one row per step.
+6. **Narrate.** For each diagram, 5–10 lines in `diagrams.json` `narrative`.
+   In the brief, only what neither the pictures nor the registers say. Delete
+   the rest below the helper's parts of sections 5 and 6.
 7. **Routed findings.** `DIAGRAM_ADR_MISMATCH`: show the accepted ADR's
    choice and remove superseded ones. `DIAGRAM_NARRATIVE_MISMATCH`: align the
    diagram with the brief, or report which one is wrong. `COVERAGE_GAP`: add

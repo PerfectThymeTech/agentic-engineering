@@ -625,8 +625,11 @@ class StateOnThePages(MissingCase):
                     "11-Cycle-History/C001/cycle-summary.md"):
             with self.subTest(rel):
                 text = self.work.path(rel).read_text("utf-8").partition(wb.HANDOFF_END)[0]
+                if rel == wb.BRIEF:
+                    self.assertIn(f"- In force, with the reasons in section 4: [{final} Runtime]", text)
                 for name, state in ((final, "in force"), (provisional, "provisional"), (waiting, "not accepted yet")):
-                    line = next(line for line in text.splitlines() if name in line and "Power Automate" in line)
+                    line = next(line for line in text.splitlines()
+                                if name in line and ("Power Automate" in line or "- In force" in line))
                     self.assertIn(state, line.casefold())
                     self.assertNotIn("Decided:", line)
                 line, = [line for line in text.splitlines() if "Azure SQL Database" in line]
@@ -741,12 +744,13 @@ class AnsweredChecks(MissingCase):
         return question
 
     def written(self):
+        """The decision page and the agenda name each check; the brief only counts them."""
         pack = wb.meeting_pack(self.work)
         for name in wb.HANDOFF_MEETING_PAGES:
             wb.write_text(pack / name, "# Page\n")
         wb.render_handoff(self.work)
         return [self.work.path(rel).read_text("utf-8") for rel in (
-            self.work.item(self.dp)["file"], wb.BRIEF, (pack / "agenda.md").relative_to(self.work.root).as_posix())]
+            self.work.item(self.dp)["file"], (pack / "agenda.md").relative_to(self.work.root).as_posix())]
 
     def test_an_answered_check_leaves_every_page(self):
         question = self.asked(self.licence, self.app)
@@ -758,6 +762,9 @@ class AnsweredChecks(MissingCase):
             self.assertNotIn("The licence covers flows", page)
             self.assertNotIn("The app is allowed", page)
             self.assertIn("Keys are rotated (RSK-001)", page)
+        brief = self.work.path(wb.BRIEF).read_text("utf-8")
+        self.assertIn("1 check before acceptance", brief)
+        self.assertNotIn("The licence covers flows", brief)
 
     def test_a_partial_answer_leaves_only_the_rest(self):
         question, rest = self.asked(self.licence, self.app), self.asked(title="Is the app allowed?")
@@ -810,7 +817,7 @@ class AnsweredChecks(MissingCase):
         path = self.work.path(self.work.item(self.record)["file"])
         check = f"Run a manual test ({covered})"
         wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: {check}\n")
-        page, _, agenda = self.written()
+        page, agenda = self.written()
         self.assertIn(check, page)
         self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
         self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
@@ -836,7 +843,7 @@ class AnsweredChecks(MissingCase):
             for page in pages:
                 self.assertNotIn("Source B is correct", page)
             self.assertIn("The app must be allowed. (Kim Berg", pages[0])
-            self.assertIn("The app must be allowed. (Kim Berg", pages[1])
+            self.assertIn("The app must be allowed. (Kim Berg", pages[-1])
 
     def record_with(self, *lines):
         path = self.work.path(self.work.item(self.record)["file"])
@@ -914,7 +921,7 @@ class AnsweredChecks(MissingCase):
         self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if self.dp in p], [])
 
     def test_the_agenda_has_no_counts_and_no_state_of_the_review(self):
-        agenda = self.written()[2]
+        agenda = self.written()[1]
         for words in ("mandatory requirement", "Reviewer independence"):
             self.assertNotIn(words, agenda)
 

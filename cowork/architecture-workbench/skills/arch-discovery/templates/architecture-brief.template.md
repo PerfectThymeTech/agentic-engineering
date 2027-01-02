@@ -7,10 +7,8 @@
 > outline (design §12.4).
 
 <!--
-Section owners: arch-discovery writes 1, 2, 3, 10, 12, 13; the helper writes
-4, 9, the table in 11 and finished experiments and demos; arch-visualize writes 5, 6, 7, 8
-(with the diagram narratives);
-arch-review checks that sections and diagrams agree (CS-01, CS-04).
+Section owners: arch-discovery writes 1, 3 and 13, arch-visualize 7 and 8. The
+helper fills the other sections and finished experiments and demos.
 -->
 
 ## 1. Goals and success criteria
@@ -19,9 +17,7 @@ arch-review checks that sections and diagrams agree (CS-01, CS-04).
 
 ## 2. Constraints
 
-| Constraint | Type (technical, organizational, regulatory) | Source |
-| --- | --- | --- |
-| {…} | {regulatory} | {DRV-###, EVD-###} |
+_Not yet known._
 
 ## 3. Context and scope
 
@@ -36,15 +32,11 @@ _Not yet known._
 
 ## 5. Building blocks
 
-Container view {DIA-002}. One line per component: {COMP-### name – responsibility – status}.
+_Not yet known._
 
 ## 6. Runtime views
 
-Sequence diagrams {DIA-###}. One row per step of a key flow:
-
-| Step | What happens | Protocol | Sign-in |
-| --- | --- | --- | --- |
-| {1.1} | {Who sends what to whom} | {protocol} | {user or application} |
+_Not yet known._
 
 ## 7. Deployment view
 
@@ -60,9 +52,7 @@ _Not yet known._
 
 ## 10. Quality scenarios
 
-| Scenario | Quality | Measure | Status |
-| --- | --- | --- | --- |
-| {QAS-###} | {availability} | {RTO <= 4h} | {draft} |
+_Not yet known._
 
 ## 11. Risks and technical debt
 
@@ -70,8 +60,7 @@ _Not yet known._
 
 ## 12. Open questions and assumptions
 
-- Open questions: see the verification backlog ({n} items).
-- Assumptions: {ASM-### – statement (status)}.
+_Not yet known._
 
 ## 13. Glossary
 
