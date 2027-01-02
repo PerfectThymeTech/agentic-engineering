@@ -10758,10 +10758,11 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
     commands = {}
     with suppress(WorkbenchError):
         commands = _pc_commands(cycle, entry, record.require_manifest()["locations"].get("localPath") or "", user)
+    after_save = _continue_with(entry["projectId"])
     return {**checked, "lintWarnings": checked["lintWarnings"] + _kept_versions(record, work),
             "draft": str(destination), "cloudVerified": False, "fileCount": len(files), "files": files,
             "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-            "afterSave": _continue_with(entry["projectId"]),
+            "afterSave": after_save, "continueWith": after_save,
             "status": "reviewed private handoff, not saved yet",
             "next": _next_upload(len(files), commands)}
 
@@ -13818,8 +13819,9 @@ def cmd_upload(args: argparse.Namespace) -> int:
             write_json(folder / manifest, entry)
             digests[manifest] = _digest(folder / manifest)
     files = _write_transfer_list(folder, digests)
+    after_save = _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000")
     emit({"fileCount": len(files), "files": files, "pcCommands": commands, "savedLine": _saved_line(cycle, digests),
-          "afterSave": _continue_with(entry["project"]["id"] if cycle == "C000" else entry.get("projectId"), cycle == "C000"),
+          "afterSave": after_save, "continueWith": after_save,
           "next": _next_upload(len(files), commands, cycle == "C000")})
     return EXIT_OK
 

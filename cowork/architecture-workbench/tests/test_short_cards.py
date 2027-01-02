@@ -601,16 +601,19 @@ class NextConversation(UploadCase):
         slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
         return f"Continue architecture design for {slug}."
 
+    def assert_continuation(self, result, expected):
+        self.assertEqual((result["continueWith"], result["afterSave"]), (expected, expected))
+
     def test_it_is_for_after_the_save(self):
-        self.assertEqual(self.handoff()[1]["afterSave"], self.expected())
+        self.assert_continuation(self.handoff()[1], self.expected())
         self.assertIn("After the save, open a new conversation", wb.render_start_here(self.project))
 
     def test_the_preparation_of_a_draft_returns_it(self):
         draft = self.manual_draft()
-        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["afterSave"], self.expected())
+        self.assert_continuation(self.command("upload", "prepare", "--folder", str(draft)), self.expected())
         path = draft / "11-Cycle-History/C001/cycle.json"
         wb.write_json(path, {key: value for key, value in wb.read_json(path).items() if key != "projectId"})
-        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["afterSave"])
+        self.assert_continuation(self.command("upload", "prepare", "--folder", str(draft)), None)
 
 
 class SkillTexts(unittest.TestCase):
