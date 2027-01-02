@@ -4682,11 +4682,12 @@ def accept_adr(project: Project, adr_id: str, by: str | None = None, on: str | N
             touch(dp, cycle)
             project.save_register(PREFIX_REGISTER["DP"])
     approval = record_approval(project, "CP5", by, f"accepted {adr_id}", [adr_id]) if project.open_cycle() else None
-    confirmed = _confirm_parts(project)
+    confirmed, redraw = _confirm_parts(project)
     warning = None if not deciders or by in deciders else f"{by} isn't listed as a decider in the manifest"
     _refresh_decisions(project)
+    warnings = draw_diagrams(project, cycle, diagrams=redraw)["warnings"] if redraw else []
     return {"adr": adr_id, "accepted": True, "acceptedBy": by, "superseded": superseded, "approval": approval,
-            "warning": warning, "confirmed": confirmed,
+            "warning": warning, "confirmed": confirmed, **({"warnings": warnings} if warnings else {}),
             **({"openChecks": checks, "message": f"Accepted with open checks: {'; '.join(checks)}. Tell the person."}
                if checks else {})}
 
@@ -6585,16 +6586,16 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> tupl
     return "", json.loads(html.unescape(remarks[1])) if remarks else []
 
 
-def _confirm_parts(project: Project) -> list[str]:
+def _confirm_parts(project: Project) -> tuple[list[str], list[dict]]:
     """A building block follows its decisions: once all of them are accepted, it's confirmed in the register, in the
-    brief's table and in the sources of its pictures, which are drawn again."""
+    brief's table and in the sources of its pictures. Return the confirmed IDs and the affected diagrams to draw."""
     cycle, records = project.open_cycle(), [adr for adr in project.items("ADR") if adr["status"] in ("proposed", "accepted")]
     parts = {part["id"]: part for part in project.items("COMP") if cycle and part["status"] == "proposed"
              and {adr["status"] for adr in records
                   if part["id"] in adr.get("components", []) or adr["id"] in part.get("adrs", [])} == {"accepted"}
              and (not part.get("openQuestion") or answered(project, part["openQuestion"]))}
     if not parts:
-        return []
+        return [], []
     named = re.compile(rf"\b(?:{'|'.join(parts)})\b")
     attrs = re.compile(r"""([\w:-]+)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
     colors = {"fillColor=#E2F0D9": "fillColor=#DDEBF7", "strokeColor=#548235": "strokeColor=#1F4E78"}
@@ -6620,6 +6621,7 @@ def _confirm_parts(project: Project) -> list[str]:
         part["status"] = "confirmed"
         touch(part, cycle)
     project.save_register(PREFIX_REGISTER["COMP"])
+    redraw = []
     for diagram in project.items("DIA"):
         path, shown = project.path(diagram["source"]), [e for e in diagram["elements"] if e["componentId"] in parts]
         if not shown or not path.is_file():
@@ -6641,6 +6643,8 @@ def _confirm_parts(project: Project) -> list[str]:
         diagram["cycle"] = cycle
         diagram["currentRenders"] = _current_renders(project, diagram)
         diagram["renderStatus"] = "rendered" if diagram["currentRenders"] else "source-only"
+        if not diagram["currentRenders"]:
+            redraw.append(diagram)
         touch(diagram, cycle)
     project.save_register(PREFIX_REGISTER["DIA"])
     brief = project.path(BRIEF)
@@ -6650,15 +6654,16 @@ def _confirm_parts(project: Project) -> list[str]:
                       if named.search(row[0]) else row[0], text)
         if rows != text:
             write_text(brief, rows)
-    return list(parts)
+    return list(parts), redraw
 
 
-def draw_diagrams(project: Project, cycle: str) -> dict:
-    """Draw a PNG for every diagram without a current one. The source stays the artifact, so a failure only warns."""
-    _confirm_parts(project)
-    sync_rendered(project, cycle)
+def draw_diagrams(project: Project, cycle: str, *, diagrams: list[dict] | None = None) -> dict:
+    """Draw missing pictures for all diagrams, or only those just confirmed by acceptance."""
+    if diagrams is None:
+        _confirm_parts(project)
+    sync_rendered(project, cycle, diagrams=diagrams)
     here, browser, warnings = Path(__file__).resolve().parent, _browser(), []
-    for diagram in list(project.items("DIA")):
+    for diagram in project.items("DIA") if diagrams is None else diagrams:
         source = project.path(diagram["source"])
         name = {".mmd": "mermaid.min.js", ".drawio": "viewer.min.js"}.get(source.suffix)
         if not name:
@@ -6673,25 +6678,25 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
                 "there is no browser here")
             warnings = [{"code": "renderer-unavailable", "message": f"The diagrams are saved without pictures, because {why}."}]
             break
-        digest, picture = _digest(source), f"{source.stem}.png"
-        folder = project.path(f"04-Diagrams/rendered/{cycle}")
-        folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=folder) as temp:
-            staged = Path(temp, picture)
-            problem, remarks = _draw(browser, script, source, staged)
-            if not problem:
-                try:
+        try:
+            digest, picture = _digest(source), f"{source.stem}.png"
+            folder = project.path(f"04-Diagrams/rendered/{cycle}")
+            folder.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=folder) as temp:
+                staged = Path(temp, picture)
+                problem, remarks = _draw(browser, script, source, staged)
+                if not problem:
                     record_render(project, cycle, diagram["id"], [picture], digest, staged=staged, remarks=remarks)
-                except WorkbenchError as exc:
-                    problem = str(exc)
+        except (OSError, WorkbenchError) as exc:
+            problem = str(exc)
         if problem:
             warnings.append({"code": "render-failed", "message": f"{diagram['id']} has no picture: {problem}"})
         elif remarks:
             warnings.append({"code": "hard-to-read", "message": f"{diagram['id']} is hard to read: {'; '.join(remarks)}"})
-    return {**sync_rendered(project, cycle), "warnings": warnings}
+    return {**sync_rendered(project, cycle, diagrams=diagrams), "warnings": warnings}
 
 
-def sync_rendered(project: Project, cycle: str) -> dict:
+def sync_rendered(project: Project, cycle: str, *, diagrams: list[dict] | None = None) -> dict:
     """Record the pictures of the diagrams (design §15.6, v3.1): a diagram
     with files in 04-Diagrams/rendered/<cycle>/ is `rendered`; one without is
     `source-only`. Missing sources are errors; absence of a verified image
@@ -6699,14 +6704,16 @@ def sync_rendered(project: Project, cycle: str) -> dict:
     if not CYCLE_RE.match(cycle or ""):
         raise WorkbenchError("cycle must look like C004", EXIT_USAGE)
     results, warnings = [], []
-    registered = {d["source"] for d in project.items("DIA")}
-    for rel in registered:
-        if not project.path(rel).is_file():
-            raise WorkbenchError(f"missing source {rel}; this is not an unavailable renderer")
-    for source in project.path("04-Diagrams/src").glob("DIA-*.*"):
-        if source.relative_to(project.root).as_posix() not in registered:
-            raise WorkbenchError(f"register {source.name} before syncing renders")
-    for diagram in project.items("DIA"):
+    if diagrams is None:
+        diagrams = project.items("DIA")
+        registered = {d["source"] for d in diagrams}
+        for rel in registered:
+            if not project.path(rel).is_file():
+                raise WorkbenchError(f"missing source {rel}; this is not an unavailable renderer")
+        for source in project.path("04-Diagrams/src").glob("DIA-*.*"):
+            if source.relative_to(project.root).as_posix() not in registered:
+                raise WorkbenchError(f"register {source.name} before syncing renders")
+    for diagram in diagrams:
         stem = Path(diagram.get("source", "")).stem
         folder = project.path(f"04-Diagrams/rendered/{cycle}")
         new = sorted(f"04-Diagrams/rendered/{cycle}/{p.name}" for p in folder.glob(f"{stem}.*")
