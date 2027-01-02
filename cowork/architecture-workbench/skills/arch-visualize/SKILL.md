@@ -81,7 +81,8 @@ The pipeline of §15.6:
    `technology`, `product`, `layer`, `status`, and its `drivers`, `qas`,
    `adrs`, `assumption`, or `openQuestion`) and every interaction is a flow
    in `flows.json` (`add --prefix FLW`: numbered `steps` with `from`, `to`,
-   `interaction`, `protocol`, `sync`, `auth`, `humanApproval`). Mark key
+   `interaction` in at most ten words, `protocol`, `sync`, `auth`,
+   `humanApproval`). Mark key
    flows `critical: true`, and `requiresHumanApproval: true` when the
    evidence demands confirmation. Show the person's confirmation to the
    channel and its forwarding to the runtime before a consequential action;
@@ -94,9 +95,7 @@ The pipeline of §15.6:
    `%% DIA-### · cycle C### · <title>`, then the component map comment.
    Keep sequence participant labels short (registered names, not whole
    decision descriptions). Use a comma or `#59;` for a semicolon in a
-   Mermaid note. Break long notes with `<br/>` and span enough lifelines
-   to keep the first and last words inside the image. Arrows in the
-   draw.io views carry only step numbers.
+   Mermaid note. The helper breaks long lines.
    Get IDs with `workbench.py next-id --root <work> DIA`; keep the ID when
    you update a diagram.
 3. **Register first.** Add or update `diagrams.json` before lint or sync
@@ -117,19 +116,19 @@ The pipeline of §15.6:
    provide **both** editable draw.io views, context, container and at
    least one key Mermaid sequence. Cover every critical and approval flow
    in the sequences and both draw.io views. Use one numbered sequence per
-   flow, with the exact interaction, protocol, auth code and the words
-   `Human approval` on approval steps. Ensure the brief and
+   flow, with the exact interaction and the words `Human approval` on
+   approval steps. Ensure the brief and
    diagram narrative no longer describe answered questions as open.
 5. **Draw.** `workbench.py diagrams draw --root <work> --cycle <cycle>`
    draws one PNG for every Mermaid or draw.io diagram whose source is new or
    changed, and records it. Don't draw one by hand or with another tool.
    Copy its warnings to the envelope. `renderer-unavailable`: say its sentence
    once and go on. `render-failed`: correct the source the message names and
-   draw again; if it still fails, go on without this picture. Both are
-   warnings for valid sources.
-   Look at every new picture at its intended reading size: clipped
-   notes, crowded participant names, arrows or labels crossing boxes or each
-   other. Correct the source and draw again before review, then repeat
+   draw again; if it still fails, go on without this picture.
+   `hard-to-read`: move the boxes it names, shorten the texts or split the
+   view, and draw again. All three are warnings for valid sources.
+   Then look at every new picture at its intended reading size. Correct what
+   can't be read or followed before review, and repeat
    `diagrams check`. Name a picture that still can't be read in the closing
    message. Without a picture or a viewer, say that visual inspection is
    outstanding.

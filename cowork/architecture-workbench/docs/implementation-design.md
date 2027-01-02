@@ -59,6 +59,8 @@ precedence over older text about CP3, facts and test projects below.
   pages say "inferred". Or it's passed on to somebody who can know; then it holds
   up no acceptance and stands in the decision as an open check. Until then the
   decision waits.
+- **Open checks stay visible (#677).** The decision page and the brief show them
+  before and after the acceptance from the same source, until they're settled.
 - **Every cycle starts with a round (#672).** Without one the helper neither
   records `no-blocking-questions` nor saves while the lead could be asked. A
   question without an `audience` is for the lead in the round.
@@ -2034,7 +2036,7 @@ flowchart TB
 | Icons | Only from the approved, version-pinned Microsoft architecture icon package in `assets/icons`. The manifest's `capabilities.iconPackageVersion` is the single source of truth (v3); each diagram records the version it used in `diagrams.json` (`iconPackageVersion`). `assets/icons/VERSION.txt` and `04-Diagrams/icons/VERSION.txt` are informational; the commit refreshes the project copy from the manifest. Until a package is approved (A10): text-labelled shapes; the version is `null` in the manifest and `none` in the `VERSION.txt` files |
 | Product labels | Full product name under every icon (icon alone is not sufficient) |
 | Layers (swimlanes, left→right or top→bottom) | Users & channels · Experience · Orchestration/agents · Tools/MCP/connectors · Applications/APIs · Data & knowledge · Foundation (identity, network, security, monitoring) |
-| Interactions | One arrow between two boxes, with step numbers only (`1.3` = step 3 of FLW-001); texts, protocols and token types are in the sequences and the brief's table of flows; solid = sync, dashed = async |
+| Interactions | One arrow between two boxes, with step numbers only (`1.3` = step 3 of FLW-001); texts are in the sequences, protocols and sign-ins in the brief's table of flows; solid = sync, dashed = async. At most two flows share a view; with more, each flow gets its own |
 | Trust boundaries | Dashed containers: tenant, subscription, VNet, customer network, SaaS boundary |
 | Human approval points | The word `approval` after the step number |
 | Status | Same status legend as 15.2 |
@@ -2054,7 +2056,7 @@ flowchart LR
 
 Rules added in v3.1 (renderer):
 
-- **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. A current picture from an earlier cycle is kept and not drawn again.
+- **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. For a sequence it breaks the texts at the column width that leaves the largest text. A `hard-to-read` warning names texts smaller than 12 pixels in the picture, and draw.io arrows that run through a third box or along another arrow. A current picture from an earlier cycle is kept and not drawn again.
 - **Reported as a warning.** `arch-visualize` returns status `ok` with `renderer-unavailable` in the envelope's `warnings`, never under `errors` (§8.10). In C001, the renderer gap was reported as an error with status `ok`. The orchestrator mentions it in the summary as "source only, rendered later".
 - **No finding for source-only.** Review check PR-02 flags only a diagram that is neither rendered nor marked source-only (§18.3).
 - **Captioned images.** When a diagram is rendered and Cowork can show images, the summary shows it with a caption (§13.7); the slides show the current pictures (§20.1).

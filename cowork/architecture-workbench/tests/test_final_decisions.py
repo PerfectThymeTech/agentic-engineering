@@ -887,6 +887,14 @@ class LeftToTheWorkbench(FactCase):
         text, accepted = self.accept()
         self.assertIn(f"Check before acceptance:\n- {line}", text)
         self.assertEqual(accepted["openChecks"], [line])
+        # The acceptance hides nothing (#677).
+        point = self.work.item(self.dp)
+        self.assertIn(f"Still to check:\n- {line}", wb.decision_text(self.work, point))
+        self.assertIn("(in force, 1 check open)", wb._decision_state(self.work, point))
+        wb.apply_answer(self.work, added["id"], 6, "The operations team does.", PERSON, "direct",
+                        from_request=True)
+        self.assertNotIn("Still to check", wb.decision_text(self.work, point))
+        self.assertIn("(in force)", wb._decision_state(self.work, point))
 
 
 class Contradictions(FactCase):

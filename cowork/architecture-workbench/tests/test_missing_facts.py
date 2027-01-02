@@ -790,7 +790,9 @@ class AnsweredChecks(MissingCase):
         self.say(self.asked(self.licence, linked=False))
         text = wb.shown_decision(self.work, self.work.item(self.dp))
         self.assertIn(check, text)
-        self.assertNotIn("The licence covers flows", text)
+        in_force, proposed = text.split("Proposed replacement")
+        self.assertIn(f"Still to check:\n- The licence covers flows ({self.licence})", in_force)
+        self.assertNotIn("The licence covers flows", proposed)
 
     def test_a_check_of_the_record_appears_once_with_the_decision(self):
         path = self.work.path(self.work.item(self.record)["file"])

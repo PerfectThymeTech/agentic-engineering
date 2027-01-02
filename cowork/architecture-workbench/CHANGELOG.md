@@ -21,6 +21,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Check every decision after a new or changed must: it holds, it holds with new
   facts and a new reason, or it's decided again. An outdated must becomes `obsolete`
   (#679).
+- Show the open checks of a decision after its acceptance, too: "Still to check" on
+  its page, and "in force, 3 checks open" in the brief (#677).
+- Draw sequences that can be read on a slide. Long texts are broken at the width
+  that leaves the largest text, and an arrow carries only its short text. Protocol
+  and sign-in are in the brief's table of flows (#678).
+- Draw solution and security views that can be followed: straight arrows, and a view
+  for each flow as soon as there are more than two. `diagrams draw` names arrows that
+  run through a box or along each other, and texts that are too small (#682).
 - Ask what is open: every cycle starts with a round, also if nothing blocks a
   decision. Before, a cycle could end without a question although important ones
   were open (#672).

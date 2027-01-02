@@ -1088,13 +1088,54 @@ class RendererAndRouting(ProjectCase):
                            stderr=subprocess.DEVNULL, timeout=wb.DRAWING_SECONDS)
         return shot.is_file()
 
-    def test_draw_makes_one_current_picture_for_each_diagram(self):
+    def working_browser(self):
         browser = wb._browser()
         if not browser:
             self.skipTest("no Edge, Chrome or Chromium")
         # A sandbox can stop every browser, as in the review triage. `Project checks` needs one that works.
         if os.environ.get("GITHUB_JOB") != "project" and not self.draws(browser):
             self.skipTest("the browser can't even draw an empty page here")
+        return browser
+
+    def test_a_picture_says_what_makes_it_hard_to_read(self):
+        """#678 and #682: eight participants stay readable with short texts, and no line hides behind a box."""
+        browser = self.working_browser()
+
+        def view(boxes, arrows):
+            cells = "".join(
+                f'<mxCell id="{n}" value="Box [COMP-00{n}]" style="fontSize=16;" vertex="1" parent="r"><mxGeometry x="{x}" '
+                f'y="{y}" width="200" height="90" as="geometry"/></mxCell>' for n, (x, y) in boxes.items())
+            cells += "".join(f'<mxCell id="e{n}" value="1.{n}" style="fontSize=18;" edge="1" parent="r" source="{a}" '
+                             f'target="{b}"><mxGeometry relative="1" as="geometry"/></mxCell>'
+                             for n, (a, b) in enumerate(arrows, 1))
+            return ('<mxfile><diagram><mxGraphModel><root><mxCell id="0"/><mxCell id="r" parent="0"/>'
+                    f"{cells}</root></mxGraphModel></diagram></mxfile>")
+
+        def sequence(text):
+            return "sequenceDiagram\n  autonumber\n" + "".join(
+                f"  participant P{n} as Participant {n}\n" for n in range(8)) + "".join(
+                f"  P{n}->>P{n + 1}: {text}\n" for n in range(7)) + f"  P2->>P7: {text}\n"
+
+        row, arrows = {1: (0, 0), 2: (500, 0), 3: (1000, 0)}, [(1, 3), (2, 3)]
+        long = "Looks up the released edition for the serial number in the list of the library | HTTPS | user-delegated " * 3
+        for name, source, remarks in (
+                ("row.drawio", view(row, arrows),
+                 ["arrow 1.1 runs through COMP-002", "arrows 1.1 and 1.2 lie on top of each other"]),
+                ("free.drawio", view({**row, 2: (500, 300)}, arrows), []),
+                ("cross.drawio", view({1: (0, 0), 2: (0, 400), 3: (900, 0), 4: (900, 400)}, [(1, 4), (2, 3)]), []),
+                ("short.mmd", sequence("Looks up the released edition"), []),
+                ("long.mmd", sequence(long), ["its smallest text is"])):
+            with self.subTest(name):
+                path = self.tmp / name
+                wb.write_text(path, source)
+                script = Path(wb.__file__).parent / "vendor" / ("viewer.min.js" if path.suffix == ".drawio" else "mermaid.min.js")
+                problem, found = wb._draw(browser, script, path, self.tmp / f"{name}.png")
+                self.assertEqual((problem, len(found)), ("", len(remarks)), found)
+                for remark, said in zip(remarks, found):
+                    self.assertIn(remark, said)
+
+    def test_draw_makes_one_current_picture_for_each_diagram(self):
+        self.working_browser()
         code, drawn = self.cli("diagrams", "draw", "--root", str(self.root), "--cycle", "C001")
         self.assertEqual((code, drawn["warnings"]), (0, []))
         for diagram in drawn["diagrams"]:
@@ -1251,11 +1292,12 @@ class RendererAndRouting(ProjectCase):
             wb.write_text(picture, "new picture")
             if source == first:
                 wb.write_text(source, "updated source")
-            return ""
+            return "", ["arrow 1.1 runs through COMP-002"]
 
         with mock.patch.object(wb, "_browser", return_value=["browser"]), mock.patch.object(wb, "_draw", draw):
             drawn = wb.draw_diagrams(self.project, "C001")
-        self.assertEqual([w["code"] for w in drawn["warnings"]], ["render-failed"])
+        self.assertEqual([w["code"] for w in drawn["warnings"]], ["render-failed", "hard-to-read"])
+        self.assertEqual(drawn["warnings"][1]["message"], "DIA-002 is hard to read: arrow 1.1 runs through COMP-002")
         self.assertIn("DIA-001 has no picture: diagram source changed", drawn["warnings"][0]["message"])
         diagrams = {d["id"]: d for d in drawn["diagrams"]}
         self.assertEqual(diagrams["DIA-001"]["currentRenders"], [])

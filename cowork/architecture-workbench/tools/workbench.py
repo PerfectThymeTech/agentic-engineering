@@ -1569,8 +1569,11 @@ def _listed_part(name: str, entries: list[str]) -> str:
 
 
 def _open_records(project: Project, dp: dict, selection: dict) -> list[dict]:
-    return [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"] and adr["status"] == "proposed"
-            and adr.get("chosenOption") == selection["option"]]
+    """The records whose checks belong to a choice: the accepted one of the choice in force, otherwise the proposed ones."""
+    records = [adr for adr in project.items("ADR") if adr.get("decisionPoint") == dp["id"]
+               and adr.get("chosenOption") == selection["option"]]
+    accepted = [adr for adr in records if adr["status"] == "accepted" and selection == dp.get("selection")]
+    return accepted or [adr for adr in records if adr["status"] == "proposed"]
 
 
 NO_CHECK = re.compile(r"(?i)\W*(?:none|nothing|n/a|not applicable)?\W*")
@@ -1639,6 +1642,14 @@ def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> 
             if new and old else None)
 
 
+def _still_to_check(project: Project, dp: dict, selection: dict, missing: Sequence[str] = ()) -> list[str]:
+    """Every open check and question of a choice, before and after its acceptance."""
+    checks = _open_checks(project, dp, selection, missing)
+    shown = {*missing, *(ref for check in checks for ref in re.findall(ITEM_ID, check))}
+    return checks + [_missing_text(project, ref) for ref in dict.fromkeys(
+        ref for subject in (dp, *_open_records(project, dp, selection)) for ref in unresolved(project, subject)) if ref not in shown]
+
+
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     """The one text of a technology decision, for the conversation and every page."""
     selection = dp["pendingSelection" if pending else "selection"]
@@ -1651,14 +1662,7 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         facts = [_fact_line(project, fact) for fact in shown if not {fact["ref"], _leaf(project, fact["ref"])} & set(missing)]
     else:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
-    checks = []
-    if waiting:
-        records = _open_records(project, dp, selection)
-        checks = [check for check, settled, _ in _checks(project, dp, selection) if not settled]
-        shown_refs = {ref for check in checks for ref in re.findall(ITEM_ID, check)}
-        later = dict.fromkeys(ref for subject in (dp, *records) for ref in unresolved(project, subject)
-                              if ref not in missing and ref not in shown_refs)
-        checks += [_missing_text(project, ref) for ref in later]
+    checks = _still_to_check(project, dp, selection, missing)
     advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
     return "\n\n".join(filter(None, [
@@ -1669,7 +1673,7 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
         missing and _listed_part("Missing", [_missing_text(project, ref) + _otherwise(project, advice, ref)
                                              for ref in missing]),
         parts.get("This would change it") and f"This would change it: {' '.join(parts['This would change it'].split())}",
-        checks and _listed_part("Check before acceptance", checks), OBJECTION_NOTE]))
+        checks and _listed_part("Check before acceptance" if waiting else "Still to check", checks), OBJECTION_NOTE]))
 
 
 def _decision_digest(project: Project, dp: dict, facts: list | None = None) -> str:
@@ -2224,6 +2228,8 @@ def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str
         return f"{shown(dp['title'])}: {state}" + (f" ({ref})" if ref else "")
     state = ("provisional" if is_provisional(project, dp) else "in force" if dp["status"] == "decided"
              else "not accepted yet")
+    if dp["status"] == "decided" and (checks := len(_still_to_check(project, dp, choice))):
+        state += f", {checks} check{'s' * (checks > 1)} open"
     if replacement:
         label = "provisional replacement" if brief and is_provisional(project, dp, pending=True) else "proposed instead"
         state += f"; {label}: {shown(project.item(replacement['option'])['name'])}"
@@ -6149,9 +6155,6 @@ def _check_flow_label(flow: dict, step: dict, label: str) -> None:
         raise WorkbenchError(f"{flow['id']} step {step['n']}: interaction label differs from the register")
     if bool(step.get("humanApproval")) != ("human approval" in normalized):
         raise WorkbenchError(f"{flow['id']} step {step['n']}: human approval marker differs from the step")
-    for key in ("protocol", "auth"):
-        if step.get(key) and step[key].casefold() not in normalized:
-            raise WorkbenchError(f"{flow['id']} step {step['n']}: missing or inconsistent {key}")
 
 
 def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]) -> None:
@@ -6215,8 +6218,9 @@ def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]
 ARROW_STEP = r"(?:(\d+)\.)?(\d+)(\s+approval)?"
 
 
-def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict]) -> bool:
-    """Whether every arrow carries only step numbers and no two boxes have a second arrow. Older sources still pass."""
+def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict]) -> tuple[bool, int]:
+    """Whether every arrow carries only step numbers and no two boxes have a second arrow (older sources still pass), and
+    how many areas the boxes stand in."""
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
@@ -6234,8 +6238,6 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict])
         names = ("users", "experience", "orchestration", "tools", "applications", "data", "foundation")
         if len(lanes) != len(names) or any(not label.startswith(name) for name, label in zip(names, lanes.values())):
             raise WorkbenchError("Microsoft solution needs the seven named product lanes in order")
-    if diagram["type"] == "security-dataflow" and len(boundary_ids) < 2:
-        raise WorkbenchError("show labeled trust boundaries on both sides of the data flow")
     nodes = {}
     for cell in cells:
         if cell.get("parent") and cell.get("parent") not in ids:
@@ -6262,8 +6264,6 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict])
         nodes[cell.get("id")] = ref
     if set(nodes.values()) != set(components):
         raise WorkbenchError("draw.io shapes differ from registered elements")
-    if diagram["type"] == "security-dataflow" and len({vertices[key].get("parent") for key in nodes}) < 2:
-        raise WorkbenchError("map the data flow across explicit trust boundaries")
     expected = {(int(f["id"][4:]), step["n"]): step for f in flows for step in f["steps"]}
     edges, pairs, readable = [c for c in cells if c.get("edge") == "1"], set(), True
     for edge in edges:
@@ -6300,7 +6300,7 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict])
         pairs.add(frozenset(ends))
     if expected:
         raise WorkbenchError("missing draw.io steps: " + ", ".join(f"{flow}.{n}" for flow, n in sorted(expected)))
-    return readable and len(pairs) == len(edges)
+    return readable and len(pairs) == len(edges), len({vertices[key].get("parent") for key in nodes})
 
 
 def _provisional_evidence(project: Project, entry: dict) -> dict:
@@ -6360,6 +6360,7 @@ def check_diagrams(project: Project) -> dict:
     problems = [f"{maturity}: missing {kind} source" for kind in sorted(required - kinds)]
     warnings = []
     coverage = {kind: set() for kind in ("sequence", "ms-solution", "security-dataflow")}
+    boundaries = []
     for flow in project.items("FLW"):
         steps = flow["steps"]
         if [s["n"] for s in steps] != list(range(1, len(steps) + 1)):
@@ -6402,8 +6403,13 @@ def check_diagrams(project: Project) -> dict:
             if kind in ("ms-solution", "security-dataflow") or (kind == "deployment" and path.suffix == ".drawio"):
                 if path.suffix != ".drawio":
                     raise WorkbenchError("use editable .drawio XML for this view")
-                if not _check_drawio(text, diagram, components, flows):
+                readable, areas = _check_drawio(text, diagram, components, flows)
+                if kind == "security-dataflow":
+                    boundaries.append(areas)
+                if not readable:
                     warnings.append(f"{ref}: use one arrow between two boxes, with step numbers only")
+                if kind in coverage and len(flows) > 2:
+                    warnings.append(f"{ref}: draw a view of its own for each of its {len(flows)} flows")
             elif path.suffix == ".mmd":
                 _check_mermaid(text, diagram, components, flows)
             else:
@@ -6418,6 +6424,8 @@ def check_diagrams(project: Project) -> dict:
                 warnings.append(f"{ref}: source only; no verified render")
         except (WorkbenchError, OSError, UnicodeError) as exc:
             problems.append(f"{ref}: {exc}")
+    if boundaries and max(boundaries) < 2:
+        problems.append("security-dataflow: at least one view needs labeled trust boundaries on both sides of a flow")
     if maturity >= "M2":
         key = {f["id"] for f in project.items("FLW") if f.get("critical") or
                any(step.get("humanApproval") for step in f["steps"])}
@@ -6436,18 +6444,55 @@ DRAWING_PAGE = """<!doctype html><meta charset="utf-8">
 style-src 'unsafe-inline'; img-src data:; font-src data:">
 <body style="margin:0;background:#fff"><div id="d" style="width:1920px;height:1080px"></div>
 <script src="%s"></script><script nonce="page">
-const source = %s, box = document.getElementById("d");
+const source = %s, box = document.getElementById("d"), remarks = new Set();
+const fit = area => Math.min(1920 / (area.width + 32), 1080 / (area.height + 32));
+// The lines as draw.io leads them: does one run through a box of another component, or along another line?
+const follow = graph => {
+  const states = Object.values(graph.model.cells).map(cell => graph.view.getState(cell)).filter(Boolean);
+  const text = state => String(state.cell.value || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+  const boxes = states.filter(state => state.cell.vertex && /\\bCOMP-\\d+/.test(text(state)));
+  const lines = states.filter(state => state.cell.edge).map(state => ({state, points: state.absolutePoints.flatMap(
+    (to, n, all) => { const from = all[n - 1]; if (!from || !to) return [];
+      const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 5) || 1;
+      return Array.from({length: steps}, (_, i) => [from.x + (to.x - from.x) * i / steps, from.y + (to.y - from.y) * i / steps]); })}));
+  lines.forEach(({state, points}, n) => {
+    for (const b of boxes) if (![state.cell.source, state.cell.target].includes(b.cell) && points.some(
+        ([x, y]) => x > b.x + 3 && x < b.x + b.width - 3 && y > b.y + 3 && y < b.y + b.height - 3))
+      remarks.add(`arrow ${text(state)} runs through ${text(b).match(/COMP-\\d+/)[0]}`);
+    for (const other of lines.slice(n + 1)) if (points.filter(
+        ([x, y]) => other.points.some(p => Math.hypot(p[0] - x, p[1] - y) < 4)).length > 5)
+      remarks.add(`arrows ${text(state)} and ${text(other.state)} lie on top of each other`);
+  });
+};
 (async () => {
   let area;
   if (window.mermaid) {
-    mermaid.initialize({startOnLoad: false});
-    box.innerHTML = (await mermaid.render("g", source.replaceAll("###", "#35;#35;#35;"))).svg;
+    const sequence = /^\\s*sequenceDiagram/m.test(source);
+    let best = 0, drawing;
+    // Mermaid breaks the texts of a sequence at the width of its columns. Take the one that leaves the largest text.
+    for (const width of sequence ? [150, 180, 210, 250, 300] : [150]) {
+      mermaid.initialize({startOnLoad: false, sequence: {wrap: true, width, actorMargin: 30, messageMargin: 30, mirrorActors: false,
+                                                         messageFontSize: 16, actorFontSize: 16, noteFontSize: 16}});
+      box.innerHTML = (await mermaid.render("g" + width, source.replaceAll("###", "#35;#35;#35;"))).svg;
+      const size = fit(box.querySelector("svg").getBBox());
+      if (size > best) [best, drawing] = [size, box.innerHTML];
+    }
+    box.innerHTML = drawing;
     area = box.querySelector("svg").getBBox();
+    for (const text of box.querySelectorAll(".messageText"))  // No lifeline through a word.
+      Object.assign(text.style, {paintOrder: "stroke", stroke: "#fff", strokeWidth: "5px"});
   } else {
     const xml = mxUtils.parseXml(source).documentElement;
-    area = new GraphViewer(box, xml, {nav: false, toolbar: null, lightbox: false}).graph.getGraphBounds();
+    const graph = new GraphViewer(box, xml, {nav: false, toolbar: null, lightbox: false}).graph;
+    area = graph.getGraphBounds();
+    follow(graph);
   }
   const svg = box.querySelector("svg");
+  const sizes = [...svg.querySelectorAll("text:not(.sequenceNumber), foreignObject *")].filter(e => [...e.childNodes].some(
+    n => n.nodeType === 3 && n.data.trim()) || e.querySelector("tspan")).map(e => parseFloat(getComputedStyle(e).fontSize));
+  const smallest = Math.floor(Math.min(...sizes) * fit(area));
+  if (smallest < 12) remarks.add(`its smallest text is ${smallest} pixels high`);
+  document.body.dataset.remarks = JSON.stringify([...remarks]);
   svg.setAttribute("viewBox", [area.x - 16, area.y - 16, area.width + 32, area.height + 32].join(" "));
   Object.assign(svg.style, {position: "fixed", inset: 0, width: "1920px", height: "1080px",
                             maxWidth: "none", minWidth: 0, minHeight: 0});
@@ -6469,8 +6514,8 @@ def _browser() -> list[str] | None:
                  for place in places if place and Path(place).is_file()), None)
 
 
-def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> str:
-    """Draw one source without a network. Returns what went wrong, or nothing."""
+def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> tuple[str, list[str]]:
+    """Draw one source without a network. Returns what went wrong, or nothing, and what makes the picture hard to read."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         page, shot, log = (Path(temp, name) for name in ("page.html", "picture.png", "log"))
         text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
@@ -6483,22 +6528,24 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> str:
                      f"--screenshot={shot}", page.as_uri()],
                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
             except OSError as exc:
-                return f"cannot launch browser: {exc.strerror or exc}"
+                return f"cannot launch browser: {exc.strerror or exc}", []
             try:
                 run.wait(DRAWING_SECONDS)
             except subprocess.TimeoutExpired:
-                return f"no picture after {DRAWING_SECONDS} seconds"
+                return f"no picture after {DRAWING_SECONDS} seconds", []
             finally:
                 with suppress(OSError):
                     os.killpg(run.pid, signal.SIGKILL) if os.name == "posix" else run.kill()
                 run.wait()
-        title = re.search("<title>(.*?)</title>", log.read_text(encoding="utf-8", errors="replace"), re.DOTALL)
+        page_text = log.read_text(encoding="utf-8", errors="replace")
+        title = re.search("<title>(.*?)</title>", page_text, re.DOTALL)
         if not title or title[1] != "drawn" or not shot.is_file() or not shot.stat().st_size:
             failed = " ".join(html.unescape(title[1]).split())[8:300] if title and title[1] != "drawn" else ""
-            return failed or "the browser wrote no picture"
+            return failed or "the browser wrote no picture", []
         picture.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(shot, picture)
-    return ""
+        remarks = re.search('<body[^>]* data-remarks="([^"]*)"', page_text)
+    return "", json.loads(html.unescape(remarks[1])) if remarks else []
 
 
 def draw_diagrams(project: Project, cycle: str) -> dict:
@@ -6522,7 +6569,7 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=folder) as temp:
             staged = Path(temp, picture)
-            problem = _draw(browser, script, source, staged)
+            problem, remarks = _draw(browser, script, source, staged)
             if not problem:
                 try:
                     record_render(project, cycle, diagram["id"], [picture], digest, staged=staged)
@@ -6530,6 +6577,8 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
                     problem = str(exc)
         if problem:
             warnings.append({"code": "render-failed", "message": f"{diagram['id']} has no picture: {problem}"})
+        elif remarks:
+            warnings.append({"code": "hard-to-read", "message": f"{diagram['id']} is hard to read: {'; '.join(remarks)}"})
     return {**sync_rendered(project, cycle), "warnings": warnings}
 
 
