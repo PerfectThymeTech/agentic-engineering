@@ -81,8 +81,7 @@ class OnlyWhatLeadsElsewhere(MissingCase):
         self.assertTrue(self.text(dp).startswith("Decision: "))
         self.assertEqual((self.missing(dp), self.checks("DQ-03"), self.checks("DQ-08")), ([], [], []))
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, question):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, question)
         self.say(question)
         wb.accept_adr(self.work, adr, PERSON)
 

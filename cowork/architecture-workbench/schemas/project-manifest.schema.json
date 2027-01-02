@@ -185,7 +185,8 @@
           "type": ["object", "null"],
           "properties": {
             "date": { "type": ["string", "null"] },
-            "title": { "type": ["string", "null"] }
+            "title": { "type": ["string", "null"] },
+            "details": { "type": ["string", "null"] }
           }
         }
       }

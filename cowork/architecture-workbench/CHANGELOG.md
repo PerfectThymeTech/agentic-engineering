@@ -15,6 +15,23 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   summary, all risks are in the backlog. A project from an earlier build loses its
   hand-written copies at the first `render handoff`: table rows and list items that
   name a registered entry. All other text stays (#685).
+- Stop a danger that grows already before the meeting: a new risk names the action,
+  the person who can stop it and a date, and the helper puts it first on the agenda,
+  the cards and the summary page. The Workbench only proposes it (#674).
+- Calculate dates before they are used: the earliest date after a notice period or a
+  check, which no option can count on earlier (#675), and the work against the
+  available days (#669).
+- Keep a yes that comes before a decision can be accepted. The pages say who agreed
+  and when, `adr accept` says what is missing, and nobody is asked again. An answer
+  for several decisions is recorded for each of them (#688).
+- Name things by their title on the status page instead of "the reference" (#689).
+- Show a building block as confirmed once all its decisions are accepted: in the
+  register, in the brief and in the pictures, which are drawn again (#692).
+- Put time, place and limits of the meeting at the top of its pages
+  (`meeting --details`), and name on a decision page every statement that the accepted
+  record cites and a newer one replaced (#693).
+- Draw context and container views with larger text, and start the browser again if
+  it hangs.
 - Read every text that still counts against what the cycle brought before each save.
   `review checks` lists both, the reviewer records a result for every entry, and the
   review can't be written while one has no result or isn't corrected. This replaces

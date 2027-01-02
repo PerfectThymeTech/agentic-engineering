@@ -108,6 +108,9 @@ or a target just to make the brief look complete.
    each as a danger, never as "the current design"): the helper puts them into
    sections 2, 10, 11 and 12. Below its part, delete what a register or the
    context summary already says; first register what neither of them has.
+   If the sources say that a danger grows already, `now` gets `action` (what stops
+   it), `owner` (the person who can) and `due` (before the meeting), otherwise null.
+   When it's stopped, set `now` to null.
 8. **Routed `INSUFFICIENT_DEPTH`:** name the level the decision point needs
    and what's missing to reach it; the orchestrator then runs
    `arch-clarify` for those questions.

@@ -214,7 +214,12 @@ class SkillTexts(unittest.TestCase):
                  ("every page that the person asks for", "never an action for somebody else")),
                 ("#637", "arch-review/review-checklist.md", "| MP-02 |", "| FE-01 |", ("no page that the person asked for",)),
                 ("#638", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
-                 ("calculate the available days", "scope for each date as a decision")),
+                 ("the available days until a deadline", "scope for each date as a decision")),
+                ("#669, #675", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
+                 ("the amount and the time for each item, and whether it fits", "a notice period or a check must come first")),
+                ("#674", "arch-discovery/SKILL.md", "Register risks (RSK-###)", "Cite every statement",
+                 ("grows already", "`due` (before the meeting)")),
+                ("#675", "arch-options/SKILL.md", "2. **Criteria first.**", "3. **", ("`arch-meeting`, step 2", "gets no points for it")),
                 ("#679", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
                  ("every decision", "`arch-research`", "it holds with new facts and a new *Why*", "decided again", "`obsolete`")),
                 ("#676", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("Compare each item, old or new, with all answers",)),
@@ -238,7 +243,7 @@ class SkillTexts(unittest.TestCase):
                  ("at phone width", "browser of `diagrams draw`", "`/opt/docgen-browsers/chromium_headless_shell-*`")),
                 ("#632", "arch-demo/SKILL.md", "8. **CP7b.**", "## Fallbacks", ("only what you checked",)),
                 ("#633", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",
-                 ("record a yes as evidence", "decides again with it under *Why*",
+                 ("**A yes that comes too early:**", "don't ask again", "run it for each one", "a statement or question of its own",
                   "names something that the current page doesn't have, change the page first or ask")),
                 ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
                  ("without a conflict or a card", "a wish or an opinion against a rule in force",
@@ -384,7 +389,7 @@ class DecisionCase(ProjectCase):
             "id": dp, "title": "Runtime", "options": options, "blockedBy": [], "status": "proposed",
             "facts": [work.items("EVD")[0]["id"]],
             "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 1}],
-            "recommendation": self.advice(options, rec, conditional), **extra})["id"]
+            "recommendation": self.advice(options, rec, conditional), "earliest": None, **extra})["id"]
 
     @staticmethod
     def advice(options, rec=0, conditional=False, conditions=("Who maintains it (Operations lead can know it)",)):
@@ -557,14 +562,13 @@ class FromProvisionalToAccepted(DecisionCase):
         self.advise(dp, conditional=True, conditions=[fact])
         code, result = self.decide(dp)
         self.assertEqual((code, result["provisional"], result["openFacts"]), (0, True, [fact]), result)
-        # A yes that comes too early stays in the reason, in the words of the skill (#633).
-        early = re.search(r'"(Kim Berg agrees [^"]+)"', SkillTexts.text("arch-adr/SKILL.md"))[1]
-        code, result = self.decide(dp, 0, REASON.replace("\n\n", f" {early}\n\n", 1))
-        self.assertEqual((code, result["provisional"]), (0, True), result)
-        self.assertIn(early, result["text"])
+        # A yes that comes too early is kept, and nobody is asked again (#688).
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, fact):
-            wb.accept_adr(self.work, adr, PERSON)
+        early = wb.accept_adr(self.work, adr, "Kim Berg", "2026-12-28")
+        self.assertEqual((early["accepted"], early["waitsFor"]), (False, [fact]), early)
+        self.assertEqual(self.work.item(adr)["status"], "proposed")
+        self.assertIn("(provisional; Kim Berg agreed on 2026-12-28)", wb._decision_state(self.work, self.work.item(dp)))
+        self.assertRegex(wb.open_points(self.work), rf"Kim Berg agreed on 2026-12-28\); waits for {fact} ")
         self.save()
         saved = self.project.item(dp)
         self.assertTrue(wb.is_provisional(self.project, saved))
@@ -575,18 +579,24 @@ class FromProvisionalToAccepted(DecisionCase):
         wb.apply_answer(self.work, fact, 2, None, PERSON, from_request=True)
         self.assertEqual(self.messages(), "")
         self.assertIn("decide again", self.messages("warnings"))
-        with self.assertRaisesRegex(wb.WorkbenchError, "provisional"):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.assertIn("decide again and run `adr accept`", wb.accept_adr(self.work, adr)["message"])
         self.advise(dp)
         self.assertIn("decide again", self.messages())
         code, result = self.decide(dp)
         self.assertEqual(code, 0, result)
         self.assertEqual(self.messages(), "")
+        self.assertIn(f"run `adr accept --id {adr}` without --by", self.messages("warnings"))
+        self.assertNotIn(adr, str(wb._waiting_decisions(self.work)))
         self.assertFalse(wb.is_provisional(self.work, self.work.item(dp)))
         self.work.item(self.work.item(dp)["options"][1])["scores"]["Load"] = 3
         self.assertIn("decide again", self.messages())
         self.fresh()
-        wb.accept_adr(self.work, adr, PERSON)
+        path = self.work.path(self.work.item(adr)["file"])
+        wb.write_text(path, path.read_text("utf-8").replace("proposed\n", "proposed\n- **Accepted by:**\n", 1))
+        code, accepted = self.cli("adr", "accept", "--root", str(self.work.root), "--id", adr)
+        self.fresh()
+        self.assertEqual((code, accepted["accepted"]), (0, True), accepted)
+        self.assertRegex(path.read_text("utf-8"), r"\*\*Accepted by:\*\* Kim Berg, .* \(CP5, agreed on 2026-12-28\)")
         for view in self.work.items("DIA"):
             source = self.work.path(view["source"])
             wb.write_text(source, source.read_text("utf-8").replace("C001", "C002"))
@@ -595,9 +605,40 @@ class FromProvisionalToAccepted(DecisionCase):
         self.save()
         saved = self.project.item(dp)
         self.assertEqual((saved["status"], saved["selection"]["by"]), ("decided", "workbench"))
-        self.assertEqual(self.project.item(adr)["acceptedBy"]["by"], PERSON)
+        self.assertEqual(self.project.item(adr)["acceptedBy"]["by"], "Kim Berg")
         self.assertEqual(wb.approvals_for(self.project, "CP3", dp), [])
-        self.assertEqual(len(saved["selectionHistory"]), 2)
+        self.assertEqual(len(saved["selectionHistory"]), 1)
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.save()
+        self.assertEqual(self.project.item(dp)["selection"]["agreedBy"]["by"], "Kim Berg")
+
+    def test_an_early_yes_in_a_later_cycle_can_be_saved(self):
+        dp = self.point()
+        fact = self.fact(dp)
+        self.advise(dp, conditional=True, conditions=[fact])
+        self.assertEqual(self.decide(dp)[0], 0)
+        adr = self.adr(dp)
+        self.save()
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.accepts_too_early(self.work, adr, PERSON, fact)
+        self.save()
+        self.assertEqual(wb._agreed(self.project.item(dp))["cycle"], "C002")
+
+    def test_an_early_yes_counts_only_for_the_option_that_it_was_about(self):
+        dp = self.point()
+        fact = self.fact(dp)
+        self.advise(dp, conditional=True, conditions=[fact])
+        self.assertEqual(self.decide(dp)[0], 0)
+        wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertTrue(wb._agreed(self.work.item(dp)))
+        self.advise(dp, rec=1, conditional=True, conditions=[fact])
+        self.assertEqual(self.decide(dp, 1)[0], 0)
+        point = self.work.item(dp)
+        self.assertIsNone(wb._agreed(point))
+        self.assertEqual(point["selectionHistory"][-1]["agreedBy"]["by"], PERSON)
+        # Whoever reads before the save sees what the person agreed to.
+        name = self.work.item(point["options"][0])["name"]
+        self.assertRegex(wb._still_valid(self.work)[1][dp], rf"\| {PERSON} agreed on [-\d]+: {name}$")
 
     def test_an_outdated_decision_cannot_be_saved(self):
         dp = self.point()

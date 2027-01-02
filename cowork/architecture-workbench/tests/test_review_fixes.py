@@ -29,7 +29,7 @@ def decision(work):
     options = [wb._add_item(work, "OPT", {"decisionPoint": "DP-001", "name": name,
                                          "reversibility": "easy", "status": "candidate"}) for name in "ABC"]
     return wb.add_item_with_rules(work, "DP", {"id": "DP-001", "title": "Hosting", "criteria": ["cost"],
-                                                "options": options, "blockedBy": [], "status": "open"})["id"]
+                                                "options": options, "blockedBy": [], "earliest": None, "status": "open"})["id"]
 
 
 class RecordBoundaryCase(ProjectCase):
@@ -940,6 +940,38 @@ class ViewCoverage(ProjectCase):
             self.assertFalse([p for p in result["problems"] if diagram["id"] in p], result)
             self.assertEqual("of its 3 flows" in str(result["warnings"]), number == 3)
 
+    def test_a_building_block_follows_its_decisions(self):
+        """#692"""
+        part = next(c for c in self.work.items("COMP") if c["name"] == "Processing API")
+        name = "proposed Processing API (#E2F0D9)"
+        container = next(d for d in self.work.items("DIA") if d["type"] == "c4-container")
+        solution = next(d for d in self.work.items("DIA") if d["type"] == "ms-solution")
+        for diagram in self.work.items("DIA"):
+            path = self.work.path(diagram["source"])
+            text = path.read_text("utf-8").replace(part["name"], name)
+            if diagram == solution:
+                text = re.sub(rf'(value="[^"]*\[{part["id"]}\] proposed"[^>]*style=")',
+                              r'\1fillColor=#E2F0D9;strokeColor=#548235;', text)
+            wb.write_text(path, text)
+        part["name"] = name
+        records = self.work.register(wb.PREFIX_REGISTER["ADR"])["items"]
+        records += [{"id": "ADR-098", "status": "accepted", "components": [part["id"]]},
+                    {"id": "ADR-099", "status": "proposed", "components": [part["id"]]}]
+        self.assertEqual(wb._confirm_parts(self.work), [], "one of its decisions isn't accepted yet")
+        records.pop()
+        self.assertEqual(wb._confirm_parts(self.work), [part["id"]])
+        self.assertEqual(part["status"], "confirmed")
+        self.assertRegex(wb._block_lines(self.work), rf"confirmed; {part['id']}\)")
+        result = wb.check_diagrams(self.work)
+        self.assertTrue(result["ok"], result)
+        nodes = self.work.path(container["source"]).read_text("utf-8")
+        self.assertRegex(nodes, rf"{re.escape(name)}.*:::confirmed")
+        self.assertRegex(nodes, r"Service channel.*:::proposed")
+        page = ET.parse(self.work.path(solution["source"]))
+        cell = next(c for c in page.iter("mxCell") if f'[{part["id"]}]' in c.get("value", ""))
+        self.assertEqual(cell.get("value"), f'{name} [{part["id"]}] confirmed')
+        self.assertIn("fillColor=#DDEBF7;strokeColor=#1F4E78;", cell.get("style"))
+
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
         path = self.work.path(diagram["source"])
@@ -1014,7 +1046,7 @@ class GoldenCycles(unittest.TestCase):
             options = [wb.add_item_with_rules(work, "OPT", {"decisionPoint": dp, "name": f"{title} {label}",
                         "reversibility": "easy", "status": "candidate"})["id"] for label in "ABC"]
             wb.add_item_with_rules(work, "DP", {"id": dp, "title": title, "criteria": ["cost"],
-                                   "options": options, "blockedBy": [], "status": "open"})
+                                   "options": options, "blockedBy": [], "earliest": None, "status": "open"})
             card = question(work, purpose="CP3", ref=dp, blocks=[dp], forward=forward(*options))
             wb.mark_asked(work, card)
             wb.apply_answer(work, card, 3, None, PERSON)

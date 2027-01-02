@@ -21,6 +21,7 @@
       "type": "object",
       "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 3 }
     },
+    "start": { "description": "The first date that the option counts on, if its decision has an earliest date.", "type": "string", "format": "date" },
     "ruledOutBy": {
       "description": "Questions, evidence or requirements that rule this option out. It can't be recommended, and its total doesn't count.",
       "$ref": "common.schema.json#/$defs/idList"
@@ -50,6 +51,11 @@
         "technology": { "description": "Which technology this decision settles.", "enum": ["AI platform", "Runtime", "Data store", "Integration", "other"] },
         "early": { "description": "A technology decided before the full design began. Set by the helper.", "const": true },
         "file": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+        "earliest": {
+          "description": "The first possible date, because a notice period or a check must come first. Null: nothing must come first.",
+          "type": ["object", "null"], "required": ["date", "why"], "additionalProperties": false,
+          "properties": { "date": { "type": "string", "format": "date" }, "why": { "type": "string", "minLength": 1 } }
+        },
         "blockedBy": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
         "criteria": {
           "type": "array",
@@ -114,6 +120,11 @@
               }
             },
             "at": { "type": "string", "format": "date-time" },
+            "agreedBy": {
+              "description": "A named person's yes that came before the decision could be accepted: who, on which day, and when it was recorded.",
+              "allOf": [{ "$ref": "common.schema.json#/$defs/approval" }],
+              "required": ["on", "cycle"], "properties": { "on": { "$ref": "common.schema.json#/$defs/date" } }
+            },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
           }
         },

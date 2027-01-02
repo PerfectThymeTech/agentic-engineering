@@ -553,7 +553,8 @@ class RealProject(FactCase):
             "an edited file": lambda: self.register("Q", lambda q: q.update(
                 status="deferred", deferral={"owner": " test  AGENT for Kim", "until": "C002"})),
             "an owner": lambda: wb.add_item_with_rules(self.work, "RSK", {
-                "description": "Late", "likelihood": "low", "impact": "low", "owner": "Test agent", "status": "open"}),
+                "description": "Late", "likelihood": "low", "impact": "low", "owner": "Test agent", "status": "open",
+                "now": None}),
         }
         kept = self.copy_work()
         for name, change in ways.items():
@@ -630,6 +631,19 @@ class CorrectedFacts(FactCase):
         new = self.statement(text)
         self.change(self.old, freshness="superseded", supersededBy=new)
         return new
+
+    def test_the_page_names_a_replaced_source_that_decided_nothing(self):
+        """#693"""
+        old, new = map(self.statement, ("It costs 400 euros a month.", "It costs 700 euros a month."))
+        path = self.work.path(self.work.item(self.record)["file"])
+        wb.write_text(path, f"{wb.HANDOFF_START}\nADR-only checks: the limit ({old}, {self.old}).\n{wb.HANDOFF_END}\n"
+                      + path.read_text("utf-8"))
+        text = wb.decision_text(self.work, self.work.item(self.dp))
+        self.assertNotIn("Changed since", text)
+        self.change(old, freshness="superseded", supersededBy=new)
+        text = wb.decision_text(self.work, self.work.item(self.dp))
+        self.assertIn(f"Changed since:\n- It costs 700 euros a month. ({new}), before: It costs 400 euros a month. ({old})", text)
+        self.assertNotIn(self.old, text.partition("Changed since")[2])
 
     def outdated(self):
         return [f["affectedArtifacts"] for f in wb.deterministic_checks(self.work) if f["type"] == "STALE_DECISION"]
@@ -1105,8 +1119,8 @@ class OwnFactsOnly(EarlyCase):
         two["options"] = two["options"][:2]
         cases = {
             "no fact": self.item(), "an open fact": self.item([unanswered]), "an opinion": self.item([opinion]),
-            "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule"),
-            "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it")),
+            "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule", earliest=None),
+            "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it"), earliest=None),
             "an open question": self.item([fact], blockedBy=[unanswered]),
             "a condition": self.item([fact], recommendation={
                 "option": "Power Automate", "conditional": True, "conditions": [unanswered],
@@ -1149,7 +1163,7 @@ class OwnFactsOnly(EarlyCase):
         self.assertIn("c4-container", wb.check_diagrams(self.work)["required"])
         with self.assertRaises(wb.WorkbenchError):
             self.save()
-        rule = self.add(self.item([], ("Keep it", "Delete it", "Archive it"), title="Retention"))
+        rule = self.add(self.item([], ("Keep it", "Delete it", "Archive it"), title="Retention", earliest=None))
         self.assertNotIn("early", self.work.item(rule))
 
     def test_the_first_full_design_can_be_saved_without_another_decision(self):
@@ -1275,8 +1289,7 @@ class DecisionText(TextCase):
         rel = self.work.item(adr)["file"]
         acceptance = self.unlinked("Who signs the record?")
         self.change(adr, conditions=[acceptance, question])
-        with self.assertRaisesRegex(wb.WorkbenchError, f"(?s){question}.*{product}|{product}.*{question}"):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, f"(?s){question}.*{product}|{product}.*{question}")
         for blockers in (f"{question}, {product}", product):
             wb.render_handoff(self.work)
             page = self.work.path(rel).read_text("utf-8")
@@ -1338,8 +1351,7 @@ class DecisionText(TextCase):
         line = self.line(text, "Check before acceptance")
         self.assertIn("the price of the service", line)
         self.assertIn(f"- Who approves the record? (Operations lead can know it; {question})", line)
-        with self.assertRaisesRegex(wb.WorkbenchError, question):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, question)
         self.say(question)
         wb.accept_adr(self.work, adr, PERSON)
         self.assertNotIn(question, self.text(dp))
@@ -1379,8 +1391,7 @@ class DecisionText(TextCase):
         self.assertNotIn("Deciding facts", text)
         self.assertEqual([f["evidence"] for f in self.checks("DQ-03")], [[dp, statement]])
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, statement):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, statement)
         self.change(conflict, status="obsolete")
         wb.accept_adr(self.work, adr, PERSON)
         accepted = self.text(dp)
@@ -1436,8 +1447,7 @@ class DecisionText(TextCase):
         self.assertIn("Some", self.line(self.text(dp), "Deciding facts"))
         self.assertEqual(self.missing(dp), [])
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, "decide again"):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, "decide again")
         self.assertEqual(self.decide(dp)[0], 0)
         self.assertTrue(self.text(dp).startswith("Decision: "))
         self.assertEqual(self.checks("DQ-08"), [])
@@ -1528,7 +1538,7 @@ class ShownWork(TextCase):
 
     def risk(self, text, **fields):
         return wb.add_item_with_rules(self.work, "RSK", {"description": text, "likelihood": "medium", "impact": "high",
-                                                         "status": "open", **fields})["id"]
+                                                         "status": "open", "now": None, **fields})["id"]
 
     def section(self, number=11):
         return self.page(wb.BRIEF).split(f"## {number}. ")[1].split("\n## ")[0]
@@ -1599,8 +1609,10 @@ class ShownWork(TextCase):
         self.risk("Later", impact="low")
         self.assertIn("| Later |", wb._risk_lines(self.work), "without a high one all are shown")
         self.risk("Nobody maintains it")
+        self.risk("Grows already", impact="medium", now={"action": "Stop it", "owner": "Kim Berg", "due": "2026-08-10"})
         wb.render_handoff(self.work)
-        self.assertIn("| Nobody maintains it |", self.section())
+        for shown in ("| Nobody maintains it |", "| Grows already |"):
+            self.assertIn(shown, self.section())
         self.assertNotIn("| Later |", self.section())
         self.assertIn("1 more with a lower impact: [backlog]", self.section())
         backlog = wb.render_backlog(self.work)

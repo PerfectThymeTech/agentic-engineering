@@ -107,8 +107,7 @@ class Decisions(ProjectCase):
         wb.apply_answer(work, qid, 6, "Only storage confirmed", PERSON, "partial")
         child = question(work, title="Relay processing permitted?")
         wb.link_follow_up(work, qid, child)
-        with self.assertRaisesRegex(wb.WorkbenchError, child):
-            wb.accept_adr(work, adr["id"], PERSON)
+        self.accepts_too_early(work, adr["id"], PERSON, child)
         self.assertEqual(adr["status"], "proposed")
         self.assertEqual(wb.approvals_for(work, "CP5", adr["id"]), [])
         wb.mark_asked(work, child)
@@ -121,8 +120,7 @@ class Decisions(ProjectCase):
         qid = question(self.work, blocks=[adr["id"]])
         wb.mark_asked(self.work, qid)
         wb.apply_answer(self.work, qid, None, None, PERSON)
-        with self.assertRaisesRegex(wb.WorkbenchError, qid):
-            wb.accept_adr(self.work, adr["id"], PERSON)
+        self.accepts_too_early(self.work, adr["id"], PERSON, qid)
         self.assertTrue(wb._bound_selection(self.work, self.work.item(self.dp)))
         self.assertNotEqual(wb.select_mode(self.work)["mode"], "decision-review")
 
@@ -823,8 +821,7 @@ class ReviewDelivery(ProjectCase):
         self.assertEqual(record.item("ADR-001")["status"], "accepted")
         later = wb.Project(self.tmp / "later")
         wb.start_cycle(record, later, PERSON, None, False, False, False)
-        with self.assertRaisesRegex(wb.WorkbenchError, blocker):
-            wb.accept_adr(later, new, PERSON)
+        self.accepts_too_early(later, new, PERSON, blocker)
         later.item(blocker)["blocks"] = []
         with self.assertRaisesRegex(wb.WorkbenchError, "preserve linked prerequisites"):
             wb.accept_adr(later, new, PERSON)

@@ -230,6 +230,13 @@ def tree(folder: Path) -> dict[str, bytes | None]:
 class ProjectCase(unittest.TestCase):
     """A fresh copy of a golden project in a temporary folder for each test."""
 
+    def accepts_too_early(self, project, adr, by, waits_for):
+        """The yes is kept, and the record stays proposed (#688)."""
+        result = wb.accept_adr(project, adr, by)
+        self.assertFalse(result["accepted"])
+        self.assertEqual(project.item(adr)["status"], "proposed")
+        self.assertRegex(result["message"], waits_for)
+
     golden_name = "sparse-first-call"
     stage = "seeded"
 
