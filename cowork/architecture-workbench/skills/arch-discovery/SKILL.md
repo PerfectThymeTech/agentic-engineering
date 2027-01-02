@@ -104,7 +104,8 @@ or a target just to make the brief look complete.
 7. **Brief.** Update your sections of `architecture-brief.md`
    (`templates/architecture-brief.template.md`): 1 goals, 2 constraints,
    3 context and scope, 10 quality scenarios, 12 open questions and
-   assumptions, 13 glossary. Register risks (RSK-###); the helper fills section 11.
+   assumptions, 13 glossary. Register risks (RSK-###), each as a danger, never as "the
+   current design"; the helper fills section 11.
    Cite every statement. Don't write that a view is missing: the helper lists
    the views. Leave the other sections to their owners.
 8. **Routed `INSUFFICIENT_DEPTH`:** name the level the decision point needs

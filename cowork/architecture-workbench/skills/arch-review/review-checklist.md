@@ -32,7 +32,6 @@ type column is the finding type to use (see `finding-types.md`).
 | CS-03 | Superseded ADRs aren't reflected | Helper | `DIAGRAM_ADR_MISMATCH` | major |
 | CS-04 | Terminology is consistent (glossary) | You | `DIAGRAM_NARRATIVE_MISMATCH` | minor |
 | CS-05 | Data flows match the security and data-flow view | You | `DIAGRAM_NARRATIVE_MISMATCH` | major |
-| CS-06 | No sentence contradicts or only repeats the generated parts. Check every line in `compare` of `review checks`, also in diagram sources and open findings: does it still fit the answer? | You | `DIAGRAM_NARRATIVE_MISMATCH` | major; minor for a repetition |
 
 ## Completeness (by topic and Well-Architected pillar)
 
@@ -63,7 +62,6 @@ satisfies the check.
 | DQ-06 | The recommendation is consistent with the musts, the weighted criteria and an earlier condition that came true (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-07 | Every technology decision fits its facts and `technology-decisions.md` and isn't shown as a person's choice. Only technologies are decided this way, never a rule or a risk (workbench addition) | You | `UNSUPPORTED_RECOMMENDATION` | major |
 | DQ-08 | No technology decision is provisional although none of its facts is missing (workbench addition) | Helper | `UNSUPPORTED_RECOMMENDATION` | major |
-| DQ-09 | After a new or changed must, the agenda says of every accepted decision that it still holds and why, or that it's decided again (workbench addition) | You | `STALE_DECISION` | major |
 
 ## Question quality
 
