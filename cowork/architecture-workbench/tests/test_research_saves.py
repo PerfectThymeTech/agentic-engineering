@@ -1103,10 +1103,11 @@ class ProvisionalBrief(ProjectCase):
     def setUp(self):
         super().setUp()
         self.root = self.tmp / "early" / "Architecture"
-        code, result = self.cli("init", "--root", str(self.root), "--name", "Routing", "--customer", "Example",
-                                "--initiative", "Discovery", "--classification", "Internal",
-                                "--primary-owner", "First Operator", "--secondary-owner", "Second Operator",
-                                "--no-material-yet", "--backend", "onedrive-sync", "--sharepoint-url", FOLDER)
+        with patch.object(wb, "_real_pc_path", return_value=r"C:\Projects\Routing\Architecture"):
+            code, result = self.cli("init", "--root", str(self.root), "--name", "Routing", "--customer", "Example",
+                                    "--initiative", "Discovery", "--classification", "Internal",
+                                    "--primary-owner", "First Operator", "--secondary-owner", "Second Operator",
+                                    "--no-material-yet", "--backend", "onedrive-sync", "--sharepoint-url", FOLDER)
         self.assertEqual(code, 0, result)
         self.identity = wb.Project(self.root).require_manifest()["project"]["recordId"]
         proof = mapping_evidence(self.tmp / "primary.json", self.root, self.identity, "First Operator")
