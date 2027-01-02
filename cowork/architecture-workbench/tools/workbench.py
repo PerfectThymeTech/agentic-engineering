@@ -967,9 +967,12 @@ def _replaced(evidence: dict) -> bool:
     return evidence.get("freshness") == "superseded" or bool(evidence.get("supersededBy"))
 
 
-def _current_sides(project: Project, conflict: dict) -> list[list[str]]:
+def _current_sides(project: Project, conflict: dict, *, follow_replacements: bool = False) -> list[list[str]]:
     """The sides of a contradiction without the statements that a newer one replaced. Two are left as long as it's real."""
-    return [[ref for ref in side if (item := project.item(ref)) and not _replaced(item)] for side in _conflict_sides(conflict)]
+    sides = _conflict_sides(conflict)
+    if follow_replacements:
+        sides = [list(dict.fromkeys(_latest_statement(project, ref) for ref in side)) for side in sides]
+    return [[ref for ref in side if (item := project.item(ref)) and not _replaced(item)] for side in sides]
 
 
 def _conflict_problem(project: Project, conflict: dict) -> str | None:
@@ -5162,7 +5165,7 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
                 continue
             values = [v for field in fields for v in (item[field] if isinstance(item.get(field), list) else [item.get(field)])]
             if prefix == "CFL" and item["status"] == "open":  # Who said what and when: the later one can settle it (#702).
-                values += [_side(project, side) for side in _current_sides(project, item)]
+                values += [_side(project, side) for side in _current_sides(project, item, follow_replacements=True)]
             texts[item["id"]] = " | ".join(filter(None, [*values, (item.get("resolution") or {}).get("note"),
                                                          _stop(item) and f"Before the meeting: {_stop(item)}"]))
     for q in project.items("Q"):

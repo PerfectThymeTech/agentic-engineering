@@ -972,6 +972,21 @@ class Contradictions(FactCase):
         self.assertIn(rule, answer)
         self.assertNotIn(new, answer)
 
+    def test_review_shows_both_sides_after_a_statement_is_replaced(self):
+        old = self.statement("The first release starts in April.")
+        other = self.statement("The first release starts in June.", speakerOrAuthor="Mara Li")
+        conflict, _ = self.contradiction([old, other])
+        interim = self.statement("The first release starts in May.")
+        latest = self.statement("The first release starts in March.", sourceDate="2026-02-05")
+        self.change(old, freshness="superseded", supersededBy=interim)
+        self.change(interim, freshness="superseded", supersededBy=latest)
+
+        text = wb._still_valid(self.work)[1][conflict]
+        self.assertIn(f'{AUTHOR}, 2026-02-05: "The first release starts in March."', text)
+        self.assertIn('Mara Li, 2026-01-15: "The first release starts in June."', text)
+        self.assertNotIn("April", text)
+        self.assertNotIn("May", text)
+
     def test_a_settled_contradiction_quotes_the_replacement(self):
         withdrawn, replacement = "Guests should book rooms.", "I take that back: only staff book rooms."
         old, rule = self.statement(withdrawn), self.statement("Only staff may book rooms.")
