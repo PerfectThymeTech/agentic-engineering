@@ -909,15 +909,30 @@ class ViewCoverage(ProjectCase):
     def test_one_of_several_security_views_can_stay_inside_a_boundary(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
         path = self.work.path(diagram["source"])
-        page = ET.fromstring(path.read_text("utf-8"))
+        original = path.read_text("utf-8")
+        page = ET.fromstring(original)
         boundaries = [cell for cell in page.iter("mxCell") if "Trust boundary" in cell.get("value", "")]
         for cell in page.iter("mxCell"):
             if cell.get("parent") == boundaries[1].get("id"):
                 cell.set("parent", boundaries[0].get("id"))
-        wb.write_text(path, ET.tostring(page, encoding="unicode"))
+        single_scope = ET.tostring(page, encoding="unicode")
+        wb.write_text(path, single_scope)
         self.assertIn("across explicit trust boundaries", str(wb.check_diagrams(self.work)["problems"]))
-        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append({**diagram, "id": "DIA-099"})
-        self.assertNotIn("across explicit trust boundaries", str(wb.check_diagrams(self.work)["problems"]))
+
+        extra_id = "DIA-099"
+        extra_source = diagram["source"].replace(diagram["id"], extra_id)
+        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append(
+            {**diagram, "id": extra_id, "source": extra_source})
+        extra_path = self.work.path(extra_source)
+        for first, second, ok in ((single_scope, original, True), (original, single_scope, True),
+                                  (single_scope, single_scope, False)):
+            with self.subTest(first_single=first == single_scope, second_single=second == single_scope):
+                wb.write_text(path, first)
+                wb.write_text(extra_path, second.replace(diagram["id"], extra_id))
+                result = wb.check_diagrams(self.work)
+                self.assertEqual(result["ok"], ok, result)
+                if not ok:
+                    self.assertIn(f"{extra_id}: map the data flow across explicit trust boundaries", result["problems"])
 
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")

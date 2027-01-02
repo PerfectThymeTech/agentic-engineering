@@ -6194,9 +6194,9 @@ def _check_mermaid(text: str, diagram: dict, components: dict, flows: list[dict]
 ARROW_STEP = r"(?:(\d+)\.)?(\d+)(\s+approval)?"
 
 
-def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict], scopes: int = 2) -> bool:
-    """Whether every arrow carries only step numbers and no two boxes have a second arrow. Older sources still pass.
-    `scopes` is how many trust boundaries a security view connects at least."""
+def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict],
+                  min_scopes: int) -> tuple[bool, int]:
+    """Return whether arrows follow the short-label convention and how many trust boundaries are occupied."""
     try:
         root = ET.fromstring(text)
     except ET.ParseError as exc:
@@ -6214,7 +6214,7 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict],
         names = ("users", "experience", "orchestration", "tools", "applications", "data", "foundation")
         if len(lanes) != len(names) or any(not label.startswith(name) for name, label in zip(names, lanes.values())):
             raise WorkbenchError("Microsoft solution needs the seven named product lanes in order")
-    if diagram["type"] == "security-dataflow" and len(boundary_ids) < scopes:
+    if diagram["type"] == "security-dataflow" and len(boundary_ids) < min_scopes:
         raise WorkbenchError("show labeled trust boundaries on both sides of the data flow")
     nodes = {}
     for cell in cells:
@@ -6242,8 +6242,11 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict],
         nodes[cell.get("id")] = ref
     if set(nodes.values()) != set(components):
         raise WorkbenchError("draw.io shapes differ from registered elements")
-    if diagram["type"] == "security-dataflow" and len({vertices[key].get("parent") for key in nodes}) < scopes:
-        raise WorkbenchError("map the data flow across explicit trust boundaries")
+    occupied_scopes = 0
+    if diagram["type"] == "security-dataflow":
+        occupied_scopes = len({vertices[key].get("parent") for key in nodes})
+        if occupied_scopes < min_scopes:
+            raise WorkbenchError("map the data flow across explicit trust boundaries")
     expected = {(int(f["id"][4:]), step["n"]): step for f in flows for step in f["steps"]}
     edges, pairs, readable = [c for c in cells if c.get("edge") == "1"], set(), True
     for edge in edges:
@@ -6280,7 +6283,7 @@ def _check_drawio(text: str, diagram: dict, components: dict, flows: list[dict],
         pairs.add(frozenset(ends))
     if expected:
         raise WorkbenchError("missing draw.io steps: " + ", ".join(f"{flow}.{n}" for flow, n in sorted(expected)))
-    return readable and len(pairs) == len(edges)
+    return readable and len(pairs) == len(edges), occupied_scopes
 
 
 def _provisional_evidence(project: Project, entry: dict) -> dict:
@@ -6340,6 +6343,8 @@ def check_diagrams(project: Project) -> dict:
     problems = [f"{maturity}: missing {kind} source" for kind in sorted(required - kinds)]
     warnings = []
     coverage = {kind: set() for kind in ("sequence", "ms-solution", "security-dataflow")}
+    # One of several security views may show a flow that stays inside one boundary.
+    min_scopes = 1 if sum(d["type"] == "security-dataflow" for d in diagrams) > 1 else 2
     for flow in project.items("FLW"):
         steps = flow["steps"]
         if [s["n"] for s in steps] != list(range(1, len(steps) + 1)):
@@ -6382,9 +6387,10 @@ def check_diagrams(project: Project) -> dict:
             if kind in ("ms-solution", "security-dataflow") or (kind == "deployment" and path.suffix == ".drawio"):
                 if path.suffix != ".drawio":
                     raise WorkbenchError("use editable .drawio XML for this view")
-                # One of several security views can show a flow that stays inside one boundary.
-                scopes = 1 if sum(d["type"] == kind for d in diagrams) > 1 else 2
-                if not _check_drawio(text, diagram, components, flows, scopes):
+                readable, occupied_scopes = _check_drawio(text, diagram, components, flows, min_scopes)
+                if occupied_scopes == 1:
+                    min_scopes = 2
+                if not readable:
                     warnings.append(f"{ref}: use one arrow between two boxes, with step numbers only")
             elif path.suffix == ".mmd":
                 _check_mermaid(text, diagram, components, flows)
