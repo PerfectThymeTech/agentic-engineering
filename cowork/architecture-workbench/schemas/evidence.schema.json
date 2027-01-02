@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evidence.schema.json",
+  "title": "Evidence item",
+  "description": "One statement extracted from a source (design §8.4, §11). Items live in 01-Evidence/evidence.json. $defs also cover the source register (sources.json, SRC-###) and conflicts (conflicts.json, CFL-###), which the design lists without a schema of their own.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "sourceId", "sourceType", "sourceDate", "statement", "statementType", "topics", "confidence", "freshness"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/evidenceId" },
+    "sourceId": { "$ref": "common.schema.json#/$defs/sourceId" },
+    "answerQuestion": { "$ref": "common.schema.json#/$defs/questionId" },
+    "answerEvent": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "sourceType": { "$ref": "#/$defs/sourceType" },
+    "research": {
+      "description": "Scope of a cited public product claim, not proof of customer configuration.",
+      "type": "object",
+      "required": ["publisher", "consulted", "scope", "conclusion", "limitations"],
+      "properties": {
+        "publisher": { "type": "string", "pattern": "\\S" },
+        "consulted": { "type": "string", "format": "date" },
+        "scope": { "type": "string", "pattern": "\\S" },
+        "conclusion": { "enum": ["supported", "contradicted", "unresolved"] },
+        "limitations": { "type": "string", "pattern": "\\S" }
+      }
+    },
+    "sourceTitle": { "type": "string" },
+    "transfer": { "description": "The transfer set that created this item.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "sourceDate": { "type": "string", "format": "date" },
+    "speakerOrAuthor": { "type": ["string", "null"] },
+    "statement": { "type": "string", "minLength": 1 },
+    "statementType": {
+      "type": "string",
+      "enum": ["fact", "requirement", "constraint", "preference", "opinion", "question"]
+    },
+    "topics": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "common.schema.json#/$defs/topicId" }
+    },
+    "confidence": { "$ref": "common.schema.json#/$defs/confidence" },
+    "freshness": { "type": "string", "enum": ["current", "possibly-stale", "superseded"] },
+    "supersededBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/evidenceId" }, { "type": "null" }] },
+    "conflictsWith": {
+      "type": "array",
+      "items": { "anyOf": [{ "$ref": "common.schema.json#/$defs/conflictId" }, { "$ref": "common.schema.json#/$defs/evidenceId" }] }
+    },
+    "inferred": {
+      "description": "True when the statement is the model's inference rather than something a source said. Inferences are opinions with low confidence unless confirmed (§11.4).",
+      "type": "boolean"
+    },
+    "snapshot": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] },
+    "quote": {
+      "description": "The source's own words this statement rests on, verbatim (design v3.1). The statement keeps the source's meaning and attribution: a resolved referent (\"you\" → a named company) is a separate inferred item with low confidence.",
+      "type": ["string", "null"]
+    }
+  },
+  "$defs": {
+    "sourceType": {
+      "type": "string",
+      "enum": ["sharepoint", "teams", "outlook", "meeting", "transcript", "recording", "workspace", "web-public", "external-mcp", "user"]
+    },
+    "source": {
+      "title": "Source register item (sources.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "type", "title", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/sourceId" },
+        "type": { "$ref": "#/$defs/sourceType" },
+        "title": { "type": "string", "minLength": 1 },
+        "location": { "type": ["string", "null"] },
+        "publisher": { "type": "string", "minLength": 1 },
+        "transfer": { "description": "The transfer set that created this item.", "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "date": { "$ref": "common.schema.json#/$defs/date" },
+        "status": { "type": "string", "enum": ["proposed", "included", "excluded", "unreachable"] },
+        "includedBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] },
+        "addedCycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "lastProcessedCycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
+        "lastModified": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "lastError": { "type": ["string", "null"] },
+        "skipReason": { "type": ["string", "null"] }
+      }
+    },
+    "conflict": {
+      "title": "Conflict register item (conflicts.json)",
+      "type": "object",
+      "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+      "required": ["id", "topics", "evidence", "description", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/conflictId" },
+        "topics": { "type": "array", "minItems": 1, "items": { "$ref": "common.schema.json#/$defs/topicId" } },
+        "evidence": {
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "common.schema.json#/$defs/evidenceId" },
+          "uniqueItems": true
+        },
+        "sides": {
+          "description": "Which statements of `evidence` stand together. Needed with more than two.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "common.schema.json#/$defs/evidenceId" }
+          }
+        },
+        "description": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "enum": ["open", "resolved", "obsolete"] },
+        "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] },
+        "resolution": {
+          "type": ["object", "null"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "type": "string", "format": "date-time" },
+            "outcome": { "type": "string", "enum": ["source-a", "source-b", "both-partially", "other"] },
+            "note": { "type": "string" }
+          },
+          "required": ["by", "at", "outcome"]
+        }
+      }
+    }
+  }
+}

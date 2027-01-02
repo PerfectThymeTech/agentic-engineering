@@ -1,0 +1,141 @@
+# The six-choice question contract
+
+Every clarification question presents exactly six choices, in this order.
+This holds for every question and every variant.
+
+| Pos | Choice | Default | Behavior |
+| --- | --- | --- | --- |
+| **1** | **I don't know yet – mark for verification** | Yes | No assumption is created. Status `unknown-verify`. Added to the verification backlog with the suggested stakeholder. Reassuring confirmation. |
+| 2 | Option A | | Records the answer and its consequence |
+| 3 | Option B | | Records the answer and its consequence |
+| 4 | Option C | | Records the answer and its consequence |
+| 5 | Explain this question in more detail before I answer | | Plain-language explanation, an example, the consequence of each option, who likely knows, where it might be documented; then the **same question with the explanation in it and the same six choices** |
+| **6** | **Other – free-text answer** (always last) | | Captured verbatim, classified, confidence set; follow-up for evidence if it matters |
+
+## Rules
+
+- Exactly **three** forward options (positions 2–4): never two, never four.
+- Options are **neutral** and describe needs or facts. Name a product only to
+  ask for a fact: existing licences, tools in use or prescribed technologies.
+  Never ask anyone to choose, confirm or rank a technology
+  (`technology-decisions.md`). The recommended option may be marked
+  "(suggested)", but it's never pre-selected.
+- A card that comes back from the person without a choice is Skip and applies
+  **choice 1**. An error, a cancellation, an interruption or a card that is
+  still open is no answer: keep the pending ID (`interaction-standard.md`).
+  Never synthesize an event.
+- The "I don't know" confirmation is non-judgemental: *"Good call – it's
+  better to verify than to assume. I've added this to the verification list
+  for the {role}."*
+- Explanations (choice 5) can be requested again. After two, suggest
+  choice 1. An explanation repeats the same question; it isn't a new one
+  (`explainRepeats` in `question budget`).
+- **Technical rounds** follow *Technical round control* in `SKILL.md`.
+- **Show choices natively** with `question card --format native`
+  (`interaction-standard.md`).
+- **Deferring isn't a seventh choice.** After choice 1, a person can name an
+  owner and a date: `unknown-verify` → `deferred`.
+- **Checkpoint questions** (variants `source-inclusion`,
+  `finding-disposition`, and `demo`) default to the reserved topic
+  `TOP-process`: L0, for the project owner (`customerAnswerable: false`),
+  never on the customer question sheet or in the verification backlog. An
+  unanswered one stays pending in `current-status.md`.
+
+## Answer handling
+
+| Choice | Status | What happens | Helper |
+| --- | --- | --- | --- |
+| Skip (no choice) or 1 | `unknown-verify` | `verifyWith` role and target meeting kept or set; backlog regenerated; **no ASM**. A checkpoint stays pending | `question answer --id Q --skip` for Skip; `--choice 1` for an explicit unknown |
+| 1, but somebody else can know it | unchanged | The question for that person replaces it. The old one leaves the backlog and the blockers; its history stays | `question follow-up --id Q --follow-up Q-new` |
+| 1, then an owner and date | `deferred` | Same as above, plus `deferral` (owner, until) | `question defer --id Q --owner "<name>" --until <date or C###> --by "<name>"` (or `question answer --id Q --defer-owner … --defer-until …` in one step) |
+| 2–4 | `answered` | `answer` = the option, confidence `user-stated`; the topic's level rises to the question's level; unblocked decision points are listed | `question answer --id Q --choice N --response-source <human|delegated>` |
+| 5 | `asked` again | `explainCount` + 1, history "explained (n)"; the same card again, now with the explanation. Refused without the explanation, and nothing is recorded | `question answer --id Q --choice 5 --text "<explanation>"` |
+| 6 | depends on the class | See the table below | `question answer --id Q --choice 6 --text "<verbatim>" --classification <class> --response-source <human|delegated>` |
+| Given unprompted in the request | as above | Recorded as the person's answer, not counted as asked live | `question answer --id Q --choice N --by "<name>" --from-request --response-source <human|delegated>` |
+
+`user-stated` is allowed on `answer.confidence` only. Evidence derived from an
+answer starts at `medium` until a source confirms it.
+
+## Response type
+
+Choices 2, 3, 4 and 6 always say who gave the answer.
+
+- `human`: the named person gave this answer.
+- `delegated`: a named person asked you to choose for them. `--by` is that
+  person. Choice 2–4 is a **proposal**: the question stays `unknown-verify`, and
+  nothing is created, closed or unblocked. Show it under its own label. When a
+  person confirms it, record their answer with `--from-request
+  --response-source human`. It never approves or decides anything. Choice 6
+  ("you decide") proposes nothing: infer the answer from the sources or pass the
+  question on, as the helper's `message` says.
+
+An answer from a file has no response type: `question answer --id Q --choice N
+--evidence EVD-###` takes author, date and words from the statement. It counts
+while the statement is current and nothing contradicts it.
+
+## Free-text classification
+
+| Class | Effect |
+| --- | --- |
+| `direct` (a direct answer) | `answered`, confidence `user-stated`, depth rises |
+| `partial` | Add one same-topic, same-level question for the missing part. `question follow-up --id Q-### --follow-up Q-###` makes that child the remaining dependency. Don't re-ask the parent |
+| `new-information` | A `user` evidence item cites the immutable answer event. The question stays `open`; a later correction does not replace the earlier attribution. On a lead card in an active technical round, the same card stays pending (`asked`) and now shows the new fact, so the lead can answer, Skip or Explain without using another slot |
+| `assumption` ("probably…", "I think…") | Keep unknown unless the person explicitly chooses to record an assumption. Only then `--record-assumption --impact <low|medium|high>` creates `ASM-###` (`origin: user-free-text`) linked to the question. Either way the question stays `unknown-verify` |
+| `out-of-scope` | `obsolete`, with the person's words as the rationale |
+
+Use `question reopen --id Q-###` for a skipped gate that the person wants
+to revisit. Keep its earlier answer; show only the replacement. A queued
+live blocker, a pending checkpoint and a meeting item are different:
+report `openInformation`, `liveBlockers`, `pendingGates` and `meetingItems`
+from `question budget`. A pending null answer isn't consent or an error.
+`unresolvedBlockers` still prevent the decision after the cap or a request
+to stop; only `liveBlockers` can still be asked now. Put every other open
+item, including those over the cap, on the meeting sheet.
+
+### The assumption follow-up
+
+Only when the person wants to consider an assumption, ask with the shared
+presenter. Do not spend another information slot or infer consent.
+
+1. I don't know yet – keep it unknown and verify (default)
+2. Record it as an assumption, high impact if wrong
+3. Record it as an assumption, low or medium impact if wrong
+4. It's confirmed – record it as the answer
+5. Explain the difference between an assumption and an answer
+6. Built-in free-text field, never a named option
+
+Choice 4 re-classifies the answer as `direct`.
+
+## Special variants
+
+Create the question with its variant and, except for a spike or demo, the entity
+it concerns (`"variant": "conflict", "ref": "CFL-001"`). `question add` fills
+positions 2–4 with fixed codes and labels.
+
+| Variant | Code (pos 2 · 3 · 4) | Used by | What happens |
+| --- | --- | --- | --- |
+| `spike` | `proceed-without-spike` · `run-spike` · `already-known` | CP4 | 2: create a risk and an assumption (`origin: user-option`); the ADR stays conditional. 3: `arch-spike` writes a plan; it runs only after CP4 and `gate spike`. 4: capture the person's evidence, confidence per source. 1: verification backlog |
+| `demo` | `diagram-walkthrough` · `simulated-prototype` · `working-demo` | CP7 | 2–4: the person wants a demo of that type. 1: no demo. For `spike` and `demo`, a clear request is the answer |
+| `conflict` | `source-a` · `source-b` · `both-partially` | `CONFLICT` findings | 2–3: resolved by the person; record their answer as evidence. 4: write reformulated questions. 1: stays open, on the agenda |
+| `finding-disposition` | `fix-now` · `accept-risk` · `defer` | CP6 | 2: route back. 3: accepted risk with the decider's name. 4: deferred with an owner and a target cycle. 1: stays open, carried into the meeting pack. If the last review no longer raises it, the helper offers `resolved` · `fix-now` · `defer`; a plain yes in free text counts as `resolved` |
+| `source-inclusion` | `include-all` · `include-selected` · `exclude-all` | CP1 | 2: all proposed sources included. 3: ask which; include those. 4: continue only with what the person provides. 1: nothing new included |
+
+**When two statements are no contradiction.** Read both first. In these cases
+record both, without a conflict or a card:
+
+- Both can be true. "Two people approve" and "the team lead approves first" fit
+  together; "two people approve" and "one person approves" don't.
+- The person who may decide it says something else later. That replaces the
+  earlier statement, whoever wrote it down (`arch-context`, step 7), and settles
+  an open conflict about it. From anybody else it's a contradiction or a wish.
+- One is a wish or an opinion against a rule in force (policy, contract,
+  agreement, law). Follow the rule until somebody who may change it does so. One
+  line tells the person why not and who could change it. A question or conflict
+  about it becomes `obsolete`.
+
+The labels "Source A" and "Source B" stand only on the card. Everywhere else
+write what is true, who said it and when.
+
+For a finding disposition, give the card its actual `ref: F-###`. Record
+the response with its response type and the respondent's name, never the
+default owner or `delegated`.

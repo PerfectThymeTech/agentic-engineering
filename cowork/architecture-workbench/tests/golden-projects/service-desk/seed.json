@@ -1,0 +1,174 @@
+{
+  "init": {
+    "name": "Service desk",
+    "slug": "fabrikam-service-desk",
+    "customer": "Fabrikam",
+    "initiative": "Reporting IT problems",
+    "classification": "Internal",
+    "engagementType": "MVP",
+    "primaryOwner": "Vera Lang",
+    "secondaryOwner": "Omar Reyes",
+    "deciders": [
+      "Vera Lang"
+    ],
+    "workspace": "Fabrikam – Architecture",
+    "nextMeetingDate": "2027-01-12",
+    "nextMeetingTitle": "Design review",
+    "testRecord": true
+  },
+  "attest": {
+    "R5": "pass",
+    "R6": "pass",
+    "R7": "pass"
+  },
+  "stages": {
+    "onboarded": {
+      "files": {
+        "01-Evidence/sources/project-notes.md": "@inputs/project-notes.md"
+      },
+      "items": {
+        "SRC": [
+          {
+            "id": "SRC-001",
+            "type": "sharepoint",
+            "title": "Notes: IT problems",
+            "location": "01-Evidence/sources/project-notes.md",
+            "date": "2026-12-08",
+            "status": "proposed"
+          }
+        ]
+      }
+    },
+    "seeded": {
+      "patch": {
+        "SRC-001": {
+          "status": "included",
+          "includedBy": {
+            "by": "Vera Lang",
+            "at": "2026-12-11T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        }
+      },
+      "items": {
+        "EVD": [
+          {"id": "EVD-001", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Fabrikam has 900 employees who report about 60 IT problems a day by phone or mail.", "statementType": "fact", "topics": ["TOP-business", "TOP-users", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-002", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "People wait 25 minutes on average until somebody writes their ticket.", "statementType": "fact", "topics": ["TOP-business", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-003", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The goal is that a complete ticket exists within three minutes.", "statementType": "fact", "topics": ["TOP-business", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-004", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Employees describe the problem in their own words.", "statementType": "fact", "topics": ["TOP-ai", "TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-005", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The solution opens and updates tickets in the existing ticket system.", "statementType": "fact", "topics": ["TOP-scope", "TOP-integration", "TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-006", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Repairs and purchases are not part of the first release.", "statementType": "fact", "topics": ["TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-007", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Closing a ticket stays with the service team.", "statementType": "fact", "topics": ["TOP-scope", "TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-008", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The ticket system has a documented interface that signs people in with the company account.", "statementType": "fact", "topics": ["TOP-integration", "TOP-identity"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-009", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The ticket must show the employee as the person who reported it.", "statementType": "fact", "topics": ["TOP-identity", "TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-010", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Employees work in Teams and have Microsoft 365, but no Microsoft 365 Copilot licences.", "statementType": "fact", "topics": ["TOP-users", "TOP-identity"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-011", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The help articles are in the ticket system, and everybody may read them.", "statementType": "fact", "topics": ["TOP-data", "TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-012", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "Tickets contain names and phone numbers and are kept for two years there.", "statementType": "fact", "topics": ["TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-013", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "If the solution is down, people call the service team as they do today.", "statementType": "fact", "topics": ["TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-014", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "It must work during office hours; an outage of half a day is acceptable.", "statementType": "fact", "topics": ["TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-015", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "There are no rules for the AI model beyond the normal contracts.", "statementType": "fact", "topics": ["TOP-ai"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-016", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: IT problems", "sourceDate": "2026-12-08", "speakerOrAuthor": "Omar Reyes (IT service lead)", "statement": "The ticket system allows enough calls for ten times today's number of tickets.", "statementType": "fact", "topics": ["TOP-integration", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []}
+        ],
+        "DRV": [
+          {
+            "id": "DRV-001",
+            "type": "business-goal",
+            "statement": "A complete ticket exists within three minutes",
+            "priority": "should",
+            "topics": [
+              "TOP-business"
+            ],
+            "sourceRefs": [
+              "EVD-003"
+            ],
+            "status": "confirmed"
+          }
+        ]
+      },
+      "depth": [
+        {
+          "topic": "TOP-business",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-002",
+            "EVD-003"
+          ]
+        },
+        {
+          "topic": "TOP-users",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-004",
+            "EVD-010"
+          ]
+        },
+        {
+          "topic": "TOP-scope",
+          "level": "L2",
+          "basis": [
+            "EVD-005",
+            "EVD-006",
+            "EVD-007"
+          ]
+        },
+        {
+          "topic": "TOP-identity",
+          "level": "L2",
+          "basis": [
+            "EVD-008",
+            "EVD-009",
+            "EVD-010"
+          ]
+        },
+        {
+          "topic": "TOP-data",
+          "level": "L2",
+          "basis": [
+            "EVD-009",
+            "EVD-011",
+            "EVD-012"
+          ]
+        },
+        {
+          "topic": "TOP-integration",
+          "level": "L2",
+          "basis": [
+            "EVD-005",
+            "EVD-008",
+            "EVD-016"
+          ]
+        },
+        {
+          "topic": "TOP-ai",
+          "level": "L2",
+          "basis": [
+            "EVD-004",
+            "EVD-005",
+            "EVD-007",
+            "EVD-011"
+          ]
+        },
+        {
+          "topic": "TOP-reliability",
+          "level": "L2",
+          "basis": [
+            "EVD-013",
+            "EVD-014"
+          ]
+        },
+        {
+          "topic": "TOP-performance",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-002",
+            "EVD-003",
+            "EVD-016"
+          ]
+        }
+      ]
+    }
+  }
+}

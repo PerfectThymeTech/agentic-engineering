@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">One design cycle, and where a person decides</title>
+<desc id="d">Eight steps: read, find gaps, ask, decide, try, review, prepare, save. Orange boxes show the approvals. After the next meeting, new notes start the next cycle.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">One design cycle, and where a person decides</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">Green: work the Workbench does. Orange: what only a person can do.</tspan></text>
+<rect x="80" y="210" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="124" cy="252" r="25" fill="#1f7a5a"/>
+<text x="124" y="261" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="162" y="262.4">Read</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="106" y="316.7">Take facts from the sources,</tspan><tspan x="106" y="350.5">each with its origin</tspan></text>
+<rect x="80" y="414" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="106" y="454.7">Which sources may be used?</tspan><tspan x="106" y="488.5">(CP1)</tspan></text>
+<path d="M493 305H526" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="530" y="210" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="574" cy="252" r="25" fill="#1f7a5a"/>
+<text x="574" y="261" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="612" y="262.4">Find the gaps</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="556" y="316.7">Compare what is known with</tspan><tspan x="556" y="350.5">what a design needs</tspan></text>
+<rect x="530" y="414" width="410" height="106" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2" stroke-dasharray="8 8"/>
+<text font-size="26" fill="#52636d"><tspan x="556" y="472.7">No approval needed</tspan></text>
+<path d="M943 305H976" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="980" y="210" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="1024" cy="252" r="25" fill="#1f7a5a"/>
+<text x="1024" y="261" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1062" y="262.4">Ask</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="1006" y="316.7">Up to five questions in a row,</tspan><tspan x="1006" y="350.5">the deciding facts first</tspan></text>
+<rect x="980" y="414" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="1006" y="454.7">Answer, skip, stop or go on</tspan><tspan x="1006" y="488.5">(CP2)</tspan></text>
+<path d="M1393 305H1426" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="1430" y="210" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="1474" cy="252" r="25" fill="#1f7a5a"/>
+<text x="1474" y="261" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1512" y="262.4">Decide</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="1456" y="316.7">Choose the technology from</tspan><tspan x="1456" y="350.5">the facts and write the</tspan><tspan x="1456" y="384.3">decision record</tspan></text>
+<rect x="1430" y="414" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="1456" y="454.7">Rules and risks (CP3)</tspan><tspan x="1456" y="488.5">Accept a record (CP5)</tspan></text>
+<rect x="80" y="610" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="124" cy="652" r="25" fill="#1f7a5a"/>
+<text x="124" y="661" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="162" y="662.4">Try it (optional)</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="106" y="716.7">Small experiment, clickable</tspan><tspan x="106" y="750.5">prototype, video</tspan></text>
+<rect x="80" y="814" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="106" y="854.7">Test plan (CP4), storyboard</tspan><tspan x="106" y="888.5">(CP7a), result (CP7b)</tspan></text>
+<path d="M493 705H526" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="530" y="610" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="574" cy="652" r="25" fill="#1f7a5a"/>
+<text x="574" y="661" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">6</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="612" y="662.4">Review</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="556" y="716.7">Read-only check of the</tspan><tspan x="556" y="750.5">design, at most three rounds</tspan></text>
+<rect x="530" y="814" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="556" y="854.7">What to do with a blocking</tspan><tspan x="556" y="888.5">finding (CP6)</tspan></text>
+<path d="M943 705H976" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="980" y="610" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="1024" cy="652" r="25" fill="#1f7a5a"/>
+<text x="1024" y="661" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">7</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1062" y="662.4">Prepare</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="1006" y="716.7">Agenda, question sheet and</tspan><tspan x="1006" y="750.5">slide outline for the next</tspan><tspan x="1006" y="784.3">meeting</tspan></text>
+<rect x="980" y="814" width="410" height="106" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2" stroke-dasharray="8 8"/>
+<text font-size="26" fill="#52636d"><tspan x="1006" y="872.7">No approval needed</tspan></text>
+<path d="M1393 705H1426" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<rect x="1430" y="610" width="410" height="190" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<circle cx="1474" cy="652" r="25" fill="#1f7a5a"/>
+<text x="1474" y="661" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">8</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1512" y="662.4">Save</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="1456" y="716.7">Show the summary, then</tspan><tspan x="1456" y="750.5">write everything to the record</tspan></text>
+<rect x="1430" y="814" width="410" height="106" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="1456" y="854.7">Yes to the summary, by</tspan><tspan x="1456" y="888.5">name (CP8)</tspan></text>
+<path d="M1635 524V544Q1635 562 1617 562H303Q285 562 285 580V602" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<path d="M1635 924V962Q1635 980 1617 980H60Q40 980 40 960V325Q40 305 60 305H74" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)" stroke-dasharray="12 10"/>
+<text font-size="28" fill="#1f7a5a" font-weight="700" text-anchor="middle"><tspan x="960" y="1022.6">After the next meeting, the new notes start the next cycle.</tspan></text>
+</svg>

@@ -1,0 +1,176 @@
+{
+  "init": {
+    "name": "Backup mechanic finder",
+    "slug": "bicycle-library-finder",
+    "customer": "Bicycle Library",
+    "initiative": "Finding a backup when a mechanic cancels",
+    "classification": "Internal",
+    "engagementType": "MVP",
+    "primaryOwner": "Vera Lang",
+    "secondaryOwner": "Kim Berg",
+    "deciders": [
+      "Vera Lang"
+    ],
+    "workspace": "Bicycle Library – Architecture",
+    "nextMeetingDate": "2027-01-12",
+    "nextMeetingTitle": "Design review",
+    "testRecord": true
+  },
+  "attest": {
+    "R5": "pass",
+    "R6": "pass",
+    "R7": "pass"
+  },
+  "stages": {
+    "onboarded": {
+      "files": {
+        "01-Evidence/sources/project-notes.md": "@inputs/project-notes.md"
+      },
+      "items": {
+        "SRC": [
+          {
+            "id": "SRC-001",
+            "type": "sharepoint",
+            "title": "Notes: repair clinic",
+            "location": "01-Evidence/sources/project-notes.md",
+            "date": "2026-12-10",
+            "status": "proposed"
+          }
+        ]
+      }
+    },
+    "seeded": {
+      "patch": {
+        "SRC-001": {
+          "status": "included",
+          "includedBy": {
+            "by": "Vera Lang",
+            "at": "2026-12-11T09:00:00Z"
+          },
+          "lastProcessedCycle": "C000"
+        }
+      },
+      "items": {
+        "EVD": [
+          {"id": "EVD-001", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "The library is a volunteer group with 37 volunteer mechanics, 2 coordinators and one repair clinic a week.", "statementType": "fact", "topics": ["TOP-business", "TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-002", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "When a mechanic cancels, a coordinator phones people one by one, which usually takes two hours.", "statementType": "fact", "topics": ["TOP-business", "TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-003", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "The goal is a confirmed backup within 30 minutes.", "statementType": "fact", "topics": ["TOP-business", "TOP-performance"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-004", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Only the search for a backup is part of the first release.", "statementType": "fact", "topics": ["TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-005", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Planning the clinic and ordering parts stay as they are.", "statementType": "fact", "topics": ["TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-006", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Every mechanic has an account in the library's Microsoft 365 tenant.", "statementType": "fact", "topics": ["TOP-identity", "TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-007", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Coordinators sign in with their own account.", "statementType": "fact", "topics": ["TOP-identity"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-008", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Only the two coordinators may see everybody's phone number.", "statementType": "fact", "topics": ["TOP-identity", "TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-009", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Skills and availability are in one simple list that a coordinator keeps up to date by hand.", "statementType": "fact", "topics": ["TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-010", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "The finder must also remember who was asked and who agreed.", "statementType": "fact", "topics": ["TOP-data", "TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-011", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "The finder may be down for at most 4 hours.", "statementType": "fact", "topics": ["TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-012", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Changes of up to 24 hours may be lost.", "statementType": "fact", "topics": ["TOP-reliability", "TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-013", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "No paid service without a decision by the library board.", "statementType": "fact", "topics": ["TOP-business", "TOP-reliability"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-014", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "No other system has to be connected.", "statementType": "fact", "topics": ["TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-015", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "There are at most three cancellations a week.", "statementType": "fact", "topics": ["TOP-performance", "TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-016", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "A message to a few people at the same time is enough.", "statementType": "fact", "topics": ["TOP-performance", "TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-017", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how the finder learns about a cancellation.", "statementType": "fact", "topics": ["TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-018", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: where skills and availability live (keep the spreadsheet, move to a list, or a small database).", "statementType": "fact", "topics": ["TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-019", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how a backup is chosen (a ranked list for the coordinator, or requests to several mechanics at once).", "statementType": "fact", "topics": ["TOP-scope"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-020", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how mechanics are contacted (chat message, e-mail or text message).", "statementType": "fact", "topics": ["TOP-users"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-021", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how the finder signs in to read the list.", "statementType": "fact", "topics": ["TOP-identity"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-022", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how the finder runs (a configured flow or a small hosted service).", "statementType": "fact", "topics": ["TOP-integration"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []},
+          {"id": "EVD-023", "sourceId": "SRC-001", "sourceType": "sharepoint", "sourceTitle": "Notes: repair clinic", "sourceDate": "2026-12-10", "speakerOrAuthor": "Kim Berg (coordinator)", "statement": "Not decided yet by the technical lead: how long contact data is kept.", "statementType": "fact", "topics": ["TOP-data"], "confidence": "high", "freshness": "current", "supersededBy": null, "conflictsWith": []}
+        ],
+        "DRV": [
+          {
+            "id": "DRV-001",
+            "type": "business-goal",
+            "statement": "A confirmed backup within 30 minutes",
+            "priority": "should",
+            "topics": [
+              "TOP-business"
+            ],
+            "sourceRefs": [
+              "EVD-003"
+            ],
+            "status": "confirmed"
+          }
+        ]
+      },
+      "depth": [
+        {
+          "topic": "TOP-business",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-002",
+            "EVD-003",
+            "EVD-013"
+          ]
+        },
+        {
+          "topic": "TOP-users",
+          "level": "L2",
+          "basis": [
+            "EVD-001",
+            "EVD-006",
+            "EVD-020"
+          ]
+        },
+        {
+          "topic": "TOP-scope",
+          "level": "L2",
+          "basis": [
+            "EVD-002",
+            "EVD-004",
+            "EVD-005",
+            "EVD-010"
+          ]
+        },
+        {
+          "topic": "TOP-identity",
+          "level": "L2",
+          "basis": [
+            "EVD-006",
+            "EVD-007",
+            "EVD-008",
+            "EVD-021"
+          ]
+        },
+        {
+          "topic": "TOP-data",
+          "level": "L2",
+          "basis": [
+            "EVD-008",
+            "EVD-009",
+            "EVD-010",
+            "EVD-012"
+          ]
+        },
+        {
+          "topic": "TOP-integration",
+          "level": "L2",
+          "basis": [
+            "EVD-014",
+            "EVD-015",
+            "EVD-016",
+            "EVD-022"
+          ]
+        },
+        {
+          "topic": "TOP-reliability",
+          "level": "L2",
+          "basis": [
+            "EVD-011",
+            "EVD-012",
+            "EVD-013"
+          ]
+        },
+        {
+          "topic": "TOP-performance",
+          "level": "L2",
+          "basis": [
+            "EVD-003",
+            "EVD-015",
+            "EVD-016"
+          ]
+        }
+      ]
+    }
+  }
+}

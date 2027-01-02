@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "demo.schema.json",
+  "title": "Demonstration",
+  "description": "A demo in 10-Demonstrations/demos.json (design §19). A demo exists only when a person asked for one (the demo question, positions 2–4) and the manifest enables demos. The storyboard (CP7a) and the final media (CP7b) each need a person's approval, and every demo carries the mandatory disclosures.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.schema.json#/$defs/commonFields" }],
+  "required": ["id", "type", "status", "requestedBy", "dataPolicy"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/demoId" },
+    "type": {
+      "type": "string",
+      "enum": ["diagram-walkthrough", "storyboard", "clickable-prototype", "working-demo", "recorded-prototype"]
+    },
+    "intent": { "type": ["string", "null"] },
+    "audience": { "type": ["string", "null"] },
+    "status": {
+      "type": "string",
+      "enum": ["requested", "storyboard-draft", "storyboard-approved", "prototyping", "recorded", "final-approved", "rejected"]
+    },
+    "requestedBy": {
+      "type": "object",
+      "required": ["question", "by", "at", "cycle"],
+      "properties": {
+        "question": { "$ref": "common.schema.json#/$defs/questionId" },
+        "by": { "type": "string", "minLength": 1 },
+        "at": { "type": "string", "format": "date-time" },
+        "cycle": { "$ref": "common.schema.json#/$defs/cycleId" }
+      }
+    },
+    "storyboardApproval": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] },
+    "finalApproval": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] },
+    "dataPolicy": { "type": "string", "enum": ["synthetic-only", "customer-data-approved"] },
+    "prototypeLink": { "type": ["string", "null"] },
+    "spike": { "anyOf": [{ "$ref": "common.schema.json#/$defs/spikeId" }, { "type": "null" }] },
+    "media": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/relativePath" } },
+    "designVersion": { "type": ["string", "null"] }
+  }
+}

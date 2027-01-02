@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cycle.schema.json",
+  "title": "Cycle record",
+  "description": "11-Cycle-History/{cycle}/cycle.json (design §8.9). Records inputs, skills run with versions, question counts, changed artifacts, the review outcome, maturity, the approvals at checkpoints CP1–CP8 (§22 audit), the review iterations (loop guard, §9.1), and the commit result. $defs.cycleLogEntry covers 11-Cycle-History/cycle-log.json, which the design lists without a schema of its own.",
+  "type": "object",
+  "required": ["id", "startedAt", "startedBy", "mode", "skillsRun", "approvals", "reviewIterations", "commit"],
+  "properties": {
+    "id": { "$ref": "common.schema.json#/$defs/cycleId" },
+    "projectId": { "type": "string", "pattern": "^PRJ-[a-z0-9][a-z0-9-]*$" },
+    "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "publishedWorkId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "startMode": { "type": "string" },
+    "buildId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "baseDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Starting manifest (except transient lock) and register fingerprint." },
+    "handoffDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Integrity checksum of the original reviewed transfer, not authorization." },
+    "baseFilesDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "Original local file hashes, excluding the separately guarded manifest." },
+    "checkedByBuild": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+    "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+    "startedBy": { "type": "string", "minLength": 1 },
+    "lockHolder": {
+      "description": "Who holds the record's lock for this cycle: the starter, or the person who resumed it after a take-over. Only the lock holder's working copy can commit.",
+      "type": "string",
+      "minLength": 1
+    },
+    "baseCycle": {
+      "description": "The record's current cycle when this cycle started. The commit is refused if the record moved on.",
+      "$ref": "common.schema.json#/$defs/cycleId"
+    },
+    "drafted": {
+      "description": "Set when Cowork drafted the cycle and the PC imported it (`cycle import`, design v3 D2).",
+      "type": "object",
+      "properties": {
+      "in": { "type": "string" },
+      "from": { "type": "string" }
+      }
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["onboarding", "discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]
+    },
+    "sparse": { "type": "boolean" },
+    "provisionalEvidence": {
+      "description": "Attributed input for explicit sparse discovery without any design or views.",
+      "$ref": "common.schema.json#/$defs/evidenceId"
+    },
+    "trigger": { "type": ["string", "null"] },
+    "enabled": {
+      "description": "What the start of this cycle switched on for the project; startedBy and startedAt say who and when.",
+      "type": "array", "items": { "type": "string", "enum": ["spike", "demo"] }, "uniqueItems": true
+    },
+    "inputs": {
+      "type": "object",
+      "properties": {
+        "newSources": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/sourceId" } },
+        "openFindings": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/findingId" } }
+      }
+    },
+    "skillsRun": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["skill", "version", "result"],
+        "properties": {
+          "skill": { "$ref": "common.schema.json#/$defs/skillName" },
+          "version": { "$ref": "common.schema.json#/$defs/semver" },
+          "result": { "type": "string", "enum": ["ok", "needs-user-input", "blocked", "failed", "skipped"] },
+          "summary": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "questions": {
+      "description": "Customer questions asked live in Cowork this cycle (not generated ones), from `question budget`. Checkpoint prompts and explanation repeats are counted apart.",
+      "type": "object",
+      "properties": {
+        "asked": { "type": "integer", "minimum": 0 },
+        "answered": { "type": "integer", "minimum": 0 },
+        "unknown": { "type": "integer", "minimum": 0 },
+        "explained": { "type": "integer", "minimum": 0 },
+        "explainRepeats": { "type": "integer", "minimum": 0 },
+        "checkpointPrompts": { "type": "integer", "minimum": 0 },
+        "answeredFromRequest": { "type": "integer", "minimum": 0 },
+        "openInformation": { "type": "integer", "minimum": 0 },
+        "meetingItems": { "type": "integer", "minimum": 0 },
+        "stillOpen": { "type": "integer", "minimum": 0 },
+        "liveBlockers": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
+        "pendingGates": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/questionId" } },
+        "notAskedForMeeting": { "type": "integer", "minimum": 0 },
+        "cap": { "type": ["integer", "null"], "minimum": 0 },
+        "remaining": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "technicalRounds": {
+      "type": "object",
+      "required": ["limit", "boundaries"],
+      "properties": {
+        "limit": { "type": "integer", "minimum": 5, "maximum": 10 },
+        "decisions": {
+          "description": "The technologies that the round is about; empty for none. Rounds of earlier builds lack it.",
+          "type": "array", "uniqueItems": true, "items": { "enum": ["AI platform", "Runtime", "Data store", "Integration"] }
+        },
+        "known": {
+          "description": "Deciding facts that a source or an answer already gave at the start: code to item ID.",
+          "type": "object", "additionalProperties": { "type": "string", "pattern": "^(?:EVD|Q|DRV)-[0-9]{3,}$" }
+        },
+        "boundaries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["after", "by", "at"],
+            "properties": {
+              "after": { "type": "integer", "minimum": 5 },
+              "by": { "type": "string", "minLength": 1 },
+              "at": { "type": "string", "format": "date-time" }
+            }
+          }
+        }
+      }
+    },
+    "clarification": {
+      "description": "Why clarification stopped this cycle (`question stop`, design v3.1). cap-reached is valid only when no live slot is left.",
+      "type": "object",
+      "required": ["stopReason"],
+      "properties": {
+        "stopReason": { "type": "string", "enum": ["no-blocking-questions", "person-stopped", "cap-reached"] },
+        "by": { "type": ["string", "null"] },
+        "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "askedAtStop": { "type": "integer", "minimum": 0 },
+        "remainingAtStop": { "type": ["integer", "null"], "minimum": 0 },
+        "note": { "type": ["string", "null"] }
+      }
+    },
+    "artifactsChanged": { "type": "array", "items": { "type": "string" } },
+    "reviewOutcome": { "type": ["string", "null"] },
+    "reviewIterations": { "type": "integer", "minimum": 0 },
+    "scriptedRoutes": { "type": "array", "uniqueItems": true, "items": { "$ref": "common.schema.json#/$defs/findingId" } },
+    "maturityBefore": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
+    "maturityAfter": { "type": ["string", "null"], "enum": ["M0", "M1", "M2", "M3", "M4", null] },
+    "nextMeetingPack": { "type": ["string", "null"] },
+    "meetingInstance": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "reservedIds": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "handoff": { "type": "boolean" },
+    "handoffAt": { "type": "string", "format": "date-time" },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["checkpoint", "by", "at", "decision"],
+        "properties": {
+          "checkpoint": { "type": "string", "enum": ["CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8"] },
+          "by": { "type": "string", "minLength": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "decision": { "type": "string", "minLength": 1 },
+          "subjectDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "responseSource": { "enum": ["human", "scripted"] },
+          "question": { "$ref": "common.schema.json#/$defs/questionId" },
+          "answerEvent": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "reviewIteration": { "type": "integer", "minimum": 1 },
+          "cardDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "findingDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "scope": { "description": "CP1 only: covers the official documentation of the maker instead of refs.", "const": "official-docs" },
+          "refs": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } },
+          "basis": {
+            "description": "How the person decided: asked at the checkpoint (default), in their own explicit request (quote required; CP1 only), or a recorded earlier decision that still covers it (CP1, sources already included).",
+            "type": "string", "enum": ["asked", "explicit-request", "prior-decision"]
+          },
+          "quote": { "type": ["string", "null"], "description": "The person's own words when basis is explicit-request." }
+        }
+      }
+    },
+    "transfers": {
+      "description": "Transfer sets applied in this cycle, each confirmed once as a whole.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "digest", "by", "at", "created"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+          "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "by": { "type": "string", "minLength": 1 },
+          "at": { "type": "string", "format": "date-time" },
+          "created": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/anyId" } }
+        }
+      }
+    },
+    "skillVersions": { "type": "object", "additionalProperties": { "$ref": "common.schema.json#/$defs/semver" } },
+    "commit": {
+      "type": "object",
+      "required": ["status", "writtenFiles", "errors"],
+      "properties": {
+        "status": { "type": "string", "enum": ["pending", "committed", "partial", "failed", "discarded"] },
+        "writtenFiles": { "type": "integer", "minimum": 0 },
+        "verified": {
+          "description": "Private diagnostic copy only. Recovery requires the authoritative shared lock progress.",
+          "type": "array", "items": { "type": "string" }, "uniqueItems": true
+        },
+        "errors": { "type": "array", "items": { "type": "string" } },
+        "attempts": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "$defs": {
+    "cycleLogEntry": {
+      "title": "Cycle log entry (cycle-log.json)",
+      "type": "object",
+      "required": ["id", "mode", "status"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "startedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "committedAt": { "$ref": "common.schema.json#/$defs/dateTime" },
+        "mode": { "type": "string" },
+        "status": { "type": "string", "enum": ["committed", "partial", "discarded"] },
+        "maturityAfter": { "type": ["string", "null"] },
+        "reviewOutcome": { "type": ["string", "null"] },
+        "summary": { "anyOf": [{ "$ref": "common.schema.json#/$defs/relativePath" }, { "type": "null" }] }
+      }
+    }
+  }
+}

@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "project-manifest.schema.json",
+  "title": "Project manifest",
+  "description": "Machine-readable project state and pointers (design §8.3). Lives at 00-Start-Here/project-manifest.json. Only arch-onboarding (on creation) and arch-orchestrator write it; the manifest is written last in a cycle commit (commit marker, §21.2).",
+  "type": "object",
+  "required": ["schemaVersion", "project", "locations", "people", "governance", "capabilities", "state", "skillVersions"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "buildId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "lastPublication": {
+      "type": "object",
+      "required": ["workId", "recordId", "previousCycle", "cycle", "cp8", "manifestDigest", "inventoryDigest"],
+      "additionalProperties": false,
+      "properties": {
+        "workId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "previousCycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "cp8": {
+          "type": "object",
+          "required": ["by", "at", "checkpoint"],
+          "additionalProperties": false,
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+            "checkpoint": { "const": "CP8" }
+          }
+        },
+        "manifestDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "inventoryDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "project": {
+      "type": "object",
+      "required": ["id", "name", "customer", "initiative", "createdAt", "classification", "engagementType"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^PRJ-[a-z0-9][a-z0-9-]*$" },
+        "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "name": { "type": "string", "minLength": 1 },
+        "customer": { "type": "string", "minLength": 1 },
+        "initiative": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date" },
+        "classification": { "type": "string" },
+        "engagementType": { "type": "string", "enum": ["co-innovation", "MVP", "assessment", "other"] },
+        "testRecord": {
+          "description": "A test project, never a system of record (design v3, gap 24). A local folder or personal OneDrive then makes readiness R5 an exception instead of a block, and START-HERE.md and current-status.md show a test-record banner.",
+          "type": "boolean"
+        }
+      }
+    },
+    "locations": {
+      "type": "object",
+      "required": ["sharepointRoot"],
+      "properties": {
+        "backend": {
+          "description": "Where the record lives. 'local' is for testing only and is never a system of record (readiness R5 becomes an exception).",
+          "type": "string",
+          "enum": ["sharepoint", "onedrive-sync", "local"]
+        },
+        "workspace": { "type": ["string", "null"] },
+        "sharepointRoot": { "type": "string" },
+        "localPath": { "type": ["string", "null"] },
+        "teamChannel": { "type": ["string", "null"] },
+        "codeRepository": { "type": ["string", "null"] }
+      }
+    },
+    "people": {
+      "type": "object",
+      "required": ["primaryOwner", "deciders"],
+      "properties": {
+        "primaryOwner": { "type": "string" },
+        "secondaryOwner": { "type": ["string", "null"] },
+        "deciders": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "reviewers": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "customerStakeholders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["role"],
+            "properties": {
+              "name": { "type": "string" },
+              "role": { "type": "string", "minLength": 1 },
+              "topics": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/topicId" } }
+            }
+          }
+        }
+      }
+    },
+    "governance": {
+      "type": "object",
+      "required": ["allowedSourceTypes", "excludedSources", "customerDataInSpikes", "customerDataInDemos"],
+      "properties": {
+        "allowedSourceTypes": {
+          "type": "array",
+          "items": { "$ref": "evidence.schema.json#/$defs/sourceType" },
+          "uniqueItems": true
+        },
+        "excludedSources": { "type": "array", "items": { "type": "string" } },
+        "customerDataInSpikes": { "type": "boolean" },
+        "customerDataInDemos": { "type": "boolean" },
+        "retentionLabel": { "type": ["string", "null"] },
+        "sensitivityLabel": { "type": ["string", "null"] }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["spike", "demo", "renderer"],
+      "properties": {
+        "mcp": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "spike": {
+          "type": "object",
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "environment": { "type": "string", "enum": ["cowork", "copilot-code", "repo", "manual"] },
+            "maxTimeboxHours": { "type": "number", "minimum": 1, "maximum": 16 }
+          }
+        },
+        "demo": {
+          "type": "object",
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "prototypeTool": { "description": "Null: Cowork itself.", "type": ["string", "null"] },
+            "videoTool": { "description": "Null: Cowork itself.", "type": ["string", "null"] }
+          }
+        },
+        "renderer": { "type": "string", "enum": ["mermaid", "drawio", "mermaid+drawio", "none"] },
+        "iconPackageVersion": { "type": ["string", "null"] }
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": ["currentCycle", "mode", "maturity", "readiness", "lock"],
+      "properties": {
+        "currentCycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+        "mode": {
+          "type": "string",
+          "enum": ["discovery", "candidate-design", "decision-review", "validation", "review", "follow-up"]
+        },
+        "maturity": { "type": "string", "enum": ["M0", "M1", "M2", "M3", "M4"] },
+        "readiness": { "type": "string", "enum": ["ready", "ready-with-exceptions", "not-ready"] },
+        "lock": {
+          "type": "object",
+          "required": ["heldBy", "since"],
+          "properties": {
+            "heldBy": { "type": ["string", "null"] },
+            "workId": { "type": ["string", "null"] },
+            "snapshot": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "inventoryDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "baseDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "baseFilesDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "publicationDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "publication": { "type": "string", "pattern": "^wb-publish-[0-9a-f]{32}$" },
+            "progress": {
+              "type": "object", "additionalProperties": false,
+              "required": ["version", "verified", "inFlight", "seal"],
+              "properties": {
+                "version": { "const": 1 },
+                "verified": { "type": "integer", "minimum": 0 },
+                "inFlight": { "type": ["integer", "null"], "minimum": 0 },
+                "seal": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            },
+            "since": { "$ref": "common.schema.json#/$defs/dateTime" },
+            "cycle": { "anyOf": [{ "$ref": "common.schema.json#/$defs/cycleId" }, { "type": "null" }] },
+            "flag": { "type": ["string", "null"], "enum": ["partial-commit", "verification-pending", null] }
+          }
+        },
+        "lastRecovery": {
+          "type": "object",
+          "required": ["by", "at", "action", "cycle", "workId"],
+          "properties": {
+            "by": { "type": "string", "minLength": 1 },
+            "at": { "type": "string", "format": "date-time" },
+            "action": { "const": "base-restored" },
+            "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
+            "workId": { "type": "string", "pattern": "^[0-9a-f]{32}$" }
+          }
+        },
+        "openBlockingFindings": { "type": "integer", "minimum": 0 },
+        "nextMeeting": {
+          "type": ["object", "null"],
+          "properties": {
+            "date": { "type": ["string", "null"] },
+            "title": { "type": ["string", "null"] },
+            "details": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+    "skillVersions": {
+      "type": "object",
+      "additionalProperties": { "$ref": "common.schema.json#/$defs/semver" }
+    },
+    "onboarding": {
+      "description": "Readiness evaluation (design §10.2, R1–R12) and the attestations a person or the platform gave for checks a script can't verify (R5 group ownership, R6 write permission, R7 collaborator access).",
+      "type": "object",
+      "properties": {
+        "noMaterialYet": { "type": "boolean" },
+        "savePending": { "type": "boolean" },
+        "attestations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["result"],
+            "properties": {
+              "result": { "type": "string", "enum": ["pass", "fail", "exception"] },
+              "by": { "type": "string" },
+              "at": { "$ref": "common.schema.json#/$defs/dateTime" },
+              "recordId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+              "sharepointRoot": { "type": "string", "description": "Canonical group folder verified for R5 or R6." },
+              "note": { "type": "string" }
+            }
+          }
+        },
+        "readinessChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "result"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^R([1-9]|1[0-2])$" },
+              "result": { "type": "string", "enum": ["pass", "fail", "exception", "not-applicable"] },
+              "note": { "type": "string" }
+            }
+          }
+        },
+        "evaluatedAt": { "$ref": "common.schema.json#/$defs/dateTime" }
+      }
+    }
+  }
+}

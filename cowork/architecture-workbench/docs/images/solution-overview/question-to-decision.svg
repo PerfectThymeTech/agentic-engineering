@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">From an everyday question to a technology decision</title>
+<desc id="d">Example from a test project. A question about who looks after the solution leads to a fact. The facts rule out two of three candidates. Public documentation is checked. The decision names its reasons and what would change it.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">From an everyday question to a technology decision</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">Example from an invented project: a bicycle library that needs a backup when a mechanic cancels</tspan></text>
+<circle cx="106" cy="226" r="25" fill="#1f7a5a"/>
+<text x="106" y="235" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="146" y="236.4">Ask for a fact</tspan></text>
+<path d="M472 480H530" fill="none" stroke="#1f7a5a" stroke-width="7" marker-end="url(#ag)"/>
+<circle cx="566" cy="226" r="25" fill="#1f7a5a"/>
+<text x="566" y="235" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="606" y="236.4">Rule out</tspan></text>
+<path d="M932 480H990" fill="none" stroke="#1f7a5a" stroke-width="7" marker-end="url(#ag)"/>
+<circle cx="1026" cy="226" r="25" fill="#1f7a5a"/>
+<text x="1026" y="235" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1066" y="236.4">Check</tspan></text>
+<path d="M1392 480H1450" fill="none" stroke="#1f7a5a" stroke-width="7" marker-end="url(#ag)"/>
+<circle cx="1486" cy="226" r="25" fill="#1f7a5a"/>
+<text x="1486" y="235" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text font-size="32" fill="#1d2b33" font-weight="700"><tspan x="1526" y="236.4">Decide</tspan></text>
+<rect x="80" y="274" width="380" height="226" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="28" fill="#1d2b33" font-weight="700"><tspan x="106" y="318.6">“Who will set up the</tspan><tspan x="106" y="355">finder and look after it</tspan><tspan x="106" y="391.4">once it runs?”</tspan></text>
+<text font-size="24" fill="#52636d"><tspan x="106" y="442.8">Never: “Which product do you</tspan><tspan x="106" y="474">want?”</tspan></text>
+<rect x="80" y="520" width="380" height="224" rx="16" fill="#fff1d6" stroke="#e8c98d" stroke-width="2"/>
+<text font-size="26" fill="#8a5200" font-weight="700"><tspan x="106" y="560.7">Answer</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="106" y="601.65">The two coordinators. They</tspan><tspan x="106" y="636.75">can configure a tool, but</tspan><tspan x="106" y="671.85">nobody writes software.</tspan></text>
+<rect x="540" y="274" width="380" height="150" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="28" fill="#1f7a5a" font-weight="700"><tspan x="566" y="316.6">Power Automate</tspan></text>
+<text font-size="26" fill="#1d2b33"><tspan x="566" y="358.7">Fits: a few fixed steps,</tspan><tspan x="566" y="392.5">Microsoft 365 only</tspan></text>
+<rect x="540" y="434" width="380" height="150" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="28" fill="#52636d" font-weight="700"><tspan x="566" y="476.6">Azure Logic Apps</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="566" y="518.7">Out: there is no Azure</tspan></text>
+<rect x="540" y="594" width="380" height="150" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="28" fill="#52636d" font-weight="700"><tspan x="566" y="636.6">Azure Functions</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="566" y="678.7">Own code. Out: no Azure,</tspan><tspan x="566" y="712.5">nobody writes software</tspan></text>
+<rect x="1000" y="274" width="380" height="470" rx="16" fill="#e6eff9" stroke="#b4cde8" stroke-width="2"/>
+<text font-size="28" fill="#1d5fa8" font-weight="700"><tspan x="1026" y="318.6">Public Microsoft</tspan><tspan x="1026" y="355">documentation, read on</tspan><tspan x="1026" y="391.4">the day</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1026" y="440.85">The Teams and SharePoint</tspan><tspan x="1026" y="475.95">connectors are standard</tspan><tspan x="1026" y="511.05">connectors.</tspan><tspan x="1026" y="546.15"></tspan><tspan x="1026" y="581.25">Still to check in the library:</tspan><tspan x="1026" y="616.35">does its licence include</tspan><tspan x="1026" y="651.45">Power Automate?</tspan></text>
+<rect x="1460" y="274" width="380" height="470" rx="16" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="4"/>
+<text font-size="30" fill="#1f7a5a" font-weight="700"><tspan x="1486" y="320.5">Power Automate cloud</tspan><tspan x="1486" y="359.5">flow with standard</tspan><tspan x="1486" y="398.5">connectors</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1486" y="448.65">Decided by the</tspan><tspan x="1486" y="483.75">Workbench.</tspan><tspan x="1486" y="518.85">Not accepted yet.</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1486" y="567.95">A named person accepts it</tspan><tspan x="1486" y="603.05">when the open checks are</tspan><tspan x="1486" y="638.15">done.</tspan></text>
+<rect x="80" y="786" width="860" height="226" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="112" y="834.5">A deciding fact is missing?</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="112" y="881.65">Then the decision is provisional. It names the missing fact, the</tspan><tspan x="112" y="916.75">role that can know it, and what would win instead. It becomes</tspan><tspan x="112" y="951.85">final when the fact is there.</tspan></text>
+<rect x="980" y="786" width="860" height="226" rx="16" fill="#f3f6f7" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="1012" y="834.5">What would change it?</tspan></text>
+<text font-size="27" fill="#1d2b33"><tspan x="1012" y="881.65">Here: an Azure subscription that someone looks after, a person</tspan><tspan x="1012" y="916.75">who can maintain code, or a longer procedure. A person can</tspan><tspan x="1012" y="951.85">object at any time.</tspan></text>
+</svg>

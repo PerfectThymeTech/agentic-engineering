@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'Segoe UI', Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How it is built, and how a save works</title>
+<desc id="d">In the cloud, Cowork runs the 13 skills and the helper script on a private working copy. A reviewed draft goes to a drafts folder in SharePoint or OneDrive. On the PC, the helper imports the draft, shows the summary and writes the record after a person says yes.</desc>
+<defs><marker id="ak" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#52636d"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f7a5a"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5200"/></marker><marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1d5fa8"/></marker></defs>
+<rect width="1920" height="1080" fill="#ffffff"/>
+<rect width="1920" height="14" fill="#1f7a5a"/>
+<text font-size="50" fill="#1d2b33" font-weight="700"><tspan x="80" y="105.5">How it is built, and how a save works</tspan></text>
+<text font-size="28" fill="#52636d"><tspan x="80" y="156.6">Skills write the content. A small helper script applies the fixed rules. A person confirms the save.</tspan></text>
+<rect x="60" y="200" width="820" height="560" rx="22" fill="#e4f2ec" stroke="#1f7a5a" stroke-width="3"/>
+<text font-size="32" fill="#1f7a5a" font-weight="700"><tspan x="92" y="248.4">Microsoft 365 Copilot Cowork</tspan></text>
+<rect x="92" y="280" width="756" height="130" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="120" y="326.5">13 skills</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="120" y="366.7">Instructions in plain text: what to read, ask, write and check</tspan></text>
+<rect x="92" y="430" width="756" height="130" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="120" y="476.5">Helper script (Python)</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="120" y="516.7">Fixed rules: IDs, formats, approvals, state of each decision</tspan></text>
+<rect x="92" y="580" width="756" height="150" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="120" y="626.5">Private working copy</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="120" y="666.7">Everything is drafted and reviewed here first. The project</tspan><tspan x="120" y="700.5">record stays unchanged.</tspan></text>
+<rect x="1040" y="200" width="820" height="560" rx="22" fill="#e6eff9" stroke="#1d5fa8" stroke-width="3"/>
+<text font-size="32" fill="#1d5fa8" font-weight="700"><tspan x="1072" y="248.4">SharePoint or OneDrive</tspan></text>
+<rect x="1072" y="280" width="756" height="200" rx="16" fill="#fff" stroke="#c9d4d9" stroke-width="2"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="1100" y="326.5">Architecture – the project record</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="1100" y="368.7">Pages for people, data files for the helper. One file, written</tspan><tspan x="1100" y="402.5">last, says that a save is complete.</tspan></text>
+<rect x="1072" y="560" width="690" height="170" rx="16" fill="#fff" stroke="#1d5fa8" stroke-width="2" stroke-dasharray="10 8"/>
+<text font-size="30" fill="#1d2b33" font-weight="700"><tspan x="1100" y="606.5">Architecture-drafts – the waiting room</tspan></text>
+<text font-size="26" fill="#52636d"><tspan x="1100" y="648.7">The reviewed draft of one cycle. It is a transfer, not a</tspan><tspan x="1100" y="682.5">save.</tspan></text>
+<path d="M1064 340H862" fill="none" stroke="#1d5fa8" stroke-width="5" marker-end="url(#ab)"/>
+<circle cx="964" cy="340" r="25" fill="#1d5fa8"/>
+<text x="964" y="349" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text font-size="24" fill="#1d5fa8" font-weight="700" text-anchor="middle"><tspan x="962" y="394.8">read</tspan></text>
+<path d="M852 655H1062" fill="none" stroke="#1f7a5a" stroke-width="5" marker-end="url(#ag)"/>
+<circle cx="964" cy="655" r="25" fill="#1f7a5a"/>
+<text x="964" y="664" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text font-size="24" fill="#1f7a5a" font-weight="700" text-anchor="middle"><tspan x="963.5" y="710.8">upload, one</tspan><tspan x="963.5" y="742">approval</tspan></text>
+<rect x="60" y="836" width="1800" height="190" rx="22" fill="#fff1d6" stroke="#e8c98d" stroke-width="3"/>
+<text font-size="32" fill="#8a5200" font-weight="700"><tspan x="92" y="886.4">The person&#x27;s PC</tspan></text>
+<text font-size="25" fill="#1d2b33"><tspan x="92" y="929.75">OneDrive keeps both folders</tspan><tspan x="92" y="962.25">in step</tspan></text>
+<rect x="450" y="856" width="420" height="150" rx="16" fill="#fff" stroke="#e8c98d" stroke-width="2"/>
+<circle cx="488" cy="894" r="25" fill="#8a5200"/>
+<text x="488" y="903" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text font-size="28" fill="#1d2b33" font-weight="700"><tspan x="524" y="902.6">Run one block</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="476" y="951.75">The helper brings in the draft</tspan><tspan x="476" y="984.25">and checks it</tspan></text>
+<rect x="900" y="856" width="420" height="150" rx="16" fill="#fff" stroke="#e8c98d" stroke-width="2"/>
+<circle cx="938" cy="894" r="25" fill="#8a5200"/>
+<text x="938" y="903" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text font-size="28" fill="#1d2b33" font-weight="700"><tspan x="974" y="902.6">Check it, say Yes</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="926" y="951.75">You see a summary first. Your</tspan><tspan x="926" y="984.25">Yes is the named approval.</tspan></text>
+<rect x="1370" y="856" width="460" height="150" rx="16" fill="#fff" stroke="#e8c98d" stroke-width="2"/>
+<circle cx="1408" cy="894" r="25" fill="#8a5200"/>
+<text x="1408" y="903" font-size="26" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text font-size="28" fill="#1d2b33" font-weight="700"><tspan x="1444" y="902.6">Copy one line back</tspan></text>
+<text font-size="25" fill="#52636d"><tspan x="1396" y="951.75">Cowork then knows that it is saved</tspan></text>
+<path d="M1130 734V788Q1130 800 1118 800H672Q660 800 660 812V850" fill="none" stroke="#8a5200" stroke-width="5" marker-end="url(#aa)"/>
+<path d="M1250 850V812Q1250 800 1262 800H1778Q1790 800 1790 788V486" fill="none" stroke="#8a5200" stroke-width="5" marker-end="url(#aa)"/>
+</svg>

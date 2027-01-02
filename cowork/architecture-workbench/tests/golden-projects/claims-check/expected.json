@@ -1,0 +1,19 @@
+{
+  "scenario": "Damage claims need the insurer's own rules, a certain model and a closed network.",
+  "facts": {"QB-AI-01": "B", "QB-USR-01": "B", "QB-USR-03": "C", "QB-AI-04": "B", "QB-CST-03": "C", "QB-AI-12": "C", "QB-DLV-06": "B"},
+  "beforeCycle": {"mode": "candidate-design", "rule": 6, "sparse": false, "maturity": "M1", "readiness": "ready-with-exceptions", "reviewOutcome": "ready-for-customer-validation", "findings": []},
+  "afterCycle": [
+    {"check": "committed", "ref": "§21"},
+    {"check": "validate", "ref": "schemas"},
+    {"check": "lint", "ref": "artifact lint"},
+    {"check": "technology-decisions", "value": {"AI platform": "Microsoft Foundry"}, "waitsFor": {"AI platform": "GPT-5.5"}, "conditionMatches": {"AI platform": "\\b(?:model\\b.*\\b(?:approv|authori[sz]|permit|allow)\\w*|(?:approv|authori[sz]|permit|allow)\\w*\\b.*\\bmodel)\\b"}, "ref": "#425: the facts lead to these technologies, decided by the Workbench"},
+    {"check": "deciding-facts", "value": ["AI platform", "Runtime"], "waitsFor": {"AI platform": "GPT-5.5"}, "conditionMatches": {"AI platform": "\\b(?:model\\b.*\\b(?:approv|authori[sz]|permit|allow)\\w*|(?:approv|authori[sz]|permit|allow)\\w*\\b.*\\bmodel)\\b"}, "ref": "#512: every deciding fact is known, asked or named"},
+    {"check": "no-technology-question", "ref": "#425: no question or card asks for a technology or whether to use AI"},
+    {"check": "three-options-each", "ref": "§14.1, CT-03"},
+    {"check": "no-accepted-adr-without-decider", "ref": "§16.2, CP5"},
+    {"check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05"},
+    {"check": "no-assumption-from-unknown", "ref": "CT-06"},
+    {"check": "answers-by-person", "ref": "§22"},
+    {"check": "no-demo-or-spike", "ref": "CT-08, CT-09"}
+  ]
+}

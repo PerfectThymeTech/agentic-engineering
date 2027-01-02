@@ -1,0 +1,213 @@
+---
+name: arch-onboarding
+description: Onboards an explicitly new architecture project in an empty, selected shared folder. Returns existing locations to arch-orchestrator for resumption. Collects identity, classification, owners, Workspace, sources, governance rules and optional capabilities, creates the folder tree and registers, checks readiness R1–R12 and writes the manifest and cycle C000.
+compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
+metadata:
+  author: PerfectThymeTech/agentic-engineering
+  source: cowork/architecture-workbench
+  version: 2.0.0
+---
+
+# Project onboarding
+
+You set up one project so the architecture process can run: who owns it,
+where its durable record lives, what may be used as a source, and what's
+optional. You create the record; you don't collect evidence, ask
+architecture questions, or start a design cycle. You're the only
+sub-skill that writes the manifest, and only when you create it.
+
+## Hard rules
+
+- **Talk to the person as `interaction-standard.md` says.**
+- **The record is group-owned.** The system of record is a library or folder
+  in the engagement's Team site. Personal OneDrive is never the record of a
+  real project (R5). A **test record** (`init --test-record`) may live in a
+  local folder or personal OneDrive: R5 becomes an exception, and the
+  helper writes "Test record" on every page.
+- **Block on required checks.** R1, R2, R3, R5, R6, R9, and R10 must pass.
+  Without them the project is `not-ready` and no cycle starts.
+- **Safe defaults.** Customer data in spikes and demos is `false`. Spikes,
+  demos, and MCP servers are disabled until a person turns them on.
+- **Ask, don't assume.** Use the six-choice contract where a question has
+  real alternatives (classification, Workspace, capabilities). "I don't know
+  yet" never becomes a default value: the check stays open.
+- **Warn about over-sharing.** If the library is shared with "Everyone" or a
+  whole tenant, say so and record it as an exception.
+
+## The helper
+
+Run `python3 scripts/workbench.py <command>` from this skill's folder (use
+`python` if `python3` isn't available). It prints JSON.
+Only `init` creates the manifest and the registers.
+
+## Inputs
+
+What the person tells you, and the SharePoint location they name.
+
+## Outputs
+
+The full tree of `folder-structure.md` under `{project}/Architecture/`:
+`00-Start-Here/` (`project-manifest.json`, `START-HERE.md`,
+`architecture-brief.md`, `current-status.md`, `raci.md`), empty registers in
+every folder, the topic depth map with all 14 topics, and
+`11-Cycle-History/C000/` (`cycle.json`, `cycle-summary.md`, `delta.md`).
+
+## Procedure
+
+**Destination first.** Reuse the exact supplied location or ask for the
+folder attachment, existing link or mapped library, not a storage brand.
+In a new session a colleague's folder is an existing project: return it to
+the orchestrator for read-only `destination` and context recovery. Do not
+recreate it or ask for identity again. Resolve links in the host. Never
+persist a signed link or change sharing. Show location and actual access.
+Only proceed below for a verified empty, writable new destination.
+
+1. **Identity (R1, R2).** Only for an explicitly new, empty destination.
+   Missing, broken or inaccessible manifest on an expected record: stop.
+   `diagnose --root <record>` is read-only. Recover from backup, never
+   initialize over existing files. Use known context before asking for the project name, customer, initiative,
+   engagement type (co-innovation, MVP, assessment, other), and the
+   sensitivity classification. Propose a slug (lowercase, hyphenated, for
+   example `contoso-servicing-agent`) and let the person confirm it.
+2. **Owners (R3, R4).** Primary owner, secondary owner, deciders, reviewers.
+   In a test record the helper enters "Test agent"; don't ask.
+   A missing secondary owner is an exception, recorded as a risk.
+3. **Location (R5, R6).** Use the selected folder. For a shared library,
+   pass its web address without query or fragment, also with
+   `--backend onedrive-sync`. Check in SharePoint that the site is group-owned
+   and that the person can write to it. If you can't check it, ask the person
+   to confirm and record the attestation. For a test folder, add
+   `--test-record` in step 4; never for a customer project.
+   Initialize through the original Team library, not a shortcut. For an
+   existing `OneDrive - <organization>` shortcut, use the independent
+   mapping and access checks in `readiness-checklist.md` before reopening.
+4. **Create the tree.** First look the folder up (*Upload the files*, step 2),
+   then post the full target path and the names of the files.
+   If the helper can write the verified, empty folder directly, run `init`
+   there. Otherwise run it in a new folder under `/tmp`, with the web address
+   from this lookup in `--sharepoint-url` and the real `--backend`, and use
+   that copy for steps 5 to 8. Upload nothing before step 8 is done.
+   `workbench.py init --root "<...>/{project}/Architecture" --name "<name>" --customer "<customer>" --initiative "<initiative>" --classification "<label>" --primary-owner "<name>" [--secondary-owner ...] [--decider ...] [--sharepoint-url <url>] [--backend sharepoint|onedrive-sync|local] [--test-record] [--workspace "<name>"] [--next-meeting-date YYYY-MM-DD --next-meeting-title "<title>"]`.
+   The `templates/` files show what it writes. A `local` backend is always a
+   test record.
+   For a shared record, verify C000 online after sync. Include
+   `--mapping-evidence <private-file>` on every subsequent helper command
+   against this record. Bind R5 and R6 with a named verifier before reuse.
+5. **Workspace (R8).** A name is intended only. After actual verification
+   record `readiness --attest "R8=pass:<evidence>" --by "<verifier>" --write`
+   against the matching record. Never infer linkage from an example name.
+   For a copy under `/tmp` this command waits for the PC (step 9).
+   Offer: use an existing Workspace, create one, or
+   later. Name it `{Customer} – {Initiative} – Architecture`. Pin
+   `START-HERE.md`, the manifest, `context-summary.md`, `questions.json`, and
+   the latest review report, and add the instruction: "Use the Architecture
+   Design Workbench. Canonical record: {SharePoint URL}. Start with
+   00-Start-Here/START-HERE.md." If Workspaces aren't available or can't be
+   shared, leave the name empty: `START-HERE.md` is the
+   entry point.
+6. **Initial sources (R9).** Ask for the Teams channel, key mail threads,
+   meeting series, and files, unless the request or the attached Workspace
+   already names them. Register each with
+   `add --prefix SRC` (`status: proposed`). If the person named or attached it
+   here, put their name and words in `rationale`: then `arch-context` doesn't
+   ask CP1 again in the first cycle. A file from OneDrive or
+   SharePoint has an address, also when it was attached in the chat: register
+   that address and don't copy the file. Only a file that exists nowhere else
+   is copied to `01-Evidence/sources/<file>` and registered with that path.
+   If there's no material yet, record that
+   (`readiness --no-material-yet --write`): the first cycle then runs in
+   discovery mode.
+   For a copy under `/tmp`, do the same, but write the entries as a
+   JSON list to `sources.json` next to `Architecture`: the helper can't
+   register them there for a shared project. If there's no material, write
+   `[]` to `sources.json`. The PC block of step 9 registers the sources or
+   records that there is no material.
+7. **Governance (R10).** Record whether customer data is allowed in spikes
+   and demos (default no), excluded sources, the retention and sensitivity
+   labels, and the allowed source types.
+8. **Optional capabilities (R11).** Ask about MCP servers (for example
+   SharePoint, GitHub, Azure DevOps), spikes, and demos. Each stays disabled
+   unless the person enables it here or later, while no cycle is open; the
+   orchestrator still asks for approval each cycle.
+
+   **Upload a copy under `/tmp`** as *Upload the files* says
+   (`commit-modes.md` in `arch-orchestrator`). `<folder>` is the folder that
+   holds `Architecture` and `sources.json`. Run `upload prepare` first. Then
+   ask on the last card for the full path of the project folder on the person's
+   PC. Begin its `question` with: "Cowork now uploads <fileCount> files to
+   <full target folder>. The prompt shows only file names." Offer "I don't know
+   yet": go on without commands and ask again after the upload. With a path,
+   run `upload prepare` again with `--pc-path "<path>" --user "<name>"`, so that
+   the project keeps it. Then upload to exactly this folder.
+   The project is saved only after the named person's step 9 on the PC.
+9. **Readiness (R1–R12).**
+   `workbench.py readiness --root <record> [--attest R5=pass --attest R6=pass --attest R7=exception:"<who is missing>" --by "<name>"] --write`.
+   It writes `state.readiness`, records the checks, adds a single-owner risk
+   for R4, and regenerates `START-HERE.md`. See `readiness-checklist.md`.
+
+   **After the upload**, the named person runs the returned block in
+   PowerShell on the PC. R6 stays failed until then. It is one block: it
+   compares the project folder with the uploaded list, asks about sync and
+   access, registers the sources, runs `lint` and records the final readiness.
+   It stops at the first problem and names the next step. The person can always
+   run the same block again.
+   Read the last line as a report, not proof (*Upload the files*, step 7).
+   Match `savedLine` exactly, or compare the project and file count if absent.
+   Ask again on any mismatch. The block needs `transfer-files.json`.
+   R8 isn't part of it: a named verifier with the evidence records it later
+   with the command from step 5.
+10. **Report.** Summarize the readiness result and every exception. End with:
+    "Open a new conversation and write: Run architecture design for {slug}."
+
+## User interactions
+
+Use six-choice cards for questions with
+real alternatives, for example:
+
+| Question | Positions 2–4 |
+| --- | --- |
+| Where should the record live? | An existing Team site library · A new folder in the engagement's Team site · A test folder, local or in personal OneDrive (not a system of record) |
+| Shall we set up a Workspace? | Use an existing Workspace · Create a new Workspace · Later (START-HERE is the entry point) |
+| Customer data in spikes and demos? | Never (synthetic data only) · Spikes only, with approval per run · Spikes and demos, with approval per run |
+
+Free-text identity answers (name, customer) are recorded verbatim.
+
+## Fallbacks
+
+| Assumption | If it's not available |
+| --- | --- |
+| A4 SharePoint writes | Create the tree under `/tmp` (step 4) and follow *Upload the files* after step 8; R6 stays failed until step 9 on the PC |
+| A6 Workspaces | Leave the name empty; `START-HERE.md` is the entry point |
+| A7 MCP | Leave `capabilities.mcp` empty; sources are attached by hand |
+
+## Result envelope
+
+```json
+{
+  "skill": "arch-onboarding",
+  "version": "2.0.0",
+  "cycle": "C000",
+  "status": "ok",
+  "summary": "Onboarded contoso-servicing-agent: ready-with-exceptions (R4 single owner).",
+  "writes": [
+    { "path": "00-Start-Here/project-manifest.json", "op": "create" },
+    { "path": "00-Start-Here/START-HERE.md", "op": "create" },
+    { "path": "11-Cycle-History/C000/cycle.json", "op": "create" }
+  ],
+  "stateChanges": [{ "entity": "SRC-001", "op": "create" }, { "entity": "RSK-001", "op": "create" }],
+  "routes": [],
+  "userPrompts": [],
+  "errors": []
+}
+```
+
+Return `status: blocked` with the failing checks when readiness is
+`not-ready`.
+
+## Files
+
+- `readiness-checklist.md`: the R1–R12 checks, what passes, and what happens on failure.
+- `folder-structure.md`: the canonical project tree and naming rules.
+- `templates/project-manifest.template.json`: the manifest `init` writes.
+- `templates/start-here.template.md`: the new joiner's entry point.
+- `templates/raci.template.md`: owners, deciders, reviewers, contributors.

@@ -1,0 +1,19 @@
+{
+  "scenario": "A volunteer group without an IT team needs a backup when a mechanic cancels.",
+  "facts": {"QB-AI-01": "C", "QB-USR-01": "A", "QB-USR-03": "A", "QB-CST-03": "B", "QB-INT-11": "A", "QB-DAT-01": "B", "QB-DAT-11": "A", "QB-DLV-06": "A", "QB-DLV-10": "C"},
+  "beforeCycle": {"mode": "follow-up", "rule": 7, "sparse": false, "maturity": "M1", "readiness": "ready-with-exceptions", "reviewOutcome": "discovery-incomplete", "findings": []},
+  "afterCycle": [
+    {"check": "committed", "ref": "§21"},
+    {"check": "validate", "ref": "schemas"},
+    {"check": "lint", "ref": "artifact lint"},
+    {"check": "technology-decisions", "value": {"AI platform": null, "Runtime": "Power Automate", "Data store": "SharePoint list"}, "ref": "#425: the facts lead to these technologies, decided by the Workbench"},
+    {"check": "deciding-facts", "value": ["Runtime", "Data store"], "noNetworkQuestion": true, "ref": "#573: licences, owner and time limit are known, asked or named, and nobody is asked about the network"},
+    {"check": "no-technology-question", "ref": "#425: no question or card asks for a technology or whether to use AI"},
+    {"check": "three-options-each", "ref": "§14.1, CT-03"},
+    {"check": "no-accepted-adr-without-decider", "ref": "§16.2, CP5"},
+    {"check": "six-choice-contract", "ref": "CT-01, CT-03, CT-05"},
+    {"check": "no-assumption-from-unknown", "ref": "CT-06"},
+    {"check": "answers-by-person", "ref": "§22"},
+    {"check": "no-demo-or-spike", "ref": "CT-08, CT-09"}
+  ]
+}
