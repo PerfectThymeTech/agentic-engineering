@@ -1074,6 +1074,17 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
                 self.assertEqual((code, self.prompts, self.line(text)), (0, [], expected), text)
                 self.assertEqual(tree(target), before)
 
+    # #665
+    def test_a_refused_save_keeps_the_first_cycle_waiting(self):
+        _, target, _ = self.uploaded("refused", shared=True)
+        record = target / "Architecture"
+        with mock.patch.object(wb, "lint_tree", return_value={"ok": False, "problems": ["Example"]}):
+            code, text = self.save(record, "yes", "yes", "yes")
+        self.assertNotEqual(code, 0, text)
+        self.assertIs(wb.Project(record).require_manifest()["onboarding"]["savePending"], True)
+        self.assertEqual(self.save(record, "yes", "yes", "yes")[0], 0)
+        self.assertNotIn("savePending", wb.Project(record).require_manifest()["onboarding"])
+
     def test_a_new_project_with_labelled_office_files_is_finished(self):
         folder = self.create(self.tmp / "office", False)
         put_office(folder / "Architecture", 0)

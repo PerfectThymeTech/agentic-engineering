@@ -946,7 +946,7 @@ def answered(project: Project, question_id: str) -> bool:
         return False
     source = (event or {}).get("responseSource")
     if source == "file":
-        given = not _statement_problem(project, event.get("evidence"), question)
+        given = not _statement_problem(project, _latest_statement(project, event.get("evidence")), question)
     else:
         given = is_named_person(answer.get("by")) and source != "delegated" and (
             source != "scripted" or _is_test_project(project))
@@ -1067,7 +1067,8 @@ def proposal(question: dict) -> dict | None:
 
 
 def _settled_text(project: Project, question: dict, text: str) -> str:
-    """The answer to a contradiction as the statement of the chosen source. "Source A" means nothing outside the card."""
+    """An answer as it holds today. "Source A" means nothing outside the card, so the statement of that source stands there.
+    If a newer statement replaced the one behind the answer, the answer is the newer one."""
     def told(side: dict) -> str:
         source = side.get("sourceTitle") or (project.item(side.get("sourceId") or "") or {}).get("title")
         origin = filter(None, (side.get("speakerOrAuthor") or source, side.get("sourceDate"), side["id"]))
@@ -1075,7 +1076,11 @@ def _settled_text(project: Project, question: dict, text: str) -> str:
 
     sides = _conflict_sides(project.item(question.get("ref") or "") or {}) if question.get("variant") == "conflict" else []
     for (_, label), side in zip(VARIANTS["conflict"][:2], sides):
-        text = text.replace(label, "; ".join(told(item) for ref in side if (item := project.item(ref))) or label)
+        latest = dict.fromkeys(_latest_statement(project, ref) for ref in side)
+        text = text.replace(label, "; ".join(told(item) for ref in latest if (item := project.item(ref))) or label)
+    evidence = (question.get("answer") or {}).get("evidence")
+    if evidence and (latest := _latest_statement(project, evidence)) != evidence and told(project.item(latest)) not in text:
+        text = f"{told(project.item(latest))}, before: {text}"
     return text
 
 
@@ -1090,7 +1095,9 @@ def _attribution(project: Project, question: dict, response: dict, status: str) 
              "at": response.get("respondedAt") or response["at"], "source": source,
              "responseSource": response.get("responseSource") or "unknown", "status": status}
     if response.get("evidence"):
-        entry.update(source="file", evidence=response["evidence"])
+        entry.update(source="file", evidence=_latest_statement(project, response["evidence"]))
+        if entry["evidence"] != response["evidence"]:
+            entry["by"] = project.item(entry["evidence"]).get("speakerOrAuthor") or entry["by"]
     return entry
 
 
@@ -1125,8 +1132,10 @@ def current_proposals(project: Project) -> list[dict]:
 
 
 def _open_information(project: Project) -> list[dict]:
+    """Questions that somebody still has to answer. Nobody is asked about a side that was taken back; `lint` names it."""
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
-            and not answered(project, q["id"])]
+            and not answered(project, q["id"]) and not (q.get("variant") == "conflict" and not all(
+                _current_sides(project, project.item(q.get("ref") or "") or {})))]
 
 
 def _pending_gates(project: Project) -> list[dict]:
@@ -5004,9 +5013,6 @@ def _outdated_lines(project: Project) -> list[dict]:
                      for number, line in _state_lines(project.path(rel).read_text(encoding="utf-8"), adr["id"])]
 
 
-UNKNOWN_WORDS = re.compile(r"(?i)\b(?:not (?:yet )?(?:known|clear)|unknown|unclear|still open|to be (?:clarified|confirmed)|TBD)\b")
-
-
 def _to_compare(project: Project) -> list[dict]:
     """Texts that a later answer or decision may have overtaken. The reviewer reads both; a shared word proves nothing."""
     result, decided = [], [dp["id"] for dp in project.items("DP") if dp.get("selection")]
@@ -5016,11 +5022,9 @@ def _to_compare(project: Project) -> list[dict]:
             result += [{"where": dp["id"], "text": check, **({"goneBecauseOf": by} if by else {"answered": since})}
                        for check, settled, by, since, _ in _checks(project, dp, selection) if by or since and not settled]
     own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
-    outdated = ((re.compile("(?i)not decided yet"), "decided", decided), (UNKNOWN_WORDS, "answered", sorted(_settled_now(project))))
-    return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), key: since}
+    return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
                      for text in own[1] for number, line in enumerate(text.splitlines(), 1)
-                     for words, key, since in outdated
-                     if since and words.search(line) and line.strip() != NOT_KNOWN] + _outdated_lines(project)
+                     if decided and "not decided yet" in line.lower()] + _outdated_lines(project)
 
 
 def _wrapped_blocks(text: str) -> Iterator[str]:
@@ -7185,7 +7189,7 @@ def _answer_lines(project: Project) -> list[str]:
             statement = project.item(entry["evidence"])
             date = statement["sourceDate"]
             source = f"{'inferred from' if statement.get('inferred') else 'from a file'}: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
-            if statement["statement"] != entry["answer"]:
+            if " ".join(statement["statement"].split()) not in entry["answer"]:
                 lines.append(f"  - Statement: {_plain(statement['statement'])}")
         lines.append(f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}")
     proposals = current_proposals(project)
@@ -12030,8 +12034,9 @@ def _evaluate_readiness(project: Project, args: argparse.Namespace) -> dict:
         manifest["state"]["readiness"] = result["readiness"]
         manifest["onboarding"]["readinessChecks"] = result["checks"]
         manifest["onboarding"]["evaluatedAt"] = iso(now_utc())
-        if getattr(args, "saving", False) or any(pair.startswith("R6=pass") for pair in args.attest or []):
-            manifest["onboarding"].pop("savePending", None)
+        if not getattr(args, "saving", False) and not result["blocking"] and any(
+                pair.startswith("R6=pass") for pair in args.attest or []):
+            manifest["onboarding"].pop("savePending", None)  # Somebody verified the shared folder that the helper wrote.
         project.save_manifest(manifest, onboarding=bool(args.attest))
         single = next((c for c in result["checks"] if c["id"] == "R4" and c["result"] == "exception"), None)
         if single and not any("single owner" in r.get("description", "").lower() for r in project.items("RSK")):
@@ -14061,6 +14066,9 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         if not checked["ok"]:
             raise WorkbenchError(f"the project has errors: {'; '.join(checked['problems'][:3])}", details=checked)
         result = ready(no_material_yet=not rows)
+        manifest = record.require_manifest()
+        if manifest["onboarding"].pop("savePending", None):
+            record.save_manifest(manifest)
     run.data["summary"] = result
     exceptions = [f"- {check['id']}: {check.get('note')}" for check in result.get("checks", [])
                   if check["result"] == "exception"]

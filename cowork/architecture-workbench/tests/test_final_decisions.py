@@ -936,7 +936,8 @@ class Contradictions(FactCase):
         new = self.statement("I take that back: only staff book rooms.")
         self.change(old, freshness="superseded", supersededBy=new)
         self.assertIn(f"{old} was replaced", self.messages_about(conflict))
-        self.assertNotIn("Guests should book", self.options())
+        with self.assertRaises(IndexError, msg="the sheet doesn't ask about it any more"):
+            self.options()
         with self.assertRaisesRegex(wb.WorkbenchError, "was replaced"):
             wb.render_card(self.work, self.work.item(question), "native")
         self.assertEqual(self.from_file(question, new, 3)[0], 0)
@@ -945,6 +946,27 @@ class Contradictions(FactCase):
                          ("resolved", "source-b", AUTHOR))
         self.assertEqual(self.messages_about(conflict), "")
         self.assertIsNone(wb._statement_problem(self.work, rule))
+
+    # #680
+    def test_an_answer_follows_the_statement_that_replaces_its_own(self):
+        old, other = self.statement("The records stay for five years."), self.statement("The records stay for one year.")
+        conflict, question = self.contradiction([other, old])
+        source = self.statement("The policy says five years.")
+        self.assertEqual(self.from_file(question, source, 3)[0], 0)
+        plain = self.fact(self.point(), "How long do the records stay?")
+        self.assertEqual(self.from_file(plain, old, 6)[0], 0)
+        new = self.statement("The records stay for ten years.", speakerOrAuthor="Kim Berg", sourceDate="2026-03-01")
+        for ref in (old, other, source):
+            self.change(ref, freshness="superseded", supersededBy=new)
+        current = {entry["id"]: entry for entry in wb.current_answers(self.work)}
+        for ref in (question, plain):
+            self.assertTrue(current[ref]["answer"].startswith("The records stay for ten years. (Kim Berg, 2026-03-01"), current[ref])
+            self.assertEqual((current[ref]["by"], current[ref]["evidence"]), ("Kim Berg", new))
+        self.assertIn("before: The records stay for five years.", current[plain]["answer"])
+        self.assertNotIn(question, [q["id"] for q in wb._open_information(self.work)])
+        self.assertNotIn(plain, [q["id"] for q in wb._open_information(self.work)])
+        self.change(new, freshness="possibly-stale")
+        self.assertFalse(wb.answered(self.work, plain), "the newer one has to hold, too")
 
 
 class EarlyCase(FactCase):

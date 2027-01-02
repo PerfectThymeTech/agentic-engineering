@@ -64,8 +64,9 @@ precedence over older text about CP3, facts and test projects below.
   question without an `audience` is for the lead in the round.
 - **Sides of a contradiction (#666, #673).** They are its statements that nobody
   took back. With more than two, `sides` says which stand together. If one side is
-  gone, no card is possible and `lint` names it. An answer, also from a statement,
-  settles the contradiction itself.
+  gone, nobody is asked and `lint` names it. An answer, also from a statement,
+  settles the contradiction itself. An answer follows its statement: once a newer
+  one replaces it, that one counts and is shown with "before: ..." (#680).
 - **Set-up first (#665).** `init` on a private copy marks the project with
   `onboarding.savePending`; the save on the PC removes it, and `cycle start` refuses
   until then.

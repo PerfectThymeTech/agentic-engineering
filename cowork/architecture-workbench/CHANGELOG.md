@@ -21,8 +21,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   sources, or the question goes to somebody who can know and becomes an open check.
   It's never shown as a proposal, and the decision can be accepted. A question that
   is passed on exists only once (#667).
-- List sentences of the brief that call something unknown under `compare` of `review
-  checks` once a question was answered (#668).
+- Let an answer follow its statement: if a newer one replaces it, the pages show the
+  newer one with its source and what was said before. Nobody is asked about a
+  contradiction whose side was taken back (#680).
 - Record a statement again if the earlier one is outdated. Before, a fact that was
   confirmed in the same words was thrown away (#652).
 - Save after a corrected fact without another approval, also if the accepted record
