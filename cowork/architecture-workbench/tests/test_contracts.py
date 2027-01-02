@@ -1250,6 +1250,7 @@ sequenceDiagram
     Note over D,X: Legend: solid = sync · ? Q-### = unresolved · statuses in DIA-001
     X-->>S: Planned tours for the next day ? Q-016
     Note right of D: Identity: the driver's account (user-delegated)
+    Note right of D: Sign-in: company account
     alt Number differs ? Q-017
     D->>S: FLW-001:2 Human approval: confirms the number (? Q-018) | Teams | user-delegated
     end
@@ -1285,7 +1286,7 @@ flowchart LR
             made[name] = wb._customer_source(self.project, self.tmp / name)
             with self.subTest(name):
                 self.assertNotRegex(made[name][0].replace("part=COMP", ""),
-                                    r"(?i) \?|\b(?:Q|DIA|FLW|DRV|RSK|COMP)-|legend|identity|delegated|human approval|\[person|trust b|unresolved|-->>|-\.")
+                                    r"(?i) \?|\b(?:Q|DIA|FLW|DRV|RSK|COMP)-|legend|identity|sign-in|delegated|human approval|\[person|trust b|unresolved|-->>|-\.")
         text, blue = made["sequence.mmd"]
         self.assertEqual(blue, ["S"])
         for line in ("participant X as Planning (vendor-run)\n", "X->>S: Planned tours for the next day\n", "alt Number differs\n",

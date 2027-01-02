@@ -6654,7 +6654,7 @@ def _browser() -> list[str] | None:
 
 
 TEAM_ID = rf"(?:{'|'.join(NUMBERED_PREFIXES)})-(?:\d{{3,}}|###)"
-TEAM_NOTE = re.compile(r"(?i)\blegend\b|^\s*identity\s*:|user-delegated|app[- ]identity|\bnot (?:yet )?(?:checked|verified|confirmed)\b")
+TEAM_NOTE = re.compile(r"(?i)\blegend\b|^\s*(?:identity|sign-?in|log-?in|authentication)\s*:|user-delegated|app[- ]identity|\bnot (?:yet )?(?:checked|verified|confirmed)\b")
 ELEMENT_TYPE = re.compile(r"(?i)\[(?:person|external|software system|system|container|component|data store|channel|foundation)\b"
                           r"[^\]:]*(?::\s*([^\]]*))?\]")
 
