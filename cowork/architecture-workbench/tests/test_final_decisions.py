@@ -1609,7 +1609,7 @@ class ShownWork(TextCase):
         self.risk("Later", impact="low")
         self.assertIn("| Later |", wb._risk_lines(self.work), "without a high one all are shown")
         self.risk("Nobody maintains it")
-        self.risk("Grows already", impact="medium", now={"action": "Stop it", "owner": "Kim Berg", "due": "2026-08-10"})
+        self.risk("Grows already", impact="medium", now={"action": "Stop it", "owner": "Kim Berg", "due": "2099-08-10"})
         wb.render_handoff(self.work)
         for shown in ("| Nobody maintains it |", "| Grows already |"):
             self.assertIn(shown, self.section())
