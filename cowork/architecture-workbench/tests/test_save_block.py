@@ -144,6 +144,57 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertLess(text.index("last-save.json"), text.index(self.prompts[0]))
         self.assertEqual((self.details()["status"], self.details()["line"]), ("saved", expected))
 
+    def test_a_finding_corrected_before_its_first_review_is_closed_and_saved(self):
+        """#710: the review waited for texts that had to be corrected, and round 1 only saw the corrected state."""
+        work = wb.Project(self.tmp / "cowork")
+        self.command("cycle", "start", "--record", str(self.copy_tree("private-base")), "--work", str(work.root), "--user", PERSON)
+        work = wb.Project(work.root)
+        old, new = "Photos stay on the phone.", "Photos are deleted after a week."
+        pack = self.write_pages(work, f"# Agenda\n\n{old}\n")
+        wb.write_text(pack / "slide-outline.md", f"# Photos\n\n| 1 | Photos | {old} | DRV-001 |\n")
+        rel = pack.relative_to(work.root).as_posix()
+        source = next(s for s in work.items("SRC") if s["status"] == "included")
+        fact = wb.add_item_with_rules(work, "EVD", {
+            "sourceId": source["id"], "sourceType": source["type"], "sourceDate": "2026-01-15", "statement": new,
+            "statementType": "fact", "topics": ["TOP-business"], "confidence": "medium", "freshness": "current"})["id"]
+        agenda, slides = (wb.add_item_with_rules(work, "F", {
+            "type": "CONFLICT", "severity": severity, "dimension": "consistency", "evidence": [fact], "consequence": "Delay",
+            "description": f"The {name} keeps the photos.", "affectedArtifacts": [f"{rel}/{name}"]})["id"]
+            for severity, name in (("major", "agenda.md"), ("blocking", "slides.pptx")))
+        wrong = next(key for key in wb.reading(work)["read"] if key.startswith(f"{rel}/agenda.md"))
+        wb.reading(work, {"changed": {wrong: f"{fact}: a week"}})
+        wb.reading(work, {"right": list(wb.reading(work)["read"])})
+        with self.assertRaisesRegex(wb.WorkbenchError, "correct what"):
+            wb.write_review(work, "full", None, wb.VERSION)
+        for name in ("agenda.md", "slide-outline.md"):
+            wb.write_text(pack / name, (pack / name).read_text("utf-8").replace(old, new))
+        self.assertLessEqual({agenda, slides}, set(deliver_review(work)["findings"]))
+        wb.summarize_cycle(wb.Project(self.tmp / "private-base"), work)
+        pages = (f"{rel}/agenda.md", "11-Cycle-History/C001/cycle-summary.md")
+        for page in pages:
+            self.assertIn("keeps the photos", work.path(page).read_text("utf-8"), page)
+        card = wb.add_item_with_rules(work, "Q", {"variant": "finding-disposition", "ref": slides,
+                                      "title": "Are the slides right now?", "whyItMatters": "Delay"})["id"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "changed since the finding was written.*--no-longer-detected"):
+            wb.mark_asked(work, card)
+        review = deliver_review(work, "affected", [f"{agenda}={rel}/agenda.md", f"{slides}={rel}/slides.pptx"])
+        self.assertEqual(review["resolutionRefs"][slides], [f"{rel}/slide-outline.md"])
+        settled = wb.settle_findings(work)
+        self.assertEqual((settled["autoResolved"], settled["needsPerson"]), ([agenda], [slides]))
+        wb.mark_asked(work, card)
+        shown = wb.render_card(work, work.item(card), "native")["options"]
+        self.assertEqual(shown[1]["label"], "Yes, it's resolved")
+        wb.apply_answer(work, card, 2, None, PERSON, response_source="human")
+        wb.dispose_finding(work, slides, "resolved", PERSON, "The slides are right", None, None, None)
+        deliver_review(work)  # The last review checks the whole cycle first.
+        with mock.patch.object(self, "reviewed_work", lambda user: work):
+            self.uploaded()
+        self.assertEqual(self.run_save("yes")[0], 0)
+        saved = self.reload()
+        self.assertEqual({saved.item(f)["disposition"] for f in (agenda, slides)}, {"resolved"})
+        for page in (wb.CURRENT_STATUS, *pages):
+            self.assertNotIn("keeps the photos", saved.path(page).read_text("utf-8"), page)
+
     def test_labelled_office_files_are_saved_and_the_next_cycle_works(self):
         office = "01-Evidence/sources/request.docx"
         pages, base = self.write_pages, self.copy_tree

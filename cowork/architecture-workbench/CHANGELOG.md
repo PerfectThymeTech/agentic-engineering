@@ -9,6 +9,14 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Close a finding that was corrected before the review was recorded. The helper compares
+  with the state when the finding was written, not when the round was recorded. The card
+  for a blocking one then offers to confirm the correction, not to fix it again (#710).
+- Send nobody to a new conversation before the save. Until the upload, Cowork says to
+  write "go on" and to keep the conversation open. A command that fails twice isn't
+  repeated (#711).
+- Show the heading of the slide outline on the title slide, not the name of the meeting.
+  Slides for a customer name no internal working tools.
 - Save only what `cycle handoff` has exported. `upload prepare` refuses every other draft
   before the upload, `cycle import` and the block before they write anything. All say what
   to do. `cycle stage`, `cycle preflight --before-review` and `cycle start --draft-only` are

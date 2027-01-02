@@ -123,7 +123,9 @@ Review the brief normally; this is not a waiver of any finding or approval.
    each other judgement finding that you no longer see, with what
    resolved it: a new question linked by `raisedBy`, a changed register item
    that belongs to it, or for wording the brief or the exact
-   `09-Meeting-Packs/<meeting-instance>/agenda.md` in its `affectedArtifacts`.
+   `09-Meeting-Packs/<meeting-instance>/agenda.md` or `slide-outline.md` (also for
+   `slides.pptx`) in its `affectedArtifacts`. Every change since the finding was
+   written counts, also one before the first review.
    A generated refresh, an unrelated page or a rescheduled pack proves nothing.
    Never invent a register change, and keep the person's actual answer. An
    earlier correction that you verified again goes under `--rechecked`.

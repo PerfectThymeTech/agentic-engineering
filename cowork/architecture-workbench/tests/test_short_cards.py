@@ -601,8 +601,9 @@ class NextConversation(UploadCase):
         slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
         return f"Continue architecture design for {slug}."
 
-    def test_the_handoff_returns_it(self):
+    def test_it_is_for_after_the_save(self):
         self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
+        self.assertIn("After the save, open a new conversation", wb.render_start_here(self.project))
 
     def test_the_preparation_of_a_draft_returns_it(self):
         draft = self.manual_draft()
@@ -656,7 +657,7 @@ class SkillTexts(unittest.TestCase):
 
     def test_a_pending_draft_stays_in_its_conversation(self):
         last = self.words("arch-orchestrator/SKILL.md").split("**How to continue:**")[1]
-        self.assertRegex(last, "^ after a save .*Before that: .*last line")
+        self.assertRegex(last, "^ before the upload .*Don't close this conversation.*Only after a save .*Open a new conversation")
 
     def test_the_design_describes_both_texts(self):
         text = (self.ROOT.parent / "docs/implementation-design.md").read_text("utf-8")

@@ -114,8 +114,10 @@ Refresh `render handoff` after review and before the separate commit summary.
    register, never on the page.
 4. **Slide outline** (`templates/slide-outline.template.md`): what the customer
    sees. At most ten slides with the title page: problem, solution, how it works, dates and money, open
-   decisions, next steps. A title says the message ("30 hours of searching a day"),
-   not the topic. Name a `final-approved` demo. The helper makes and designs
+   decisions, next steps. The heading is the title for this audience, never the name
+   of an internal meeting. Name no internal working tool, such as your own list. A
+   title says the message ("30 hours of searching a day"), not the topic. Name a
+   `final-approved` demo. The helper makes and designs
    `slides.pptx` from the table.
 5. **Diagrams.** Draw again after any source edits. A diagram's ID under
    *Source* gives it the whole slide. The helper draws it there without legend, "?",
