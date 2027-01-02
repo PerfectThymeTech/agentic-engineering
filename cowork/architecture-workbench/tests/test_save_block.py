@@ -1154,6 +1154,21 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
         self.assertEqual((code, self.line(text)), (0, expected), text)
         self.assertEqual(self.registered(target), titles)
 
+    def test_failed_setup_lint_keeps_the_first_cycle_blocked_until_save_succeeds(self):
+        _, target, expected = self.uploaded(shared=True)
+        record = wb.Project(target / "Architecture")
+        with mock.patch.object(wb, "lint_tree", return_value={"ok": False, "problems": ["Invalid setup file"]}):
+            code, text = self.save(record.root, "yes", "yes", "yes")
+        self.assertNotEqual(code, wb.EXIT_OK, text)
+        self.assertIn("Invalid setup file", text)
+        self.assertTrue(record.require_manifest()["onboarding"]["savePending"])
+        titles = self.registered(target)
+        self.assertTrue(titles)
+        code, text = self.save(record.root, "yes", "yes", "yes")
+        self.assertEqual((code, self.line(text)), (0, expected), text)
+        self.assertNotIn("savePending", record.require_manifest()["onboarding"])
+        self.assertEqual(self.registered(target), titles)
+
     def test_partly_registered_sources_stop_with_their_names(self):
         folder = self.create(self.tmp / "part", False, True)
         rows = json.loads((folder / "sources.json").read_text(encoding="utf-8"))

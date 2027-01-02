@@ -9771,8 +9771,7 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
     if record_manifest["onboarding"].get("savePending"):
         raise WorkbenchError("the set-up of this project isn't saved on the PC yet, and that save changes it. Save it first "
-                             "(upload, then the block), then download the project again and start from that copy. Only if the "
-                             "helper wrote the shared folder directly, record `readiness --attest R6=pass --write`",
+                             "(upload, then the block), then download the project again and start from that copy.",
                              EXIT_ONBOARDING)
     pending = _pending_cycle(work)
     if pending:
@@ -12038,8 +12037,6 @@ def _evaluate_readiness(project: Project, args: argparse.Namespace) -> dict:
         manifest["state"]["readiness"] = result["readiness"]
         manifest["onboarding"]["readinessChecks"] = result["checks"]
         manifest["onboarding"]["evaluatedAt"] = iso(now_utc())
-        if getattr(args, "saving", False) or any(pair.startswith("R6=pass") for pair in args.attest or []):
-            manifest["onboarding"].pop("savePending", None)
         project.save_manifest(manifest, onboarding=bool(args.attest))
         single = next((c for c in result["checks"] if c["id"] == "R4" and c["result"] == "exception"), None)
         if single and not any("single owner" in r.get("description", "").lower() for r in project.items("RSK")):
@@ -13682,8 +13679,8 @@ def cmd_save(args: argparse.Namespace) -> int:
                                  "again", EXIT_USAGE)
         if not local:
             raise WorkbenchError("this command only works on a Windows PC (LOCALAPPDATA is missing). Use `cycle import`, "
-                                 "`cycle summary` and `cycle commit` instead, or `readiness` and `add` for a new "
-                                 "project", EXIT_USAGE)
+                                 "`cycle summary` and `cycle commit` for a cycle, or run `save` on the PC for a new "
+                                 "shared project", EXIT_USAGE)
         record = Project(root)
         if not cycle and not record.exists(MANIFEST):
             _require_files(_compare_upload(root.parent, "Architecture/"))
@@ -14031,7 +14028,7 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
     shared = not manifest["project"].get("testRecord")
 
     def ready(*accepted: str, **options) -> dict:
-        result = _evaluate_readiness(record, argparse.Namespace(**{"attest": [], "by": by, "write": True, "saving": True,
+        result = _evaluate_readiness(record, argparse.Namespace(**{"attest": [], "by": by, "write": True,
                                                                    "no_material_yet": False, **options}))
         open_checks = [check.get("note") or check["id"] for check in result["blocking"] if check["id"] not in accepted]
         if open_checks:
@@ -14069,6 +14066,10 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         if not checked["ok"]:
             raise WorkbenchError(f"the project has errors: {'; '.join(checked['problems'][:3])}", details=checked)
         result = ready(no_material_yet=not rows)
+        manifest = record.require_manifest()
+        if "savePending" in manifest["onboarding"]:
+            del manifest["onboarding"]["savePending"]
+            record.save_manifest(manifest)
     run.data["summary"] = result
     exceptions = [f"- {check['id']}: {check.get('note')}" for check in result.get("checks", [])
                   if check["result"] == "exception"]
