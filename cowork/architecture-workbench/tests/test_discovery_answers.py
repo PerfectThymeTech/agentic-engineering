@@ -494,6 +494,10 @@ class SourceCards(DiscoveryCase):
         self.assertNotIn(private, native["sourceText"])
         self.assertEqual(len(native["options"]), 5)
 
+    def test_context_summary_keeps_source_titles_in_one_plain_text_cell(self):
+        self.source("Workshop | [notes]")
+        self.assertIn(r"| Workshop \| &#91;notes&#93; | web-public |", wb.render_context_summary(self.project))
+
     def test_a_changed_source_changes_the_pending_card(self):
         sid, qid = self.source(), self.gate()
         self.ask(qid)

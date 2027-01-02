@@ -7527,6 +7527,10 @@ def _plain(value: object) -> str:
     return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
 
 
+def _plain_cell(value: object) -> str:
+    return _plain(value).replace("&#124;", r"\|")
+
+
 def _plain_block(text: str) -> str:
     """A part of the decision text; its lists stay lists."""
     return "\n".join(f"- {_plain(line[2:])}" if line.startswith("- ") else _plain(line) for line in text.splitlines())
@@ -9371,7 +9375,7 @@ def render_backlog(project: Project) -> str:
                       if question["id"] in prerequisites(project, subject)]
             cells = (question["id"], question["title"], question.get("whyItMatters", ""),
                      status, ", ".join(blocks) or "–", meeting)
-            lines.append("| " + " | ".join(map(_plain, cells)) + " |")
+            lines.append("| " + " | ".join(map(_plain_cell, cells)) + " |")
         lines.append("")
     if risks := _current_risks(project):
         lines += [""] * bool(lines[-1]) + ["## Risks", "", _risk_table(risks)]
@@ -9425,8 +9429,8 @@ def render_context_summary(project: Project) -> str:
     if sources:
         lines += ["", "## Sources", "", "| Source | Type | Date | State | Note | Reference |",
                   "| --- | --- | --- | --- | --- | --- |"]
-        lines += ["| " + " | ".join(_plain(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
-                                                              s.get("lastError"), s["id"])) + " |" for s in sources]
+        lines += ["| " + " | ".join(_plain_cell(v or "–") for v in (s["title"], s["type"], s.get("date"), s["status"],
+                                                                   s.get("lastError"), s["id"])) + " |" for s in sources]
     return "\n".join(lines).rstrip() + "\n"
 
 
