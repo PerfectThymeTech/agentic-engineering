@@ -1176,7 +1176,7 @@ def current_proposals(project: Project) -> list[dict]:
 
 def _open_information(project: Project) -> list[dict]:
     """Questions that somebody still has to answer. Nobody is asked about a side that was taken back; `lint` names it."""
-    return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
+    return [q for q in project.items("Q") if not checkpoint_card(q) and q["status"] != "obsolete" and _leaf(project, q["id"]) == q["id"]
             and not answered(project, q["id"]) and not (q.get("variant") == "conflict" and not all(
                 _current_sides(project, project.item(q.get("ref") or "") or {})))]
 
@@ -9645,8 +9645,7 @@ def render_backlog(project: Project) -> str:
     if not groups:
         lines.append("Nothing to verify yet.")
     labels = {"open": "not asked yet", "unknown-verify": "to verify", "deferred": "deferred",
-              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed",
-              "obsolete": "closed without an answer"}
+              "asked": "awaiting reply", "explained": "awaiting reply", "answered": "partial; follow-up needed"}
     for role in sorted(groups, key=lambda r: (r == UNASSIGNED_ROLE, r.lower())):
         lines += [f"## For: {_plain(role)}", "", "| Q | Question | Why it matters | Status | Blocks | Target meeting |",
                   "| --- | --- | --- | --- | --- | --- |"]
@@ -11637,7 +11636,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, before_review: boo
                 and (q.get("decisionDigest") or q["status"] == "answered")):
             _check_choices(work, q)
         if ((q.get("answer") or {}).get("classification") == "partial" and not q["answer"].get("followUp")
-                and not proposal(q)):
+                and not proposal(q) and q["status"] != "obsolete"):
             raise WorkbenchError(f"{q['id']}: link the outstanding follow-up before CP8")
     if set(work.cycle_dirs()) != set(record.cycle_dirs()) | {cycle}:
         raise WorkbenchError("only the next cycle may be added to the record")

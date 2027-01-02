@@ -457,9 +457,9 @@ class LookedAtInEachCycle(DecidingCase):
         self.answer(self.lead(title, code), *answer)
         return self.question(title, code)
 
-    def left_to_us(self, question):
+    def left_to_us(self, question, classification="direct"):
         self.ok("card", "--id", question, "--mark-asked")
-        return self.ok("answer", "--id", question, "--choice", "6", "--text", "You decide.", "--classification", "direct",
+        return self.ok("answer", "--id", question, "--choice", "6", "--text", "You decide.", "--classification", classification,
                        "--by", PERSON, "--response-source", "delegated")
 
     def envelope(self):
@@ -549,6 +549,17 @@ class LookedAtInEachCycle(DecidingCase):
         self.assertFalse(result["provisional"])
         self.assertIn(handed, self.line(result["text"], "Check before acceptance"))
         self.assertEqual(self.envelope(), (0, ""))
+
+    def test_a_question_that_became_pointless_holds_up_no_save(self):
+        self.start("Integration", known=self.all_but("QB-INT-08", technology="Integration"))
+        other = self.lead(self.OTHER, "QB-INT-08")
+        self.left_to_us(other, "partial")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.change(other, askedInCycle="C000")  # As if an earlier cycle had asked it.
+        self.ok("next", "--known", f"QB-INT-08={self.statement('Nothing else uses them.')}")
+        self.assertEqual(self.work.item(other)["status"], "obsolete")
+        self.assertNotIn(other, self.before_the_save())
+        self.assertNotIn(other, wb.render_backlog(self.work), "nobody is asked about it")
 
     def test_the_answer_that_makes_a_question_pointless_is_shown_with_it(self):
         self.start("Runtime", known=self.all_but("QB-DLV-10", "QB-DLV-13", technology="Runtime"))
