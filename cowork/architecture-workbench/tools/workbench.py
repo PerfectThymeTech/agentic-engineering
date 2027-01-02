@@ -4468,7 +4468,7 @@ def _adr_digest(project: Project, adr: dict) -> str:
 def _state_lines(text: str, adr_id: str) -> list[tuple[int, str]]:
     """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself. A
     condition, the past and another record stay right."""
-    text = re.sub(r"(?s)<!--.*?-->", lambda note: "\n" * note[0].count("\n"), _authored_text(text, keep_lines=True))
+    text = _authored_text(text, keep_lines=True)
     boundary = re.compile(r"[.!?]\s|\n\s*(?:\n|#|[-*+] )")
     numbers = {
         text.count("\n", 0, match.start())
@@ -5004,7 +5004,7 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
             continue
         text, key = project.path(rel).read_text(encoding="utf-8"), None
         if rel.endswith(".md"):
-            text = re.sub(r"(?s)<!--.*?-->", lambda m: "\n" * m[0].count("\n"), _authored_text(text, keep_lines=True))
+            text = _authored_text(text, keep_lines=True)
         for number, line in enumerate((_without_earlier(text) if rel == BRIEF else text).splitlines(), 1):
             if rel not in pages:  # Elsewhere only a line that names something settled can be overtaken.
                 if named := [m for m in re.finditer(ITEM_ID, line) if m[0] in settled]:
@@ -5473,8 +5473,9 @@ def _item_digest(project: Project, identifier: str) -> str:
 
 
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
-    return {ref for ref in finding["affectedArtifacts"] + finding["evidence"]
-            if ref == BRIEF or _current_page(project, ref) or project.item(ref)}
+    sources = {diagram["source"]: diagram["id"] for diagram in project.items("DIA")}
+    return {sources.get(ref, ref) for ref in finding["affectedArtifacts"] + finding["evidence"]
+            if ref in sources or ref == BRIEF or _current_page(project, ref) or project.item(ref)}
 
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
@@ -5503,7 +5504,9 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
         raise WorkbenchError(f"{finding_id}: unknown or still detected; fix it before re-review")
     history = review.get("priorReviews", [])
     prior = next((r for r in reversed(history) if finding_id in r["findings"]), None)
-    if not prior or not 0 < prior["iteration"] < review["iteration"]:
+    # An earlier cycle's judgement is read again: what settled it can be older than this cycle's reviews (#684).
+    earlier = finding.get("origin") != "deterministic" and finding["firstSeen"] != review["cycle"]
+    if not earlier and not prior or prior and not 0 < prior["iteration"] < review["iteration"]:
         raise WorkbenchError(f"{finding_id}: re-review requires an earlier review that raised it")
     if finding.get("origin") == "deterministic":
         # The saved record shows an earlier cycle's finding. `_check_baseline` covers what the first review left out.
@@ -5515,7 +5518,8 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     refs = review.get("resolutionRefs", {}).get(finding_id) or []
     if not refs:
         raise WorkbenchError(f"{finding_id}: a judgement finding needs resolving IDs")
-    for ref in _finding_inputs(project, finding) - set(refs):
+    inputs, prior = _finding_inputs(project, finding), prior or {}
+    for ref in inputs - set(refs):
         digest = review.get("items", {}).get(ref)
         for revision in later:
             current = revision.get("items", {}).get(ref)
@@ -5527,12 +5531,11 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     for ref in refs:
         digest = review.get("items", {}).get(ref)
         item = project.item(ref) or {}
-        if (ref not in finding["affectedArtifacts"] + finding["evidence"] and item.get("raisedBy") != finding_id
+        if (not earlier and ref not in inputs and item.get("raisedBy") != finding_id
                 and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
             raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
-        if (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
-                or prior.get("items", {}).get(ref) == digest
-                or not digest):
+        if not digest or not earlier and (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
+                                          or prior.get("items", {}).get(ref) == digest):
             raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")
         for revision in later:
             current = revision.get("items", {}).get(ref)
@@ -5543,7 +5546,7 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
                 fixed = review.get("fieldDigests", {}).get(ref, {})
                 fields = revision.get("fieldDigests", {}).get(ref, {})
                 changed = {key for key in old.keys() | fixed.keys() if old.get(key) != fixed.get(key)}
-                if not changed or all(fields.get(key) == old.get(key) for key in changed):
+                if not earlier and not changed or changed and all(fields.get(key) == old.get(key) for key in changed):
                     raise WorkbenchError(f"{finding_id}: {ref} reverted the reviewed correction")
                 digest = current
         if digest != _item_digest(project, ref):
@@ -6714,7 +6717,8 @@ EMPTY_TABLE = re.compile(r"(?m)^\|[^\r\n]*\r?\n\|[ :|-]+\r?\n(?!\|)")
 
 
 def _authored_text(text: str, *, keep_lines: bool = False) -> str:
-    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END), (RECORDS_START, RECORDS_END)):
+    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END), (RECORDS_START, RECORDS_END),
+                       *([("<!--", "-->")] if keep_lines else [])):
         text = re.sub(re.escape(start) + ".*?" + re.escape(end),
                       lambda m: re.sub(r"[^\r\n]+", "", m[0]) if keep_lines else "", text, flags=re.S)
     return text
@@ -10796,7 +10800,7 @@ def _check_settlements(work: Project, history: list[dict], hits: set) -> None:
                     or not event.get("change", "").startswith("resolved by re-review")):
                 continue
             fid, index = finding["id"], event.get("iteration")
-            if (type(index) is not int or not 1 < index <= len(history)
+            if (type(index) is not int or not 0 < index <= len(history)
                     or fid not in history[index - 1].get("noLongerDetected", [])
                     or finding["severity"] == "blocking"):
                 raise WorkbenchError(f"{fid}: missing settlement revision")
@@ -11728,9 +11732,13 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             and not _can_retry_review(project, cycle, previous + 1)):
         raise WorkbenchError("review archive already exists; restore the recorded review instead of resetting it")
     open_ids = {f["id"] for f in open_findings(project)}
+    still = reading(project)
+    closed = [f"{key}={','.join(sorted(set(re.findall(ITEM_ID, why)) - {key}))}" for key, why in still["correct"].items()
+              if key in open_ids and why.startswith("closed: ")
+              and not any(re.match(rf"\s*{key}\b", str(entry)) for entry in no_longer_detected or [])]
     refs: dict[str, list[str]] = {}
     named: list[str] = []
-    for entry in no_longer_detected or []:
+    for entry in [*(no_longer_detected or []), *closed]:
         finding_id, _, tail = str(entry).partition("=")
         finding_id = finding_id.strip()
         named.append(finding_id)
@@ -11754,7 +11762,6 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         # The meeting folder may have a new name since the finding was written: keep the finding's own spelling.
         own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
         refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
-    still = reading(project)
     if left := [key for key in [*still["read"], *still["correct"]] if key not in named]:
         raise WorkbenchError("read every text in `review checks` against what is new and record the result; correct what "
                              "is no longer right", EXIT_FAIL, left)

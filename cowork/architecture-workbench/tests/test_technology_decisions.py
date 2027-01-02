@@ -220,6 +220,7 @@ class SkillTexts(unittest.TestCase):
                 ("#676", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("Compare each item, old or new, with all answers",)),
                 ("#681", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("name the person, the date and the reason",)),
                 ("#684", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("--results -`", "every entry in `read`")),
+                ("#687", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("open the files it names", "a wish and a binding rule that covers it", "allowed\" and the rule")),
                 ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
                  ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
                 ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",
@@ -241,7 +242,7 @@ class SkillTexts(unittest.TestCase):
                   "names something that the current page doesn't have, change the page first or ask")),
                 ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
                  ("without a conflict or a card", "a wish or an opinion against a rule in force",
-                  "until somebody who may change it does so", "record with the wish why it isn't met")),
+                  "until somebody who may change it does so", "tells the person why not")),
                 ("#634", "arch-context/SKILL.md", "**Contradiction**", "add both items", ("`question-contract.md`",))):
             text = self.text(name)
             self.assertEqual(text.count(start), 1, issue)

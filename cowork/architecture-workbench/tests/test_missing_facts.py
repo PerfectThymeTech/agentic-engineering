@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import golden
-from support import ProjectCase, deliver_review, disposition_card, wb
+from support import ProjectCase, deliver_review, disposition_card, supply_views, wb
 from test_final_decisions import TextCase
 from test_technology_decisions import ExampleCase, PERSON, REASON, SUCCESSOR_REASON
 
@@ -989,6 +989,57 @@ class ReadWhatStillCounts(MissingCase):
         self.assertIn("Keep it for the whole year", read[rule])
         self.change(finding, disposition="resolved")
         self.assertNotIn(finding, self.read()["read"])
+
+    def old_finding(self, severity="major"):
+        """A finding about a diagram that was corrected after the last review of its cycle."""
+        supply_views(self.work)
+        diagram = self.work.items("DIA")[0]
+        finding = wb.add_item_with_rules(self.work, "F", {
+            "type": "DIAGRAM_NARRATIVE_MISMATCH", "severity": severity, "dimension": "consistency", "evidence": ["EVD-001"],
+            "description": "The picture still shows the old way of the photos.", "affectedArtifacts": [diagram["source"]],
+            "consequence": "Readers see the wrong way."})["id"]
+        self.change(finding, firstSeen="C000")
+        self.statement("Photos may be stored for a week.")
+        self.all_right(finding)
+        return finding, diagram["id"]
+
+    def test_an_earlier_finding_that_is_done_is_closed_by_its_result(self):
+        finding, diagram = self.old_finding()
+        self.read(closed={finding: f"{diagram} shows the new way"})
+        review = deliver_review(self.work)
+        self.assertEqual((review["noLongerDetected"], review["resolutionRefs"]), ([finding], {finding: [diagram]}))
+        self.assertNotIn(finding, review["findings"])
+        self.assertEqual(wb.settle_findings(self.work)["autoResolved"], [finding])
+        self.assertEqual(self.work.item(finding)["dispositionRef"], diagram)
+        wb._review_snapshot(self.work, self.work.current_cycle())
+
+    def test_a_person_still_confirms_a_blocking_one(self):
+        finding, diagram = self.old_finding("blocking")
+        self.read(closed={finding: f"{diagram} shows the new way"})
+        self.assertIn(finding, deliver_review(self.work)["findings"])
+        self.assertEqual(wb.settle_findings(self.work)["needsPerson"], [finding])
+        self.assertEqual(self.work.item(finding)["disposition"], "open")
+
+    def test_a_finding_about_a_diagram_is_closed_after_the_correction_in_the_same_cycle(self):
+        finding, diagram = self.old_finding()
+        self.change(finding, firstSeen=self.work.current_cycle())
+        deliver_review(self.work)
+        with self.assertRaisesRegex(wb.WorkbenchError, "verified change"):
+            wb.write_review(self.work, "affected", None, wb.VERSION, [f"{finding}={diagram}"])
+        source = self.work.path(self.work.item(diagram)["source"])
+        source.write_text(source.read_text("utf-8") + "\n", "utf-8")
+        self.assertEqual(deliver_review(self.work, "affected", [f"{finding}={diagram}"], prepare=False)["noLongerDetected"],
+                         [finding])
+
+    def test_a_question_about_something_forbidden_leaves_the_list(self):
+        conflict = wb.add_item_with_rules(self.work, "CFL", {
+            "topics": ["TOP-business"], "evidence": ["EVD-001", self.statement("The driver wants to keep the photos.")],
+            "description": "May a driver keep the photos of the packages?", "status": "open"})["id"]
+        self.all_right(conflict)
+        self.assertIn(conflict, self.read(closed={conflict: f"{self.must}: not allowed"})["correct"])
+        self.change(conflict, status="obsolete")
+        self.assertEqual(self.read(), {"new": [], "read": {}, "correct": {}})
+        self.assertEqual([p for p in wb.lint_tree(self.work)["problems"] if conflict in p], [])
 
 
 class ResolvedFinding(ProjectCase):

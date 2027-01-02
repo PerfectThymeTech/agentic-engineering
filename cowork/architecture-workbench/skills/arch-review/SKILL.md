@@ -48,12 +48,6 @@ Run `python3 scripts/workbench.py <command>` from this skill's folder (use
 `python` if `python3` isn't available). In the source repository the same
 script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
 
-## Inputs
-
-All registers and artifacts in the working copy (read-only), the previous
-findings in `08-Reviews/findings.json`, the previous review of this cycle (if
-any), and the scope the orchestrator gives you.
-
 ## When you run (§18.1)
 
 | Trigger | Scope |
@@ -88,9 +82,9 @@ Review the brief normally; this is not a waiver of any finding or approval.
    or meetings). Keep this round's report and receipt. Verify each repair
    against that original round, not a reconstructed history.
    `workbench.py review checks --root <work>`
-   returns candidate findings for the checks a script can decide. Review each candidate: keep it, or
-   drop it with a reason in the report if it's a false positive. Then record
-   them: `workbench.py review checks --root <work> --write`. That assigns
+   returns candidate findings for the checks a script can decide. Review each
+   candidate: keep it, or drop it with a reason in the report if it's a false
+   positive. Then record them: `workbench.py review checks --root <work> --write`. That assigns
    stable IDs, refreshes `lastSeen`, and reopens resolved findings that came
    back. For each new false positive append `--exclude "CHECK:REF=reason"`
    using the exact `candidateId` returned (including any comma-separated
@@ -109,12 +103,17 @@ Review the brief normally; this is not a waiver of any finding or approval.
    `review checks --root <work> --results -` and
    `{"right": ["DRV-001"], "changed": {"RSK-002": "EVD-031: now ten years"}, "closed": {"Q-004": "answered in Q-009"}}`.
    `changed` needs new words, `closed` doesn't count any more; both name the
-   ID that says so. Return them to the orchestrator for correction, without a finding.
+   ID that says so. Also `closed`: a finding that is done (open the files it
+   names), which settles it, and a contradiction or open question between a wish
+   and a binding rule that covers it (law, safety rule, contract, a decision by
+   the person responsible), with "not allowed" and the rule. A decision for the
+   first version doesn't cover a later one. Return all but the findings to the
+   orchestrator, without a new finding.
    Corrected texts come back in `read`; `review outcome --write` refuses
    while `read` or `correct` lists anything.
-4. **Judgement checks.** Run the rest of `review-checklist.md` yourself. Look up an existing
-   finding with the same check and artifacts before you add one. Add new
-   ones with `workbench.py add --root <work> --prefix F --file -` (the
+4. **Judgement checks.** Run the rest of `review-checklist.md` yourself. Look up
+   an existing finding with the same check and artifacts before you add one. Add
+   new ones with `workbench.py add --root <work> --prefix F --file -` (the
    helper sets `origin: judgement`, `open`, `firstSeen`, and checks the
    route). `checkId` alone never makes a finding deterministic.
 5. **Severity and route.** `severity-rubric.md` for the severity,
@@ -125,7 +124,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    `review.json` for the next iteration (`limit`: three after the
    newest approved source) with outcome (§18.6), counts and routes. In
    `noLongerDetected` the helper lists the deterministic findings itself. Name
-   each open judgement finding that you re-checked and no longer see, with what
+   each other judgement finding that you no longer see, with what
    resolved it: a new question linked by `raisedBy`, a changed register item
    that belongs to it, or for wording the brief or the exact
    `09-Meeting-Packs/<meeting-instance>/agenda.md` in its `affectedArtifacts`.
@@ -141,8 +140,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
 7. **Report.** Write `08-Reviews/<cycle>/review-report.md` from
    `templates/review-report.template.md`: the outcome, the iteration, counts,
    blocking and major findings in full, resolved since the last review, no
-   longer detected, and
-   carried forward. List every rechecked ID, which input changed and why
+   longer detected, and carried forward. List every rechecked ID, which input changed and why
    the original correction still holds.
 8. **Return** the envelope with the exact `review.json` routes and version,
    declaring `review.json` and `review-report.md`. The report names the
@@ -174,12 +172,6 @@ The helper applies them in this order:
 | `ready-to-proceed-with-conditions` | M3 or M4 criteria met; conditions documented |
 | `ready-for-decision-review` | Decision points have complete options and criteria |
 | `ready-for-customer-validation` | No blocking findings; majors go on the agenda |
-
-## Fallbacks
-
-| Assumption | If it's not available |
-| --- | --- |
-| A9 renderer | A diagram marked `renderStatus: source-only` is fine: no finding. PR-02 (minor) only flags a diagram that is neither rendered nor marked source-only |
 
 ## Result envelope
 

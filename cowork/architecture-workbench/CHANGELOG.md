@@ -12,7 +12,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Read every text that still counts against what the cycle brought before each save.
   `review checks` lists both, the reviewer records a result for every entry, and the
   review can't be written while one has no result or isn't corrected. This replaces
-  the checks CS-06 and DQ-09 and the `compare` list (#684).
+  the checks CS-06 and DQ-09 and the `compare` list (#684). A finding of an earlier
+  cycle that is done is closed there, also if it was corrected after that cycle's last
+  review. A question about something that a binding rule forbids is closed, too (#687).
 - Make the agenda and the requested pages before the review, so that it reads them
   (#656). Take an answered item off the agenda (#676), and name who accepted what a
   proposal replaces, when, and the reason (#681).
