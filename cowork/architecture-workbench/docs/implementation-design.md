@@ -63,6 +63,12 @@ precedence over older text about CP3, facts and test projects below.
   which day, recorded when). It's carried over while the same option is decided
   again, and `adr accept` without `--by` uses it. With another option it stays in
   `selectionHistory` and counts for nothing.
+- **Age is a check, not a blocker (#701).** A `possibly-stale` statement counts until
+  a newer one replaces it or somebody says that its source is no longer right. For
+  each old source behind a technology choice made by the Workbench, the helper
+  adds one question (`ref: SRC-###`), and the acceptance waits for it. A yes sets
+  its old statements to `current`, any other answer to `superseded`. Only product
+  documentation has to be current, because Cowork can read it again.
 - **Building blocks follow their decisions (#692).** `adr accept` and `diagrams draw`
   turn a `proposed` component into `confirmed` once every ADR that names it is
   accepted. Open questions and assumptions keep their own state.
@@ -1432,7 +1438,7 @@ Core topics: business context, users & channels, scope boundaries, identity & ac
 Rules added in v3:
 
 - **Maturity is computed** from the registers (§8.12), not read from the manifest's stored value. A project with rich context can therefore leave discovery in its first cycle.
-- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. Neither possibly-stale nor superseded evidence counts. It forbids a target design even during review, caps question depth at L1 and the cycle at 8 information questions asked live. Persist the post-discovery `mode` and `sparse` with `assess --handoff` before creating DPs. Repeat it after clarification: it changes the saved values only if the evidence no longer fits them, and is refused once the cycle has created a DP. The last review, preflight, handoff and commit require a fitting snapshot. Keep the initial `startMode` and projected next mode distinct.
+- **Sparse context** (§12.3) is a separate signal: computed maturity M0, or fewer than 3 current evidence items per applicable core topic **on average**. Superseded evidence doesn't count; an old source does (#701). It forbids a target design even during review, caps question depth at L1 and the cycle at 8 information questions asked live. Persist the post-discovery `mode` and `sparse` with `assess --handoff` before creating DPs. Repeat it after clarification: it changes the saved values only if the evidence no longer fits them, and is refused once the cycle has created a DP. The last review, preflight, handoff and commit require a fitting snapshot. Keep the initial `startMode` and projected next mode distinct.
 
 ### 9.4 Mandatory human checkpoints
 
@@ -1574,7 +1580,7 @@ No chat history is needed: everything above is in this library.
 | `confirmed` | Stated by accountable customer stakeholder in writing or recorded meeting and not contradicted |
 | `high` | Multiple consistent sources or one authoritative source |
 | `medium` | Single credible source, or internal team statement |
-| `low` | Indirect, inferred, hearsay, or outdated |
+| `low` | Indirect, inferred, or hearsay |
 
 See the [confidence rubric](../skills/arch-context/confidence-rubric.md#rules)
 for the 90-day freshness rule and when its exception for rules in force applies.

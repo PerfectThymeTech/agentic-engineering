@@ -895,7 +895,7 @@ def core_coverage(project: Project, minimum: int) -> float:
 def evidence_per_core_topic(project: Project) -> dict[str, int]:
     counts = {t["id"]: 0 for t in applicable_core(project)}
     for item in project.items("EVD"):
-        if item.get("freshness") != "current" or item.get("sourceType") == "web-public":
+        if _replaced(item) or item.get("sourceType") == "web-public":
             continue
         for topic in item.get("topics", []):
             if topic in counts:
@@ -962,10 +962,15 @@ def _conflict_sides(conflict: dict) -> list[list[str]]:
     return conflict.get("sides") or [[ref] for ref in conflict.get("evidence", [])]
 
 
+def _replaced(evidence: dict) -> bool:
+    """Whether a newer statement took its place, or a person said that its old source isn't right any more. Age alone takes
+    nothing away: an old source is a check (#701)."""
+    return evidence.get("freshness") == "superseded" or bool(evidence.get("supersededBy"))
+
+
 def _current_sides(project: Project, conflict: dict) -> list[list[str]]:
     """The sides of a contradiction without the statements that a newer one replaced. Two are left as long as it's real."""
-    return [[ref for ref in side if (item := project.item(ref)) and item.get("freshness") != "superseded"
-             and not item.get("supersededBy")] for side in _conflict_sides(conflict)]
+    return [[ref for ref in side if (item := project.item(ref)) and not _replaced(item)] for side in _conflict_sides(conflict)]
 
 
 def _conflict_problem(project: Project, conflict: dict) -> str | None:
@@ -990,8 +995,44 @@ def _passed_on(project: Project, question_id: str) -> bool:
     """A question that was left to the Workbench and now waits for somebody who can know. It holds up no acceptance: it's an
     open check of the decision."""
     last = _leaf(project, question_id)
+    if ((project.item(last) or {}).get("answer") or {}).get("evidence"):
+        return False  # Somebody answered: an answer that no longer holds is a missing fact.
     return not answered(project, last) and any(
         q.get("supersededBy") and _left_to_us(q) and _leaf(project, q["id"]) == last for q in project.items("Q"))
+
+
+def _source_question(project: Project, source: str) -> dict | None:
+    """The question whether an old source is still right."""
+    return next((q for q in reversed(project.items("Q")) if q.get("ref") == source and not checkpoint_card(q)), None)
+
+
+def _old_sources(project: Project, dp: dict) -> list[str]:
+    """What somebody has to confirm before the acceptance of a choice: for each old source of its facts the question about
+    it, or a statement as long as nobody asked."""
+    if not dp.get("pendingSelection") and (not dp.get("selection") or dp["status"] == "decided"):
+        return []
+    found = []
+    for ref in dp.get("facts", []):
+        answer = (project.item(_leaf(project, ref)) or {}).get("answer") or {} if prefix_of(ref) == "Q" else {"evidence": ref}
+        item = project.item(_latest_statement(project, answer.get("evidence") or "")) or {}
+        if item.get("freshness") == "possibly-stale" and not item.get("research"):
+            question = _source_question(project, item["sourceId"])
+            if not question or not answered(project, question["id"]):
+                found.append((question or item)["id"])
+    return list(dict.fromkeys(found))
+
+
+def _ask_about_sources(project: Project, dp: dict) -> None:
+    """One question for each old source, not for each of its facts."""
+    while old := next((project.item(ref) for ref in _old_sources(project, dp) if prefix_of(ref) == "EVD"), None):
+        source = project.item(old["sourceId"])
+        day = _dt.date.fromisoformat(source.get("date") or old["sourceDate"])
+        add_item_with_rules(project, "Q", {
+            "ref": source["id"], "topic": old["topics"][0], "depthLevel": "L0", "audience": "customer",
+            "title": f"Is '{source['title']}' of {day.day} {day:%B %Y} still right?",
+            "whyItMatters": f"The decision '{dp['title']}' relies on it, and it's older than 90 days.",
+            "forward": [{"label": "Yes, it's still right"}, {"label": "Only partly: something changed"}, {"label": "No, it's outdated"}],
+            "verifyWith": {"stakeholderRole": old.get("speakerOrAuthor") or UNASSIGNED_ROLE, "targetMeeting": "TBD"}})
 
 
 def _statement_problem(project: Project, ref: str | None, question: dict | None = None) -> str | None:
@@ -1008,8 +1049,10 @@ def _statement_problem(project: Project, ref: str | None, question: dict | None 
     if (evidence.get("inferred") or evidence.get("statementType") in ("opinion", "question")) and not (
             evidence.get("inferred") and question and _left_to_us(question)):
         return "nobody stated it as a fact"
-    if evidence.get("freshness") != "current" or evidence.get("supersededBy"):
+    if _replaced(evidence):
         return "it's outdated"
+    if evidence.get("freshness") != "current" and question and prefix_of(question.get("ref") or "") == "SRC":
+        return "an old statement can't confirm a source"
     for conflict in project.items("CFL"):
         side = next((n for n, refs in enumerate(_conflict_sides(conflict)) if ref in refs), None)
         outcome = (conflict.get("resolution") or {}).get("outcome")
@@ -1493,6 +1536,9 @@ def _check_conditions(project: Project, dp: dict, missing: list[str], reason: st
                              "otherwise name it after `Check before acceptance:`")
 
 
+OLD = "is older than 90 days, and nobody has confirmed its source"
+
+
 def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
     item = project.item(ref) if FULL_ID_RE.match(ref) else None
     if not item:
@@ -1505,7 +1551,7 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
         found_in = f"in {item['sourceTitle']}, " if item.get("sourceTitle") else ""
         return (f"{item['statement']} Looked for: {item['research']['scope']}, {found_in}"
                 f"{item['research']['consulted']} ({ref})")
-    return f"{item['statement']} ({ref}: {_fact_problem(project, ref)})"
+    return f"{item['statement']} ({ref}: {_fact_problem(project, ref) or OLD})"
 
 
 def _fact_line(project: Project, fact: dict) -> str:
@@ -1527,7 +1573,7 @@ def _short_missing(project: Project, ref: str, title: bool = False) -> str:
         return _missing_text(project, ref)
     if prefix_of(ref) == "Q":
         return f"{ref} ({_knows(item)})"
-    return f"{ref} ({textwrap.shorten(item['statement'], 90, placeholder=' …')} {_fact_problem(project, ref)})"
+    return f"{ref} ({textwrap.shorten(item['statement'], 90, placeholder=' …')} {_fact_problem(project, ref) or OLD})"
 
 
 def _otherwise(project: Project, advice: dict, ref: str) -> str:
@@ -1645,9 +1691,10 @@ def _correction(project: Project, dp: dict, facts: list[dict] | None = None) -> 
 def _still_to_check(project: Project, dp: dict, selection: dict, missing: Sequence[str] = ()) -> list[str]:
     """Every open check and question of a choice, before and after its acceptance."""
     checks = _open_checks(project, dp, selection, missing)
+    old = [] if dp["status"] == "decided" and selection == dp.get("selection") else _old_sources(project, dp)
     shown = {*missing, *(ref for check in checks for ref in re.findall(ITEM_ID, check))}
-    return checks + [_missing_text(project, ref) for ref in dict.fromkeys(
-        ref for subject in (dp, *_open_records(project, dp, selection)) for ref in unresolved(project, subject)) if ref not in shown]
+    return checks + [_missing_text(project, ref) for ref in dict.fromkeys([*old, *(
+        ref for subject in (dp, *_open_records(project, dp, selection)) for ref in unresolved(project, subject))]) if ref not in shown]
 
 
 def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
@@ -1889,7 +1936,8 @@ def _own_decision(project: Project, dp: dict) -> bool:
 def _waits_for(project: Project, dp: dict) -> list[str]:
     """What has to be settled before the acceptance. A choice that a person made waits for its linked questions only."""
     linked = unresolved(project, dp)
-    return list(dict.fromkeys(linked + missing_facts(project, dp))) if _own_decision(project, dp) else linked
+    return list(dict.fromkeys(linked + missing_facts(project, dp) + _old_sources(project, dp))) if _own_decision(
+        project, dp) else linked
 
 
 def _matching_answer(card: dict) -> dict | None:
@@ -3474,7 +3522,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         result["proposal"] = pos != 6
         result["message"] = (
             "Kept as a delegated proposal; the question stays open until a person confirms it." if pos != 6 else
-            "Nobody answered yet. Look in the sources: if a statement answers it, record it with `question answer --evidence`. "
+            "Nobody answered yet. Look in the sources: if a statement answers it, also an old one, record it with `question answer --evidence`. "
             "If you can infer it, add an inferred statement with its sources and the reason, and answer with that. "
             "Otherwise pass it on to whoever can know: `question add` with the same title, `audience: customer` and their role. "
             "Until one of these, a decision waits for it.")
@@ -3579,6 +3627,15 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
     touch(question, cycle)
     _save_interaction(project, question)
     if question["status"] == "answered":
+        if (source := question.get("ref") or "").startswith("SRC-") and answered(project, question_id):
+            for item in project.items("EVD"):
+                if item["sourceId"] == source and item["freshness"] == "possibly-stale":
+                    item["freshness"] = "current" if pos == 2 else "superseded"
+                    touch(item, cycle)
+            project.save_register(PREFIX_REGISTER["EVD"])
+            if pos != 2:
+                result["message"] += (f" The old statements of {source} no longer count. Record what is right today as new "
+                                      "statements with this answer as their source, and decide again.")
         for subject in project.items("DP") + project.items("ADR"):
             if question_id in prerequisites(project, subject) and not unresolved(project, subject):
                 result["unblocked"].append(subject["id"])
@@ -3850,7 +3907,7 @@ def _related_statements(project: Project, question: dict) -> list[dict]:
 
     asked = words(question["title"])
     shared = [(len(asked & words(item["statement"])), item) for item in project.items("EVD")
-              if question["topic"] in item["topics"] and item["freshness"] == "current" and not item.get("research")]
+              if question["topic"] in item["topics"] and not _replaced(item) and not item.get("research")]
     return [{"id": item["id"], "statement": item["statement"]}
             for count, item in sorted(shared, key=lambda pair: -pair[0])[:3] if count > 1]
 
@@ -4534,6 +4591,7 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     else:
         _activate_choice(project, dp, selection, cycle)
         dp["status"] = "proposed"
+    _ask_about_sources(project, dp)
     dp.setdefault("history", []).append(history_entry(
         cycle, f"{option_id} {'stays' if kept else 'stays, facts corrected' if corrects else 'decided'}", WORKBENCH))
     touch(dp, cycle)
@@ -4637,6 +4695,8 @@ def accept_adr(project: Project, adr_id: str, by: str | None = None, on: str | N
         _preserve_dependencies(record, project, dp)
         _preserve_dependencies(record, project, adr)
     blockers = set(unresolved(project, adr))
+    if dp and project.open_cycle() and _own_decision(project, dp):
+        _ask_about_sources(project, dp)
     if dp:
         blockers.update(_waits_for(project, dp))
     provisional = dp and is_provisional(project, dp, pending=bool(pending))
@@ -4868,7 +4928,7 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
         stale = [r for r in refs if evidence.get(r, {}).get("freshness") == "superseded"]
         if stale:
             found.append(_finding("EV-03", "MISSING_EVIDENCE", "major", "evidence",
-                                  f"{_named(item)} relies on a statement that a newer source replaced "
+                                  f"{_named(item)} relies on a statement that no longer holds "
                                   f"({', '.join(stale)}).",
                                   [item["id"], *stale], [item["id"]],
                                   "The design may rest on something that is no longer true."))
@@ -4879,8 +4939,8 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
                  and _latest_statement(project, r) not in decided]
         if stale and adr.get("status") == "accepted":
             found.append(_finding("EV-03", "STALE_DECISION", "major", "evidence",
-                                  f"{_named(adr)} is accepted, but relies on a statement that a newer source "
-                                  f"replaced ({', '.join(stale)}).",
+                                  f"{_named(adr)} is accepted, but relies on a statement that no longer holds "
+                                  f"({', '.join(stale)}).",
                                   [adr["id"], *stale], [adr["id"]],
                                   "The decision may no longer be right. Check whether a new one should replace it."))
 
@@ -5085,6 +5145,9 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
                                           or item["disposition"] not in OPEN_DISPOSITIONS)):
                 continue
             values = [v for field in fields for v in (item[field] if isinstance(item.get(field), list) else [item.get(field)])]
+            if prefix == "CFL" and item["status"] == "open":  # Who said what and when: the later one can settle it (#702).
+                sides = [list(dict.fromkeys(_latest_statement(project, ref) for ref in side)) for side in _conflict_sides(item)]
+                values += [_side(project, side) for side in _current_sides(project, {"sides": sides})]
             texts[item["id"]] = " | ".join(filter(None, [*values, (item.get("resolution") or {}).get("note"),
                                                          _stop(item) and f"Before the meeting: {_stop(item)}"]))
     for q in project.items("Q"):
@@ -6425,7 +6488,7 @@ def _provisional_evidence(project: Project, entry: dict) -> dict:
     item = project.item(ref) if isinstance(ref, str) and prefix_of(ref) == "EVD" else None
     source = project.item(item.get("sourceId", "")) if item else None
     if (not item or not item.get("statement", "").strip() or item.get("inferred")
-            or item.get("freshness") != "current" or not source or source.get("status") != "included"
+            or _replaced(item) or not source or source.get("status") != "included"
             or source.get("type") == "web-public" or source.get("type") != item.get("sourceType")):
         raise WorkbenchError("provisional brief needs current, attributed project evidence from an included source")
     if entry.get("sparse") and _handoff_outdated(project, entry):
@@ -6991,7 +7054,7 @@ def _work_hints(project: Project) -> list[str]:
         return []
     text = _authored_text(agenda.read_text(encoding="utf-8"))
     new = [item["id"] for item in project.items("EVD") if item.get("createdCycle") == project.current_cycle()
-           and item["freshness"] == "current" and TIME_PER_ITEM.search(item["statement"]) and item["id"] not in text]
+           and not _replaced(item) and TIME_PER_ITEM.search(item["statement"]) and item["id"] not in text]
     return [f"{', '.join(new)}: a time for each item. If this work has a deadline, calculate amount × time on the agenda, "
             "compare it with the available days and name the source. Otherwise ignore this."] if new else []
 
@@ -9533,7 +9596,7 @@ def render_context_summary(project: Project) -> str:
     if not evidence:
         lines += ["No evidence collected yet.", ""]
     else:
-        lines += [f"{len(sources)} sources, {len(evidence)} statements, {len(replaced)} of them replaced by newer ones.",
+        lines += [f"{len(sources)} sources, {len(evidence)} statements, {len(replaced)} of them no longer valid.",
                   "", "## What we know"]
     for topic, name in TOPIC_NAMES.items():
         known = [e for e in evidence if e not in replaced and topic in e.get("topics", [])]
@@ -9549,7 +9612,7 @@ def render_context_summary(project: Project) -> str:
                  f"{', '.join([c['id'], *c['questions']])})" for c in _open_conflicts(project)]
     thin = [f"- {TOPIC_NAMES[topic]}: {count or 'no'} statement{'s' if count != 1 else ''}"
             for topic, count in evidence_per_core_topic(project).items() if count < SPARSE_EVIDENCE_PER_TOPIC]
-    old = [f"- {_plain(e['statement'])} ({e['id']}, replaced by {e.get('supersededBy') or 'a newer source'})" for e in replaced]
+    old = [f"- {_plain(e['statement'])} ({e['id']}, {'replaced by ' + e['supersededBy'] if e.get('supersededBy') else 'no longer right'})" for e in replaced]
     for heading, rows in (("Contradictions", conflicts), ("Topics with little evidence", thin if evidence else []),
                           ("Replaced statements", old)):
         if rows:

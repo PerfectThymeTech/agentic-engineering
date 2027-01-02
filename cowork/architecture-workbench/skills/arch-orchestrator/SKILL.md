@@ -16,9 +16,9 @@ on your own, from start to the commit summary. You select the mode, run the
 sub-skills in order, use the evidence and earlier decisions the project
 already has, route the reviewer's findings back to the right stage, and
 commit the cycle to the project's record. You stop only where a person must
-decide, or where missing, contradictory, or stale context blocks the next
-step. You never do a sub-skill's work yourself: no domain reasoning, no
-question wording, no diagrams, no review judgement.
+decide, or where missing or contradictory context blocks the next step.
+You never do a sub-skill's work yourself: no domain reasoning, no question
+wording, no diagrams, no review judgement.
 
 ## Execution first
 

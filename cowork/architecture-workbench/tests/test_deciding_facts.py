@@ -167,7 +167,7 @@ class WhatDecides(DecidingCase):
         fixed, evidence = self.question("Are fixed rules enough?", "QB-AI-01"), self.statement("It judges photos.")
         self.assertEqual(self.from_file(fixed, evidence)[0], 0)
         self.assertEqual(self.state("QB-AI-01"), "known")
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         self.assertEqual(self.state("QB-AI-01"), "open")
 
     def test_only_a_final_decision_or_no_ai_releases_the_facts(self):
@@ -256,7 +256,7 @@ class TheRound(DecidingCase):
             self.answer(self.lead(f"What about part {number}?"))
         self.ok("stop", "--reason", "no-blocking-questions")
         evidence = self.work.cycle_record("C001")["technicalRounds"]["known"]["QB-DLV-06"]
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         budget = self.ok("budget")
         self.assertEqual((budget["roundState"], budget["stopReason"]), ("decision", None))
         self.assertEqual(self.next(), [])
@@ -264,7 +264,7 @@ class TheRound(DecidingCase):
         self.ok("continue", "--by", PERSON)
         self.assertRegex(self.ok("next")["next"], "QB-DLV-06")
         self.change(evidence, freshness="current")
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         for code in [text.split()[0] for text in self.ok("budget")["factsWithoutQuestion"]]:
             question = self.question(f"What about {wb.DECIDING_FACTS['AI platform'][code][0]}?", code)
             self.assertIn(question, self.ok("next")["deciding"])

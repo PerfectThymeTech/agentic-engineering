@@ -137,9 +137,9 @@ duplicate them as customer evidence.
    `arch-discovery`'s topic taxonomy). One statement may have several.
 7. **Compare** with the ledger:
    - **Newer version of the same statement** (same source series, later
-     date, or explicitly corrected): mark the old item
-     `freshness: superseded` with `supersededBy`, then add the new one. `lint`
-     names a contradiction that this settles.
+     date, explicitly corrected, or said later by the person who decides it):
+     mark the old item `freshness: superseded` with `supersededBy`, then add
+     the new one. `lint` names a contradiction that this settles.
    - **Contradiction** (same subject, incompatible statements; exceptions in
      `arch-clarify`'s `question-contract.md`): add both items and a conflict with
      `add --prefix CFL` (`topics`, at least two `evidence` IDs,
@@ -155,7 +155,8 @@ duplicate them as customer evidence.
    `workbench.py question answer --root <work> --id Q-### --choice N --evidence EVD-###`.
    If the result has `decideAgain`, tell the orchestrator.
 8. **Freshness.** Evidence older than 90 days is `possibly-stale`, except for
-   rules in force (`confidence-rubric.md`).
+   rules in force (`confidence-rubric.md`) and sources that somebody confirmed
+   since. It still counts.
 9. **Mark the sources processed**: `lastProcessedCycle` = this cycle.
 10. **Context summary.** `workbench.py render context-summary --root <work>`
     writes it from the registers. Say why a source was skipped in its

@@ -13,6 +13,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   gone (#659). Remove the last descriptions of a way without the helper (#658).
 - Give a promise to the customer its condition, or take it out, if an open risk,
   question or contradiction stands against it (#703).
+- Decide with facts from an old source. Before, no technology was decided if the page
+  about the systems was older than 90 days. Now a statement counts until a newer one
+  replaces it, and the helper asks once for each old source whether it's still right. A
+  yes makes its statements current; the acceptance waits for it (#701).
+- Let a later statement of the person who decides replace the earlier one, instead of
+  recording a contradiction. The reading before a save shows who said what and when
+  (#702).
 - Show pictures on slides without the marks of the team: no legend, "?", IDs, "Human
   approval:" or notes about sign-in. The helper draws them from the same source, blue
   for what is built and grey for what is around it. The picture in the project keeps

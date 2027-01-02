@@ -311,7 +311,7 @@ class AskedInTheRound(MissingCase):
         self.provisional(question)
         self.assertEqual(self.from_file(question, evidence)[0], 0)
         self.assertEqual(wb.question_budget(self.work)["deciding"], [])
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         self.assertEqual(self.next(), [question])
 
     def test_only_the_persons_stop_ends_it(self):
@@ -357,7 +357,7 @@ class AskedInTheRound(MissingCase):
         question, evidence = self.question(blocks=[], audience="technical-lead"), self.statement("Model A is approved.")
         self.assertEqual(self.from_file(question, evidence)[0], 0)
         self.assertEqual(self.decide(self.dp, 0, REASON, "--fact", question)[0], 0)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
 
         self.assertIn(question, self.ready())
         batch = self.ok("next")
@@ -481,7 +481,7 @@ class ReadableDecision(MissingCase):
         evidence = self.statement("Many.")
         self.assertEqual(self.from_file(rest, evidence, 4)[0], 0)
         self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         self.assertEqual(self.missing(dp), [rest])
         self.assertNotIn("Deciding facts", self.text(dp))
 

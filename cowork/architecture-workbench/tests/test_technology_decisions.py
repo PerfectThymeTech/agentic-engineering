@@ -266,9 +266,9 @@ class SkillTexts(unittest.TestCase):
         self.assertIn("earlier condition", row)
 
     def test_a_rule_in_force_does_not_become_doubtful_by_its_age(self):
-        rule = self.text("arch-context/confidence-rubric.md").partition("**Age lowers confidence.**")[2].partition(" - **")[0]
+        rule = self.text("arch-context/confidence-rubric.md").partition("**Age is a check, no reason to ignore it.**")[2].partition(" - **")[0]
         before, exception, after = rule.partition("This doesn't apply to rules in")
-        self.assertIn("Older than 90 days: `freshness: possibly-stale` and at most `low`", before)
+        self.assertIn("Older than 90 days: `freshness: possibly-stale`", before)
         self.assertTrue(exception)
         for part in ("policy, contract, manual or standard that is in force", "end or review date has passed",
                      "another source contradicts"):
