@@ -5746,10 +5746,15 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
         raise WorkbenchError(f"{finding_id}: unrelated resolving ID {unrelated[0]}")
     for ref, item in items.items():
         digest, old = review.get("items", {}).get(ref), finding.get("whenWritten", {}).get(ref)
+        prior_digest = prior.get("items", {}).get(ref)
+        if (not earlier and old is None and prior_digest
+                and prior.get("pageDigestVersion") != review.get("pageDigestVersion")
+                and (ref == BRIEF or _current_page(project, ref))):
+            raise WorkbenchError(f"{finding_id}: legacy digest for {ref} cannot prove a change; "
+                                 "record a new baseline review without closing this finding")
         # The correction can be older than the first review, which waits for outdated texts (#710).
         unchanged = (old == review.get("fieldDigests", {}).get(ref) if old is not None else
-                     prior.get("items", {}).get(ref) == digest or
-                     ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id)
+                     prior_digest == digest or prior_digest is None and item.get("raisedBy") != finding_id)
         if not digest or not earlier and unchanged:
             raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the finding was written")
         old = prior.get("fieldDigests", {}).get(ref, {}) if old is None else old
@@ -12395,6 +12400,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         "reviewedInputs": _review_inputs(project),
         "findingDigests": {f["id"]: _fingerprint(_reviewed_finding(f)) for f in findings if f["severity"] == "blocking"},
         "priorReviews": prior, "items": {r: _fingerprint(content) for r, content in contents.items()},
+        "pageDigestVersion": 2,
         "fieldDigests": {r: _field_digests(content) for r, content in contents.items()},
         "rechecked": sorted(required),
         "detected": {f["id"]: _candidate_id(f) for f in findings if f.get("origin") == "deterministic"

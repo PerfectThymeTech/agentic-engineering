@@ -616,6 +616,40 @@ class ReviewRevisions(ProjectCase):
                 with self.assertRaisesRegex(wb.WorkbenchError, "verified change"):
                     review(work, "affected", [f"{fid}={page}"])
 
+    def test_a_legacy_page_digest_needs_a_new_baseline_before_it_can_prove_a_fix(self):
+        work = self.start_cycle(PERSON)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(wb.meeting_pack(work) / name, "Scope")
+        wb.render_handoff(work)
+        fid = wb.add_item_with_rules(work, "F", {
+            "type": "CONFLICT", "severity": "major", "dimension": "consistency", "evidence": [wb.BRIEF],
+            "description": "The brief promises too much.", "affectedArtifacts": [wb.BRIEF], "consequence": "Delay"
+        })["id"]
+        work.item(fid).pop("whenWritten")
+        work.save_register(wb.FINDINGS)
+        write_json = wb.write_json
+
+        def without_digest_version(path, data):
+            if path.name == "review.json":
+                data = {key: value for key, value in data.items() if key != "pageDigestVersion"}
+            return write_json(path, data)
+
+        # The old brief fingerprint included blank lines and generated content.
+        with (patch.object(wb, "_own_lines", lambda path: path.read_text("utf-8").split("\n")),
+              patch.object(wb, "write_json", without_digest_version)):
+            first = review(work)
+        self.assertNotEqual(first["items"][wb.BRIEF], wb._item_digest(work, wb.BRIEF))
+        fix = [f"{fid}={wb.BRIEF}"]
+        with self.assertRaisesRegex(wb.WorkbenchError, "new baseline review"):
+            review(work, "affected", fix)
+        self.assertIn(fid, review(work, "affected")["findings"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "verified change"):
+            review(work, "affected", fix)
+        brief = work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8") + "\nRollout depends on customer approval.\n")
+        review(work, "affected", fix)
+        self.assertEqual(wb.settle_findings(work)["autoResolved"], [fid])
+
     def test_current_sheet_only_correction_is_revision_bound(self):
         work = self.start_cycle(PERSON)
         qid = question(work)
