@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import unittest
 from unittest import mock
 
@@ -59,6 +60,101 @@ class CardCase(PageCase, MissingCase):
         entry["approvals"].append({"checkpoint": checkpoint, "by": PERSON, "at": wb.iso(wb.now_utc()), "decision": decision,
                                    "refs": [ref]})
         self.work.save_cycle_record(entry)
+
+
+class Dates(CardCase):
+    """Dangers and dates that don't wait for the meeting (#669, #674, #675)."""
+
+    def agenda(self):
+        page = wb.meeting_pack(self.work) / "agenda.md"
+        wb.write_text(page, "# Agenda\n")
+        return page
+
+    def day(self, days):
+        return (wb.now_utc() + dt.timedelta(days=days)).date().isoformat()
+
+    def risk(self, **now):
+        return wb.add_item_with_rules(self.work, "RSK", {
+            "description": "Volunteers upload old price lists, and people order from them.", "likelihood": "high", "impact": "high",
+            "status": "open", "now": {"action": "Stop the uploads", "owner": "Kim Berg", "due": self.day(2), **now}})["id"]
+
+    def test_a_danger_that_grows_gets_a_person_and_a_date_before_the_meeting(self):
+        wb.set_meeting(self.work, self.day(10), "Review")
+        for now, said in (({"owner": "Owner to agree in the meeting"}, "name the person"), ({"owner": ""}, "name the person"),
+                          ({"due": "Next meeting"}, "needs a date"), ({"due": self.day(10)}, "before the meeting"),
+                          ({"due": self.day(-5)}, "has passed")):
+            with self.subTest(now), self.assertRaisesRegex(wb.WorkbenchError, said):
+                self.risk(**now)
+        for fields, said in (({}, "grows already"), ({"now": True}, "needs a date")):
+            with self.subTest(fields), self.assertRaisesRegex(wb.WorkbenchError, said):
+                wb.add_item_with_rules(self.work, "RSK", {
+                    "description": "Late", "likelihood": "low", "impact": "low", "status": "open", **fields})
+        self.assertEqual(self.work.items("RSK"), [])
+
+        agenda = self.agenda()
+        entry = self.work.cycle_record("C001")
+        entry["startedAt"] = f"{self.day(-5)}T08:00:00Z"
+        self.work.save_cycle_record(entry)
+        with self.assertRaisesRegex(wb.WorkbenchError, "has passed"):
+            self.risk(due=self.day(-1))
+        ref, stop = self.risk(), f"Stop the uploads (Kim Berg, by {self.day(2)})"
+        self.assertEqual(wb.validate_tree(self.work)["problems"], {})
+        self.assertIn(f"stop now: {stop}", self.open())
+        self.assertIn(stop, wb.open_points(self.work))
+        self.assertIn("1 danger to stop now", wb.upload_card(self.work, TARGET)["card"]["question"])
+        _, result = self.cli("render", "handoff", "--root", str(self.work.root))
+        self.assertEqual(result["stopNow"], [stop])
+        self.assertIn(stop, wb._still_valid(self.work)[1][ref])
+        for page in (agenda, self.work.path("11-Cycle-History/C001/cycle-summary.md")):
+            text = page.read_text("utf-8")
+            self.assertIn(f"- {stop}. Volunteers upload old price lists, and people order from them. ({ref})", text)
+            self.assertIn("Before the meeting, not done yet", text)
+
+        wb.set_meeting(self.work, self.day(1), None)
+        self.assertIn(f"{ref}: `now.due` must be before the meeting", " ".join(wb.check_handoff(self.work)["problems"]))
+        self.change(ref, now=True)
+        wb.render_handoff(self.work)
+        self.assertIn("06-Questions-Assumptions-Risks/risks.json", wb.validate_tree(self.work)["problems"])
+        self.change(ref, now=None)
+        self.assertNotIn("stop now", self.open())
+
+    def test_an_option_cannot_count_on_a_date_before_a_notice_period_ends(self):
+        def add(*starts, **fields):
+            options = [{"name": name, "reversibility": "easy", "scores": {"Testers have time": 2}, **({"start": start} if start else {}),
+                        **(fields if name == "Trial now" else {})}
+                       for name, start in zip(("Trial now", "Trial later", "No trial"), starts)]
+            return wb.add_item_with_rules(self.work, "DP", {
+                "title": "Start of the trial", "options": options, "blockedBy": [], "status": "proposed",
+                "file": "03-Options/DP-001-trial.md", "criteria": [{"name": "Testers have time", "ref": None, "weight": 1}],
+                **earliest})
+
+        earliest = {}
+        with self.assertRaisesRegex(wb.WorkbenchError, "`earliest`"):
+            add(None, None, None)
+        earliest = {"earliest": {"date": self.day(28), "why": "four weeks' notice from today, DRV-001"}}
+        for starts, said in (((None, self.day(30), self.day(30)), "`start`"), (("January", self.day(30), self.day(30)), "schema"),
+                             ((self.day(9), self.day(30), self.day(30)), "Trial now counts on .* nothing can start before")):
+            with self.subTest(said), self.assertRaisesRegex(wb.WorkbenchError, said):
+                add(*starts)
+        for options in ({}, {"options": None}):
+            with self.subTest(options), self.assertRaisesRegex(wb.WorkbenchError, "schema"):
+                wb.add_item_with_rules(self.work, "DP", {"title": "Trial", "kind": "rule", "criteria": ["cost"], "status": "open",
+                                                         **earliest, **options})
+        self.assertEqual((self.work.items("DP"), self.work.items("OPT")), ([], []))
+        add(self.day(9), self.day(28), self.day(60), ruledOutBy=[self.work.items("EVD")[0]["id"]])
+        self.assertEqual(wb.validate_tree(self.work)["problems"], {})
+        wb.render_handoff(self.work)
+        self.assertIn(f"Earliest date: {self.day(28)} (four weeks' notice from today, DRV-001).",
+                      self.work.path("03-Options/DP-001-trial.md").read_text("utf-8"))
+
+    def test_a_time_for_each_item_is_compared_with_the_available_days(self):
+        agenda, source = self.agenda(), self.work.items("EVD")[0]
+        new = [wb._add_item(self.work, "EVD", {**{k: v for k, v in source.items() if k != "id"}, "statement": text})
+               for text in ("Checking takes 15 minutes per form.", "She has 8 hours a week.", "Each takes about two hours.")]
+        self.assertEqual([hint.partition(":")[0] for hint in wb._work_hints(self.work)], [f"{new[0]}, {new[2]}"])
+        wb.write_text(agenda, agenda.read_text("utf-8") + f"\n400 forms × 15 minutes = 100 hours ({new[0]}).\n")
+        self.change(new[2], createdCycle="C000")
+        self.assertEqual(wb._work_hints(self.work), [])
 
 
 class New(CardCase):

@@ -214,7 +214,12 @@ class SkillTexts(unittest.TestCase):
                  ("every page that the person asks for", "never an action for somebody else")),
                 ("#637", "arch-review/review-checklist.md", "| MP-02 |", "| FE-01 |", ("no page that the person asked for",)),
                 ("#638", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
-                 ("calculate the available days", "scope for each date as a decision")),
+                 ("the available days until a deadline", "scope for each date as a decision")),
+                ("#669, #675", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
+                 ("the amount and the time for each item, and whether it fits", "a notice period or a check must come first")),
+                ("#674", "arch-discovery/SKILL.md", "Register risks (RSK-###)", "Cite every statement",
+                 ("grows already", "`due` (before the meeting)")),
+                ("#675", "arch-options/SKILL.md", "2. **Criteria first.**", "3. **", ("`arch-meeting`, step 2", "gets no points for it")),
                 ("#679", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
                  ("every decision", "`arch-research`", "it holds with new facts and a new *Why*", "decided again", "`obsolete`")),
                 ("#676", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("Compare each item, old or new, with all answers",)),
@@ -384,7 +389,7 @@ class DecisionCase(ProjectCase):
             "id": dp, "title": "Runtime", "options": options, "blockedBy": [], "status": "proposed",
             "facts": [work.items("EVD")[0]["id"]],
             "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 1}],
-            "recommendation": self.advice(options, rec, conditional), **extra})["id"]
+            "recommendation": self.advice(options, rec, conditional), "earliest": None, **extra})["id"]
 
     @staticmethod
     def advice(options, rec=0, conditional=False, conditions=("Who maintains it (Operations lead can know it)",)):

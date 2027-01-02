@@ -68,6 +68,16 @@ precedence over older text about CP3, facts and test projects below.
   accepted. Open questions and assumptions keep their own state.
 - **Open checks stay visible (#677).** The decision page and the brief show them
   before and after the acceptance from the same source, until they're settled.
+- **A danger that grows already (#674).** A new risk says in `now` what stops it, who
+  can do that and by when, or null. `add` refuses a placeholder for the person and a
+  date that isn't before the meeting. The helper puts it first on the agenda and the
+  summary page, on the cards and in `stopNow` of `render handoff`. It's a proposal:
+  nothing is sent.
+- **Dates (#669, #675).** One rule in `arch-meeting`, step 2. A rule decision names the
+  `earliest` date if a notice period or a check must come first. Then each option says
+  in `start` which date it counts on, and an earlier one is refused. `render handoff`
+  points once per cycle to a new statement with a time for each item that the agenda
+  doesn't use. Whether the work fits and how options are scored stays a judgement.
 - **Every cycle starts with a round (#672).** Without one the helper neither
   records `no-blocking-questions` nor saves while the lead could be asked. A
   question without an `audience` is for the lead in the round.

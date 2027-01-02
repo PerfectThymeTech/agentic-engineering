@@ -12,6 +12,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Accept the answer to the OneDrive question of a test project under the person's own
   name. Say first that the set-up must be saved on the PC, name what an early yes waits
   for before the upload and the save, and list the empty sections of the brief once.
+- Stop a danger that grows already before the meeting: a new risk names the action,
+  the person who can stop it and a date, and the helper puts it first on the agenda,
+  the cards and the summary page. The Workbench only proposes it (#674).
+- Calculate dates before they are used: the earliest date after a notice period or a
+  check, which no option can count on earlier (#675), and the work against the
+  available days (#669).
 - Keep a yes that comes before a decision can be accepted. The pages say who agreed
   and when, `adr accept` says what is missing, and nobody is asked again. An answer
   for several decisions is recorded for each of them (#688).
