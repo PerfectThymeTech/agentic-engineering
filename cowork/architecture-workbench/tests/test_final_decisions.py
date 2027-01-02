@@ -553,7 +553,8 @@ class RealProject(FactCase):
             "an edited file": lambda: self.register("Q", lambda q: q.update(
                 status="deferred", deferral={"owner": " test  AGENT for Kim", "until": "C002"})),
             "an owner": lambda: wb.add_item_with_rules(self.work, "RSK", {
-                "description": "Late", "likelihood": "low", "impact": "low", "owner": "Test agent", "status": "open"}),
+                "description": "Late", "likelihood": "low", "impact": "low", "owner": "Test agent", "status": "open",
+                "now": None}),
         }
         kept = self.copy_work()
         for name, change in ways.items():
@@ -1105,7 +1106,7 @@ class OwnFactsOnly(EarlyCase):
         two["options"] = two["options"][:2]
         cases = {
             "no fact": self.item(), "an open fact": self.item([unanswered]), "an opinion": self.item([opinion]),
-            "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule"),
+            "an unknown fact": self.item(["Q-999"]), "a rule": self.item([fact], kind="rule", earliest=None),
             "rules without a kind": self.item([fact], ("Keep it", "Delete it", "Archive it")),
             "an open question": self.item([fact], blockedBy=[unanswered]),
             "a condition": self.item([fact], recommendation={
@@ -1528,7 +1529,7 @@ class ShownWork(FactCase):
 
     def risk(self, text, **fields):
         return wb.add_item_with_rules(self.work, "RSK", {"description": text, "likelihood": "medium", "impact": "high",
-                                                         "status": "open", **fields})["id"]
+                                                         "status": "open", "now": None, **fields})["id"]
 
     def section(self):
         return self.page(wb.BRIEF).split("## 11. ")[1].split("\n## ")[0]

@@ -105,6 +105,9 @@ or a target just to make the brief look complete.
    (`templates/architecture-brief.template.md`): 1 goals, 2 constraints,
    3 context and scope, 10 quality scenarios, 12 open questions and
    assumptions, 13 glossary. Register risks (RSK-###); the helper fills section 11.
+   If the sources say that a danger grows already, `now` gets `action` (what stops
+   it), `owner` (the person who can) and `due` (before the meeting), otherwise null.
+   When it's stopped, set `now` to null.
    Cite every statement. Don't write that a view is missing: the helper lists
    the views. Leave the other sections to their owners.
 8. **Routed `INSUFFICIENT_DEPTH`:** name the level the decision point needs

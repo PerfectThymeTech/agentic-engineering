@@ -9,6 +9,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Stop a danger that grows already before the meeting: a new risk names the action,
+  the person who can stop it and a date, and the helper puts it first on the agenda,
+  the cards and the summary page. The Workbench only proposes it (#674).
+- Calculate dates before they are used: the earliest date after a notice period or a
+  check, which no option can count on earlier (#675), and the work against the
+  available days (#669).
 - Make slides that a customer can see as they are: a title page, titles that say the
   message, a date, figure or topic in its own column, each picture on a whole slide, page
   numbers, and at most ten slides. A picture that is hard to read stays out, and a

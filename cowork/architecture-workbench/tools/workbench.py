@@ -2366,14 +2366,50 @@ def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], lis
     return conflicts, undecided, provisional, rules, [*(q for q in _open_information(project) if q["id"] not in settling), *unasked]
 
 
+def _growing(project: Project) -> list[dict]:
+    """The dangers that grow before the meeting. The Workbench only proposes what stops them."""
+    return [risk for risk in project.items("RSK") if risk["status"] == "open" and risk.get("now")]
+
+
+def _stop(risk: dict) -> str:
+    now = risk["now"]
+    return f"{now['action'].rstrip('.')} ({now['owner']}, by {now['due']})"
+
+
+def _date_problem(project: Project, item: dict) -> str:
+    """What is wrong with the dates of a growing danger or of a rule that waits for a notice period, or nothing."""
+    started = ((project.cycle_record(project.current_cycle() or "") or {}).get("startedAt") or today())[:10]
+    meeting, now, earliest = _meeting(project)["date"], item.get("now"), item.get("earliest")
+    for date in filter(None, [now and now.get("due"), earliest and earliest.get("date")]):
+        try:
+            _dt.date.fromisoformat(date)
+        except (TypeError, ValueError):
+            return f"{date} is no date; write it as yyyy-mm-dd"
+        if date < started:
+            return f"{date} has passed. Calculate it again from today, or remove it if it no longer applies"
+    if now:
+        if NO_PERSON.search(now.get("owner") or "nobody"):
+            return "name the person who can stop it in `now.owner`"
+        if started < meeting != "TBD" and now["due"] >= meeting:
+            return f"`now.due` must be before the meeting on {meeting}"
+    if earliest:
+        for option in filter(None, map(project.item, item["options"])):
+            if not option.get("start"):
+                return f"say in `start` on which date {option['name']} counts first"
+            if option["start"] < earliest["date"] and not option.get("ruledOutBy"):
+                return (f"{option['name']} counts on {option['start']}, but nothing can start before {earliest['date']}. "
+                        "Give it a possible date and rate it again")
+    return ""
+
+
 def _open_numbers(project: Project, waiting: list[str] | None = None) -> str:
     """The same for the question of a card. With `waiting`, what the lead can be asked next, without those questions."""
     *others, questions = _open_state(project)
     questions = [q for q in questions if q["id"] not in (waiting or [])]
     word = "other question" if waiting else "question"
     return _joined([_count(items, one, more) for items, one, more in zip(
-        (*others, questions), ("contradiction", "undecided technology", "provisional decision", "undecided rule", word),
-        ("contradictions", "undecided technologies", "provisional decisions", "undecided rules", f"{word}s")) if items])
+        (_growing(project), *others, questions), ("danger to stop now", "contradiction", "undecided technology", "provisional decision", "undecided rule", word),
+        ("dangers to stop now", "contradictions", "undecided technologies", "provisional decisions", "undecided rules", f"{word}s")) if items])
 
 
 def _open_line(project: Project, waiting: list[str] | None = None) -> str:
@@ -2381,7 +2417,7 @@ def _open_line(project: Project, waiting: list[str] | None = None) -> str:
     for the lead and for others are counted apart."""
     conflicts, undecided, provisional, rules, questions = _open_state(project)
     settling = {ref for conflict in conflicts for ref in conflict["questions"]}
-    parts = []
+    parts = [f"stop now: {'; '.join(map(_stop, growing))}"] if (growing := _growing(project)) else []
     if conflicts:
         parts.append(f"your sources disagree on {_count(conflicts, 'point', 'points')}")
     if undecided:
@@ -2425,6 +2461,7 @@ def open_points(project: Project) -> str:
                  else "the date of the next meeting isn't known yet.")
     enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
     lists = (("Switched on for this project", enabled),
+             ("Stop now", [_stop(risk) for risk in _growing(project)]),
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
              ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
@@ -3933,6 +3970,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
                 raise WorkbenchError(f"{option_id} belongs to {option.get('decisionPoint')}, not {item.get('id')}")
         if not item.get("criteria"):
             raise WorkbenchError("state the evaluation criteria before evaluating options (§14.1)")
+        if item.get("kind") == "rule" and "earliest" not in item:
+            raise WorkbenchError("say in `earliest` from when the options can start: {\"date\", \"why\"} if a notice period "
+                                 "or a check must come first, calculated from today, otherwise null")
     if prefix == "SPK":
         manifest = project.require_manifest()
         if item.get("dataPolicy") == "customer-data-approved" and not manifest["governance"]["customerDataInSpikes"]:
@@ -3985,6 +4025,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             if added and _evidence_source_text(project, item):
                 warnings.append(f"the statement says {', '.join(added)}, which the source doesn't: keep the source's "
                                 "own words and attribution, or record it as an inferred item (low confidence)")
+    if prefix == "RSK" and "now" not in item:
+        raise WorkbenchError("say in `now` if this danger grows already, before the meeting: {\"action\", \"owner\", \"due\"} "
+                             "with what stops it, the person who can stop it and a date before the meeting, otherwise null")
+    if prefix in ("RSK", "DP") and (problem := _date_problem(project, item)):
+        raise WorkbenchError(problem)
     identifier = _add_item(project, prefix, item, cycle)
     if prefix == "ADR":
         for old, document in replaced:
@@ -6707,6 +6752,22 @@ def meeting_gaps(project: Project, pack: Path) -> list[str]:
     return missing
 
 
+def _work_hints(project: Project) -> list[str]:
+    """New statements with a time for each item, such as "15 minutes per form", that the agenda doesn't use."""
+    pack = latest_meeting_pack(project)
+    agenda = pack / "agenda.md" if pack else None
+    if not agenda or not agenda.is_file():
+        return []
+    text = _authored_text(agenda.read_text(encoding="utf-8"))
+    new = [item["id"] for item in project.items("EVD") if item.get("createdCycle") == project.current_cycle()
+           and item["freshness"] == "current" and TIME_PER_ITEM.search(item["statement"]) and item["id"] not in text]
+    return [f"{', '.join(new)}: a time for each item. If this work has a deadline, calculate amount × time on the agenda, "
+            "compare it with the available days and name the source. Otherwise ignore this."] if new else []
+
+
+NO_PERSON = re.compile(r"(?i)\b(?:to (?:be )?(?:agree|name|confirm|decide)\w*|tbd|unknown|nobody)\b")
+TIME_PER_ITEM = re.compile(r"(?i)\b(?:minutes?|hours?)\b[^.;,]{0,30}?\b(?:per|for each|for every|each)\b(?! (?:day|week|month|year|working))"
+                           r"|\beach takes\b[^.;,]{0,20}\b(?:minutes?|hours?)\b")
 HANDOFF_START = "<!-- workbench:state -->"
 HANDOFF_END = "<!-- /workbench:state -->"
 HANDOFF_MEETING_PAGES = ("agenda.md", "question-sheet.md", "slide-outline.md")
@@ -6989,7 +7050,8 @@ def _shown_section(project: Project) -> str:
 def _risk_table(project: Project) -> str:
     risks = [r for r in project.items("RSK") if r["status"] in ("open", "accepted")]
     return "\n".join(["| Risk | Likelihood | Impact | Mitigation | Status | Reference |", "| --- | --- | --- | --- | --- | --- |"] + [
-        "| " + " | ".join(_plain(cell or "–") for cell in (r["description"], r["likelihood"], r["impact"], r.get("mitigation"),
+        "| " + " | ".join(_plain(cell or "–") for cell in (r["description"], r["likelihood"], r["impact"],
+                                                         _stop(r) if r.get("now") else r.get("mitigation"),
                                                          r["status"], r["id"])) + " |" for r in risks]) if risks else ""
 
 
@@ -7378,6 +7440,8 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                         values = option[key] if isinstance(option[key], list) else [option[key]]
                         lines.append(f"- {key}: " + "; ".join(_plain(v) for v in values))
             lines.append("## Comparison")
+        if earliest := dp.get("earliest"):
+            lines += ["", f"Earliest date: {earliest['date']} ({_plain(earliest['why'])})."]
         lines += ["", _comparison(project, dp)]
         docs[rel] = "\n".join(lines)
     for adr in project.items("ADR"):
@@ -7427,9 +7491,10 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
     approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
                  + (f" ({', '.join(a['refs'])})" if a.get("refs") else "") for a in entry.get("approvals", [])]
     sources = [f"- {_plain(s['title'])} ({s['status']}; {s['id']})" for s in _new_sources(project, cycle)]
+    growing = [f"- {_plain(_stop(risk))}. {_plain(risk['description'])} ({risk['id']})" for risk in _growing(project)]
     docs[summary] = "\n".join([f"# {cycle} - not saved yet"] + [
         line for heading, lines in (
-            ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
+            ("Before the meeting, not done yet", growing), ("Decisions needed", decisions_due or ["None."]), ("Blocking findings", blocking or ["None."]),
             ("Contradictions", conflicts(summary)), ("Open questions that a decision waits for", blockers),
             ("Other findings", findings), ("Findings with a decision", deferred),
             ("Decisions", (decisions(summary) or ["None yet."]) + caveats),
@@ -7441,6 +7506,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                                                                for s in auto_resolutions(project, cycle)]]))
         if lines for line in (f"## {heading}", *lines)])
     docs[agenda] = "\n".join([f"## {cycle} - next decisions", when, *notice,
+                             *(["**Before the meeting, not done yet**", *growing, "", "**In the meeting**"] if growing else []),
                              *outstanding, *decisions_due, *decisions(agenda)])
     rows = ["# Question sheet", when, "", "Questions we'd like to discuss, grouped by who is most likely to know. \"We don't "
             "know yet\" is always a fine answer: we'll note who can find out."]
@@ -7614,6 +7680,9 @@ def check_handoff(project: Project) -> dict:
     for adr in project.items("ADR"):
         if adr["status"] == "accepted" and project.path(adr["file"]).is_file():
             problems.extend(_link_problems(project, adr["file"], project.path(adr["file"]).read_text("utf-8")))
+    for item in [*_growing(project), *(dp for dp in project.items("DP") if dp.get("earliest") and not dp.get("selection"))]:
+        if problem := _date_problem(project, item):
+            problems.append(f"{item['id']}: {problem}")
     backlog = project.path(BACKLOG)
     if (not backlog.is_file() or backlog.read_text("utf-8").partition("\n")[2]
             != render_backlog(project).partition("\n")[2]):
@@ -13618,7 +13687,10 @@ def cmd_render(args: argparse.Namespace) -> int:
     if args.what == "handoff":
         result = render_handoff(project)
         checked = check_handoff(project)
-        emit({**result, **checked, **build_deck(project)})
+        deck = build_deck(project)
+        if warnings := [*deck.pop("warnings", []), *_work_hints(project)]:
+            deck["warnings"] = warnings
+        emit({**result, **checked, **deck, **({"stopNow": [_stop(risk) for risk in growing]} if (growing := _growing(project)) else {})})
         return EXIT_OK if checked["ok"] else EXIT_FAIL
     targets = {"start-here": (START_HERE, render_start_here), "current-status": (CURRENT_STATUS,
                render_current_status), "backlog": (BACKLOG, render_backlog),

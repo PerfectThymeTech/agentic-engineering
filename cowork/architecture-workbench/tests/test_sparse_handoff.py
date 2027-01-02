@@ -509,7 +509,7 @@ class SparseHandoff(ProjectCase):
             before = wb.iso(wb.now_utc())
             risk = wb.add_item_with_rules(self.work, "RSK", {
                 "title": "Queue", "statement": "The queue may grow.", "description": "The queue may grow.",
-                "severity": "low", "likelihood": "low", "impact": "low", "owner": "Owner", "status": "open",
+                "severity": "low", "likelihood": "low", "impact": "low", "owner": "Owner", "status": "open", "now": None,
                 "createdAt": wb.iso(wb.now_utc() + dt.timedelta(hours=hours)), "createdCycle": "C009"})["id"]
             item = self.work.item(risk)
             self.assertTrue(before <= item["createdAt"] <= wb.iso(wb.now_utc()), item["createdAt"])

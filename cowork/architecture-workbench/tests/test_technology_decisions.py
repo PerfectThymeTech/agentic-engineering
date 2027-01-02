@@ -381,7 +381,7 @@ class DecisionCase(ProjectCase):
             "id": dp, "title": "Runtime", "options": options, "blockedBy": [], "status": "proposed",
             "facts": [work.items("EVD")[0]["id"]],
             "criteria": [{"name": "Simple to run", "ref": None, "weight": 3}, {"name": "Load", "ref": None, "weight": 1}],
-            "recommendation": self.advice(options, rec, conditional), **extra})["id"]
+            "recommendation": self.advice(options, rec, conditional), "earliest": None, **extra})["id"]
 
     @staticmethod
     def advice(options, rec=0, conditional=False, conditions=("Who maintains it (Operations lead can know it)",)):
