@@ -350,7 +350,7 @@ The design deliberately depends only on a small set of capabilities. Each must b
 | A2 | A skill can invoke or hand off to another skill (sub-skill composition) | Orchestrator → sub-skills | Orchestrator loads sub-skill instructions as reference files |
 | A3 | Cowork can read Microsoft 365 content: SharePoint, OneDrive, Teams, Outlook, meetings, transcripts | Context collection | User attaches sources manually; record gap |
 | A4 | Cowork can create and update files in SharePoint (directly or via SharePoint MCP) | Persistence and cycle commit | With a successful helper start, draft mode (§21.3); the person imports and commits it on a PC with the OneDrive-synced record |
-| A5 | Cowork supports structured user choices (choice lists / adaptive interaction) | Clarification contract; every question and approval (v3.1: one native single-select request, §13.1) | Explicit fallback (v3.1): the skill says the choice list isn't available and shows the short text card with all six numbered choices, "Reply with a number from 1 to 6"; no reply = 1 |
+| A5 | Cowork supports structured user choices (choice lists / adaptive interaction) | Clarification contract; every question and approval (v3.1: one native single-select request, §13.1) | Explicit fallback (v3.1): the skill says the choice list isn't available and shows the short text card with all six numbered choices, "Reply with a number from 1 to 6"; Skip means 1, and without a reply the card stays pending |
 | A6 | Copilot Workspaces (or equivalent shared Cowork project context) can be shared with collaborators | Continuity | `00 Start Here` folder in SharePoint is the entry point |
 | A7 | MCP servers can be registered for Cowork (e.g., SharePoint, GitHub, Azure DevOps, diagram rendering) | External data and actions | Manual export/import |
 | A8 | Copilot Code (coding capability) is available for spikes and prototypes, and Cowork can run the deterministic helper `workbench.py` (Python 3) | Optional spikes and demos; deterministic checks and both cycle modes | Spikes: repository + GitHub Copilot, or a developer (`manual`). If the helper cannot run, ask the person or stop; no cycle |
@@ -835,7 +835,7 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 
 Two folders may appear next to the record. Neither is part of it, and neither is ever committed as such:
 
-- `{project}/Architecture-work/`: the working copy of the open cycle. `cycle start` creates it; `cycle import` builds one on the PC from a handoff. It's the default for `--work`; draft mode uses a dedicated private folder outside sync. It carries a marker file naming its base. The commit writes its changes into the record (§21.1).
+- `{project}/Architecture-work/`: the working copy of the open cycle. `cycle start` creates it; `cycle import` builds one on the PC from a handoff. It's the default for `--work`. Draft mode and every synced record use a private folder outside sync instead. It carries a marker file naming its base. The commit writes its changes into the record (§21.1).
 - `{project}/Architecture-drafts/{cycle}/`: the reviewed export made by `cycle handoff` when Cowork can't write the record (draft mode, §21.3). It holds changed files and transfer evidence. `cycle import` reads it. Delete it by hand after the commit (Cowork can't delete files, P1). The export can also go into the task output layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts that cycle folder, its `Architecture-drafts` folder, or the task's `output` folder (§21.3).
 
 `01-Evidence/sources/` (v3.1) holds the source files that exist nowhere else: a source registered with a project path (`01-Evidence/sources/<file>`) is read from the record. A file from OneDrive or SharePoint, also one attached in the chat, is registered with its address and not copied. `workbench.py lint` flags a registered project path (source location or evidence snapshot) that doesn't exist in the project. `run-golden.py prepare` copies every registered fixture source of a golden project there (and stops if one is missing), so a prepared test record needs nothing pasted.
@@ -1473,7 +1473,7 @@ Rules added in v3.1:
 
   `workbench.py approve --checkpoint CP1 --ref SRC-### --basis explicit-request --quote "<their words>"` (or `--basis prior-decision`) records it without asking. The helper refuses either basis for CP2–CP8: ADR acceptance, risk acceptance, sharing, the plan of a spike, the storyboard and media of a demo, and the commit are always asked. Relaxing that is the owner's decision (§27.2).
 - **A clear request for a spike or a demo is the answer to whether there is one** (owner decision, 2026-12-31: "If someone clearly asks for a demo or an experiment, Cowork should skip the question 'Do you want one?'"). Its words are stored with the answer (`question answer --from-request --text`), and it switches the capability on with the start of the cycle. It counts only if the person wrote it in the conversation, never from notes, mails or files. CP4, CP7a and CP7b stay.
-- **Silence and inference never approve.** Skip, no reply, or a fact the skill inferred is never an approval: a question gets choice 1, and a gate stays pending. Cowork's own action approvals ("Approve All", "don't ask again") cover Cowork actions such as writing a file; they never count as a workbench checkpoint.
+- **Silence and inference never approve.** Skip, no reply, or a fact the skill inferred is never an approval. Skip gives a question choice 1 and leaves a gate pending; without a reply the same card stays pending. Cowork's own action approvals ("Approve All", "don't ask again") cover Cowork actions such as writing a file; they never count as a workbench checkpoint.
 - **Every checkpoint is one native single-select question** in the six-choice order, asked alone (§13.1), with the short summary of §13.7 before it.
 
 ---
@@ -1730,7 +1730,7 @@ Rules:
 
 - **One pending question.** Send one request, then stop and wait. Never put several questions in one request, never send requests in parallel, and never ask while another question is pending. Several questions are asked one by one, the most important first.
 - **Options 1–5 plus the free-text field.** The request's options are, in order: (1) "I don't know yet – mark for verification", with "(default)" only on a question about facts, (2–4) the three options, (5) "Explain this question in more detail before I answer". The free-text field ("Describe another option" in the tenant check, §0.2) is choice 6, "Other"; there's no duplicate "Other" option. Only a question UI without a free-text field gets "Other – type your own answer" as a sixth option.
-- **Nothing is preselected.** "Default" means what Skip and no reply do. For an information question, that's choice 1: marked for verification, nothing assumed. For a gate, nothing is approved and the gate stays pending. Skip is never an approval.
+- **Nothing is preselected.** "Default" means what Skip does. For an information question, that's choice 1: marked for verification, nothing assumed. For a gate, nothing is approved and the gate stays pending. Skip is never an approval. Without a reply the same card stays pending.
 - **Explain keeps the question.** After choice 5 the skill records its plain-language explanation (`question answer --choice 5 --text "<explanation>"`; refused without it), then sends the returned request: the same question and `header`, now with the explanation, and the same options in the same order (CT-04).
 - **Explicit fallback, nothing lost.** If the question UI isn't available, the skill says so in one line, shows the short text card with all six numbered choices (`question card --format text`, §13.3), and waits. It never drops a choice, never continues past a gate, and never claims choices are clickable when they aren't.
 - **No assumed choice limit.** Cowork documents no maximum; in the tenant check, 5, 6, and 12 named options rendered. The workbench always offers five options plus free text, and doesn't apply limits from other products.
@@ -1814,7 +1814,7 @@ Rules added in v3.1 (ask only what blocks):
   "choiceMap": { "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "freeform": 6 },
   "skip": "no answer: choice 1, marked for verification",
   "fallbackOptions": ["1. I don't know yet – mark for verification", "…", "6. Other – type your own answer"],
-  "fallbackInstruction": "Interactive choices aren't available here, so please reply with a number from 1 to 6. No reply means 1: nothing is assumed." }
+  "fallbackInstruction": "Interactive choices aren't available here, so please reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending." }
 ```
 
 `choiceMap` maps the dialog's answer back to the contract position; free text is choice 6. For a checkpoint question (`TOP-process`), the `message` starts "Choose one option; nothing is approved until you do.", choice 1 reads "Nothing changes until someone decides; this stays pending.", and `skip` is "no decision: the checkpoint stays pending".
@@ -1832,7 +1832,7 @@ Why it matters: Determines regional deployment, replication and cost.
 5. Explain this question in more detail before I answer
 6. Other – type your own answer
 
-Reply with a number from 1 to 6. No reply means 1: nothing is assumed.
+Reply with a number from 1 to 6. Skip means 1. Without a reply this stays pending.
 ```
 
 **Markdown card:**
@@ -2751,7 +2751,7 @@ Each check stays open until it's verified in the target tenant (`docs/platform-v
 | A2 | A skill hands off to another skill | Single-skill package: the sub-skills as reference files | O1 |
 | A3 | Cowork reads Microsoft 365 content | Attach or paste sources; the gap is recorded in the context summary | – |
 | A4 | Cowork writes the record (native or SharePoint MCP) | With a successful helper start, draft mode (§21.3): the person's PC commits on the OneDrive-synced record | O4 |
-| A5 | Native single-select question (`ask_user`), one at a time. v3.1: observed in one tenant on 2026-12-14 in a separate UI-only task (§0.2); not yet observed with the 1.2.0 skills | Explicit numbered text card with all six choices (`question card --format text`); no reply means 1 | O2 |
+| A5 | Native single-select question (`ask_user`), one at a time. v3.1: observed in one tenant on 2026-12-14 in a separate UI-only task (§0.2); not yet observed with the 1.2.0 skills | Explicit numbered text card with all six choices (`question card --format text`); no reply is no answer | O2 |
 | A6 | Workspace sharing and pinning. v3.1: the C001 run was a standalone Cowork task, not a Workspace | `START-HERE.md` (§7) | O3 |
 | A7 | MCP servers | MCP is optional; every skill works with attached content | – |
 | A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | No cycle without the helper; the coding capability interface (`repo` or `manual`, §17.3) is an alternative to Copilot Code for spikes | O5 |
@@ -2837,7 +2837,7 @@ Ask as interaction-standard.md says: one native single-select request (`question
 2. Check evidence, answers, and decisions first; write questions only for the gaps left (`question add`). Record answers given in the request with `--from-request`.
 3. `question next`: ask only what's in `ask` (blocking), one at a time; `forMeeting` goes to the question sheet and the backlog.
 4. `question card --mark-asked --format native`; send it with `ask_user`; text card only as the explicit fallback.
-5. Apply answer handling table; update questions.json, depth map, backlog. Skip or no reply = choice 1.
+5. Apply answer handling table; update questions.json, depth map, backlog. Skip = choice 1; without a reply the card stays pending.
 6. Explain: record the explanation with `--text`, then the same request with it, same options; status `asked` again, explainCount + 1.
 7. Reassure on "I don't know"; never create assumption from it.
 8. Deferral follows choice 1 (owner + date: unknown-verify → deferred); never a seventh choice.

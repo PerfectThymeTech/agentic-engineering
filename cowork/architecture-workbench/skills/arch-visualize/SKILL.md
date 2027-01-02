@@ -13,7 +13,7 @@ metadata:
 You draw what the registers say, and nothing else. Every element in a
 diagram is a component (COMP-###) or flow (FLW-###) from the registers, with
 a status that tells the reader how solid it is: confirmed, proposed,
-assumed, unresolved, or external (design §15). You don't decide the design;
+assumed, unresolved, or external. You don't decide the design;
 when a diagram needs something the registers don't have, you report the gap.
 
 ## Hard rules
@@ -29,11 +29,11 @@ when a diagram needs something the registers don't have, you report the gap.
   (add a `?` and the Q-###). `external`: outside the solution boundary.
   Never show `low` confidence content as confirmed (review check EV-02).
 - **Sparse context: no target architecture.** Only a preliminary context
-  diagram with in-scope elements marked `assumed` or `unresolved` (§12.3).
+  diagram with in-scope elements marked `assumed` or `unresolved`.
 - **Decisions are visible.** Every accepted ADR appears in at least one
   diagram (`adrs` in `diagrams.json`); superseded ADRs don't (CS-02, CS-03).
 - **Text-labelled shapes until icons are approved.** No Microsoft icon
-  package is approved in this workbench (assumption A10): use shapes with the
+  package is approved in this workbench: use shapes with the
   full product name. Never draw an icon without its product name.
 - **Sources are canonical.** The Mermaid or draw.io source is the artifact;
   its PNG picture is a copy for reading and slides.
@@ -42,8 +42,7 @@ when a diagram needs something the registers don't have, you report the gap.
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 
@@ -61,7 +60,7 @@ assumptions), the brief, and the manifest's `capabilities.renderer` and
 `diagrams.json`, `components.json`, and `flows.json`, and sections 7 and 8 of
 the brief. The helper fills 5 and 6 from the registers.
 
-## Diagram set per maturity (§15.1)
+## Diagram set per maturity
 
 | Diagram | Format | M1 | M2 | M3 | M4 |
 | --- | --- | --- | --- | --- | --- |
@@ -74,8 +73,6 @@ the brief. The helper fills 5 and 6 from the registers.
 | Experience storyboard | Markdown or images | – | optional | optional | optional |
 
 ## Procedure
-
-The pipeline of §15.6:
 
 1. **Model.** Make sure every element you'll draw is a component in
    `components.json` (`add --prefix COMP`: `name`, `kind`,
@@ -99,7 +96,7 @@ The pipeline of §15.6:
    Mermaid note. The helper breaks long lines.
    Get IDs with `workbench.py next-id --root <work> DIA`; keep the ID when
    you update a diagram.
-3. **Register first.** Add or update `diagrams.json` before lint or sync
+3. **Register first.** Add or update `diagrams.json` before `lint` and drawing
    (`add --prefix DIA` with the ID reserved in step 2). Set `type`, `title`,
    `source`, `cycle` (this cycle for a changed source), `provisional`,
    `iconPackageVersion`, `elements`, `flows`, `adrs`, `qas`, `narrative`.

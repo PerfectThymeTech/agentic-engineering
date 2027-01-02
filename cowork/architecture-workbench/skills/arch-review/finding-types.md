@@ -1,9 +1,9 @@
 # Finding types and routes
 
 Every finding has exactly one type. The type decides the route: use the route
-in this table as `suggestedRoute`, never another (design §18.4). `add --prefix F`
+in this table as `suggestedRoute`, never another. `add --prefix F`
 rejects a route that doesn't match the type, and the
-orchestrator's envelope check does too (CT-11).
+orchestrator's envelope check does too.
 
 | Type | Example | Route (`suggestedRoute`) | Typical resolution |
 | --- | --- | --- | --- |
@@ -16,15 +16,12 @@ orchestrator's envelope check does too (CT-11).
 | `DIAGRAM_NARRATIVE_MISMATCH` | Brief ≠ diagram | `arch-visualize` | Regenerate |
 | `DIAGRAM_ADR_MISMATCH` | ADR not reflected | `arch-visualize` | Update the diagram |
 | `STALE_DECISION` | New evidence invalidates an ADR | `arch-adr` | Supersede |
-| `UNVERIFIED_FEASIBILITY` | Unverified product behavior | `arch-research` | Check documentation and separate deployment uncertainty |
+| `UNVERIFIED_FEASIBILITY` | Unverified product behavior | `arch-research` | Check scoped public documentation before considering a spike; keep deployment uncertainty separate |
 | `COVERAGE_GAP` | A mandatory requirement without a part of the solution | `arch-options` or `arch-visualize` | Add a decision point or a component |
 | `UNNECESSARY_COMPONENT` | A component without rationale | `arch-visualize` or `arch-adr` | Remove or justify |
 | `MEETING_PACK_GAP` | A blocking question isn't on the agenda | `arch-meeting` | Regenerate the pack |
 | `RECORD_INCOMPLETE` | Missing cycle files | `orchestrator-commit` | Re-commit |
-| `QUESTION_QUALITY` | An open question without an owner; a question deeper than allowed | `arch-clarify` | Assign the role and meeting, or re-level |
-
-`QUESTION_QUALITY` is a workbench addition: the design's checks QQ-01 to
-QQ-03 need a type, and none of the fourteen fits.
+| `QUESTION_QUALITY` | An open question without an owner or target meeting; a question deeper than allowed | `arch-clarify` | Assign the role and meeting, or re-level |
 
 ## Choosing between two routes
 

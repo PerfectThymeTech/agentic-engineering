@@ -240,16 +240,16 @@ separately from cloud sync. Never blindly retry an unknown or conflicting
 outcome. A new joiner starts at
 `00-Start-Here/START-HERE.md` and needs no chat history.
 
-The commit runs in one of two modes (design §21.3), depending on what Cowork
-can do in your tenant:
+Every cycle needs the helper `workbench.py` in Cowork (platform check A8);
+without it, Cowork says what is missing and stops. The commit runs in one of two
+modes (design §21.3):
 
-- **Direct:** Cowork can write the record (platform check A4) **and** run
-  `workbench.py` on it (A8). Cowork starts the cycle, takes the lock, and
+- **Direct:** Cowork can write the record (A4). Cowork starts the cycle, takes the lock, and
   commits locally after the person's named confirmation.
-- **Draft:** whenever one of those fails, Cowork never writes the record.
-  It drafts the cycle (recording the record's current cycle as its **base
+- **Draft:** Cowork can't write the record. It runs the same cycle with the
+  helper on a private copy (recording the record's current cycle as its **base
   cycle**), does all the safe work through the summary, and stops at CP8:
-  "drafted, pending: not committed". The draft goes to
+  "drafted, pending: not committed". `cycle handoff` exports the cycle to
   `{project}/Architecture-drafts/<cycle>/` when Cowork can create it there;
   otherwise to its task's output folder, which OneDrive syncs to
   `Documents\Cowork\Tasks\<task>\output\<project>\Architecture-drafts\<cycle>\`
@@ -258,8 +258,7 @@ can do in your tenant:
   folder), `cycle summary`, and `cycle commit`. The import refuses the draft
   if someone committed since its base cycle or holds the lock (optimistic
   locking); the commit then writes in protocol order, manifest last.
-  Prefer a single checked `cycle handoff` folder from reviewed private work
-  over per-file uploads. SharePoint REST does not support multi-file uploads
+  Prefer that single checked folder over per-file uploads. SharePoint REST does not support multi-file uploads
   in one batch. Graph batching does not guarantee a Cowork action or one
   approval. See [supported grouping and verification](../cowork/architecture-workbench/docs/platform-verification.md#grouping-writes-and-approvals-checked-2026-12-18).
 
@@ -484,17 +483,14 @@ read-only recovery guidance. A Workspace label does not verify linkage.
 Two tenant checks decide how each cycle ends (design §21.3). Find them out on
 the first run (step 6 below), then use this table:
 
-| Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` on the record (A8) | Mode | What you do after Cowork stops |
+| Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` (A8) | Mode | What you do after Cowork stops |
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | Nothing: Cowork shows the CP8 summary, you confirm in Cowork, and it commits |
-| Yes | No | **Manual draft** | Private `cycle stage` and fresh independent review before lock or CP8 |
-| No | Yes | **Draft** | Verified receipt: import and summary only. Without it: stage as above |
-| No | No | **Manual draft** | Private staging and fresh review |
+| No | Yes | **Draft** | Run the one block from Cowork on your PC: it imports the cycle, shows what it brings and saves it after your Yes |
+| Yes or No | No | **No cycle** | Cowork says what is missing. Solve that first |
 
-"Runs it on the record" means the script can see the record's files. A Python
-sandbox that can't reach the folder counts as **No**. In draft mode Cowork
-says "drafted, pending: not committed" and gives the staging or verified
-handoff commands. A successful import takes the lock. Don't reimport
+A Python sandbox that can read neither the record's files nor a complete copy counts as **No** for A8.
+In draft mode Cowork says "drafted, pending: not committed". A successful import takes the lock. Don't reimport
 over open work: use `cycle start --resume` to edit the working copy, or
 explicitly discard the uncommitted work before importing a corrected draft.
 Re-run `cycle summary` after edits. Never discard a partial commit.
@@ -638,9 +634,9 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
      `question budget` word for word;
    - **The commit mode** the orchestrator announces, and why. Only when
      not instructed to use output-only or draft-only work may it try
-     to start the cycle with `scripts\workbench.py` (direct mode) and
-     switches to draft mode if Python is missing (A8) or the helper can't
-     write the record (A4); record which happened and where the draft went;
+     to start the cycle with `scripts\workbench.py` (direct mode). It
+     switches to draft mode if the helper can't write the record (A4) and
+     stops if the helper doesn't run (A8); record which happened and where the draft went;
    - that nothing is ever answered, selected, or accepted on your behalf, and
      that the source-inclusion question (CP1) never shows up on the customer
      question sheet.
@@ -657,7 +653,7 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    $OPERATOR = Read-Host "Your full name"
    ```
 
-   **Manual draft without a receipt:** run `python $WB cycle stage --record $REC --draft $DRAFT --work $WORK --user $OPERATOR`.
+   **A draft without a receipt, from an earlier build:** run `python $WB cycle stage --record $REC --draft $DRAFT --work $WORK --user $OPERATOR`.
    The isolated local work is unverified. Have an independent reviewer run
    a fresh review there with the helper, report and recorded envelope. This
    counts toward the three rounds. After review, use `cycle start --resume`

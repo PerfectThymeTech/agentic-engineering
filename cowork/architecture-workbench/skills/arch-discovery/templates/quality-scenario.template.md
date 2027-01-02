@@ -1,6 +1,6 @@
 # {QAS-###} – {Quality}: {short name}
 
-A quality attribute scenario in the SEI form (design §2, §8.6). Write one only
+A quality attribute scenario in the SEI form. Write one only
 when every part is known; a missing part is a question, not a guess.
 
 | Part | Value |

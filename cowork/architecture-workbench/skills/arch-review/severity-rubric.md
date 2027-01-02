@@ -1,7 +1,7 @@
 # Severity rubric
 
 Pick the severity by the **consequence** of the finding, not by how sure you
-are (design §18.5).
+are.
 
 | Severity | Definition | Effect |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ are (design §18.5).
   accepted ADR missing from every diagram; an open question with no
   stakeholder; an open conflict missing from the meeting pack.
 - **Minor** examples: a component without recorded rationale; a missing
-  `delta.md`; a diagram not rendered because no renderer was available.
+  `delta.md`.
 - **Observation** examples: a clearer name for a component; a quality
   scenario that could be split.
 

@@ -1,8 +1,7 @@
 # C4 conventions
 
-The workbench uses the [C4 model](https://c4model.com) views (design §2,
-§15.1): **System context** and **Container** are mandatory from M2 (context
-from the first call, provisional). **Component** is optional. A numbered
+The workbench uses the [C4 model](https://c4model.com) views: **System context**
+and **Container** are mandatory from M2 (context from the first call, provisional). **Component** is optional. A numbered
 **sequence** per key flow is required from M2. Show **deployment** at M3
 when known, and always at M4. C4 views are Mermaid flowcharts or sequence
 diagrams, so they render on GitHub and in most Markdown viewers.

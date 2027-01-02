@@ -9,6 +9,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Shorten the texts that Cowork reads: each rule stands in one place, and history is
+  gone (#659). Remove the last descriptions of a way without the helper (#658).
+- Give a promise to the customer its condition, or take it out, if an open risk,
+  question or contradiction stands against it (#703).
 - Decide with facts from an old source. Before, no technology was decided if the page
   about the systems was older than 90 days. Now a statement counts until a newer one
   replaces it, and the helper asks once for each old source whether it's still right. A

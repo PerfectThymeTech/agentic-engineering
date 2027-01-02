@@ -1,8 +1,8 @@
 # Human checkpoints
 
-These eight checkpoints can't be skipped (design §9.4). At each one a named
+These eight checkpoints can't be skipped. At each one a named
 person decides, you record the decision with the person's name and a
-timestamp in the cycle's `cycle.json` (`approvals`, §22 audit), and nothing
+timestamp in the cycle's `cycle.json` (`approvals`), and nothing
 moves on until they've decided. "I don't know yet" is always choice 1, never
 the default. It never becomes an assumption or a yes.
 
@@ -25,8 +25,6 @@ review and finding. A project role is not evidence of the respondent. A
 **Names.** Pages and step results name who asked, chose or approved as the
 record does ("Test agent" in a test project), never the signed-in account.
 
-CP7 is one checkpoint in two approvals (CP7a, CP7b), as §19.1 describes.
-
 Checkpoint questions (CP1, CP6, and the demo question) use the reserved topic
 `TOP-process`. They're for the project owner, always L0, never on the
 customer question sheet or in the verification backlog, and they never count
@@ -34,7 +32,7 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
 "I don't know yet" stays under "What is open" in
 `current-status.md` until someone decides.
 
-## Gates and questions are different (design v3.1)
+## Gates and questions are different
 
 - CP3 cards use `purpose: CP3`, `ref: DP-###` and the design topic.
   CP3, spike and demo cards count as gates regardless of topic. Record
@@ -54,32 +52,16 @@ toward the mode, maturity, or the sparse-mode question cap. One answered
   technology. Keep customer gaps for the meeting. Stop or Continue is a separate process decision, not a
   checkpoint. Continue must be explicit and named; silence, Skip or Stop
   never authorizes another round. Stopping does not approve a commit.
-- **Reusing an authorization** is allowed only for CP1, and only when it's
-  explicit: the person named or attached the sources in this request or when
-  the project was created (`--basis explicit-request --quote "<their words>"`),
-  or an earlier cycle included them (`--basis prior-decision`). The helper
-  refuses either basis for CP2–CP8. Relaxing that is the owner's design
-  decision, as for spike and demo requests (2026-12-31), not yours.
+- **Reusing an authorization** is allowed only for CP1, and only as its row
+  says. The helper refuses either basis for CP2–CP8. Relaxing that is the
+  owner's design decision, not yours.
 
 ## Rules for every checkpoint
 
 - **Named people only.** The helper refuses `by` values such as `AI`,
   `Copilot`, `agent`, a skill name, `TBD`, or `unknown`.
-- **No answer grants nothing.** Persist a returned Skip with `question
-  answer --skip`. If the session ends without a reply, resume the same
-  card; do not manufacture an event.
-- **Ask, then wait.** Ask with one native single-select question
-  (`interaction-standard.md`): five options in contract order plus free text,
-  no default. Only when the question UI isn't available, say so
-  and show the short text card (`question card --format text`), which ends
-  "Reply with a number from 1 to 6. Skip approves nothing. Without a reply this stays pending."
-  Skip is no answer: nothing is approved and the gate stays pending.
-  Cowork's own action approvals ("Approve All", "don't ask again") never
-  count as a checkpoint. Don't continue past the checkpoint in the same
-  message, and don't claim clickable choices are shown if they aren't.
-- **One decision at a time.** Show one checkpoint or question per message,
-  with the short summary (known facts and sources, consequence, next step,
-  the decision), not a questionnaire.
+- **Ask, then wait**, as `interaction-standard.md` says, without a default.
+  Don't continue past the checkpoint in the same message.
 - **One decision, one record.** If the person changes their mind, record a
   new decision; don't edit the old record.
 - **Async.** When nobody can answer now (a scheduled run, or the person left),
