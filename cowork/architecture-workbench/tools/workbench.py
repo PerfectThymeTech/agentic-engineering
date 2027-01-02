@@ -7637,6 +7637,8 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
         shown = [(d["title"], picture) for d in project.items("DIA")
                  if d["id"] in re.findall(r"DIA-\d+", row[3]) and not d.get("hardToRead")
                  and (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
+        if not points and not shown:
+            continue
         slides.append((title, points, shown[0][1] if shown else ""))
         slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
     return slides
@@ -7667,8 +7669,13 @@ def build_deck(project: Project) -> dict:
     outline = pack / "slide-outline.md"
     target, slides = pack / "slides.pptx", _deck_slides(project, outline)
     target.unlink(missing_ok=True)
+    table = _authored_text(outline.read_text(encoding="utf-8"))
+    hidden = [d["id"] for d in project.items("DIA") if d.get("hardToRead") and d.get("currentRenders") and d["id"] in table]
+    warnings = {"warnings": [
+        f"Not on the slides, because the picture is hard to read: {', '.join(hidden)}. Correct it and draw it again, "
+        "or say in words what it shows."]} if hidden else {}
     if not slides:
-        return {}
+        return warnings
     full = [title for title, points, picture in slides if len(title) > 110
             or (len(" · ".join(points)) > 110 if picture else not _deck_rows(points, 1 + len(title) // 72)[2])]
     slide_count = 1 + len(slides)  # Include the title slide.
@@ -7774,11 +7781,7 @@ def build_deck(project: Project) -> dict:
     about = deck.core_properties
     about.title, about.author, about.last_modified_by = name, "", ""
     deck.save(target)
-    table = _authored_text(outline.read_text(encoding="utf-8"))
-    hidden = [d["id"] for d in project.items("DIA") if d.get("hardToRead") and d.get("currentRenders") and d["id"] in table]
-    return {"slides": target.relative_to(project.root).as_posix(), **({"warnings": [
-        f"Not on the slides, because the picture is hard to read: {', '.join(hidden)}. Correct it and draw it again, "
-        "or say in words what it shows."]} if hidden else {})}
+    return {"slides": target.relative_to(project.root).as_posix(), **warnings}
 
 
 def render_handoff(project: Project) -> dict:

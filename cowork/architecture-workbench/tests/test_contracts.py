@@ -1214,17 +1214,27 @@ class RendererAndRouting(ProjectCase):
         wb.sync_rendered(self.reload(), "C001")
         self.reload()
         pack = self.outline("| 1 | Decide on `hosting` (DP-001) | Cost<br>- **Skills** \\| time | [agenda.md](agenda.md) |",
-                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |")
+                            "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |",
+                            "| (opt) | Diagram only | | DIA-002 |")
         name = self.project.item("DIA-002")["title"]
         expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], first),
-                    (f"Architecture: {name}", [], second), ("Demo", [], "")]
+                    (f"Architecture: {name}", [], second), ("Diagram only", [], second)]
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
         self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md")[1], ("Architecture", ["Provisional"], second))
         del self.project.item("DIA-001")["hardToRead"]
         source = self.project.path(self.project.item("DIA-002")["source"])
         wb.write_text(source, source.read_text(encoding="utf-8") + "%% changed\n")
-        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2] + expected[3:])
+        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2])
+
+    def test_a_deck_with_only_an_unreadable_picture_warns_without_leaving_slides(self):
+        self.picture("DIA-001")
+        pack = self.outline("| 1 | Architecture | | DIA-001 |")
+        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
+        wb.write_text(pack / "slides.pptx", "old")
+        result = wb.build_deck(self.project)
+        self.assertIn("Not on the slides, because the picture is hard to read: DIA-001.", result["warnings"][0])
+        self.assertFalse((pack / "slides.pptx").exists())
 
     def test_the_handoff_makes_the_powerpoint_file(self):
         try:
@@ -1271,6 +1281,7 @@ class RendererAndRouting(ProjectCase):
         self.picture("DIA-001")
         for rows, said in (((), "outline only"), ((long,), "too much text on Risks"), ((beside,), "too much text on Flow"),
                            (["| 2 | More | x | y |"] * 8, "outline only"),
+                           (["| 2 | More | x | y |"] * 8 + ["| (opt) | Demo | | DEM-001 |"], "outline only"),
                            (["| 2 | More | x | y |"] * 9, "11 slides are too many")):
             with self.subTest(said):
                 pack = self.outline("| 1 | Goals | Cost | agenda.md |", *rows)
