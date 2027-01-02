@@ -369,7 +369,7 @@ A Cowork-native **architecture facilitator** that guides the people involved thr
 | Independent reviewer with backward routing | Reviewer auto-fixing artifacts |
 | Optional technical spikes (explicit opt-in) | Production code |
 | Optional demo prototypes / videos (explicit opt-in) | Committed product demos |
-| Meeting pack with plain slides from its outline | Slide design and company templates |
+| Meeting pack with simply designed slides from its outline | Company templates |
 | Cowork as only user surface | Copilot Chat, Teams bots, custom web UI |
 
 ### 1.4 Design principles
@@ -2056,7 +2056,7 @@ flowchart LR
 
 Rules added in v3.1 (renderer):
 
-- **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. For a sequence it breaks the texts at the column width that leaves the largest text. A `hard-to-read` warning names texts smaller than 12 pixels in the picture, and draw.io arrows that run through a third box or along another arrow. A current picture from an earlier cycle is kept and not drawn again.
+- **A missing renderer is a warning, not an error.** The source is the artifact (A9). `workbench.py diagrams draw --root <work> --cycle <cycle>` opens each new or changed source in the installed Chromium browser, with the shipped Mermaid or draw.io script and without a network, and records the PNG with the hash of its source. Without a browser it sets `renderStatus: source-only` with one `renderer-unavailable` warning; a source that can't be drawn gets `render-failed`. For a sequence it breaks the texts at the column width that leaves the largest text. A `hard-to-read` warning names texts smaller than 12 pixels in the picture, and draw.io arrows that run through a third box or along another arrow. A current picture from an earlier cycle is kept and not drawn again, unless a build drew it that didn't check whether it can be read (`hardToRead`).
 - **Reported as a warning.** `arch-visualize` returns status `ok` with `renderer-unavailable` in the envelope's `warnings`, never under `errors` (§8.10). In C001, the renderer gap was reported as an error with status `ok`. The orchestrator mentions it in the summary as "source only, rendered later".
 - **No finding for source-only.** Review check PR-02 flags only a diagram that is neither rendered nor marked source-only (§18.3).
 - **Captioned images.** When a diagram is rendered and Cowork can show images, the summary shows it with a caption (§13.7); the slides show the current pictures (§20.1).
@@ -2397,7 +2397,7 @@ Complete as text next to the media. The media itself shows one short notice all 
 | `agenda.md` | Objective, timed agenda, decisions needed, owners |
 | `question-sheet.md` | Questions grouped by stakeholder role, each with "why it matters" and the 3 options (customer-facing wording). v3.1: every open customer question (not asked yet, asked, to verify, or deferred); in a first call, the 5–8 that matter most (§12.3), the rest in the backlog. The helper writes the whole page from the register; correct a question there |
 | `slide-outline.md` | Slide-by-slide outline with source artifact links |
-| `slides.pptx` | The outline's table as slides, with the current diagram pictures. The helper makes it again at every `render handoff`, so correct the outline. Better slides made in Cowork replace it after the last one: one PowerPoint file per meeting |
+| `slides.pptx` | The outline's table as slides, with the current diagram pictures. The helper makes it again at every `render handoff`, so correct the outline. One plain design with one accent color, and page numbers. A file with more than ten slides or too much text isn't made, and a picture that is hard to read isn't shown: a warning says what to correct |
 | `meeting-outcome.md` | Filled after meeting: answers, decisions, new topics → registered as a source of type `meeting` for the next cycle (§11.1) |
 
 Rules added in v3.1:
@@ -2430,19 +2430,17 @@ First-call agenda (sparse mode) default:
 
 ### 20.3 Slide outline template
 
-| # | Slide | Source |
-|---|---|---|
-| 1 | Objective of this session | agenda.md |
-| 2 | What we heard (context summary) | context-summary.md |
-| 3 | Goals & drivers | drivers.json |
-| 4 | Current architecture view (context/container) | DIA-001/002 |
-| 5 | Microsoft solution view | DIA-003 |
-| 6 | Options for decision X (pros/cons) | DP-###.md |
-| 7 | Decisions made / proposed | ADRs |
-| 8 | Assumptions & risks | assumptions/risks |
-| 9 | Open questions for you | question-sheet.md |
-| 10 | Next steps & owners | actions |
-| (opt) | Demo | DEM-### |
+At most ten slides, for a reader who sees the project for the first time. A title says the message, not the topic. A diagram gets the whole slide, with at most one line of text (#691).
+
+| Slides | Source |
+|---|---|
+| The problem, with its figures | drivers.json |
+| The solution, and the demo if there is one | context-summary.md, DEM-### |
+| How it works: context and the most important flow | DIA-### |
+| Dates and money | drivers.json |
+| What is decided and what is still to decide, with the recommendation | ADRs, DP-###.md |
+| What can go wrong | risks.json |
+| Next steps and owners | agenda.md |
 
 ---
 
