@@ -8222,6 +8222,14 @@ def _deck_rows(points: list[str], lines: int) -> tuple[list[list[str]], list[flo
     return rows, widths, 0
 
 
+def _deck_heading(outline: Path) -> str:
+    match = re.search(r"(?m)^# (.+)$", outline.read_text(encoding="utf-8"))
+    heading = match[1].strip() if match else ""
+    if heading in ("Slides", "Slide outline") or re.fullmatch(r"Slide outline – .+ – (?:\d{4}-\d{2}-\d{2}|TBD)", heading):
+        return ""
+    return heading
+
+
 def build_deck(project: Project) -> dict:
     """Make `slides.pptx` from the outline: a title slide, then the same words, with the diagrams as pictures."""
     pack = latest_meeting_pack(project)
@@ -8281,8 +8289,9 @@ def build_deck(project: Project) -> dict:
     day = _meeting(project)["date"]
     with suppress(ValueError):
         day = f"{(date := _dt.date.fromisoformat(day)).day} {date:%B %Y}"
-    # The name of the meeting is for the team, so the cover shows the heading of the outline, unless it's an old one.
-    about = re.findall(r"(?m)^# (?!Slide)(.+)$", outline.read_text(encoding="utf-8"))[:1] + ([day] if day != "TBD" else [])
+    about = [heading] if (heading := _deck_heading(outline)) else []
+    if day != "TBD":
+        about.append(day)
     subtitle = cover.placeholders[1]
     place(cover.shapes.title, 0.9, 1.7, 11.5, 1.8)
     place(subtitle, 0.9, 3.9, 11.5, 2.6)

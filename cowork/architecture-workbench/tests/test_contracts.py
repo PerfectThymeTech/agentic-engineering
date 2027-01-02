@@ -1349,6 +1349,15 @@ flowchart LR
         pictures, warnings = wb._slide_pictures(self.project, refs)
         self.assertEqual((list(pictures), warnings), (refs, []))
 
+    def test_the_cover_uses_the_outline_title_unless_it_is_legacy(self):
+        outline = self.outline() / "slide-outline.md"
+        for heading, title in (("Slide handoffs for customers", "Slide handoffs for customers"),
+                               ("Slides for customers", "Slides for customers"), ("Slide outline", ""),
+                               ("Slides", ""), ("Slide outline – Internal workshop – 2030-01-15", "")):
+            with self.subTest(heading=heading):
+                wb.write_text(outline, f"# {heading}\n\n# Another heading\n")
+                self.assertEqual(wb._deck_heading(outline), title)
+
     def test_the_handoff_makes_the_powerpoint_file(self):
         try:
             from lxml import etree
@@ -1376,14 +1385,15 @@ flowchart LR
         pack = self.outline("| 1 | Goals | EUR 90: a day<br>1 June: start | agenda.md |",
                             "| 2 | Steps | 1 June: start<br>Then more | agenda.md |", "| 3 | Architecture | Provisional | DIA-001 |")
         outline = pack / "slide-outline.md"
-        wb.write_text(outline, outline.read_text("utf-8").replace("# Slides", "# Less waiting"))
+        wb.write_text(outline, outline.read_text("utf-8").replace("# Slides", "# Slide handoffs for customers"))
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertEqual(self.project.path(result["slides"]), pack / "slides.pptx")
         deck = Presentation(pack / "slides.pptx")
         name = self.project.require_manifest()["project"]["name"]
         self.assertEqual([s.shapes.title.text for s in deck.slides], [name, "Goals", "Steps", "Architecture"])
         self.assertEqual(deck.slides[0].placeholders[1].text,
-                         "Less waiting\n15 January 2030\nPrepared with AI assistance\nTest record: not a system of record")
+                         "Slide handoffs for customers\n15 January 2030\nPrepared with AI assistance\n"
+                         "Test record: not a system of record")
         # Figures and dates become a column of their own, if every point has one.
         tables = [[[cell.text for cell in row.cells] for row in x.table.rows] for s in deck.slides for x in s.shapes if x.has_table]
         self.assertEqual(tables, [[["EUR 90", "a day"], ["1 June", "start"]], [["1 June: start"], ["Then more"]]])
