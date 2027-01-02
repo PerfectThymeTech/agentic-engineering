@@ -7671,9 +7671,10 @@ def build_deck(project: Project) -> dict:
         return {}
     full = [title for title, points, picture in slides if len(title) > 110
             or (len(" · ".join(points)) > 110 if picture else not _deck_rows(points, 1 + len(title) // 72)[2])]
-    if full or len(slides) > 10:
+    slide_count = 1 + len(slides)  # Include the title slide.
+    if full or slide_count > 10:
         return {"warnings": ["No PowerPoint file yet. Shorten the outline: " + (
-            f"too much text on {', '.join(full)}." if full else f"{len(slides)} slides are too many, at most 10 are right.")]}
+            f"too much text on {', '.join(full)}." if full else f"{slide_count} slides are too many, at most 10 are right.")]}
     try:
         from PIL import Image, ImageOps
         from pptx import Presentation

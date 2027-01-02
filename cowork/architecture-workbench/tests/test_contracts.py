@@ -1269,7 +1269,8 @@ class RendererAndRouting(ProjectCase):
         beside = f"| 2 | Flow | {'word ' * 25} | DIA-001 |"
         self.picture("DIA-001")
         for rows, said in (((), "outline only"), ((long,), "too much text on Risks"), ((beside,), "too much text on Flow"),
-                           (["| 2 | More | x | y |"] * 10, "11 slides are too many")):
+                           (["| 2 | More | x | y |"] * 8, "outline only"),
+                           (["| 2 | More | x | y |"] * 9, "11 slides are too many")):
             with self.subTest(said):
                 pack = self.outline("| 1 | Goals | Cost | agenda.md |", *rows)
                 wb.write_text(pack / "slides.pptx", "old")
