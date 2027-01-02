@@ -12,7 +12,8 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Look at each fact that a technology waits for once in every cycle. Before, a question
   that had gone to the meeting was never looked at again, even if a statement in the
   project answered it. `question next` now shows such statements with the command, and then
-  offers the question in the chat, whoever can know it. "You decide" has to be followed by
+  offers the question in the chat, whoever can know it. An answer that somebody has
+  promised for a later date or cycle isn't asked for before that. "You decide" has to be followed by
   an inferred answer or a handover. `arch-options` can't finish before that, or if it only
   names a direction although no fact is missing (#709).
 - Name each missing fact once in the brief, with the technologies that wait for it (#709).

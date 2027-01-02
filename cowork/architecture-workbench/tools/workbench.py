@@ -1451,7 +1451,16 @@ def _settled(project: Project, technology: str, accepted: bool = False) -> bool:
                and (dp["status"] == "decided" or not accepted) for dp in project.items("DP"))
 
 
+def _promised(question: dict, cycle: str) -> bool:
+    """Whether somebody answers it by a later date or cycle. Until then nobody else is asked, and nothing waits for it."""
+    until = str((question.get("deferral") or {}).get("until") or "")
+    return question["status"] == "deferred" and (
+        cycle_number(until) > cycle_number(cycle) if CYCLE_RE.fullmatch(until) else _format_ok(until, "date") and until > today())
+
+
 def _unasked(project: Project, question: dict, cycle: str) -> bool:
+    if _promised(question, cycle):
+        return False
     if _lapsed(project, question):
         return question.get("askedInCycle") != cycle or question.get("askedBecause") == FROM_REQUEST
     return question["status"] in ("open", "unknown-verify", "deferred") and not _was_asked(project, question["id"], cycle)
@@ -1565,7 +1574,9 @@ def _missing_text(project: Project, ref: str, refs: bool = True) -> str:
         return ref
     if prefix_of(ref) == "Q":
         who = _knows(item)
-        note = "; ".join([*([f"{who} can know it"] if who != UNASSIGNED_ROLE else []), *([ref] if refs else [])])
+        known = f"{who} answers by {item['deferral']['until']}" if item["status"] == "deferred" and item.get("deferral") else (
+            f"{who} can know it" if who != UNASSIGNED_ROLE else "")
+        note = "; ".join(filter(None, [known, ref if refs else ""]))
         return item["title"] + (f" ({note})" if note else "")
     if item.get("research"):
         found_in = f"in {item['sourceTitle']}, " if item.get("sourceTitle") else ""
@@ -2707,7 +2718,12 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
     if len(pending) > 1:
         raise WorkbenchError("multiple pending cards: reconcile the working copy before asking")
     ask = [e for e in entries if e["id"] in pending] if pending else live[:1] if cap else []
-    may_answer = [] if pending or reviewed else _may_answer(project, budget["deciding"])
+    # A promised answer isn't asked for, but a statement may have it already.
+    promised = [ref for ref in _deciding_refs(project, project.cycle_record(cycle) or {}) if _promised(project.item(ref), cycle)]
+    may_answer = [] if pending or reviewed or not round_state else _may_answer(project, [*budget["deciding"], *promised])
+    read = ("First read the statements in `mayAnswer`. If the words of one answer its question, also if it's old, run its `command` "
+            "with the choice that the statement says. If one makes the question pointless, run `question next --known "
+            "<decides>=<ID>`. Then run this again. ") if may_answer else ""
     return {"cycle": cycle, "sparse": sparse, "askedThisCycle": budget["asked"], "cap": cap,
             "roundState": round_state,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
@@ -2721,17 +2737,14 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                      "This cycle had its last review: don't offer a question. It belongs to the next cycle. "
                      "This one is saved as it is, never discarded for it." if reviewed else
                      f"{LEFT_TO_YOU.format(', '.join(budget['leftToYou']))} Then run this again." if budget["leftToYou"] else
-                     "First read the statements in `mayAnswer`. If the words of one answer its question, also if it's old, run its "
-                     "`command` with the choice that the statement says. If one makes the question pointless, run `question next "
-                     "--known <decides>=<ID>`. Then run this again. Ask the first question in `ask` only if none of its "
-                     "statements answers it." if may_answer and ask and round_state else
+                     f"{read}Ask the first question in `ask` only if none of its statements answers it." if may_answer and ask else
                      f"These facts have no question: {', '.join(budget['factsWithoutQuestion'])}. If a source or an answer "
                      "gives one or makes it pointless, pass its ID with `question next --known CODE=ID`. Add a question with "
                      "`decides` from the question bank for each other one. Then run this again."
                      if budget["factsWithoutQuestion"] and not budget["deciding"] and round_state == "active" else
                      "Summarize the round and wait for Stop or Continue." if round_state == "decision" else
                      "Keep remaining gaps in the backlog; do not ask again." if round_state == "stopped" else
-                     " ".join(["No eligible lead questions remain. Finish without filler.", *_decide_now(project)])
+                     " ".join([f"{read}No eligible lead questions remain. Finish without filler.", *_decide_now(project)])
                      if round_state == "complete" else
                      "Link a follow-up for the missing part; don't repeat the original question." if partial else
                      "Ask the first question in `ask`, one at a time." if ask else
@@ -2857,10 +2870,10 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         # As long as something that decides is open, nothing else uses up a question.
-        eligible = deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
+        eligible = [] if left_open else deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
-                 else "complete" if not (eligible or unasked or left_open)
-                 else "decision" if not remaining and (eligible or unasked) else "active")
+                 else "active" if left_open else "complete" if not (eligible or unasked)
+                 else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
     elif stop.get("stopReason") != "person-stopped":
         # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.

@@ -140,7 +140,9 @@ precedence over older text about CP3, facts and test projects below.
   cycle can't end without that round. Each fact that they wait for is looked at once,
   whoever can know it and whatever happened to its question before. `question next`
   lists the statements that may answer it (`mayAnswer`), then offers it. After "I
-  don't know yet" or a handover it isn't asked again in this cycle. What was left to
+  don't know yet" or a handover it isn't asked again in this cycle. If somebody has
+  promised the answer for a later date or cycle, nobody is asked before that, and nothing
+  but the decision waits. What was left to
   the Workbench (`leftToYou`) has to be inferred or passed on. `envelope check
   --record` refuses an `ok` of `arch-options` until then, and as long as a
   technology without a missing fact has no decision. Whether a question was properly asked goes by its recorded

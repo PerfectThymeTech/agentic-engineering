@@ -525,6 +525,26 @@ class LookedAtInEachCycle(DecidingCase):
         self.ok("stop", "--reason", "no-blocking-questions")
         self.assertIn(f"Decide it now with `add --prefix DP`, with {other} in `blockedBy`", self.envelope()[1])
 
+    def test_a_promised_answer_is_awaited_until_its_date(self):
+        interface, other = self.second_cycle()
+        self.start("Integration")
+        old = self.statement("The warehouse program offers a nightly file and no other interface.", freshness="possibly-stale")
+        for until in ("2031-05-05", "C003"):
+            with self.subTest(until=until):
+                for question in (interface, other):
+                    self.change(question, status="deferred", deferral={"owner": "Kim Berg", "until": until})
+                batch = self.ok("next")
+                self.assertEqual((batch["ask"], batch["deciding"], batch["roundState"]), ([], [], "complete"))
+                self.assertEqual(list(batch["mayAnswer"][0]["statements"]), [old], "the record is still looked at")
+                self.assertRegex(batch["next"], "First read the statements in `mayAnswer`.*Finish without filler")
+                self.assertEqual(self.envelope(), (0, ""))
+                self.assertRegex(self.brief(), rf"{self.TITLE[:-1]}\? \(Kim Berg answers by {until}; {interface}\)")
+        for until in (wb.today(), "C002", "next meeting"):
+            with self.subTest(until=until):
+                for question in (interface, other):
+                    self.change(question, status="deferred", deferral={"owner": "Kim Berg", "until": until})
+                self.assertEqual(self.ok("next")["deciding"], [interface, other])
+
     def test_a_direction_stays_provisional_if_nobody_here_knows_the_fact(self):
         interface, other = self.second_cycle()
         self.start("Integration")
