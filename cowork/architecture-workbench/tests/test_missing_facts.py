@@ -949,6 +949,19 @@ class ReadWhatStillCounts(MissingCase):
             wb.write_review(self.work, scope="full", trigger="test", version="2.0.0")
         self.assertCountEqual(refused.exception.details, short)
 
+    def test_a_generated_option_page_addendum_is_read_alongside_the_register(self):
+        dp = self.work.item(self.point())
+        wb.render_handoff(self.work)
+        rel = dp["file"]
+        path = self.work.path(rel)
+        text = path.read_text("utf-8")
+        self.assertIn(wb.OPTION_PAGE, text)
+        wb.write_text(path, text + "\n## What would change our mind\nOther load.\n")
+        self.statement("The load may double.")
+        read = self.read()["read"]
+        self.assertEqual([text for key, text in read.items() if key.startswith(f"{rel}:")], ["Other load."])
+        self.assertTrue(set(dp["options"]) <= read.keys())
+
     def test_an_outdated_text_stops_the_review_until_it_is_corrected(self):
         fact = self.statement("Photos may be stored for a week.")
         self.assertIn(f"{fact}: Photos may be stored for a week.", self.read()["new"])

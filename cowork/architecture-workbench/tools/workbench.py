@@ -4975,9 +4975,9 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
     cycle, texts = project.current_cycle(), {}
     answers = {entry["id"]: entry["answer"] for entry in current_answers(project)}
     points = [dp for dp in project.items("DP") if dp["status"] != "decided" or dp.get("pendingSelection")]
-    pages = {dp["file"] for dp in points if dp.get("file") and project.exists(dp["file"])
-             and OPTION_PAGE not in project.path(dp["file"]).read_text(encoding="utf-8")}
-    options = {ref for dp in points if dp.get("file") not in pages for ref in dp["options"]}
+    pages = {dp["file"] for dp in points if dp.get("file") and project.exists(dp["file"])}
+    manual_pages = {rel for rel in pages if OPTION_PAGE not in project.path(rel).read_text(encoding="utf-8")}
+    options = {ref for dp in points if dp.get("file") not in manual_pages for ref in dp["options"]}
     new = [f"{e['id']}: {e['statement']}" for e in project.items("EVD")
            if e.get("createdCycle") == cycle and not e.get("supersededBy")]
     for prefix, fields in READ_FIELDS.items():
