@@ -308,7 +308,6 @@ STAGE_ORDER = ("arch-context", "arch-discovery", "arch-research", "arch-clarify"
 ROUTABLE_SEVERITIES = ("blocking", "major")
 OPEN_DISPOSITIONS = ("open",)
 
-
 CHECKPOINTS = ("CP1", "CP2", "CP3", "CP4", "CP5", "CP6", "CP7a", "CP7b", "CP8")
 
 SKILLS = ("arch-orchestrator", "arch-onboarding", "arch-context", "arch-discovery", "arch-research", "arch-clarify",
@@ -947,7 +946,7 @@ def answered(project: Project, question_id: str) -> bool:
         return False
     source = (event or {}).get("responseSource")
     if source == "file":
-        given = not _statement_problem(project, event.get("evidence"))
+        given = not _statement_problem(project, _latest_statement(project, event.get("evidence")), question)
     else:
         given = is_named_person(answer.get("by")) and source != "delegated" and (
             source != "scripted" or _is_test_project(project))
@@ -959,8 +958,45 @@ def _is_test_project(project: Project) -> bool:
     return bool(project.require_manifest()["project"].get("testRecord"))
 
 
-def _statement_problem(project: Project, ref: str | None) -> str | None:
-    """Why a statement from a file can't answer a question, or None."""
+def _conflict_sides(conflict: dict) -> list[list[str]]:
+    return conflict.get("sides") or [[ref] for ref in conflict.get("evidence", [])]
+
+
+def _current_sides(project: Project, conflict: dict) -> list[list[str]]:
+    """The sides of a contradiction without the statements that a newer one replaced. Two are left as long as it's real."""
+    return [[ref for ref in side if (item := project.item(ref)) and item.get("freshness") != "superseded"
+             and not item.get("supersededBy")] for side in _conflict_sides(conflict)]
+
+
+def _conflict_problem(project: Project, conflict: dict) -> str | None:
+    """Why nobody can be asked which side is right, and what to do about it."""
+    sides, current = _conflict_sides(conflict), _current_sides(project, conflict)
+    if len(sides) != 2 or sorted(ref for side in sides for ref in side) != sorted(conflict["evidence"]):
+        return (f"{conflict['id']}: name in `sides` which statements stand together, two lists with all of its `evidence`, for "
+                "example [[\"EVD-001\", \"EVD-002\"], [\"EVD-003\"]]")
+    if all(current):
+        return None
+    return (f"{conflict['id']}: {', '.join(ref for side, left in zip(sides, current) if not left for ref in side)} was replaced. "
+            "If the newer statement agrees with the other side, answer the question of the contradiction with it (`question "
+            "answer --evidence`), which settles it. Otherwise put the newer one in its place in `evidence` and `sides`")
+
+
+def _left_to_us(question: dict) -> bool:
+    """Whether a person asked the Workbench to find the answer, in their own words: choice 2 to 4 would be a proposal."""
+    return any(event.get("responseSource") == "delegated" and event.get("pos") == 6 for event in question.get("answerEvents") or [])
+
+
+def _passed_on(project: Project, question_id: str) -> bool:
+    """A question that was left to the Workbench and now waits for somebody who can know. It holds up no acceptance: it's an
+    open check of the decision."""
+    last = _leaf(project, question_id)
+    return not answered(project, last) and any(
+        q.get("supersededBy") and _left_to_us(q) and _leaf(project, q["id"]) == last for q in project.items("Q"))
+
+
+def _statement_problem(project: Project, ref: str | None, question: dict | None = None) -> str | None:
+    """Why a statement from a file can't answer a question, or None. An inference can, if a person left the question to the
+    Workbench."""
     evidence = project.item(ref or "") if prefix_of(ref or "") == "EVD" else None
     if not evidence:
         return "unknown evidence"
@@ -969,15 +1005,16 @@ def _statement_problem(project: Project, ref: str | None) -> str | None:
         return "its source isn't included"
     if "web-public" in (source.get("type"), evidence.get("sourceType")):
         return "public documentation says nothing about this project"
-    if evidence.get("inferred") or evidence.get("statementType") in ("opinion", "question"):
+    if (evidence.get("inferred") or evidence.get("statementType") in ("opinion", "question")) and not (
+            evidence.get("inferred") and question and _left_to_us(question)):
         return "nobody stated it as a fact"
     if evidence.get("freshness") != "current" or evidence.get("supersededBy"):
         return "it's outdated"
     for conflict in project.items("CFL"):
-        sides = conflict.get("evidence", [])
+        side = next((n for n, refs in enumerate(_conflict_sides(conflict)) if ref in refs), None)
         outcome = (conflict.get("resolution") or {}).get("outcome")
-        if evidence["id"] in sides and (conflict.get("status") == "open" or conflict.get("status") == "resolved"
-                                        and outcome != ("source-a", "source-b", "other")[min(sides.index(ref), 2)]):
+        if side is not None and (conflict.get("status") == "open" or conflict.get("status") == "resolved"
+                                 and outcome != ("source-a", "source-b", "other")[min(side, 2)]):
             return f"{conflict['id']} contradicts it"
     return None
 
@@ -1030,14 +1067,20 @@ def proposal(question: dict) -> dict | None:
 
 
 def _settled_text(project: Project, question: dict, text: str) -> str:
-    """The answer to a contradiction as the statement of the chosen source. "Source A" means nothing outside the card."""
-    sides = (project.item(question.get("ref") or "") or {}).get("evidence", []) if question.get("variant") == "conflict" else []
-    for (_, label), ref in zip(VARIANTS["conflict"][:2], sides):
-        side = project.item(ref) or {}
-        if label in text and side.get("statement"):
-            source = side.get("sourceTitle") or (project.item(side.get("sourceId") or "") or {}).get("title")
-            origin = filter(None, (side.get("speakerOrAuthor") or source, side.get("sourceDate"), ref))
-            text = text.replace(label, f"{' '.join(side['statement'].split())} ({', '.join(origin)})")
+    """An answer as it holds today. "Source A" means nothing outside the card, so the statement of that source stands there.
+    If a newer statement replaced the one behind the answer, the answer is the newer one."""
+    def told(side: dict) -> str:
+        source = side.get("sourceTitle") or (project.item(side.get("sourceId") or "") or {}).get("title")
+        origin = filter(None, (side.get("speakerOrAuthor") or source, side.get("sourceDate"), side["id"]))
+        return f"{' '.join(side['statement'].split())} ({', '.join(origin)})"
+
+    sides = _conflict_sides(project.item(question.get("ref") or "") or {}) if question.get("variant") == "conflict" else []
+    for (_, label), side in zip(VARIANTS["conflict"][:2], sides):
+        latest = dict.fromkeys(_latest_statement(project, ref) for ref in side)
+        text = text.replace(label, "; ".join(told(item) for ref in latest if (item := project.item(ref))) or label)
+    evidence = (question.get("answer") or {}).get("evidence")
+    if evidence and (latest := _latest_statement(project, evidence)) != evidence and told(project.item(latest)) not in text:
+        text = f"{told(project.item(latest))}, before: {text}"
     return text
 
 
@@ -1052,7 +1095,9 @@ def _attribution(project: Project, question: dict, response: dict, status: str) 
              "at": response.get("respondedAt") or response["at"], "source": source,
              "responseSource": response.get("responseSource") or "unknown", "status": status}
     if response.get("evidence"):
-        entry.update(source="file", evidence=response["evidence"])
+        entry.update(source="file", evidence=_latest_statement(project, response["evidence"]))
+        if entry["evidence"] != response["evidence"]:
+            entry["by"] = project.item(entry["evidence"]).get("speakerOrAuthor") or entry["by"]
     return entry
 
 
@@ -1081,13 +1126,16 @@ def current_answers(project: Project) -> list[dict]:
 
 
 def current_proposals(project: Project) -> list[dict]:
-    return [_attribution(project, q, proposal(q), "open") for q in sorted(project.items("Q"), key=_by_topic)
-            if proposal(q) and not q.get("supersededBy")]
+    """Proposals for an answer. "You decide" in somebody's own words isn't one."""
+    return [_attribution(project, q, event, "open") for q in sorted(project.items("Q"), key=_by_topic)
+            if (event := proposal(q)) and not q.get("supersededBy") and not _left_to_us({"answerEvents": [event]})]
 
 
 def _open_information(project: Project) -> list[dict]:
+    """Questions that somebody still has to answer. Nobody is asked about a side that was taken back; `lint` names it."""
     return [q for q in project.items("Q") if not checkpoint_card(q) and _leaf(project, q["id"]) == q["id"]
-            and not answered(project, q["id"])]
+            and not answered(project, q["id"]) and not (q.get("variant") == "conflict" and not all(
+                _current_sides(project, project.item(q.get("ref") or "") or {})))]
 
 
 def _pending_gates(project: Project) -> list[dict]:
@@ -1194,7 +1242,7 @@ def missing_facts(project: Project, dp: dict) -> list[str]:
         elif "facts" in dp or not prerequisites(project, dp):
             # Earlier builds repeated a linked question here in other words.
             missing.append(ref)
-    return list(dict.fromkeys(missing))
+    return [ref for ref in dict.fromkeys(missing) if prefix_of(ref) != "Q" or not _passed_on(project, ref)]
 
 
 def _decide_again(project: Project) -> list[str]:
@@ -1468,7 +1516,8 @@ def _fact_line(project: Project, fact: dict) -> str:
         title = " ".join((project.item(ref) or {}).get("title", "").split())
         if title and text.startswith(f"{title} ") and len(text[len(title):].split()) >= 4:
             text = text[len(title):].strip()
-    return f"{text} ({fact['ref']})"
+    inferred = (project.item((question.get("answer") or {}).get("evidence") or "") or {}).get("inferred")
+    return f"{text} ({'inferred from the sources, ' if inferred else ''}{fact['ref']})"
 
 
 def _short_missing(project: Project, ref: str, title: bool = False) -> str:
@@ -1558,7 +1607,9 @@ def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool
         settled = alone and (_is_done(project, check) or bool(refs) and "\n" not in check and any(
             q and refs <= set(q.get("currentEvidence", [])) for q in replacing))
         result.append((check, settled, check if topic in twice else topic))
-    return result
+    return result + [(_missing_text(project, ref), False, ref)
+                     for ref in sorted({i for subject in (dp, *records) for i in prerequisites(project, subject)})
+                     if _passed_on(project, ref)]
 
 
 def _open_checks(project: Project, dp: dict, selection: dict, waits: Iterable[str]) -> list[str]:
@@ -1797,7 +1848,8 @@ def unresolved(project: Project, subject: dict, *, accepted: bool = False) -> li
             for e in (project.item(i) or {}).get("answerEvents", [])
             if e.get("responseSource") == "file" and parse_ts(e["at"]) <= parse_ts(at)}
     return sorted(i for i in prerequisites(project, subject)
-                  if checkpoint_card(project.item(i) or {}) or i not in kept and not answered(project, i))
+                  if checkpoint_card(project.item(i) or {}) or i not in kept and not answered(project, i)
+                  and not _passed_on(project, i))
 
 
 def _ready_for_decision(project: Project, dp: dict) -> bool:
@@ -2149,14 +2201,14 @@ def _open_conflicts(project: Project) -> list[dict]:
     for conflict in project.items("CFL"):
         if conflict["status"] != "open":
             continue
-        sides = [_attributed(project.item(ref)) for ref in conflict["evidence"] if project.item(ref)]
-        if len(sides) < 2:
+        if sum(bool(project.item(ref)) for ref in conflict["evidence"]) < 2:
             raise WorkbenchError(f"{conflict['id']}: retain both source statements")
         roots = [q["id"] for q in project.items("Q") if q.get("variant") == "conflict" and q.get("ref") == conflict["id"]]
         if conflict.get("question"):
             roots.append(conflict["question"])
         leaves = {_leaf(project, ref) for ref in roots}
         questions = [q for q in open_questions if q["id"] in leaves]
+        sides = [_side(project, side) for side in _current_sides(project, conflict) if side]
         found.append({"id": conflict["id"], "sides": sides, "questions": [q["id"] for q in questions],
                       "subject": questions[0]["title"] if questions else conflict["description"],
                       "owner": ", ".join(dict.fromkeys(map(_knows, questions))) or UNASSIGNED_ROLE})
@@ -2518,7 +2570,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
             "roundState": round_state,
             "remaining": budget["remaining"], "ask": ask, "blockers": blockers, "pending": pending,
             "needsFollowUp": partial, "deciding": budget["deciding"], "factsWithoutQuestion": budget["factsWithoutQuestion"],
-            "forMeeting": [e for e in entries if e["id"] not in budget["liveBlockers"]
+            "forMeeting": [e for e in entries if e["id"] not in (*budget["liveBlockers"], *budget.get("eligibleLead", []))
                            and not _lead_question(project.item(e["id"]))],
             "batch": (live if round_state else entries)[:cap],
             "filteredDeeperThanAllowed": filtered,
@@ -2535,6 +2587,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                      "Link a follow-up for the missing part; don't repeat the original question." if partial else
                      "Ask the first question in `ask`, one at a time." if ask else
                      "Live cap reached; carry remaining gaps to the meeting." if budget["remaining"] == 0 else
+                     START_ROUND if _needs_round(project, budget) else
                      "Prerequisites remain; defer the decision and carry the gaps to the meeting." if blockers else
                      "Nothing blocks the next step: don't ask; carry `forMeeting` to the question sheet and "
                      "backlog, and record the stop with `question stop --reason no-blocking-questions`.")}
@@ -2542,10 +2595,20 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
 
 def _lead_questions_left(project: Project, cycle: str, sparse: bool) -> list[str]:
     """The questions for the lead that nobody was asked in this cycle and that are allowed now."""
-    return [q["id"] for q in _open_information(project) if _lead_question(q)
+    return [q["id"] for q in _open_information(project) if q.get("audience") != "customer"
             and (q["status"] == "open" or _lapsed(project, q))
             and (q.get("askedInCycle") != cycle or q.get("askedBecause") == FROM_REQUEST)
             and not depth_check(project, q, sparse)]
+
+
+START_ROUND = ("Questions for the lead are open. Start the round with `question start --decision`, with each undecided technology or "
+               "`none`, then run `question next`.")
+
+
+def _needs_round(project: Project, budget: dict) -> bool:
+    """Whether the lead could be asked something, but nobody has started to. Then nothing says that there is no question."""
+    return "round" not in budget and not budget["asked"] and not _last_review_done(project) and bool(
+        _lead_questions_left(project, budget["cycle"], budget["sparse"]))
 
 
 def _waiting_questions(project: Project, budget: dict) -> list[str]:
@@ -2676,6 +2739,8 @@ def stop_clarification(project: Project, reason: str, by: str, note: str | None 
                              "no-blocking-questions.")
     if "round" not in budget and reason == "no-blocking-questions" and next_batch(project)["blockers"]:
         raise WorkbenchError("blocking questions are still open: ask them, or record person-stopped")
+    if reason == "no-blocking-questions" and _needs_round(project, budget):
+        raise WorkbenchError(START_ROUND)
     if reason == "person-stopped" and not is_named_person(by):
         raise WorkbenchError("person-stopped needs the name of the person who stopped", EXIT_USAGE)
     entry = project.cycle_record(cycle) or {}
@@ -2943,23 +3008,26 @@ def _attributed(evidence: dict) -> str:
     return f"{who}{', ' + when if when else ''}: \"{evidence.get('statement', '')}\""
 
 
+def _side(project: Project, side: list[str]) -> str:
+    return "; ".join(_attributed(project.item(ref)) for ref in side)
+
+
 def card_context(project: Project, question: dict) -> tuple[str, dict[str, str]]:
     """What a card shows as known, and descriptions for a conflict's sides: the
-    question's `whatWeKnow`, otherwise the conflict's two statements (source A is
-    the conflict's first evidence item), otherwise its current evidence. Every
+    question's `whatWeKnow`, otherwise both sides of the conflict with all their
+    statements, otherwise its current evidence. Every
     card format uses it, so the person always sees what each choice stands for."""
     sides: dict[str, str] = {}
     conflict = project.item(question.get("ref") or "") if question.get("variant") == "conflict" else None
     if conflict and conflict.get("id", "").startswith("CFL-"):
-        statements = [project.item(e) for e in conflict.get("evidence", [])[:2]]
-        for code, label, evidence in zip(("source-a", "source-b"), ("Source A", "Source B"), statements):
-            if evidence:
-                sides[code] = _attributed(evidence)
-        if len(sides) == 2:
-            sides["both-partially"] = "Each is partly right; the question is reformulated and asked again."
+        if problem := _conflict_problem(project, conflict):
+            raise WorkbenchError(problem)
+        first, second = (_side(project, side) for side in _current_sides(project, conflict))
+        sides = {"source-a": first, "source-b": second,
+                 "both-partially": "Each is partly right; the question is reformulated and asked again."}
     known = question.get("whatWeKnow") or ""
     if question.get("variant") == "conflict":
-        if len(sides) != 3 or len(set(conflict["evidence"][:2])) != 2:
+        if not sides:
             raise WorkbenchError("a conflict card requires both original statements and their sources")
         known = f"Source A ({sides['source-a']}) · Source B ({sides['source-b']})"
     if not known or question.get("technicalRound"):
@@ -3215,7 +3283,7 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             raise WorkbenchError("the card is pending; wait for its answer or Skip")
         if choice not in CONTENT_CHOICES:
             raise WorkbenchError("choose what the statement says: 2, 3 or 4, or 6 for its own words", EXIT_USAGE)
-        problem = _statement_problem(project, evidence)
+        problem = _statement_problem(project, evidence, question)
         if problem:
             raise WorkbenchError(f"{evidence} can't answer {question_id}: {problem}")
         statement = project.item(evidence)
@@ -3330,8 +3398,13 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
         question["status"] = "unknown-verify"
         question["answer"] = {"pos": pos, "text": text if pos == 6 else option["label"], "by": by, "at": stamp,
                               "confidence": None, "classification": classification}
-        result["proposal"] = True
-        result["message"] = "Kept as a delegated proposal; the question stays open until a person confirms it."
+        result["proposal"] = pos != 6
+        result["message"] = (
+            "Kept as a delegated proposal; the question stays open until a person confirms it." if pos != 6 else
+            "Nobody answered yet. Look in the sources: if a statement answers it, record it with `question answer --evidence`. "
+            "If you can infer it, add an inferred statement with its sources and the reason, and answer with that. "
+            "Otherwise pass it on to whoever can know: `question add` with the same title, `audience: customer` and their role. "
+            "Until one of these, a decision waits for it.")
         change = f"delegated proposal with choice {pos}"
     elif option["kind"] == "option":
         question["status"] = "answered"
@@ -3341,6 +3414,12 @@ def apply_answer(project: Project, question_id: str, choice: int | None, text: s
             question["answer"]["optionId"] = option["optionId"]
         if not checkpoint_card(question):
             result["depth"] = _depth_raise(project, question["topic"], question["depthLevel"], question_id, cycle)
+        conflict = project.item(question.get("ref") or "") if question.get("variant") == "conflict" else None
+        if conflict and conflict["status"] == "open" and option.get("code") in ("source-a", "source-b"):
+            conflict.update(status="resolved", resolution={"by": by, "at": stamp, "outcome": option["code"],
+                                                           **({"note": f"settled by {evidence}"} if evidence else {})})
+            touch(conflict, cycle)
+            project.save_register(PREFIX_REGISTER["CFL"])
         result["message"] = f"Recorded: {option['label']}."
         if option.get("consequence"):
             result["consequence"] = option["consequence"]
@@ -3457,6 +3536,8 @@ def link_follow_up(project: Project, parent: str, child: str) -> dict:
     question = project.item(parent) or {}
     answer = question.get("answer") or {}
     successor = project.item(child) or {}
+    if successor and question.get("supersededBy") == child:
+        return {"question": parent, "replacedBy": child}
     if (prefix_of(parent) == "Q" == prefix_of(child) and question and successor
             and answer.get("classification") != "partial" and question["status"] in ("open", "unknown-verify", "deferred")
             and not question.get("supersededBy") and not checkpoint_card(question) and not checkpoint_card(successor)):
@@ -3705,6 +3786,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
     """`add`: the rules that apply when a skill creates an entity."""
     cycle = project.current_cycle()
     warnings: list[str] = []
+    handed = None
     if _is_test_project(project):
         item = {**item, **{key: {**item[key], "by": TEST_AGENT} for key in ("includedBy", "approval")
                            if isinstance(item.get(key), dict)}}
@@ -3744,11 +3826,13 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if item.get("audience") and isinstance(item.get("title"), str):
             title = " ".join(item["title"].casefold().split())
             for old in project.items("Q"):
-                if (_lead_question(old) and old["status"] in ("unknown-verify", "deferred")
-                        and item["audience"] == "customer"):
-                    continue
-                if (not checkpoint_card(old) and old["status"] != "obsolete" and old["topic"] == item.get("topic")
+                if (not checkpoint_card(old) and old["status"] != "obsolete" and not old.get("supersededBy")
+                        and old["topic"] == item.get("topic")
                         and " ".join(old["title"].casefold().split()) == title):
+                    if (old.get("audience") != "customer" and old["status"] in ("unknown-verify", "deferred")
+                            and item["audience"] == "customer"):
+                        handed = old
+                        continue
                     raise WorkbenchError(f"use the existing question {old['id']} and its recorded context" + (
                         "; to say what it decides, add it in other words with `decides` and link both with "
                         "`question follow-up`" if item.get("decides") and not old.get("decides") else ""))
@@ -3783,6 +3867,9 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         reason = depth_check(project, item, bool(mode.get("sparse")))
         if reason and not needed:
             warnings.append(f"{reason}: stored, but it won't be asked until that changes")
+    if prefix == "CFL" and isinstance(item.get("evidence"), list) and (len(item["evidence"]) > 2 or item.get("sides")):
+        if problem := _conflict_problem(project, {**item, "id": "contradiction"}):
+            raise WorkbenchError(problem)
     if prefix == "ASM":
         question = project.item(item.get("validationQuestion") or "")
         if question and (question.get("answer") or {}).get("pos") == 1:
@@ -3891,6 +3978,11 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         del entry["provisionalEvidence"]
         project.save_cycle_record(entry)
     if prefix == "Q":
+        if handed:
+            _hand_over(project, handed, project.item(identifier))
+            warnings.append(f"{identifier} replaces {handed['id']}, which the lead couldn't answer")
+            if _passed_on(project, identifier) and (again := _decide_again(project)):
+                warnings.append(f"no decision waits for it any more: decide {', '.join(again)} again. It stays an open check")
         if item.get("supersedes"):
             prior = project.item(item["supersedes"])
             prior["supersededBy"] = identifier
@@ -7121,8 +7213,8 @@ def _answer_lines(project: Project) -> list[str]:
         if entry["source"] == "file":
             statement = project.item(entry["evidence"])
             date = statement["sourceDate"]
-            source = f"from a file: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
-            if statement["statement"] != entry["answer"]:
+            source = f"{'inferred from' if statement.get('inferred') else 'from a file'}: {_plain(statement.get('sourceTitle') or statement['sourceId'])}, {entry['evidence']}"
+            if " ".join(statement["statement"].split()) not in entry["answer"]:
                 lines.append(f"  - Statement: {_plain(statement['statement'])}")
         lines.append(f"  - {_plain(entry['by'])}, {date}; {source}; {entry['status']}")
     proposals = current_proposals(project)
@@ -7338,12 +7430,11 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
                 rows.append(f"{'###' if index else '##'} For: {_plain(role)}")
                 previous = role
             blocks = topic.partition(" | Blocks: ")[2]
-            try:
-                sides = {**card_context(project, q)[1], "both-partially": None}
-            except WorkbenchError:  # without two statements only the labels are left
-                sides = {}
+            choices = [o["label"] for o in q["options"][1:4]]
+            if q.get("variant") == "conflict" and (heard := [c["sides"] for c in disagreements if c["id"] == q.get("ref")]):
+                choices = [*heard[0], choices[2]]
             rows += [f"- **{_plain(q['title'])}**", f"  - Why it matters: {_plain(q['whyItMatters'])}",
-                     "  - Options: " + " / ".join(_plain(sides.get(o.get("code")) or o["label"]) for o in q["options"][1:4]),
+                     "  - Options: " + " / ".join(map(_plain, choices)),
                      f"  - Reference: {q['id']}" + (f" (needed for {blocks})" if blocks else "")]
     docs[sheet] = "\n".join(rows)
     docs[slides] = "\n".join(["## Current scope", when, *notice, *decisions(slides), *views(slides)])
@@ -7795,8 +7886,6 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
             problems.append(f"{source}: doesn't name its cycle {diagram.get('cycle')}")
         if "legend" not in text.lower():
             problems.append(f"{source}: no legend (§15.2)")
-        if source.endswith(".mmd") and not text.lstrip().startswith(("sequenceDiagram", "%%")) is False:
-            pass
         if source.endswith(".mmd") and "sequenceDiagram" not in text and not MERMAID_CLASS_RE.search(text):
             problems.append(f"{source}: elements carry no status class (:::confirmed, :::proposed, ...)")
         for rendered in diagram.get("rendered", []):
@@ -7833,6 +7922,8 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
         if item.get("sourceId") in excluded:
             problems.append(f"{item['id']}: comes from excluded source {item['sourceId']} (§11.4)")
     for conflict in project.items("CFL"):
+        if conflict.get("status") == "open" and (problem := _conflict_problem(project, conflict)):
+            warnings.append(problem)
         if conflict.get("status") == "resolved" and not is_named_person((conflict.get("resolution") or {}).get("by")):
             problems.append(f"{conflict['id']}: resolved without a person's choice (conflicts are never "
                             "auto-resolved)")
@@ -8348,7 +8439,9 @@ def init_project(root: Path, args: argparse.Namespace) -> dict:
                   "openBlockingFindings": 0,
                   "nextMeeting": {"date": args.next_meeting_date or "TBD", "title": args.next_meeting_title}},
         "skillVersions": build["skillVersions"], "buildId": build["buildId"],
-        "onboarding": {"noMaterialYet": bool(args.no_material_yet), "attestations": {}, "readinessChecks": []},
+        "onboarding": {"noMaterialYet": bool(args.no_material_yet), "attestations": {}, "readinessChecks": [],
+                       **({"savePending": True} if backend != "local" and not _real_pc_path(root)
+                          and not _in_sync_folder(root.resolve()) else {})},
     }
     for rel in REGISTERS:
         register = empty_register(rel)
@@ -9697,6 +9790,11 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     _check_work_location(record, work)
     record_manifest = _ready(record)
     _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
+    if record_manifest["onboarding"].get("savePending"):
+        raise WorkbenchError("the set-up of this project isn't saved on the PC yet, and that save changes it. Save it first "
+                             "(upload, then the block), then download the project again and start from that copy. Without an upload, because "
+                             "the helper wrote the shared folder directly, run `readiness --write` on the PC instead",
+                             EXIT_ONBOARDING)
     pending = _pending_cycle(work)
     if pending:
         if _published(record, work, pending) and not discard:
@@ -10891,6 +10989,8 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         raise WorkbenchError(f"a decision waits for {', '.join(waiting)}, and nobody was asked: ask with "
                              "`question next` (first `question start` if nothing was asked yet), or record that the person "
                              "stopped")
+    if budget["stopReason"] != "person-stopped" and _needs_round(work, budget):
+        raise WorkbenchError(f"{START_ROUND} Or record that the person stopped")
     if budget.get("roundState", "stopped") != "stopped":
         raise WorkbenchError("finish technical clarification before CP8; do not infer a stop")
     for q in work.items("Q"):
@@ -11922,8 +12022,16 @@ def cmd_readiness(args: argparse.Namespace) -> int:
         return _readiness(project, args)
 
 
+def _setup_saved(project: Project) -> None:
+    manifest = project.require_manifest()
+    if manifest["onboarding"].pop("savePending", None):
+        project.save_manifest(manifest)
+
+
 def _readiness(project: Project, args: argparse.Namespace) -> int:
     result = _evaluate_readiness(project, args)
+    if args.write and not result["blocking"] and _real_pc_path(project.root):
+        _setup_saved(project)  # The helper wrote the shared folder directly, so there is no upload to save.
     emit(result)
     return EXIT_OK if result["readiness"] != "not-ready" else EXIT_FAIL
 
@@ -13607,8 +13715,8 @@ def cmd_save(args: argparse.Namespace) -> int:
                                  "again", EXIT_USAGE)
         if not local:
             raise WorkbenchError("this command only works on a Windows PC (LOCALAPPDATA is missing). Use `cycle import`, "
-                                 "`cycle summary` and `cycle commit` instead, or `readiness` and `add` for a new "
-                                 "project", EXIT_USAGE)
+                                 "`cycle summary` and `cycle commit` for a cycle, or run `save` on the PC for a new "
+                                 "shared project", EXIT_USAGE)
         record = Project(root)
         if not cycle and not record.exists(MANIFEST):
             _require_files(_compare_upload(root.parent, "Architecture/"))
@@ -13994,6 +14102,7 @@ def _save_project(run: _SaveRun, record: Project, by: str) -> str:
         if not checked["ok"]:
             raise WorkbenchError(f"the project has errors: {'; '.join(checked['problems'][:3])}", details=checked)
         result = ready(no_material_yet=not rows)
+        _setup_saved(record)
     run.data["summary"] = result
     exceptions = [f"- {check['id']}: {check.get('note')}" for check in result.get("checks", [])
                   if check["result"] == "exception"]

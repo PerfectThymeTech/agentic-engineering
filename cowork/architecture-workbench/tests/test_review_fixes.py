@@ -1043,7 +1043,7 @@ class GoldenCycles(unittest.TestCase):
             self.assertFalse(wb.next_batch(work)["ask"])
         else:
             self.regression(work)
-        wb.stop_clarification(work, "person-stopped" if name == "sparse-first-call" else "no-blocking-questions", PERSON)
+        wb.stop_clarification(work, "no-blocking-questions" if name == "rich-context" else "person-stopped", PERSON)
         pack = wb.meeting_pack(work)
         agenda = FIRST_CALL_AGENDA if name == "sparse-first-call" else "\n".join(
             i["id"] for i in work.items("CFL") + work.items("DP"))

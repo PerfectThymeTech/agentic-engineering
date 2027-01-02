@@ -129,7 +129,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
    that makes Cowork ask for a folder or an upload, post the full target
    path and the file names. Restore its saved context before asking. Missing or invalid record: stop and `diagnose` read-only.
    Use **`arch-onboarding`** only for an explicitly new, empty project.
-   If `not-ready`, list missing prerequisites and stop.
+   If `not-ready`, list missing prerequisites and stop. In a new project, the PC
+   saves the set-up first; then download the project again and start.
 2. **Lock and start the cycle**, in both modes:
    `workbench.py cycle start --record <record> --work <work> --user "<name>" --trigger "<why>"`.
    First ask the question about OneDrive (`commit-modes.md`), also if you work on a

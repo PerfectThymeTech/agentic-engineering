@@ -199,6 +199,7 @@
       "type": "object",
       "properties": {
         "noMaterialYet": { "type": "boolean" },
+        "savePending": { "type": "boolean" },
         "attestations": {
           "type": "object",
           "additionalProperties": {
