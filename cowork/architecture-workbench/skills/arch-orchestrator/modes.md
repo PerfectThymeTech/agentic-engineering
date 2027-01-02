@@ -67,9 +67,8 @@ for live routing, such as open blockers or existing decisions ready for
 review, not as proof of the saved mode. A first design needs a saved
 `candidate-design` handoff and current, non-sparse full L2 core coverage.
 
-Reconcile depth against current sources: `possibly-stale` and `superseded`
-items don't count. Sparse overrides any permission to design, even on a
-review route. A skipped or deferred prerequisite in either `Q.blocks` or
+Reconcile depth against current sources: `superseded` items don't count. Sparse
+overrides any permission to design, even on a review route. A skipped or deferred prerequisite in either `Q.blocks` or
 `DP.blockedBy` still blocks; the `purpose: CP3` selection card is not a fact.
 
 | Level | Entry criteria the helper checks |

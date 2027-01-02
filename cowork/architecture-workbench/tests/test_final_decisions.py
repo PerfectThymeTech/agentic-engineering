@@ -104,7 +104,7 @@ class Facts(FactCase):
         wb.apply_answer(self.work, question, 2, None, PERSON, from_request=True, response_source="delegated")
         self.assertEqual(wb.unresolved(self.work, self.work.item(dp)), [question])
         other = self.statement("Developers maintain it.")
-        cases = {"inferred": self.statement(inferred=True), "outdated": self.statement(freshness="possibly-stale"),
+        cases = {"inferred": self.statement(inferred=True),
                  "replaced": self.statement(freshness="superseded", supersededBy=other),
                  "opinion": self.statement(statementType="opinion"), "question": self.statement(statementType="question"),
                  "unknown": "EVD-999", "not evidence": question}
@@ -162,7 +162,7 @@ class Facts(FactCase):
         self.assertEqual(self.from_file(question, evidence)[0], 0)
         with self.assertRaises(wb.WorkbenchError):
             wb.mark_asked(self.work, question)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         wb.mark_asked(self.work, question)
         wb.apply_answer(self.work, question, 3, None, PERSON, response_source="human")
         self.assertEqual((wb.answered(self.work, question), wb.unresolved(self.work, self.work.item(dp))), (True, []))
@@ -1015,7 +1015,7 @@ class Contradictions(FactCase):
         self.assertIn("before: The records stay for five years.", current[plain]["answer"])
         self.assertNotIn(question, [q["id"] for q in wb._open_information(self.work)])
         self.assertNotIn(plain, [q["id"] for q in wb._open_information(self.work)])
-        self.change(new, freshness="possibly-stale")
+        self.change(new, freshness="superseded")
         self.assertFalse(wb.answered(self.work, plain), "the newer one has to hold, too")
 
 
@@ -1266,6 +1266,67 @@ class TextCase(FactCase):
         return next(line for line in text.split("\n\n") if line.startswith(part + ":"))
 
 
+class OldSources(TextCase):
+    """#701: age alone blocks no decision; each old source is one check before the acceptance."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = self.statement("The office looks after the tools.", freshness="possibly-stale")
+        self.source = self.work.item(self.old)["sourceId"]
+        self.more = self.statement("There is no cloud environment.", freshness="possibly-stale", sourceId=self.source)
+        self.dp = self.point()
+        question = self.unlinked("Is there a cloud environment?")
+        self.assertEqual(self.from_file(question, self.more)[0], 0)
+        code, self.result = self.decide(self.dp, 0, REASON, "--fact", self.old, "--fact", question)
+        self.assertEqual((code, self.result["provisional"]), (0, False), self.result)
+        self.record = self.adr(self.dp)
+
+    def asked(self):
+        return [q for q in self.work.items("Q") if q.get("ref") == self.source]
+
+    def test_one_question_for_the_source_and_a_yes_releases_everything(self):
+        question, = self.asked()
+        self.assertRegex(question["title"], r"^Is '.+' of \d+ \w+ \d{4} still right\?$")
+        self.assertIn(f"Check before acceptance:\n- {question['title']} ({AUTHOR} can know it; {question['id']})", self.result["text"])
+        self.accepts_too_early(self.work, self.record, PERSON, question["id"])
+        other = self.point()
+        self.assertEqual(self.decide(other, 0, REASON, "--fact", self.old)[0], 0)
+        self.assertEqual(self.asked(), [question], "asked once for all decisions")
+        replaced = self.statement("Five people.", freshness="superseded", supersededBy=self.old, sourceId=self.source)
+        self.say(question["id"])
+        self.assertEqual([self.work.item(ref)["freshness"] for ref in (self.old, self.more, replaced)],
+                         ["current", "current", "superseded"])
+        self.assertTrue(wb.accept_adr(self.work, self.record)["accepted"])
+
+    def test_without_a_full_yes_its_statements_no_longer_count(self):
+        question, = self.asked()
+        self.assertIn("decide again", self.say(question["id"], 3)["message"])
+        self.assertIn(self.old, wb.missing_facts(self.work, self.work.item(self.dp)))
+        self.assertTrue(wb.is_provisional(self.work, self.work.item(self.dp)))
+        self.assertNotEqual(self.from_file(self.unlinked(), self.old)[0], 0)
+
+    def test_an_old_statement_cannot_confirm_its_source(self):
+        question, = self.asked()
+        self.assertNotEqual(self.from_file(question["id"], self.more)[0], 0)
+        self.assertFalse(wb.answered(self.work, question["id"]))
+
+    def test_a_source_that_got_old_later_is_asked_about_at_the_acceptance(self):
+        other = wb._add_item(self.work, "SRC", {**{k: v for k, v in self.work.item(self.source).items() if k != "id"},
+                                               "title": "Team list", "location": "Mail: Team list"})
+        late = self.statement("Ten people.")
+        self.change(late, sourceId=other)
+        dp = self.point()
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", late)[0], 0)
+        self.change(late, freshness="possibly-stale")
+        result = wb.accept_adr(self.work, self.adr(dp), PERSON)
+        question, = [q["id"] for q in self.work.items("Q") if q.get("ref") == other]
+        self.assertEqual((result["accepted"], result["waitsFor"]), (False, [question]))
+
+    def test_the_cycle_can_be_saved_with_the_open_question(self):
+        self.save()
+        self.assertEqual(self.project.item(self.dp)["status"], "proposed")
+
+
 class DecisionText(TextCase):
     """The text, the conditions and the review come from one source."""
 
@@ -1439,7 +1500,7 @@ class DecisionText(TextCase):
         self.assertEqual(self.from_file(question, evidence, 2)[0], 0)
         self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
         self.assertTrue(self.text(dp).startswith("Decision: "))
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         result = self.say(question, 3)
         self.assertEqual(result.get("decideAgain"), [dp])
         self.assertEqual(len(self.checks("DQ-08")), 1)
@@ -2321,7 +2382,7 @@ class IndependentReview(TextCase):
         adr = self.adr(dp)
         self.change(adr, conditions=[question])
         wb.accept_adr(self.work, adr, PERSON)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         wb.apply_answer(self.work, question, 6, "The office, partly.", PERSON, "partial", from_request=True,
                         response_source="human")
         self.assertEqual(wb.unresolved(self.work, self.work.item(adr)), [])

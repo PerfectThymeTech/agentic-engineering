@@ -41,7 +41,9 @@ It states no limits, prices or terms, because they change.
 
 **What counts as a fact.** What a person said in the conversation, answered on
 a card or wrote in a file (`question answer --evidence EVD-###`). "You choose",
-an assumption and your own inference don't count.
+an assumption and your own inference don't count. An old statement counts until a
+newer one replaces it: the helper adds one question for each old source, which
+somebody answers before the acceptance.
 
 **What decides.** List in `facts` of the decision point (Q, EVD or DRV IDs)
 only the facts without which another option could win. An open question, or a

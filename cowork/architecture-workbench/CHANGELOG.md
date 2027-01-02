@@ -9,6 +9,13 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Decide with facts from an old source. Before, no technology was decided if the page
+  about the systems was older than 90 days. Now a statement counts until a newer one
+  replaces it, and the helper asks once for each old source whether it's still right. A
+  yes makes its statements current; the acceptance waits for it (#701).
+- Let a later statement of the person who decides replace the earlier one, instead of
+  recording a contradiction. The reading before a save shows who said what and when
+  (#702).
 - Write the brief once. The helper fills sections 2, 5, 6, 10 and 12 from the
   registers, as it does with 11: one line per entry, and a link where another page
   has the rest. The answers and the results of product research are in the context

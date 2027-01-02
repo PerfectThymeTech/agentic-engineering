@@ -123,6 +123,9 @@ record both, without a conflict or a card:
 
 - Both can be true. "Two people approve" and "the team lead approves first" fit
   together; "two people approve" and "one person approves" don't.
+- The person who may decide it says something else later. That replaces the
+  earlier statement, whoever wrote it down (`arch-context`, step 7), and settles
+  an open conflict about it. From anybody else it's a contradiction or a wish.
 - One is a wish or an opinion against a rule in force (policy, contract,
   agreement, law). Follow the rule until somebody who may change it does so. One
   line tells the person why not and who could change it. A question or conflict

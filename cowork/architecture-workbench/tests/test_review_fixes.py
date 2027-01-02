@@ -590,7 +590,7 @@ class DecisionBoundary(ProjectCase):
 
     def test_stale_depth_cannot_produce_target(self):
         for item in self.project.items("EVD")[4:]:
-            item["freshness"] = "possibly-stale"
+            item["freshness"] = "superseded"
         self.assertEqual(wb.select_mode(self.project)["mode"], "discovery")
 
     def test_skipped_cp3_is_not_a_selection(self):
