@@ -120,6 +120,11 @@
               }
             },
             "at": { "type": "string", "format": "date-time" },
+            "agreedBy": {
+              "description": "A named person's yes that came before the decision could be accepted: who, on which day, and when it was recorded.",
+              "allOf": [{ "$ref": "common.schema.json#/$defs/approval" }],
+              "required": ["on", "cycle"], "properties": { "on": { "$ref": "common.schema.json#/$defs/date" } }
+            },
             "question": { "anyOf": [{ "$ref": "common.schema.json#/$defs/questionId" }, { "type": "null" }] }
           }
         },

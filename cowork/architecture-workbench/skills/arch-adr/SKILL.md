@@ -85,11 +85,14 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    selection, with no missing, skipped or
    deferred prerequisite on either side of the link. Follow partial answers to
    the outstanding question. Never remove a dependency to bypass it. An acceptance-only condition
-   keeps the ADR proposed, without undoing the choice. A provisional decision
-   can't be accepted yet: record a yes as evidence, and `arch-options` decides
-   again with it under *Why*, without naming what is missing: "Kim Berg agrees
-   (mail of 28 December); in force once nothing is missing." An objection goes
-   there with the person's words. Meeting notes alone are not CP3 or CP5. If an
+   keeps the ADR proposed, without undoing the choice. An objection goes
+   under *Why* of a new decision, with the person's words. **A yes that comes too
+   early:** run `adr accept` with `--on <day of the answer>` all the same. The
+   helper keeps it and returns `accepted: false` and what is missing: tell the
+   person both. Once nothing is missing, run `adr accept` without `--by`, and
+   don't ask again. **One answer for several decisions:** run it for each one. Each
+   further condition or exception in the answer becomes a statement or question of
+   its own. Meeting notes alone are not CP3 or CP5. If an
    acceptance names something that the current page doesn't have, change the page
    first or ask. Always ask on a card that names the decision by its title, without
    an ID. If a source says who accepted it, choice 2 names that person and the
@@ -99,7 +102,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    | Choice | Effect |
    | --- | --- |
    | 1 I don't know yet | Stays `proposed`; listed for the next decision review |
-   | 2 Accepted by {name}, {source and date}; without such a source: Accept, with my name as decider | `workbench.py adr accept --root <work> --id ADR-### --by "<that name>"` |
+   | 2 Accepted by {name}, {source and date}; without such a source: Accept, with my name as decider | `workbench.py adr accept --root <work> --id ADR-### --by "<that name>" --on <day>` |
    | 3 Keep proposed until the next decision review | Stays `proposed` |
    | 4 Reject | Status `rejected` (see step 5) |
    | 5 Explain | Explain it and its consequences; ask again |
@@ -108,8 +111,7 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
    The card names every check that the generated part of the record lists as
    open; after the acceptance, tell the person which ones `openChecks` returned.
    Add each one as a question for the person who can settle it (`question add`,
-   no `blocks`), unless an equal one exists. So it stays in backlog and
-   agenda until it's answered.
+   no `blocks`), unless an equal one exists.
 
    Show the complete proposed file before confirmation. `adr accept` updates
    the record and its register entry, keeps the open checks, records CP5 over

@@ -1663,17 +1663,33 @@ def decision_text(project: Project, dp: dict, *, pending: bool = False) -> str:
     else:
         facts = [parts["Deciding facts"]] if parts.get("Deciding facts") else []
     checks = _still_to_check(project, dp, selection, missing)
+    correction = None if waiting else _correction(project, dp)
+    replaced = [] if waiting else _replaced_sources(project, dp, correction or "")
     advice = selection.get("recommendationAtSelection") or {}
     first = "Provisional" if is_provisional(project, dp, pending=pending) else "Decision"
     return "\n\n".join(filter(None, [
         f"{first}: {project.item(selection['option'])['name']}",
         parts.get("Why") and f"Why: {' '.join(parts['Why'].split())}",
         facts and _listed_part("Deciding facts", facts),
-        None if waiting else _correction(project, dp),
+        correction,
+        replaced and _listed_part("Changed since", replaced),
         missing and _listed_part("Missing", [_missing_text(project, ref) + _otherwise(project, advice, ref)
                                              for ref in missing]),
         parts.get("This would change it") and f"This would change it: {' '.join(parts['This would change it'].split())}",
         checks and _listed_part("Check before acceptance" if waiting else "Still to check", checks), OBJECTION_NOTE]))
+
+
+def _replaced_sources(project: Project, dp: dict, shown: str) -> list[str]:
+    """Statements that the accepted record cites, although a newer one replaced them. `shown` names the corrected facts."""
+    record = project.item(dp.get("adr") or "") or {}
+    path = project.path(record.get("file") or "")
+    words = path.read_text(encoding="utf-8") if path.is_file() else ""
+    found = []
+    for ref in dict.fromkeys([*record.get("sourceRefs", []), *re.findall(r"\bEVD-\d+\b", words)]):
+        old, new = project.item(ref), project.item(_latest_statement(project, ref))
+        if old and new and new["statement"] != old["statement"] and ref not in shown:
+            found.append(f"{new['statement']} ({new['id']}), before: {old['statement']} ({ref})")
+    return found
 
 
 def _decision_digest(project: Project, dp: dict, facts: list | None = None) -> str:
@@ -2219,6 +2235,11 @@ def _open_conflicts(project: Project) -> list[dict]:
     return found
 
 
+def _agreed(dp: dict) -> dict | None:
+    """Who already said yes to a choice that isn't accepted yet."""
+    return (dp.get("pendingSelection") or ({} if dp.get("status") == "decided" else dp.get("selection")) or {}).get("agreedBy")
+
+
 def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str = "") -> str:
     """The state of a decision in one line. `brief` shortens long names."""
     shown = _brief if brief else str
@@ -2230,6 +2251,8 @@ def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str
              else "not accepted yet")
     if dp["status"] == "decided" and (checks := len(_still_to_check(project, dp, choice))):
         state += f", {checks} check{'s' * (checks > 1)} open"
+    if agreed := _agreed(dp):
+        state += f"; {agreed['by']} agreed on {agreed['on']}"
     if replacement:
         label = "provisional replacement" if brief and is_provisional(project, dp, pending=True) else "proposed instead"
         state += f"; {label}: {shown(project.item(replacement['option'])['name'])}"
@@ -2448,6 +2471,10 @@ def open_points(project: Project) -> str:
         role, owner = (q.get("verifyWith") or {}).get("stakeholderRole"), (q.get("deferral") or {}).get("owner")
         return f"{role}, assigned to {owner}" if role and owner and role != owner else _knows(q)
 
+    def decision(dp: dict) -> str:
+        waits = ", ".join(_short_missing(project, ref) for ref in _waits_for(project, dp)) if _agreed(dp) else ""
+        return _decision_state(project, dp) + (f"; waits for {waits}" if waits else "")
+
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
     enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
@@ -2456,7 +2483,7 @@ def open_points(project: Project) -> str:
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
              ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
-             ("Decisions", [_decision_state(project, dp) for dp in project.items("DP")]),
+             ("Decisions", [*map(decision, project.items("DP"))]),
              ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state})"
                                   for kind, what, state, _ in _shown_work(project)]),
              ("Required", [d["statement"].rstrip(".") for d in required]))
@@ -4491,6 +4518,9 @@ def decide_technology(project: Project, dp_id: str, option_id: str | None, reaso
     selection = {"option": option_id, "by": WORKBENCH, "at": stamp, "cycle": cycle, "reason": reason.strip(),
                  "facts": wording, "recommendationAtSelection": copy.deepcopy(advice),
                  "decisionDigest": _decision_digest(project, dp, wording)}
+    earlier_yes = dp.get("pendingSelection") or ({} if replacing else effective)
+    if earlier_yes.get("agreedBy") and earlier_yes["option"] == option_id and not objected:
+        selection["agreedBy"] = earlier_yes["agreedBy"]
     # An objection or a corrected fact that leaves the accepted technology as it is needs no successor.
     successor = replacing and not kept and not corrects
     if replacing:
@@ -4581,17 +4611,24 @@ def _close_proposal(project: Project, old: dict, document: bytes, successor: str
     touch(old, cycle)
 
 
-def accept_adr(project: Project, adr_id: str, by: str) -> dict:
+def accept_adr(project: Project, adr_id: str, by: str | None = None, on: str | None = None) -> dict:
     """CP5: only a named decider accepts an ADR. Accepting an ADR that supersedes
-    another marks the old one `superseded` (status and link only), unless it was only proposed and is closed already."""
+    another marks the old one `superseded` (status and link only), unless it was only proposed and is closed already.
+    A yes that comes too early stays with the choice as `agreedBy`, so that nobody has to be asked again (#688)."""
     adr = project.item(adr_id)
     if adr is None or prefix_of(adr_id) != "ADR":
         raise WorkbenchError(f"unknown ADR {adr_id}", EXIT_USAGE)
     if adr.get("status") != "proposed":
         raise WorkbenchError(f"{adr_id} is {adr.get('status')}; only a proposed ADR can be accepted")
+    dp = project.item(adr.get("decisionPoint") or "")
+    choice = (dp or {}).get("pendingSelection") or (dp or {}).get("selection") or {}
+    agreed = choice.get("agreedBy") or {} if choice.get("option") == adr.get("chosenOption") else {}
+    by = by or agreed.get("by")
     if not is_named_person(by):
         raise WorkbenchError("an ADR is accepted only by a named person, never by an agent (CP5)")
-    dp = project.item(adr.get("decisionPoint") or "")
+    if on and (not _format_ok(on, "date") or on > (now_utc() + _dt.timedelta(days=1)).date().isoformat()):  # Time zones.
+        raise WorkbenchError("--on is the day on which the person agreed: yyyy-mm-dd, not later than today", EXIT_USAGE)
+    on = on or (agreed.get("on") if agreed.get("by") == by else None)
     if dp and dp.get("adr") and adr.get("supersedes") != dp["adr"]:
         raise WorkbenchError("replace the current ADR explicitly with supersedes")
     pending = (dp or {}).get("pendingSelection")
@@ -4602,10 +4639,20 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     blockers = set(unresolved(project, adr))
     if dp:
         blockers.update(_waits_for(project, dp))
-    if blockers:
-        raise WorkbenchError(f"CP5 for {adr_id} waits for {', '.join(sorted(blockers))}")
-    if dp and is_provisional(project, dp, pending=bool(pending)):
-        raise WorkbenchError(f"CP5 for {adr_id}: the decision is provisional; decide again when its conditions are met")
+    provisional = dp and is_provisional(project, dp, pending=bool(pending))
+    if blockers or provisional:
+        waits = ", ".join(_short_missing(project, ref) for ref in sorted(blockers)) or "a new decision with the facts of today"
+        if not project.open_cycle() or not choice or choice["option"] != adr.get("chosenOption"):
+            raise WorkbenchError(f"CP5 for {adr_id} waits for {waits}")
+        cycle = project.current_cycle()
+        choice["agreedBy"] = {"by": by, "on": on or today(), "at": iso(now_utc()), "cycle": cycle}
+        touch(dp, cycle)
+        project.save_register(PREFIX_REGISTER["DP"])
+        _refresh_decisions(project)
+        return {"adr": adr_id, "accepted": False, "agreedBy": choice["agreedBy"], "waitsFor": sorted(blockers),
+                "message": f"Not in force yet: it waits for {waits}. The yes of {by} is kept. Tell the person both. Once "
+                           f"nothing is missing, {'decide again and ' if provisional else ''}run `adr accept` without "
+                           "--by; don't ask again."}
     if (not project.open_cycle() or not dp or select_mode(project)["sparse"] and not dp.get("early")
             or (dp.get("adr") and not pending)
             or (pending and (pending["option"] != adr.get("chosenOption") or not _bound_selection(project, dp, pending=True)))
@@ -4626,7 +4673,8 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
     checks = _acceptance_checks(project, adr, dp)
     document = _adr_status(path.read_bytes(), "proposed", "accepted")
     document = re.sub(rb"(?m)^- \*\*Accepted by:\*\*[^\r\n]*",
-                      lambda _: f"- **Accepted by:** {by}, {stamp[:10]} (CP5)".encode(), document)
+                      lambda _: (f"- **Accepted by:** {by}, {stamp[:10]} (CP5"
+                                 f"{f', agreed on {on}' if on and on != stamp[:10] else ''})").encode(), document)
     if dp.get("file"):
         # The accepted text never changes again, so it keeps what was open at this moment.
         state = _with_notice(project, {adr["file"]: _record_state(project, adr, dp)})[adr["file"]]
@@ -4670,9 +4718,11 @@ def accept_adr(project: Project, adr_id: str, by: str) -> dict:
             touch(dp, cycle)
             project.save_register(PREFIX_REGISTER["DP"])
     approval = record_approval(project, "CP5", by, f"accepted {adr_id}", [adr_id]) if project.open_cycle() else None
+    confirmed = _confirm_parts(project)
     warning = None if not deciders or by in deciders else f"{by} isn't listed as a decider in the manifest"
     _refresh_decisions(project)
-    return {"adr": adr_id, "acceptedBy": by, "superseded": superseded, "approval": approval, "warning": warning,
+    return {"adr": adr_id, "accepted": True, "acceptedBy": by, "superseded": superseded, "approval": approval,
+            "warning": warning, "confirmed": confirmed,
             **({"openChecks": checks, "message": f"Accepted with open checks: {'; '.join(checks)}. Tell the person."}
                if checks else {})}
 
@@ -5048,6 +5098,10 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
         if selection:
             choice = f"{dp['title']}: {project.item(selection['option'])['name']}"
             texts[dp["id"]] = f"{choice} | {selection.get('reason') or ''}"
+            yes = next((s for s in reversed([*dp.get("selectionHistory", []), selection]) if s.get("agreedBy")), None)
+            if yes and dp in points:  # Also to an option that was replaced since.
+                texts[dp["id"]] += (f" | {yes['agreedBy']['by']} agreed on {yes['agreedBy']['on']}: "
+                                    f"{project.item(yes['option'])['name']}")
             new += [f"{dp['id']}: {choice}"] if selection.get("cycle") == cycle else []
     records, pack = {adr["file"]: adr["status"] for adr in project.items("ADR")}, latest_meeting_pack(project)
     meeting = [path.relative_to(project.root).as_posix() for path in sorted(pack.glob("*.md"))] if pack else []
@@ -5208,13 +5262,14 @@ def _meeting(project: Project) -> dict:
 
 
 def _display_meeting(meeting: dict) -> dict:
-    return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting"}
+    return {"date": meeting.get("date") or "TBD", "title": meeting.get("title") or "Next meeting",
+            **({"details": meeting["details"]} if meeting.get("details") else {})}
 
 
-def set_meeting(project: Project, date: str | None, title: str | None) -> dict:
+def set_meeting(project: Project, date: str | None, title: str | None, details: str | None = None) -> dict:
     """Move the next meeting in the open cycle. An existing pack keeps its pages; its folder gets the new name."""
     with _local_writer(project):
-        meeting = _set_meeting(project, date, title)
+        meeting = _set_meeting(project, date, title, details)
         _name_pack(project)
         return meeting
 
@@ -5254,9 +5309,9 @@ def _pack_ref(ref: str) -> str:
     return re.sub(r"^09-Meeting-Packs/[^/]*-(C\d{3,}-[0-9a-f]{12})(?=/|$)", r"09-Meeting-Packs/\1", ref)
 
 
-def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
+def _set_meeting(project: Project, date: str | None, title: str | None, details: str | None) -> dict:
     if not project.open_cycle():
-        raise WorkbenchError("set the meeting date or title only in an open cycle")
+        raise WorkbenchError("set the meeting date, title or details only in an open cycle")
     if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
         raise WorkbenchError("saving this cycle has already begun: finish that save with the same confirmed "
                              "summary, then set the meeting in the next cycle", EXIT_LOCKED)
@@ -5268,6 +5323,8 @@ def _set_meeting(project: Project, date: str | None, title: str | None) -> dict:
     if title is not None:
         changes["title"] = " ".join(title.split())
     current = _display_meeting(stored)
+    if details is not None or "details" in current and date not in (None, current["date"]):  # Another day, another place.
+        changes["details"] = " ".join((details or "").split())
     pack_meeting = {**current, **changes}
     _check_meeting(pack_meeting, current)
     folder = _bound_pack(project)
@@ -5303,6 +5360,9 @@ def _check_meeting(meeting: dict, current: dict) -> None:
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
     if title != current["title"] and (not isinstance(title, str) or not title or title != " ".join(title.split())):
         raise WorkbenchError("meeting title must be one line of text")
+    details = meeting.get("details")
+    if details is not None and (not isinstance(details, str) or details != " ".join(details.split())):
+        raise WorkbenchError("meeting details must be one line of text")
 
 
 def _take_over_meeting(work: Project, manifest: dict) -> None:
@@ -5311,16 +5371,16 @@ def _take_over_meeting(work: Project, manifest: dict) -> None:
     if not folder:
         return
     saved = read_json(folder / "meeting.json")
-    meeting = {key: saved.get(key) for key in ("date", "title")}
+    meeting = {key: saved.get(key) for key in ("date", "title", "details")}
     stored = manifest["state"].get("nextMeeting") or {}
     current = _display_meeting(stored)
-    changes = {key: value for key, value in meeting.items() if value != current[key]}
-    if not changes:
-        return
     try:
         _check_meeting(meeting, current)
     except WorkbenchError as exc:
         raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
+    changes = {key: value for key, value in meeting.items() if (value or None) != current.get(key)}
+    if not changes:
+        return
     manifest["state"]["nextMeeting"] = {**stored, **changes}
     work.save_manifest(manifest)
 
@@ -6523,9 +6583,10 @@ const follow = graph => {
   if (window.mermaid) {
     const sequence = /^\\s*sequenceDiagram/m.test(source);
     let best = 0, drawing;
-    // Mermaid breaks the texts of a sequence at the width of its columns. Take the one that leaves the largest text.
-    for (const width of sequence ? [150, 180, 210, 250, 300] : [150]) {
-      mermaid.initialize({startOnLoad: false, sequence: {wrap: true, width, actorMargin: 30, messageMargin: 30, mirrorActors: false,
+    // Mermaid breaks the texts at this width. Take the one that leaves the largest text.
+    for (const width of sequence ? [150, 180, 210, 250, 300] : [200, 260, 340, 430]) {
+      mermaid.initialize({startOnLoad: false, ...(sequence ? {} : {themeVariables: {fontSize: "24px"}}),
+                          flowchart: {wrappingWidth: width, nodeSpacing: 15, rankSpacing: 15, padding: 8}, sequence: {wrap: true, width, actorMargin: 30, messageMargin: 30, mirrorActors: false,
                                                          messageFontSize: 16, actorFontSize: 16, noteFontSize: 16}});
       box.innerHTML = (await mermaid.render("g" + width, source.replaceAll("###", "#35;#35;#35;"))).svg;
       const size = fit(box.querySelector("svg").getBBox());
@@ -6574,23 +6635,27 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> tupl
         page, shot, log = (Path(temp, name) for name in ("page.html", "picture.png", "log"))
         text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
         page.write_text(DRAWING_PAGE % (script.as_uri(), text), encoding="utf-8")
-        with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
-            try:
-                run = subprocess.Popen(
-                    [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
-                     "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, 'profile')}", "--dump-dom",
-                     f"--screenshot={shot}", page.as_uri()],
-                    stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
-            except OSError as exc:
-                return f"cannot launch browser: {exc.strerror or exc}", []
-            try:
-                run.wait(DRAWING_SECONDS)
-            except subprocess.TimeoutExpired:
-                return f"no picture after {DRAWING_SECONDS} seconds", []
-            finally:
-                with suppress(OSError):
-                    os.killpg(run.pid, signal.SIGKILL) if os.name == "posix" else run.kill()
-                run.wait()
+        for seconds in (DRAWING_SECONDS // 3, DRAWING_SECONDS):  # Edge hangs now and then, and a second start helps.
+            with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
+                try:
+                    run = subprocess.Popen(
+                        [*browser, "--disable-gpu", "--hide-scrollbars", "--window-size=1920,1080",
+                         "--virtual-time-budget=20000", f"--user-data-dir={Path(temp, f'profile{seconds}')}", "--dump-dom",
+                         f"--screenshot={shot}", page.as_uri()],
+                        stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, start_new_session=True)
+                except OSError as exc:
+                    return f"cannot launch browser: {exc.strerror or exc}", []
+                try:
+                    run.wait(seconds)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                finally:
+                    with suppress(OSError):
+                        os.killpg(run.pid, signal.SIGKILL) if os.name == "posix" else run.kill()
+                    run.wait()
+        else:
+            return f"no picture after {DRAWING_SECONDS} seconds", []
         page_text = log.read_text(encoding="utf-8", errors="replace")
         title = re.search("<title>(.*?)</title>", page_text, re.DOTALL)
         if not title or title[1] != "drawn" or not shot.is_file() or not shot.stat().st_size:
@@ -6602,8 +6667,59 @@ def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> tupl
     return "", json.loads(html.unescape(remarks[1])) if remarks else []
 
 
+def _confirm_parts(project: Project) -> list[str]:
+    """A building block follows its decisions: once all of them are accepted, it's confirmed in the register, in the
+    brief's table and in the sources of its pictures. `diagrams draw` draws those again."""
+    cycle, records = project.open_cycle(), [adr for adr in project.items("ADR") if adr["status"] in ("proposed", "accepted")]
+    parts = {part["id"]: part for part in project.items("COMP") if cycle and part["status"] == "proposed"
+             and {adr["status"] for adr in records
+                  if part["id"] in adr.get("components", []) or adr["id"] in part.get("adrs", [])} == {"accepted"}
+             and (not part.get("openQuestion") or answered(project, part["openQuestion"]))}
+    if not parts:
+        return []
+    named = re.compile(rf"\b(?:{'|'.join(parts)})\b")
+    changes = {"#E2F0D9": "#DDEBF7", "#548235": "#1F4E78", "proposed": "confirmed"}
+    names = {text for part in parts.values() for name in (part["name"], part.get("product")) if name
+             for text in (name, html.escape(name))}
+    # A name comes first, so that a part called "Proposed orders" keeps it.
+    words = re.compile("|".join([*map(re.escape, sorted(names, key=len, reverse=True)), *changes]))
+
+    def confirm(text: str) -> str:
+        return words.sub(lambda word: changes.get(word[0], word[0]), text)
+
+    for part in parts.values():
+        part["status"] = "confirmed"
+        touch(part, cycle)
+    project.save_register(PREFIX_REGISTER["COMP"])
+    for diagram in project.items("DIA"):
+        path, shown = project.path(diagram["source"]), [e for e in diagram["elements"] if e["componentId"] in parts]
+        if not shown or not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for alias in [alias for alias, ref in re.findall(r"([\w-]+)\s*=\s*(COMP-\d+)", text) if ref in parts]:
+            text = re.sub(rf"(?m)^[ \t]*{re.escape(alias)}\s*[\[({{].*$", lambda node: confirm(node[0]), text)
+        text = re.sub(r'<mxCell(?:\s+[\w:-]+="[^"]*")*', lambda cell: confirm(cell[0]) if named.search(cell[0]) else cell[0], text)
+        write_text(path, re.sub(rf"\b{diagram['cycle']}\b", cycle, text, count=1))  # The title comes first.
+        for element in shown:
+            element["status"] = "confirmed"
+        diagram["cycle"] = cycle
+        diagram["currentRenders"] = _current_renders(project, diagram)
+        diagram["renderStatus"] = "rendered" if diagram["currentRenders"] else "source-only"
+        touch(diagram, cycle)
+    project.save_register(PREFIX_REGISTER["DIA"])
+    brief = project.path(BRIEF)
+    if brief.is_file():
+        text = brief.read_text(encoding="utf-8")
+        rows = re.sub(r"(?m)^\|.*\|[ \t]*$", lambda row: re.sub(r"(\|\s*)proposed(?=\s*\|)", r"\1confirmed", row[0])
+                      if named.search(row[0]) else row[0], text)
+        if rows != text:
+            write_text(brief, rows)
+    return list(parts)
+
+
 def draw_diagrams(project: Project, cycle: str) -> dict:
     """Draw a PNG for every diagram without a current one. The source stays the artifact, so a failure only warns."""
+    _confirm_parts(project)
     sync_rendered(project, cycle)
     here, browser, warnings = Path(__file__).resolve().parent, _browser(), []
     for diagram in list(project.items("DIA")):
@@ -7369,7 +7485,8 @@ def _waiting_decisions(project: Project) -> list[tuple[str, str, str, str]]:
     for adr in project.items("ADR"):
         dp = project.item(adr.get("decisionPoint") or "") or {}
         if (adr["status"] == "proposed" and adr["id"] not in asked and not unresolved(project, adr)
-                and not (dp and (_waits_for(project, dp) or is_provisional(project, dp)))):
+                and not (dp and (_waits_for(project, dp) or is_provisional(project, dp)))
+                and not _agreed(dp)):
             due.append((f"Is the decision '{adr['title']}' accepted?", ", ".join(people.get("deciders") or [owner]),
                         "It isn't in force until a named person accepts it.", f"{adr['id']}, CP5"))
     return due
@@ -7520,7 +7637,7 @@ def _handoff_documents(project: Project, cycle: str) -> dict[str, str]:
         review_status += f" {scripted}"
         notice = [*notice, scripted]
     meeting = _meeting(project)
-    when = f"{_plain(meeting['title'])} - {meeting['date']}"
+    when = " - ".join(_plain(meeting[key]) for key in ("title", "date", "details") if key in meeting)
     approvals = [f"- {a['checkpoint']}: {_plain(a['decision'])}, by {_plain(a['by'])}"
                  + (f" ({', '.join(a['refs'])})" if a.get("refs") else "") for a in entry.get("approvals", [])]
     sources = [f"- {_plain(s['title'])} ({s['status']}; {s['id']})" for s in _new_sources(project, cycle)]
@@ -8027,6 +8144,10 @@ def lint_tree(project: Project, *, before_review: bool = False) -> dict:
                             "option an accepted decision stays accepted")
         proposals = [adr["id"] for adr in project.items("ADR")
                      if adr["status"] == "proposed" and adr.get("decisionPoint") == dp["id"]]
+        if (agreed := _agreed(dp)) and proposals and not _waits_for(project, dp) and not (
+                is_provisional(project, dp, pending=bool(replacement)) or unresolved(project, project.item(proposals[-1]))):
+            warnings.append(f"{dp['id']}: {agreed['by']} agreed on {agreed['on']}, and nothing is missing any more; run "
+                            f"`adr accept --id {proposals[-1]}` without --by, and don't ask again")
         if proposals and dp.get("adr") and not replacement:
             warnings.append(f"{dp['id']}: {' and '.join(proposals)} can't be accepted beside {dp['adr']}; `render handoff` "
                             "closes what is left open")
@@ -9027,9 +9148,14 @@ def _open_points(project: Project) -> list[tuple[str, str, str, str]]:
     """What somebody still has to settle: in plain words, who can do it, what it means, and the references."""
     owner = project.require_manifest()["people"].get("primaryOwner") or UNASSIGNED_ROLE
 
+    def in_words(ref: re.Match) -> str:
+        item = project.item(ref[0]) or {}
+        title = " ".join(str(item.get("title") or item.get("name") or "").split())
+        return f"'{title}'" if title and len(title) <= 60 else ref[0]
+
     def plain(words: str) -> str:
         words = re.sub(rf"\s[(\[](?:{ITEM_ID}(?:, )?)+[)\]]", "", words)
-        return re.sub(ITEM_ID, "the reference", words)
+        return re.sub(ITEM_ID, in_words, words)
 
     def finding(f: dict, name: str = "") -> tuple[str, str, str, str]:
         refs = [f["id"], *(ref for ref in f["evidence"] if FULL_ID_RE.match(ref) and ref != f["id"])]
@@ -11264,24 +11390,24 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         if (dp.get("early") != prior.get("early") if prior else dp.get("early") and not (
                 is_technology_decision(work, dp) and dp.get("facts"))):
             raise WorkbenchError(f"{dp['id']}: restore the `early` mark that the helper recorded")
-        selection = dp.get("selection")
+        # An early yes doesn't change the choice.
+        selection, proposed, *before = ({k: v for k, v in (point.get(key) or {}).items() if k != "agreedBy"}
+                                        for point in (dp, prior) for key in ("selection", "pendingSelection"))
         if selection and not selection.get("decisionDigest") and (
-                not prior or selection != prior.get("selection") or _decision_digest(record, prior) !=
+                not prior or selection != before[0] or _decision_digest(record, prior) !=
                 _decision_digest(work, {**dp, "recommendation": prior.get("recommendation")})):
             raise WorkbenchError(f"{dp['id']}: changed legacy decision requires fresh CP3")
-        for own in (selection, dp.get("pendingSelection")):
-            if (own and own.get("by") == WORKBENCH and own not in (prior.get("selection"), prior.get("pendingSelection"))
+        for own in (selection, proposed):
+            if (own and own.get("by") == WORKBENCH and own not in before
                     and (own.get("cycle") != cycle
                          or not _bound_selection(work, dp, pending=own is not selection))):
                 raise WorkbenchError(f"{dp['id']}: incomplete or outdated decision of the Workbench; decide again")
-        if selection and selection.get("by") != WORKBENCH and selection not in (
-                prior.get("selection"), prior.get("pendingSelection")) and not _approved(
+        if selection and selection.get("by") != WORKBENCH and selection not in before and not _approved(
                 work, "CP3", dp["id"], selection.get("by"), f"selected {selection['option']}", cycle, selection["option"]):
             raise WorkbenchError(f"{dp['id']}: missing new CP3")
-        pending = dp.get("pendingSelection")
-        if pending and pending != prior.get("pendingSelection") and pending.get("cycle") != cycle:
+        if proposed and proposed != before[1] and proposed.get("cycle") != cycle:
             raise WorkbenchError(f"{dp['id']}: replacement requires a current CP3")
-        if (prior.get("status") == "decided" and selection != prior.get("selection") and dp.get("adr") == prior.get("adr")
+        if (prior.get("status") == "decided" and selection != before[0] and dp.get("adr") == prior.get("adr")
                 and not _only_corrected(record, work, prior, dp)):
             raise WorkbenchError(f"{dp['id']}: do not replace the active selection without superseding CP5")
     for adr in work.items("ADR"):
@@ -12522,7 +12648,7 @@ def cmd_option(args: argparse.Namespace) -> int:
 
 
 def cmd_adr(args: argparse.Namespace) -> int:
-    emit(accept_adr(_project(args), args.id, args.by))
+    emit(accept_adr(_project(args), args.id, args.by, args.on))
     return EXIT_OK
 
 
@@ -13747,8 +13873,8 @@ def cmd_render(args: argparse.Namespace) -> int:
 
 def cmd_meeting(args: argparse.Namespace) -> int:
     project = _project(args)
-    if args.date is not None or args.title is not None:
-        meeting = set_meeting(project, args.date, args.title)
+    if any(value is not None for value in (args.date, args.title, args.details)):
+        meeting = set_meeting(project, args.date, args.title, args.details)
         pack = _bound_pack(project)
         emit({"pack": pack.relative_to(project.root).as_posix() if pack else None, "meeting": meeting,
               "saveStatus": f"pending: {PRIVATE_ONLY.format('The meeting is')}"})
@@ -14422,6 +14548,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("meeting", cmd_meeting, help="reserve this meeting instance and outcome in the open working copy")
     p.add_argument("--date", help="date of the next meeting: yyyy-mm-dd or TBD; an existing pack keeps its pages")
     p.add_argument("--title", help="title of the next meeting")
+    p.add_argument("--details", help="time, place and limits of the next meeting in one line; another date removes them")
     p = command("readiness", cmd_readiness, help="evaluate readiness checks R1–R12")
     p.add_argument("--attest", action="append", help="R5|R6|R7|R8=pass|fail|exception[:note]")
     p.add_argument("--by")
@@ -14503,7 +14630,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("adr", cmd_adr, help="accept a proposed ADR with a named decider (CP5)")
     p.add_argument("action", choices=["accept"])
     p.add_argument("--id", required=True)
-    p.add_argument("--by", required=True)
+    p.add_argument("--by", help="who accepts; leave it out if the helper kept an earlier yes")
+    p.add_argument("--on", help="the day on which the person agreed: yyyy-mm-dd; today by default")
 
     p = sub.add_parser("route", help="finding type → skill (§18.4), or the route plan for open findings")
     p.add_argument("--root")
