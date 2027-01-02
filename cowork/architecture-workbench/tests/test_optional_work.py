@@ -513,6 +513,7 @@ class TheVideo(unittest.TestCase):
         root = golden.WORKBENCH_ROOT / "skills/arch-demo"
         for path, phrases in (
                 ("SKILL.md", ("**One notice, always visible**",
+                              "and no second one, also not at the bottom of the page or the end of the video.",
                               "A video says it once, in one short sentence at the start.",
                               "Voice and captions say the same.")),
                 ("disclosure-rules.md", ("The media itself says only what `SKILL.md` asks for.",))):

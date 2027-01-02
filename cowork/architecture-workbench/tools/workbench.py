@@ -6110,7 +6110,7 @@ def check_envelope(project: Project, envelope: object) -> dict:
 
 
 def record_render(project: Project, cycle: str, identifier: str, names: list[str],
-                  source_digest: str, *, staged: Path | None = None) -> dict:
+                  source_digest: str, *, staged: Path | None = None, remarks: Sequence[str] = ()) -> dict:
     diagram = project.item(identifier)
     if (not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names
             or (staged is not None and names != [staged.name])):
@@ -6131,6 +6131,7 @@ def record_render(project: Project, cycle: str, identifier: str, names: list[str
         if staged is not None:
             staged.replace(destination)
     diagram.setdefault("renderProof", {}).update(outputs)
+    diagram["hardToRead"] = list(remarks)
     project.save_register(PREFIX_REGISTER["DIA"])
     return {"id": identifier, "outputs": outputs}
 
@@ -6555,10 +6556,13 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
     for diagram in list(project.items("DIA")):
         source = project.path(diagram["source"])
         name = {".mmd": "mermaid.min.js", ".drawio": "viewer.min.js"}.get(source.suffix)
-        if not name or diagram["currentRenders"]:
+        if not name:
             continue
         script = next((folder / name for folder in (here, here / "vendor", here.parent.parent / "arch-visualize/scripts")
                        if (folder / name).is_file()), None)
+        # An older build didn't say whether its picture can be read: draw that one again.
+        if diagram["currentRenders"] and ("hardToRead" in diagram or not browser or not script):
+            continue
         if not browser or not script:
             why = "this package has no drawing scripts. The individual packages have them" if browser else (
                 "there is no browser here")
@@ -6572,7 +6576,7 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
             problem, remarks = _draw(browser, script, source, staged)
             if not problem:
                 try:
-                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged)
+                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged, remarks=remarks)
                 except WorkbenchError as exc:
                     problem = str(exc)
         if problem:
@@ -7655,11 +7659,31 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
         title, content = (html.unescape(re.sub(r"\[([^\]]+)\]\([^)]*\)|[`*]", r"\1", cell).replace("\\|", "|")) for cell in row[1:3])
         title = re.sub(rf"\s*[(\[]?\b(?:{'|'.join(NUMBERED_PREFIXES)})-\d{{3,}}\b[)\]]?", "", title).strip(" :,-–")
         points = [point for part in re.split(r"(?i)<br\s*/?>", content) if (point := part.strip(" -•"))]
-        shown = [(d["title"], picture) for d in project.items("DIA") if d["id"] in re.findall(r"DIA-\d+", row[3])
-                 if (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
+        shown = [(d["title"], picture) for d in project.items("DIA")
+                 if d["id"] in re.findall(r"DIA-\d+", row[3]) and not d.get("hardToRead")
+                 and (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
+        if not points and not shown:
+            continue
         slides.append((title, points, shown[0][1] if shown else ""))
         slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
     return slides
+
+
+def _deck_rows(points: list[str], lines: int) -> tuple[list[list[str]], list[float], int]:
+    """The rows below a title, their column widths in inches, and the largest text that fits. 0: too much text.
+    If every point has a short beginning with a colon, such as "1 June: start", that is a column of its own."""
+    rows = [list(match.groups()) if (match := re.match(r"(.{1,40}?): +(\S.*)", point)) else [point] for point in points]
+    if any(len(row) == 1 for row in rows):
+        rows = [[point] for point in points]
+    first = min(4.5, 0.6 + 0.18 * max((len(row[0]) for row in rows), default=0))
+    widths = [first, 12.1 - first] if rows and len(rows[0]) == 2 else [12.1]
+    for size in (24, 20):
+        # A letter is about half as wide as it is high.
+        needed = sum(0.3 + size / 60 * max(1 + int(len(cell) * size / 144 / (width - 0.2)) for cell, width in zip(row, widths))
+                     for row in rows)
+        if needed < 5.8 - lines / 2:
+            return rows, widths, size
+    return rows, widths, 0
 
 
 def build_deck(project: Project) -> dict:
@@ -7667,69 +7691,122 @@ def build_deck(project: Project) -> dict:
     pack = latest_meeting_pack(project)
     if not pack or not (pack / "slide-outline.md").is_file():
         return {}
-    target, slides = pack / "slides.pptx", _deck_slides(project, pack / "slide-outline.md")
+    outline = pack / "slide-outline.md"
+    target, slides = pack / "slides.pptx", _deck_slides(project, outline)
     target.unlink(missing_ok=True)
+    table = _authored_text(outline.read_text(encoding="utf-8"))
+    hidden = [d["id"] for d in project.items("DIA") if d.get("hardToRead") and d.get("currentRenders") and d["id"] in table]
+    warnings = {"warnings": [
+        f"Not on the slides, because the picture is hard to read: {', '.join(hidden)}. Correct it and draw it again, "
+        "or say in words what it shows."]} if hidden else {}
     if not slides:
-        return {}
-    # At 20 points, about 85 characters fit on a line, 14 lines on a slide and 3 below a picture.
-    lines = [sum(1 + len(point) // 85 for point in points) for _, points, _ in slides]
-    full = [title for (title, _, picture), count in zip(slides, lines) if count > (3 if picture else 14)]
-    if full or len(slides) > 12:
+        return warnings
+    full = [title for title, points, picture in slides if len(title) > 110
+            or (len(" · ".join(points)) > 110 if picture else not _deck_rows(points, 1 + len(title) // 72)[2])]
+    slide_count = 1 + len(slides)  # Include the title slide.
+    if full or slide_count > 10:
         return {"warnings": ["No PowerPoint file yet. Shorten the outline: " + (
-            f"too much text on {', '.join(full)}." if full else f"{len(slides)} slides are too many, about 10 are right.")]}
+            f"too much text on {', '.join(full)}." if full else f"{slide_count} slides are too many, at most 10 are right.")]}
     try:
         from PIL import Image, ImageOps
         from pptx import Presentation
-        from pptx.enum.text import PP_ALIGN
+        from pptx.enum.dml import MSO_THEME_COLOR as COLOR
+        from pptx.enum.text import MSO_ANCHOR
+        from pptx.opc.constants import RELATIONSHIP_TYPE
+        from pptx.oxml import parse_xml
         from pptx.util import Inches, Pt
     except ImportError:
         return {"warnings": ["The slides are saved as an outline only, because this environment can't make a PowerPoint file."]}
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+    # The colors stand in the theme, so that a company's template can replace them.
+    theme = deck.slide_master.part.part_related_by(RELATIONSHIP_TYPE.THEME)
+    theme.blob = theme.blob.replace(b"1F497D", b"12304F").replace(b"4F81BD", b"0F6CBD")
 
-    def fill(box, words: list[str], top: float, height: float, size: int) -> None:
-        box.left, box.top, box.width, box.height = Inches(0.6), Inches(top), Inches(12.1), Inches(height)
-        box.text_frame.text = "\n".join(words)
-        for paragraph in box.text_frame.paragraphs:
-            paragraph.font.size, paragraph.alignment = Pt(size), PP_ALIGN.LEFT
-            paragraph.space_after = Pt(12 if size == 28 else 0)
+    def write(frame, words: str, size: int, color=COLOR.TEXT_1, bold: bool = False) -> None:
+        frame.text, frame.word_wrap = words, True
+        for paragraph in frame.paragraphs:
+            paragraph.font.size, paragraph.font.bold, paragraph.alignment = Pt(size), bold, 1
+            paragraph.font.color.theme_color = color
+
+    def place(shape, left: float, top: float, width: float, height: float) -> None:
+        shape.left, shape.top, shape.width, shape.height = map(Inches, (left, top, width, height))
+
+    def bar(slide, left: float, top: float, width: float, height: float) -> None:
+        shape = slide.shapes.add_shape(1, *map(Inches, (left, top, width, height)))
+        shape.fill.solid()
+        shape.fill.fore_color.theme_color = COLOR.ACCENT_1
+        shape.line.fill.background()
+        shape.shadow.inherit = False
 
     name, cover = project.require_manifest()["project"]["name"], deck.slides.add_slide(deck.slide_layouts[0])
-    meeting = "{title}, {date}".format(**_meeting(project)).removesuffix(", TBD")
-    fill(cover.shapes.title, [name], 2, 1.6, 40)
-    fill(cover.placeholders[1], [
-        *([meeting] if meeting != "Next meeting" else []),
-        f"As of {project.cycle_record(project.current_cycle())['startedAt'][:10]}",
-        *(["Test record: not a system of record."] if _is_test_project(project) else [])], 3.8, 1.8, 24)
-    for (title, points, picture), count in zip(slides, lines):
-        slide = deck.slides.add_slide(deck.slide_layouts[1])
-        below = 0.4 * count + 0.1 if picture and count else 0
-        # At 28 points, about 60 characters fit on a line and 10 lines on a slide.
-        large = len(points) < 6 and sum(1 + len(point) // 60 for point in points) < 11
-        size = 20 if picture else 28 if large else 24 if count < 9 else 20
-        for box, words, *place in (
-                (slide.shapes.title, [title], 0.3, 0.9, 30),
-                (slide.placeholders[1], points, 7.3 - below if picture else 1.5, below or 5.6, size)):
-            if not words:
-                box._element.getparent().remove(box._element)
-            else:
-                fill(box, words, *place)
+    cover.background.fill.solid()
+    cover.background.fill.fore_color.theme_color = COLOR.TEXT_2
+    meeting = _meeting(project)
+    day = meeting["date"]
+    with suppress(ValueError):
+        day = f"{(date := _dt.date.fromisoformat(day)).day} {date:%B %Y}"
+    about = [meeting["title"], *([day] if day != "TBD" else [])] if meeting["title"] != "Next meeting" else []
+    subtitle = cover.placeholders[1]
+    place(cover.shapes.title, 0.9, 1.7, 11.5, 1.8)
+    place(subtitle, 0.9, 3.9, 11.5, 2.6)
+    write(cover.shapes.title.text_frame, name, 44, COLOR.BACKGROUND_1, True)
+    cover.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.BOTTOM
+    write(subtitle.text_frame, "\n".join([*about, "Prepared with AI assistance", *(
+        ["Test record: not a system of record"] if _is_test_project(project) else [])]), 18, COLOR.BACKGROUND_1)
+    for paragraph in subtitle.text_frame.paragraphs[:len(about)]:
+        paragraph.font.size = Pt(26)
+    subtitle.text_frame.paragraphs[len(about)].space_before = Pt(24)
+    bar(cover, 1, 3.65, 1.5, 0.06)
+    for title, points, picture in slides:
+        slide, lines = deck.slides.add_slide(deck.slide_layouts[5]), 1 + len(title) // 72
+        top = 0.55 + 0.5 * lines
+        place(slide.shapes.title, 0.6, 0.4, 12.1, 0.5 * lines + 0.1)
+        write(slide.shapes.title.text_frame, title, 28, COLOR.TEXT_2, True)
+        slide.shapes.title.text_frame.vertical_anchor = MSO_ANCHOR.TOP
+        bar(slide, 0, 0.45, 0.16, 0.5 * lines)
+        number = copy.deepcopy(next(p for p in slide.slide_layout.placeholders if p.placeholder_format.type == 13)._element)
+        slide.shapes._spTree.append(number)
+        place(slide.shapes[-1], 11.7, 6.98, 1, 0.35)
         if picture:
+            if points:
+                line = slide.shapes.add_textbox(*map(Inches, (0.6, top, 12.1, 0.4)))
+                write(line.text_frame, " · ".join(points), 18)
+                top += 0.55
             with Image.open(project.path(picture)) as drawn:
                 width, height = drawn.size
-                left, top, right, bottom = ImageOps.invert(drawn.convert("L")).getbbox() or (0, 0, width, height)
+                left, above, right, below = ImageOps.invert(drawn.convert("L")).getbbox() or (0, 0, width, height)
             # Leave out the white margin, so that the text in the diagram is as large as possible.
-            scale = min(Inches(12.1) / (right - left), Inches(5.95 - below) / (bottom - top))
-            image = slide.shapes.add_picture(str(project.path(picture)), 0, Inches(1.25),
-                                             int((right - left) * scale), int((bottom - top) * scale))
+            scale = min(Inches(12.1) / (right - left), Inches(6.85 - top) / (below - above))
+            image = slide.shapes.add_picture(str(project.path(picture)), 0, 0,
+                                             int((right - left) * scale), int((below - above) * scale))
             image.crop_left, image.crop_right = left / width, 1 - right / width
-            image.crop_top, image.crop_bottom = top / height, 1 - bottom / height
+            image.crop_top, image.crop_bottom = above / height, 1 - below / height
             image.left = (deck.slide_width - image.width) // 2
+            image.top = Inches(top) + (Inches(6.85 - top) - image.height) // 2
             image._element.nvPicPr.cNvPr.set("descr", f"Diagram: {title}")
+        elif points:
+            rows, widths, size = _deck_rows(points, lines)
+            tall = min(1.3, (6.7 - top - 0.2) / len(rows))
+            frame = slide.shapes.add_table(len(rows), len(widths), *map(Inches, (0.6, top + 0.2, 12.1, tall * len(rows))))
+            table = frame.table
+            table.first_row = table.horz_banding = False
+            table._tbl.tblPr[0].text = "{2D5ABB26-0587-4C30-8999-92F81FD0307C}"  # No style, no grid.
+            for column, width in zip(table.columns, widths):
+                column.width = Inches(width)
+            for n, row in enumerate(rows):
+                for cell, words in zip(table.rows[n].cells, row):
+                    label = len(row) == 2 and words is row[0]
+                    write(cell.text_frame, words, size, COLOR.ACCENT_1 if label else COLOR.TEXT_1, label)
+                    cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                    if n < len(rows) - 1:
+                        cell._tc.get_or_add_tcPr().insert(0, parse_xml(
+                            '<a:lnB xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="9525"><a:solidFill>'
+                            '<a:schemeClr val="tx1"><a:lumMod val="25000"/><a:lumOff val="75000"/></a:schemeClr></a:solidFill></a:lnB>'))
     about = deck.core_properties
     about.title, about.author, about.last_modified_by = name, "", ""
     deck.save(target)
-    return {"slides": target.relative_to(project.root).as_posix()}
+    return {"slides": target.relative_to(project.root).as_posix(), **warnings}
 
 
 def render_handoff(project: Project) -> dict:
