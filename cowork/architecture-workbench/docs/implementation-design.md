@@ -829,7 +829,7 @@ One library (or folder) per project in a **group-owned** site (Team site of the 
 
 Two folders may appear next to the record. Neither is part of it, and neither is ever committed as such:
 
-- `{project}/Architecture-work/`: the working copy of the open cycle. `cycle start` creates it; `cycle import` builds one on the PC from a handoff. It's the default for `--work`; draft mode uses a dedicated private folder outside sync. It carries a marker file naming its base. The commit writes its changes into the record (§21.1).
+- `{project}/Architecture-work/`: the working copy of the open cycle. `cycle start` creates it; `cycle import` builds one on the PC from a handoff. It's the default for `--work`. Draft mode and every synced record use a private folder outside sync instead. It carries a marker file naming its base. The commit writes its changes into the record (§21.1).
 - `{project}/Architecture-drafts/{cycle}/`: the reviewed export made by `cycle handoff` when Cowork can't write the record (draft mode, §21.3). It holds changed files and transfer evidence. `cycle import` reads it. Delete it by hand after the commit (Cowork can't delete files, P1). The export can also go into the task output layout: `OneDrive\Documents\Cowork\Tasks\<task>\output\<project-slug>\Architecture-drafts\C###\`. `cycle import --draft` accepts that cycle folder, its `Architecture-drafts` folder, or the task's `output` folder (§21.3).
 
 `01-Evidence/sources/` (v3.1) holds the source files that exist nowhere else: a source registered with a project path (`01-Evidence/sources/<file>`) is read from the record. A file from OneDrive or SharePoint, also one attached in the chat, is registered with its address and not copied. `workbench.py lint` flags a registered project path (source location or evidence snapshot) that doesn't exist in the project. `run-golden.py prepare` copies every registered fixture source of a golden project there (and stops if one is missing), so a prepared test record needs nothing pasted.
@@ -2744,7 +2744,7 @@ Each check stays open until it's verified in the target tenant (`docs/platform-v
 | A2 | A skill hands off to another skill | Single-skill package: the sub-skills as reference files | O1 |
 | A3 | Cowork reads Microsoft 365 content | Attach or paste sources; the gap is recorded in the context summary | – |
 | A4 | Cowork writes the record (native or SharePoint MCP) | With a successful helper start, draft mode (§21.3): the person's PC commits on the OneDrive-synced record | O4 |
-| A5 | Native single-select question (`ask_user`), one at a time. v3.1: observed in one tenant on 2026-12-14 in a separate UI-only task (§0.2); not yet observed with the 1.2.0 skills | Explicit numbered text card with all six choices (`question card --format text`); no reply means 1 | O2 |
+| A5 | Native single-select question (`ask_user`), one at a time. v3.1: observed in one tenant on 2026-12-14 in a separate UI-only task (§0.2); not yet observed with the 1.2.0 skills | Explicit numbered text card with all six choices (`question card --format text`); no reply is no answer | O2 |
 | A6 | Workspace sharing and pinning. v3.1: the C001 run was a standalone Cowork task, not a Workspace | `START-HERE.md` (§7) | O3 |
 | A7 | MCP servers | MCP is optional; every skill works with attached content | – |
 | A8 | Copilot Code for spikes; Python for `workbench.py` in Cowork | No cycle without the helper; the coding capability interface (`repo` or `manual`, §17.3) is an alternative to Copilot Code for spikes | O5 |

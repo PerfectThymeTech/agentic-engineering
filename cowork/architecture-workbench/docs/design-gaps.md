@@ -9,9 +9,9 @@ The owner decided two trade-offs:
 
 - **D1 (gap 8):** the orchestrator resolves non-blocking findings a re-review
   no longer detects; blocking findings still need a person (CP6).
-- **D2 (gaps 26, 31):** when Cowork can't write the record or run the
-  helper, it drafts the cycle and stops at CP8; the person's PC imports and
-  commits it.
+- **D2 (gaps 26, 31):** when Cowork can't write the record, it works with the
+  helper on a private copy and stops at CP8; the person's PC imports and commits
+  the cycle. Without the helper there is no cycle (#642).
 
 The other 30 gap resolutions and the 3 platform facts are defaults
 consistent with the design principles (P1–P12) and the SDD harness, accepted
@@ -61,7 +61,7 @@ a working fallback.
 | 28 | §5, §6.1, §8.3, §15.7 | The icon package version is recorded in four places | The manifest's `capabilities.iconPackageVersion` is the source of truth; each diagram records the version it used; the two `VERSION.txt` files are informational, and the commit refreshes the project copy | Resolved |
 | 29 | §6.2, §6.3 | IDs are "never reused", but nothing says how to allocate them when a file names an ID before the register has it | Registers and file names reserve IDs; text mentions don't | Resolved |
 | 30 | §7 with A6 | The Workspace is the "live working surface", but Cowork reading or pinning a Workspace isn't documented, and Cowork Projects are private | The Workspace (or a Cowork Project) is optional; `START-HERE.md` is always sufficient (CT-13) | Resolved |
-| 31 | §0.2 A8 | The design assumes the skills can run scripts; Cowork's script runtime isn't documented | **D2:** without the helper in Cowork, the cycle runs in draft mode and every deterministic check runs on the PC at `cycle import` and `cycle commit`; with it (and record writes), Cowork commits directly | Resolved |
+| 31 | §0.2 A8 | The design assumes the skills can run scripts; Cowork's script runtime isn't documented | **D2, changed by #642:** without the helper in Cowork there is no cycle. With it, Cowork commits directly if it can write the record, otherwise in draft mode through the PC | Resolved |
 | 32 | §5 | The design's repository has a `LICENSE`; this folder lives in a repository that already has one | §5 notes that the workbench uses the host repository's license | Resolved |
 | 33 | §13.6, §8.5 | Variant questions for process checkpoints (source inclusion at CP1, finding disposition at CP6) must still carry a `topic` and `depthLevel`, and an unknown answer puts them in the customer-facing verification backlog | Reserved topic `TOP-process`: L0, for the project owner, never in the mode, maturity, sparse cap, verification backlog, or question sheet; an unanswered checkpoint stays pending in `current-status.md` | Resolved |
 
@@ -117,9 +117,9 @@ confirmed. Details and the tenant checklist are in
 | A2 | Skills invoke each other | The single-skill package: sub-skills as reference files |
 | A3 | Cowork reads Microsoft 365 content | Attach or paste sources; the gap is recorded in the context summary |
 | A4 | Cowork writes the record | Draft mode: the PC imports and commits (D2) |
-| A5 | Structured choices | The numbered text card ("reply 1–6"); no reply means 1 |
+| A5 | Structured choices | The numbered text card ("reply 1–6"); no reply is no answer |
 | A6 | Workspaces | `START-HERE.md` |
 | A7 | MCP servers | MCP is optional |
-| A8 | Cowork runs `workbench.py`; Copilot Code | Draft mode (D2); the coding capability interface for spikes |
+| A8 | Cowork runs `workbench.py`; Copilot Code | No helper, no cycle (#642); the coding capability interface for spikes |
 | A9 | Diagram renderer | Sources are canonical; `diagrams draw` makes the pictures with an installed browser |
 | A10 | Microsoft icons | Text-labelled shapes; no icons committed |

@@ -329,16 +329,25 @@ GitHub renders Mermaid in Markdown.
   architectural diagrams, training materials, or documentation. You can copy,
   distribute, and display the icons only for the permitted use unless granted
   explicit permission by Microsoft." Do's and don'ts: name the product near
-  the icon; don't crop, flip, rotate, distort, or recolor; don't use the
+  the icon; use the icons as they appear in the product; don't crop, flip,
+  rotate, distort, or recolor them; don't use the
   icons to represent your own product
   ([Azure icons](https://learn.microsoft.com/en-us/azure/architecture/icons/), [Microsoft 365 icons](https://learn.microsoft.com/en-us/microsoft-365/solutions/architecture-icons-templates), [Power Platform icons](https://learn.microsoft.com/en-us/power-platform/guidance/icons)).
 - Committing icon files to a repository or skill package is redistribution;
   the icon count also exceeds Cowork's 20 companion files per skill.
 
 **Fallback (built in):** no icon files are committed (`assets/icons/VERSION.txt`
-says `none`); `icon-catalog.json` maps products to labels with `icon: null`;
-`microsoft-diagram-conventions.md` describes how the workbench owner adopts a
-package later (§27 O7).
+says `none`); `icon-catalog.json` maps products to labels with `icon: null`.
+
+**Adopting a package later (§27 O7):** the workbench owner downloads it after
+accepting the terms, gets brand and legal guidance on storing it, and stores it
+in the engagement's library, not in this repository. Then they set the manifest's
+`capabilities.iconPackageVersion` (the single source of truth) and fill
+`approved`, `version`, `source` and the `icon` paths in `icon-catalog.json`.
+Each diagram records the version it used (`iconPackageVersion` in
+`diagrams.json`), so history stays per diagram. `assets/icons/VERSION.txt` and
+`04-Diagrams/icons/VERSION.txt` are informational copies; the commit refreshes
+the project's copy from the manifest.
 
 ## CLI and VS Code — documented
 
