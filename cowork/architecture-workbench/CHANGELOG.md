@@ -15,6 +15,18 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Calculate dates before they are used: the earliest date after a notice period or a
   check, which no option can count on earlier (#675), and the work against the
   available days (#669).
+- Read every text that still counts against what the cycle brought before each save.
+  `review checks` lists both, the reviewer records a result for every entry, and the
+  review can't be written while one has no result or isn't corrected. This replaces
+  the checks CS-06 and DQ-09 and the `compare` list (#684). A finding of an earlier
+  cycle that is done is closed there, also if it was corrected after that cycle's last
+  review. A question about something that a binding rule forbids is closed, too (#687).
+- Make the agenda and the requested pages before the review, so that it reads them
+  (#656). Take an answered item off the agenda (#676), and name who accepted what a
+  proposal replaces, when, and the reason (#681).
+- Check every decision after a new or changed must: it holds, it holds with new
+  facts and a new reason, or it's decided again. An outdated must becomes `obsolete`
+  (#679).
 - Make slides that a customer can see as they are: a title page, titles that say the
   message, a date, figure or topic in its own column, each picture on a whole slide, page
   numbers, and at most ten slides. A picture that is hard to read stays out, and a
@@ -66,8 +78,6 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Name in `lint` what an older build left open: a second choice of the same option
   beside a corrected fact, and two open proposals for one decision, each with the
   command that clears it (#646).
-- List open findings that name an answered question under `compare` of `review checks`
-  (#648).
 - Remove the way without the helper from all skills. Cowork took it when `cycle
   start` asked for something, and so skipped every question, approval and review.
   If the helper doesn't run or refuses, Cowork asks the person or stops. `cycle

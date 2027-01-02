@@ -83,7 +83,8 @@ missing it starts with `Provisional: {technology}` and can't be accepted.
 **Decide again.** First read the earlier routes. If one has come true, its
 option wins: name the fact in `ruledOutBy` of the others, or with `--fact` if the
 decision is accepted. Otherwise name under *Why* the earlier condition and the
-new fact that outweighs it. After `decideAgain` from `question answer`, decide in the same run, unconditionally.
+new fact that outweighs it. If a person accepted or agreed to the earlier choice, *Why*
+says who and when. After `decideAgain` from `question answer`, decide in the same run, unconditionally.
 
 **Corrected facts.** If a fact behind an accepted decision is corrected and the
 technology stays, decide again with the same option and today's reason. The

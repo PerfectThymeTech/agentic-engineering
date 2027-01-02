@@ -149,6 +149,11 @@ def supply_views(work):
         view("deployment", refs, flow)
 
 
+def read_all(work):
+    """Record that every text that still counts is right."""
+    wb.reading(work, {"right": list(wb.reading(work)["read"])})
+
+
 def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare=True):
     if work.open_cycle() and wb._needs_round(work, wb.question_budget(work)):
         wb.stop_clarification(work, "person-stopped", "Vera Lang")
@@ -156,6 +161,7 @@ def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare
         supply_views(work)
         wb.render_handoff(work)
     wb.record_checks(work, wb.deterministic_checks(work))
+    read_all(work)
     result = wb.write_review(work, scope, None, wb.VERSION, resolved, rechecked=rechecked)
     cycle = work.current_cycle()
     root = f"08-Reviews/{cycle}"

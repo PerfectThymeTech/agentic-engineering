@@ -104,7 +104,8 @@ or a target just to make the brief look complete.
 7. **Brief.** Update your sections of `architecture-brief.md`
    (`templates/architecture-brief.template.md`): 1 goals, 2 constraints,
    3 context and scope, 10 quality scenarios, 12 open questions and
-   assumptions, 13 glossary. Register risks (RSK-###); the helper fills section 11.
+   assumptions, 13 glossary. Register risks (RSK-###), each as a danger, never as "the
+   current design"; the helper fills section 11.
    If the sources say that a danger grows already, `now` gets `action` (what stops
    it), `owner` (the person who can) and `due` (before the meeting), otherwise null.
    When it's stopped, set `now` to null.

@@ -81,12 +81,14 @@ class Dates(CardCase):
     def test_a_danger_that_grows_gets_a_person_and_a_date_before_the_meeting(self):
         wb.set_meeting(self.work, self.day(10), "Review")
         for now, said in (({"owner": "Owner to agree in the meeting"}, "name the person"), ({"owner": ""}, "name the person"),
-                          ({"due": "Next meeting"}, "no date"), ({"due": self.day(10)}, "before the meeting"),
+                          ({"due": "Next meeting"}, "needs a date"), ({"due": self.day(10)}, "before the meeting"),
                           ({"due": self.day(-5)}, "has passed")):
             with self.subTest(now), self.assertRaisesRegex(wb.WorkbenchError, said):
                 self.risk(**now)
-        with self.assertRaisesRegex(wb.WorkbenchError, "grows already"):
-            wb.add_item_with_rules(self.work, "RSK", {"description": "Late", "likelihood": "low", "impact": "low", "status": "open"})
+        for fields, said in (({}, "grows already"), ({"now": True}, "needs a date")):
+            with self.subTest(fields), self.assertRaisesRegex(wb.WorkbenchError, said):
+                wb.add_item_with_rules(self.work, "RSK", {
+                    "description": "Late", "likelihood": "low", "impact": "low", "status": "open", **fields})
         self.assertEqual(self.work.items("RSK"), [])
 
         agenda = self.agenda()
@@ -97,6 +99,7 @@ class Dates(CardCase):
         self.assertIn("1 danger to stop now", wb.upload_card(self.work, TARGET)["card"]["question"])
         _, result = self.cli("render", "handoff", "--root", str(self.work.root))
         self.assertEqual(result["stopNow"], [stop])
+        self.assertIn(stop, wb._still_valid(self.work)[1][ref])
         for page in (agenda, self.work.path("11-Cycle-History/C001/cycle-summary.md")):
             text = page.read_text("utf-8")
             self.assertIn(f"- {stop}. Volunteers upload old price lists, and people order from them. ({ref})", text)
@@ -104,6 +107,9 @@ class Dates(CardCase):
 
         wb.set_meeting(self.work, self.day(1), None)
         self.assertIn(f"{ref}: `now.due` must be before the meeting", " ".join(wb.check_handoff(self.work)["problems"]))
+        self.change(ref, now=True)
+        wb.render_handoff(self.work)
+        self.assertIn("06-Questions-Assumptions-Risks/risks.json", wb.validate_tree(self.work)["problems"])
         self.change(ref, now=None)
         self.assertNotIn("stop now", self.open())
 
@@ -121,7 +127,7 @@ class Dates(CardCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "`earliest`"):
             add(None, None, None)
         earliest = {"earliest": {"date": self.day(28), "why": "four weeks' notice from today, DRV-001"}}
-        for starts, said in (((None, self.day(30), self.day(30)), "`start`"),
+        for starts, said in (((None, self.day(30), self.day(30)), "`start`"), (("January", self.day(30), self.day(30)), "schema"),
                              ((self.day(9), self.day(30), self.day(30)), "Trial now counts on .* nothing can start before")):
             with self.subTest(said), self.assertRaisesRegex(wb.WorkbenchError, said):
                 add(*starts)

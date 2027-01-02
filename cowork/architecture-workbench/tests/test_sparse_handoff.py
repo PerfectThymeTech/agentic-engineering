@@ -5,7 +5,7 @@ import json
 import shutil
 from unittest.mock import patch
 
-from support import ProjectCase, deliver_review, forward, wb
+from support import ProjectCase, deliver_review, forward, read_all, wb
 from test_temporary_folders import refused_removals
 
 PERSON = wb.TEST_AGENT
@@ -384,6 +384,7 @@ class SparseHandoff(ProjectCase):
         past = {}
         for number in (1, 2, 3):
             with self.subTest(round=number):
+                read_all(self.work)
                 partial = wb.write_review(self.work, "full", "abandoned attempt", wb.VERSION)
                 self.assertEqual(partial["iteration"], number)
                 self.record_result("arch-review", "failed")

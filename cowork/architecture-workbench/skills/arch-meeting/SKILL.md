@@ -1,6 +1,6 @@
 ---
 name: arch-meeting
-description: Prepares the next customer meeting from the current state of an architecture project. Invoked by arch-orchestrator at the end of every cycle, and for the reviewer route MEETING_PACK_GAP. Builds the meeting pack (agenda, question sheet grouped by stakeholder, slide outline, PowerPoint file) with every blocking finding, open conflict, carried-forward finding, and major finding on it, uses the first-call agenda in discovery mode, and regenerates the verification backlog and the cycle summary.
+description: Prepares the next customer meeting from the current state of an architecture project. Invoked by arch-orchestrator before the review of every cycle, and for the reviewer route MEETING_PACK_GAP. Builds the meeting pack (agenda, question sheet grouped by stakeholder, slide outline, PowerPoint file) with every blocking finding, open conflict, carried-forward finding, and major finding on it, uses the first-call agenda in discovery mode, and regenerates the verification backlog and the cycle summary.
 compatibility: Microsoft 365 Copilot Cowork (primary). GitHub Copilot CLI and VS Code for local testing. Runs scripts/workbench.py with Python 3.
 metadata:
   author: PerfectThymeTech/agentic-engineering
@@ -33,7 +33,7 @@ nothing that blocks a decision may be missing from the pack.
 - **Write only** `agenda.md`, `slide-outline.md`, the headings of
   `meeting-outcome.md`, and every page that the person asks for: as a draft in
   the meeting's folder, with a marked gap where a decision is missing. Such a page
-  is never an action for somebody else. Make it after the last `render handoff`.
+  is never an action for somebody else. Make it before the review, which reads it.
   The closing message links these files in the project, never a copy elsewhere, and
   names what is missing and each line of `stopNow`.
 - **An open action is "not done yet"**, with owner and date, and never under way
@@ -82,15 +82,18 @@ Refresh `render handoff` after review and before the separate commit summary.
    stay as it is after the last review. A new cycle gets a new pack.
    Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Start from the actions and open
-   items of the last agenda. Leave one out only if a source or an answer says
-   that it's done or no longer needed. Calculate every date
+   items of the last agenda. Compare each item, old or new, with all answers. Leave
+   it out only if a source or an answer says that it's answered, done or no longer
+   needed; if only part is open, name that part.
+   If a proposal replaces what a person accepted or agreed to, name the person, the
+   date and the reason in one line. Calculate every date
    from today and name its sources: the available days until a deadline; the work,
    if a source gives the amount and the time for each item, and whether it fits;
    the earliest date, if a notice period or a check must come first. Add the
    scope for each date as a decision. Never estimate an effort that nobody gave.
-   A danger that grows already is stopped before the meeting: if a new source shows
-   one, set its `now` (`arch-discovery`, step 7). You only propose that, and the helper
-   puts it first. Prioritize (§20.2): blocking
+   If a new source shows that a known danger grows already, set its `now`
+   (`arch-discovery`, step 7): the helper puts it first. You only propose it, never
+   send anything. Prioritize (§20.2): blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and
    timebox each item. In discovery mode or sparse context, use the
@@ -127,18 +130,14 @@ Refresh `render handoff` after review and before the separate commit summary.
 8. **Cycle summary.** The helper writes all of it. Write neither a save status
    nor a CP8 request in the agenda or the slides.
 9. **Refresh and check.** Run `workbench.py render handoff --root <work>`
-   before the last review and again after final answers, settlements and
-   pack changes. Include every returned `written` path, `slides` and the actual
-   `meeting.json` and sources in the handoff inventory. If a warning names
-   too much text, too many slides or a picture that is hard to read, correct it and
-   run it again. Look at the slides as pictures, like the customer. If no
-   PowerPoint file can be made, say so in one sentence and go on.
+   before every review and after the last settlements. Include every returned
+   `written` path, `slides` and the actual `meeting.json` and sources in the
+   handoff inventory. If a warning names too much text, too many slides or a picture
+   that is hard to read, correct it and run it again. Look at the slides as pictures,
+   like the customer. If no PowerPoint file can be made, say so in one sentence and go on.
    The helper maintains marked sections; keep authored notes outside. Do
    not edit earlier packs, meeting outcomes or accepted ADRs. Do not claim an independent review from a receipt.
-   Fix contradictions in your own draft using evidence, not by deleting
-   notes or changing a decision. If reviewed inputs changed, send them
-   back for affected review before transfer. Never edit the receiving copy
-   to obtain a pass.
+   Never edit the receiving copy to obtain a pass.
 10. **`MEETING_PACK_GAP` route:** run `render handoff` again and correct your
    agenda items.
 

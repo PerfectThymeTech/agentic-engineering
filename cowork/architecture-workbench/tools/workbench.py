@@ -1549,18 +1549,6 @@ def _is_done(project: Project, check: str) -> bool:
     return "\n" not in check and bool(refs) and all(prefix_of(ref) == "Q" and answered(project, ref) for ref in refs)
 
 
-def _answered_since(project: Project, selection: dict) -> list[dict]:
-    """Questions that a person answered after the decision, also in part."""
-    found = []
-    for q in project.items("Q"):
-        full = answered(project, q["id"])
-        answer = (project.item(_leaf(project, q["id"])) if full else q).get("answer") or {}
-        if (not checkpoint_card(q) and (full or answer.get("classification") == "partial" and is_named_person(answer.get("by")))
-                and answer.get("at") and parse_ts(answer["at"]) > parse_ts(selection["at"])):
-            found.append(q)
-    return found
-
-
 def _record_checks(project: Project, adr: dict) -> list[str]:
     """What the text of a decision record itself wants checked before the acceptance, wherever the words stand."""
     path = project.path(adr["file"])
@@ -1591,17 +1579,20 @@ def _open_records(project: Project, dp: dict, selection: dict) -> list[dict]:
 NO_CHECK = re.compile(r"(?i)\W*(?:none|nothing|n/a|not applicable)?\W*")
 
 
-def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, list[str], list[str], str]]:
-    """The checks that somebody wrote for a decision or in its record, whether each is settled, the questions that replace
-    it, and the later answers about the same evidence or the same decision. Only IDs count, never the words. A question of
-    this decision about all evidence of a check replaces it: once it's answered, or while it's open, because then it stands
-    in the list itself. The same evidence can carry two topics, so the review sees what was replaced. The last value is the
-    check without its brackets, in which the reason and the record can differ, unless one list has it twice."""
+def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool, str]]:
+    """The checks that somebody wrote for a decision or in its record, and whether each is settled. Only IDs count, never
+    the words. A question of this decision about all evidence of a check replaces it: once it's answered, or while it's
+    open, because then it stands in the list itself. The last value is the check without its brackets, in which the reason
+    and the record can differ, unless one list has it twice."""
     records = _open_records(project, dp, selection)
     linked = {ref for subject in (dp, *records) for ref in prerequisites(project, subject, historical=True)}
-    since = _answered_since(project, selection)
-    replacing = [q for q in since if q["id"] in linked] + [
-        project.item(ref) for subject in (dp, *records) for ref in unresolved(project, subject)]
+    replacing = [project.item(ref) for subject in (dp, *records) for ref in unresolved(project, subject)]
+    for q in project.items("Q"):
+        full = answered(project, q["id"])
+        answer = (project.item(_leaf(project, q["id"])) if full else q).get("answer") or {}
+        if (q["id"] in linked and not checkpoint_card(q) and answer.get("at") and parse_ts(answer["at"]) > parse_ts(selection["at"])
+                and (full or answer.get("classification") == "partial" and is_named_person(answer.get("by")))):
+            replacing.append(q)
     words = _reason_parts(selection.get("reason") or "").get("Check before acceptance", "")
     # Running text can hold several checks, so it stays until the next decision.
     listed = re.match(r"[-*] ", words)
@@ -1616,20 +1607,17 @@ def _checks(project: Project, dp: dict, selection: dict) -> list[tuple[str, bool
         twice.update(topic for topic in topics if topics.count(topic) > 1)
     for check, (alone, topic) in found.items():
         refs = set(re.findall(ITEM_ID, check))
-        done = alone and _is_done(project, check)
-        by = [q["id"] for q in replacing if q and refs <= set(q.get("currentEvidence", []))] if (
-            alone and not done and refs and "\n" not in check) else []
-        result.append((check, done or bool(by), by,
-                       [q["id"] for q in since if q["id"] in linked or refs & set(q.get("currentEvidence", []))],
-                       check if topic in twice else topic))
-    return result + [(_missing_text(project, ref), False, [], [], ref)
+        settled = alone and (_is_done(project, check) or bool(refs) and "\n" not in check and any(
+            q and refs <= set(q.get("currentEvidence", [])) for q in replacing))
+        result.append((check, settled, check if topic in twice else topic))
+    return result + [(_missing_text(project, ref), False, ref)
                      for ref in sorted({i for subject in (dp, *records) for i in prerequisites(project, subject)})
                      if _passed_on(project, ref)]
 
 
 def _open_checks(project: Project, dp: dict, selection: dict, waits: Iterable[str]) -> list[str]:
     """The open checks that no listed question covers, each one once."""
-    checks = {topic: check for check, settled, *_, topic in reversed(_checks(project, dp, selection))
+    checks = {topic: check for check, settled, topic in reversed(_checks(project, dp, selection))
               if not settled and not (set(re.findall(ITEM_ID, check)) or {""}) <= set(waits)} if selection else {}
     return list(reversed(checks.values()))
 
@@ -2368,11 +2356,13 @@ def _open_state(project: Project) -> tuple[list[dict], list[str], list[str], lis
 
 def _growing(project: Project) -> list[dict]:
     """The dangers that grow before the meeting. The Workbench only proposes what stops them."""
-    return [risk for risk in project.items("RSK") if risk["status"] == "open" and risk.get("now")]
+    return [risk for risk in project.items("RSK") if risk["status"] == "open" and _stop(risk)]
 
 
 def _stop(risk: dict) -> str:
-    now = risk["now"]
+    now = risk.get("now")
+    if not isinstance(now, dict) or not {"action", "owner", "due"} <= now.keys():
+        return ""  # The schema reports it.
     return f"{now['action'].rstrip('.')} ({now['owner']}, by {now['due']})"
 
 
@@ -2380,11 +2370,14 @@ def _date_problem(project: Project, item: dict) -> str:
     """What is wrong with the dates of a growing danger or of a rule that waits for a notice period, or nothing."""
     started = ((project.cycle_record(project.current_cycle() or "") or {}).get("startedAt") or today())[:10]
     meeting, now, earliest = _meeting(project)["date"], item.get("now"), item.get("earliest")
-    for date in filter(None, [now and now.get("due"), earliest and earliest.get("date")]):
+    for name, entry, key in (("now", now, "due"), ("earliest", earliest, "date")):
+        if entry is None:
+            continue
         try:
+            date = entry[key]
             _dt.date.fromisoformat(date)
-        except (TypeError, ValueError):
-            return f"{date} is no date; write it as yyyy-mm-dd"
+        except (KeyError, TypeError, ValueError):
+            return f"`{name}` needs a date in `{key}`, written as yyyy-mm-dd"
         if date < started:
             return f"{date} has passed. Calculate it again from today, or remove it if it no longer applies"
     if now:
@@ -2392,13 +2385,12 @@ def _date_problem(project: Project, item: dict) -> str:
             return "name the person who can stop it in `now.owner`"
         if started < meeting != "TBD" and now["due"] >= meeting:
             return f"`now.due` must be before the meeting on {meeting}"
-    if earliest:
-        for option in filter(None, map(project.item, item["options"])):
-            if not option.get("start"):
-                return f"say in `start` on which date {option['name']} counts first"
-            if option["start"] < earliest["date"] and not option.get("ruledOutBy"):
-                return (f"{option['name']} counts on {option['start']}, but nothing can start before {earliest['date']}. "
-                        "Give it a possible date and rate it again")
+    for option in filter(None, map(project.item, item["options"] if earliest else [])):
+        if not option.get("start"):
+            return f"say in `start` on which date {option['name']} counts first"
+        if option["start"] < earliest["date"] and not option.get("ruledOutBy"):
+            return (f"{option['name']} counts on {option['start']}, but nothing can start before {earliest['date']}. "
+                    "Give it a possible date and rate it again")
     return ""
 
 
@@ -4531,7 +4523,7 @@ def _adr_digest(project: Project, adr: dict) -> str:
 def _state_lines(text: str, adr_id: str) -> list[tuple[int, str]]:
     """Written lines of a decision record that its acceptance makes wrong. The helper writes the acceptance itself. A
     condition, the past and another record stay right."""
-    text = re.sub(r"(?s)<!--.*?-->", lambda note: "\n" * note[0].count("\n"), _authored_text(text, keep_lines=True))
+    text = _authored_text(text, keep_lines=True)
     boundary = re.compile(r"[.!?]\s|\n\s*(?:\n|#|[-*+] )")
     numbers = {
         text.count("\n", 0, match.start())
@@ -5006,11 +4998,15 @@ def deterministic_checks(project: Project, *, registers_only: bool = False) -> l
     return found
 
 
+def _without_earlier(text: str) -> str:
+    return re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", lambda m: "\n" * m[0].count("\n"), text)
+
+
 def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
     """Text that people or skills wrote, each at its source: the brief, the options and the reasons of decisions."""
     if project.exists(BRIEF):
         text = _authored_text(project.path(BRIEF).read_text(encoding="utf-8"), keep_lines=True)
-        yield BRIEF, [re.sub(rf"(?ms)^{re.escape(EARLIER)}.*?(?=^## |\Z)", lambda m: "\n" * m[0].count("\n"), text)]
+        yield BRIEF, [_without_earlier(text)]
     for option in project.items("OPT"):
         yield option["id"], [line for value in option.values() for line in (value if isinstance(value, list) else [value])
                              if isinstance(line, str)]
@@ -5018,64 +5014,94 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
         yield dp["id"], [(dp.get(key) or {}).get("reason") or "" for key in ("selection", "pendingSelection")]
 
 
-def _settled_now(project: Project) -> set[str]:
-    """Questions and contradictions that this cycle settled."""
-    cycle = project.current_cycle()
-    found = {c["id"] for c in project.items("CFL") if c["status"] == "resolved" and c.get("updatedCycle") == cycle}
+READ_FIELDS = {"DRV": ("statement",), "QAS": ("stimulus", "response", "measure"), "RSK": ("description", "mitigation"),
+               "F": ("description", "consequence", "suggestedQuestion"), "CFL": ("description", "status"),
+               "OPT": ("name", "summary", "fitsWhen", "advantages", "disadvantages", "risks", "start")}
+
+
+def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
+    """What this cycle brought, and every text that still counts. What the helper generates only repeats it."""
+    cycle, texts = project.current_cycle(), {}
+    answers = {entry["id"]: entry["answer"] for entry in current_answers(project)}
+    points = [dp for dp in project.items("DP") if dp["status"] != "decided" or dp.get("pendingSelection")]
+    pages = {dp["file"] for dp in points if dp.get("file") and project.exists(dp["file"])}
+    manual_pages = {rel for rel in pages if OPTION_PAGE not in project.path(rel).read_text(encoding="utf-8")}
+    options = {ref for dp in points if dp.get("file") not in manual_pages for ref in dp["options"]}
+    new = [f"{e['id']}: {e['statement']}" for e in project.items("EVD")
+           if e.get("createdCycle") == cycle and not e.get("supersededBy")]
+    for prefix, fields in READ_FIELDS.items():
+        for item in project.items(prefix):
+            if (item.get("status") in ("obsolete", "closed") or prefix == "OPT" and item["id"] not in options
+                    or prefix == "F" and (item["origin"] == "deterministic" or item["firstSeen"] == cycle
+                                          or item["disposition"] not in OPEN_DISPOSITIONS)):
+                continue
+            values = [v for field in fields for v in (item[field] if isinstance(item.get(field), list) else [item.get(field)])]
+            texts[item["id"]] = " | ".join(filter(None, [*values, (item.get("resolution") or {}).get("note"),
+                                                         _stop(item) and f"Before the meeting: {_stop(item)}"]))
     for q in project.items("Q"):
-        if not checkpoint_card(q) and answered(project, q["id"]):
-            events = (project.item(_leaf(project, q["id"])) or {}).get("answerEvents") or [{}]
-            if events[-1].get("cycle") == cycle:
-                found.add(q["id"])
-    return found
-
-
-def _outdated_lines(project: Project) -> list[dict]:
-    """Written lines, also in diagram sources and open findings, that name what this cycle settled. Accepted records stay
-    as they are."""
-    settled = _settled_now(project)
-    records = {adr["file"]: adr for adr in project.items("ADR")}
-    texts = []
-    for rel in sorted(_design_files(project.root)):
-        if (Path(rel).suffix not in (".md", ".mmd", ".drawio") or rel.startswith((SOURCE_FILES + "/", "01-Evidence/snapshots/"))
-                or records.get(rel, {}).get("status", "proposed") != "proposed"):
-            continue
-        text = project.path(rel).read_text(encoding="utf-8")
-        texts += [(f"{rel}:{number}", line) for number, line in enumerate(
-            (_authored_text(text, keep_lines=True) if rel.endswith(".md") else text).splitlines(), 1)]
-    accepted = {ref for dp in project.items("DP") if dp["status"] == "decided" and not dp.get("pendingSelection")
-                for ref in (dp["id"], *dp["options"])}
-    texts += [(where, text) for where, values in _own_statements(project) if where != BRIEF and where not in accepted
-              for text in values]
-    result = []
-    for where, text in texts:
-        named = [match for match in re.finditer(ITEM_ID, text) if match[0] in settled]
-        if named:
-            result.append({"where": where, "text": text[max(0, named[0].start() - 150):named[0].end() + 150].strip(),
-                           "settled": list(dict.fromkeys(match[0] for match in named))})
-    for finding in open_findings(project):
-        text = " ".join(filter(None, (finding["description"], finding.get("consequence"), finding.get("suggestedQuestion"))))
-        named = {*re.findall(ITEM_ID, text), *finding["evidence"], *finding["affectedArtifacts"],
-                 *(q["id"] for q in project.items("Q") if q.get("raisedBy") == finding["id"])}
-        if named & settled:
-            result.append({"where": finding["id"], "text": text, "settled": sorted(named & settled)})
-    return result + [{"where": f"{rel}:{number}", "text": line.strip(), "untilAccepted": [adr["id"]]}
-                     for rel, adr in records.items() if adr["status"] == "proposed" and project.exists(rel)
-                     for number, line in _state_lines(project.path(rel).read_text(encoding="utf-8"), adr["id"])]
-
-
-def _to_compare(project: Project) -> list[dict]:
-    """Texts that a later answer or decision may have overtaken. The reviewer reads both; a shared word proves nothing."""
-    result, decided = [], [dp["id"] for dp in project.items("DP") if dp.get("selection")]
+        if not (checkpoint_card(q) or q.get("supersededBy") or q["status"] == "obsolete"):
+            answer = answers.get(q["id"])
+            texts[q["id"]] = f"{q['title']} " + (f"Answer: {answer}" if answer else f"Open. {q.get('whatWeKnow') or ''}")
+            new += [f"{q['id']}: {texts[q['id']]}"] if (
+                answer and (q.get("answerEvents") or [{}])[-1].get("cycle") == cycle) else []
     for dp in project.items("DP"):
-        selection = dp.get("pendingSelection") or (dp.get("selection") if dp["status"] != "decided" else None)
+        selection = dp.get("pendingSelection") or dp.get("selection")
         if selection:
-            result += [{"where": dp["id"], "text": check, **({"goneBecauseOf": by} if by else {"answered": since})}
-                       for check, settled, by, since, _ in _checks(project, dp, selection) if by or since and not settled]
-    own = next(_own_statements(project)) if project.exists(BRIEF) else (BRIEF, [])
-    return result + [{"where": f"{BRIEF}:{number}", "text": line.strip(), "decided": decided}
-                     for text in own[1] for number, line in enumerate(text.splitlines(), 1)
-                     if decided and "not decided yet" in line.lower()] + _outdated_lines(project)
+            choice = f"{dp['title']}: {project.item(selection['option'])['name']}"
+            texts[dp["id"]] = f"{choice} | {selection.get('reason') or ''}"
+            new += [f"{dp['id']}: {choice}"] if selection.get("cycle") == cycle else []
+    records, pack = {adr["file"]: adr["status"] for adr in project.items("ADR")}, latest_meeting_pack(project)
+    meeting = [path.relative_to(project.root).as_posix() for path in sorted(pack.glob("*.md"))] if pack else []
+    pages |= {BRIEF, *meeting, *(rel for rel, status in records.items() if status == "proposed")}
+    settled = {c["id"] for c in project.items("CFL") if c["status"] == "resolved"} | set(answers)
+    for rel in [*sorted(_design_files(project.root)), *meeting]:
+        if (Path(rel).suffix not in (".md", ".mmd", ".drawio") or rel.startswith((SOURCE_FILES + "/", "01-Evidence/snapshots/"))
+                or records.get(rel, "proposed") != "proposed"):
+            continue
+        text, key = project.path(rel).read_text(encoding="utf-8"), None
+        if rel.endswith(".md"):
+            text = _authored_text(text, keep_lines=True)
+        for number, line in enumerate((_without_earlier(text) if rel == BRIEF else text).splitlines(), 1):
+            if rel not in pages:  # Elsewhere only a line that names something settled can be overtaken.
+                if named := [m for m in re.finditer(ITEM_ID, line) if m[0] in settled]:
+                    texts[f"{rel}:{number}"] = line[max(0, named[0].start() - 150):named[0].end() + 150].strip()
+            elif not line.strip() or line.startswith(("#", ">")):
+                key = None
+            elif key and len(f"{texts[key]} {line}".split()) <= 60:
+                texts[key] += f" / {line.strip()}"
+            else:
+                key = f"{rel}:{number}"
+                texts[key] = line.strip()
+    return new, {key: text for key, text in texts.items() if text.strip()}
+
+
+def reading(project: Project, results: dict | None = None) -> dict:
+    """What the reviewer still has to read against what is new, and what still has to be corrected (#684). A result
+    counts for one entry, its wording and the facts known then: a corrected text and a later fact come back."""
+    new, texts = _still_valid(project)
+    path = project.path(f"{REVIEWS_DIR}/{project.current_cycle()}/reading.json")
+    saved = read_json(path) if path.is_file() else {"facts": [], "read": {}}
+    facts = list(dict.fromkeys([*saved["facts"], *map(_fingerprint, new)]))
+    entries = {key: _fingerprint((key.split(":")[0], text)) for key, text in texts.items()}  # A line may move.
+    if results is not None:
+        kinds = {"right": list, "changed": dict, "closed": dict}
+        if not isinstance(results, dict) or not all(isinstance(value, kinds.get(key, ())) for key, value in results.items()):
+            raise WorkbenchError('results have the form {"right": ["ID"], "changed": {"ID": "reason"}, "closed": {"ID": "reason"}}',
+                                 EXIT_USAGE)
+        given = {str(key): ("right", None) for key in results.get("right", [])}
+        given |= {key: (kind, why) for kind in ("changed", "closed") for key, why in results.get(kind, {}).items()}
+        if wrong := [f"{key}: not in the list" for key in given if key not in texts] + [
+            f"{key}: say what is new and where it stands" for key, (kind, why) in given.items()
+            if kind != "right" and not re.search(ITEM_ID, str(why))]:
+            raise WorkbenchError("nothing was recorded", EXIT_USAGE, wrong)
+        saved["read"] |= {entries[key]: {"key": key, "result": kind, "facts": len(facts)}
+                          | ({"reason": why} if why else {}) for key, (kind, why) in given.items()}
+        write_json(path, {"facts": facts, "read": saved["read"]})
+    known = {key: saved["read"].get(entry, {"facts": 0}) for key, entry in entries.items()} if new else {}
+    unread = [key for key, entry in known.items() if entry["facts"] < len(facts) and entry.get("result", "right") == "right"]
+    since = facts[min((known[key]["facts"] for key in unread), default=len(facts)):]
+    return {"new": [text for text in new if _fingerprint(text) in since], "read": {key: texts[key] for key in unread},
+            "correct": {key: f"{e['result']}: {e['reason']}" for key, e in known.items() if e.get("reason")}}
 
 
 def _wrapped_blocks(text: str) -> Iterator[str]:
@@ -5503,8 +5529,9 @@ def _item_digest(project: Project, identifier: str) -> str:
 
 
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
-    return {ref for ref in finding["affectedArtifacts"] + finding["evidence"]
-            if ref == BRIEF or _current_page(project, ref) or project.item(ref)}
+    sources = {diagram["source"]: diagram["id"] for diagram in project.items("DIA")}
+    return {sources.get(ref, ref) for ref in finding["affectedArtifacts"] + finding["evidence"]
+            if ref in sources or ref == BRIEF or _current_page(project, ref) or project.item(ref)}
 
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
@@ -5533,7 +5560,9 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
         raise WorkbenchError(f"{finding_id}: unknown or still detected; fix it before re-review")
     history = review.get("priorReviews", [])
     prior = next((r for r in reversed(history) if finding_id in r["findings"]), None)
-    if not prior or not 0 < prior["iteration"] < review["iteration"]:
+    # An earlier cycle's judgement is read again: what settled it can be older than this cycle's reviews (#684).
+    earlier = finding.get("origin") != "deterministic" and finding["firstSeen"] != review["cycle"]
+    if not earlier and not prior or prior and not 0 < prior["iteration"] < review["iteration"]:
         raise WorkbenchError(f"{finding_id}: re-review requires an earlier review that raised it")
     if finding.get("origin") == "deterministic":
         # The saved record shows an earlier cycle's finding. `_check_baseline` covers what the first review left out.
@@ -5545,7 +5574,8 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     refs = review.get("resolutionRefs", {}).get(finding_id) or []
     if not refs:
         raise WorkbenchError(f"{finding_id}: a judgement finding needs resolving IDs")
-    for ref in _finding_inputs(project, finding) - set(refs):
+    inputs, prior = _finding_inputs(project, finding), prior or {}
+    for ref in inputs - set(refs):
         digest = review.get("items", {}).get(ref)
         for revision in later:
             current = revision.get("items", {}).get(ref)
@@ -5554,15 +5584,18 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
             digest = current
         if digest != _item_digest(project, ref):
             raise WorkbenchError(f"{finding_id}: {ref} changed without a matching review")
-    for ref in refs:
+    items = {ref: project.item(ref) or {} for ref in refs}
+    unrelated = [ref for ref, item in items.items() if ref not in inputs and item.get("raisedBy") != finding_id
+                 and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])
+                 and not (earlier and review["cycle"] == (item.get("createdCycle") if ref.startswith("EVD-") else
+                                                          (item.get("answerEvents") or [{}])[-1].get("cycle")))]
+    # A new fact or answer can settle an earlier finding, and the reason may name more than that.
+    if unrelated and (not earlier or len(unrelated) == len(items)):
+        raise WorkbenchError(f"{finding_id}: unrelated resolving ID {unrelated[0]}")
+    for ref, item in items.items():
         digest = review.get("items", {}).get(ref)
-        item = project.item(ref) or {}
-        if (ref not in finding["affectedArtifacts"] + finding["evidence"] and item.get("raisedBy") != finding_id
-                and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
-            raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
-        if (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
-                or prior.get("items", {}).get(ref) == digest
-                or not digest):
+        if not digest or not earlier and (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
+                                          or prior.get("items", {}).get(ref) == digest):
             raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")
         for revision in later:
             current = revision.get("items", {}).get(ref)
@@ -5573,7 +5606,7 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
                 fixed = review.get("fieldDigests", {}).get(ref, {})
                 fields = revision.get("fieldDigests", {}).get(ref, {})
                 changed = {key for key in old.keys() | fixed.keys() if old.get(key) != fixed.get(key)}
-                if not changed or all(fields.get(key) == old.get(key) for key in changed):
+                if not earlier and not changed or changed and all(fields.get(key) == old.get(key) for key in changed):
                     raise WorkbenchError(f"{finding_id}: {ref} reverted the reviewed correction")
                 digest = current
         if digest != _item_digest(project, ref):
@@ -6807,7 +6840,8 @@ EMPTY_TABLE = re.compile(r"(?m)^\|[^\r\n]*\r?\n\|[ :|-]+\r?\n(?!\|)")
 
 
 def _authored_text(text: str, *, keep_lines: bool = False) -> str:
-    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END), (RECORDS_START, RECORDS_END)):
+    for start, end in ((HANDOFF_START, HANDOFF_END), (DECISIONS_START, DECISIONS_END), (RECORDS_START, RECORDS_END),
+                       *([("<!--", "-->")] if keep_lines else [])):
         text = re.sub(re.escape(start) + ".*?" + re.escape(end),
                       lambda m: re.sub(r"[^\r\n]+", "", m[0]) if keep_lines else "", text, flags=re.S)
     return text
@@ -7051,7 +7085,7 @@ def _risk_table(project: Project) -> str:
     risks = [r for r in project.items("RSK") if r["status"] in ("open", "accepted")]
     return "\n".join(["| Risk | Likelihood | Impact | Mitigation | Status | Reference |", "| --- | --- | --- | --- | --- | --- |"] + [
         "| " + " | ".join(_plain(cell or "–") for cell in (r["description"], r["likelihood"], r["impact"],
-                                                         _stop(r) if r.get("now") else r.get("mitigation"),
+                                                         _stop(r) or r.get("mitigation"),
                                                          r["status"], r["id"])) + " |" for r in risks]) if risks else ""
 
 
@@ -10970,7 +11004,7 @@ def _check_settlements(work: Project, history: list[dict], hits: set) -> None:
                     or not event.get("change", "").startswith("resolved by re-review")):
                 continue
             fid, index = finding["id"], event.get("iteration")
-            if (type(index) is not int or not 1 < index <= len(history)
+            if (type(index) is not int or not 0 < index <= len(history)
                     or fid not in history[index - 1].get("noLongerDetected", [])
                     or finding["severity"] == "blocking"):
                 raise WorkbenchError(f"{fid}: missing settlement revision")
@@ -11902,9 +11936,13 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
             and not _can_retry_review(project, cycle, previous + 1)):
         raise WorkbenchError("review archive already exists; restore the recorded review instead of resetting it")
     open_ids = {f["id"] for f in open_findings(project)}
+    still = reading(project)
+    closed = [f"{key}={','.join(sorted(set(re.findall(ITEM_ID, why)) - {key}))}" for key, why in still["correct"].items()
+              if key in open_ids and why.startswith("closed: ")
+              and not any(re.match(rf"\s*{key}\b", str(entry)) for entry in no_longer_detected or [])]
     refs: dict[str, list[str]] = {}
     named: list[str] = []
-    for entry in no_longer_detected or []:
+    for entry in [*(no_longer_detected or []), *closed]:
         finding_id, _, tail = str(entry).partition("=")
         finding_id = finding_id.strip()
         named.append(finding_id)
@@ -11928,6 +11966,9 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         # The meeting folder may have a new name since the finding was written: keep the finding's own spelling.
         own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
         refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
+    if left := [key for key in [*still["read"], *still["correct"]] if key not in named]:
+        raise WorkbenchError("read every text in `review checks` against what is new and record the result; correct what "
+                             "is no longer right", EXIT_FAIL, left)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
@@ -12507,7 +12548,8 @@ def cmd_review(args: argparse.Namespace) -> int:
         return EXIT_OK
     if args.action == "checks":
         found = deterministic_checks(project)
-        result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found], "compare": _to_compare(project)}
+        result: dict = {"candidates": [{**f, "candidateId": _candidate_id(f)} for f in found],
+                        **reading(project, _load_input(args.results) if args.results else None)}
         if args.write:
             result["recorded"] = record_checks(project, found, args.exclude)
         emit(result)
@@ -14471,6 +14513,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("review", cmd_review, help="deterministic review checks and the review outcome")
     p.add_argument("action", choices=["checks", "outcome", "changes"])
+    p.add_argument("--results", metavar="FILE|-", help="what the reviewer found for each entry of `read`")
     p.add_argument("--exclude", action="append", metavar="CHECK:REF=REASON",
                    help="document a new false-positive candidate on checks --write")
     p.add_argument("--write", action="store_true")

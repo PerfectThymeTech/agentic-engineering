@@ -124,8 +124,9 @@ record both, without a conflict or a card:
 - Both can be true. "Two people approve" and "the team lead approves first" fit
   together; "two people approve" and "one person approves" don't.
 - One is a wish or an opinion against a rule in force (policy, contract,
-  agreement, law). Follow the rule until somebody who may change it does so, and
-  record with the wish why it isn't met.
+  agreement, law). Follow the rule until somebody who may change it does so. One
+  line tells the person why not and who could change it. A question or conflict
+  about it becomes `obsolete`.
 
 The labels "Source A" and "Source B" stand only on the card. Everywhere else
 write what is true, who said it and when.
