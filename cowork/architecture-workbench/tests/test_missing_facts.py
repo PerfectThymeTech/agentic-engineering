@@ -938,6 +938,17 @@ class ReadWhatStillCounts(MissingCase):
         with patch.object(wb.Project, "current_cycle", return_value="C099"):
             self.assertEqual(self.read(), {"new": [], "read": {}, "correct": {}})
 
+    def test_short_authored_text_needs_a_result(self):
+        wb.write_text(self.work.path(wb.BRIEF), "# Brief\n\nUnknown\n")
+        wb.write_text(wb.meeting_pack(self.work) / "agenda.md", "# Agenda\n\nTBD\n")
+        self.statement("Photos may be stored for a week.")
+        short = {key: text for key, text in self.read()["read"].items() if text in {"TBD", "Unknown"}}
+        self.assertCountEqual(short.values(), ["Unknown", "TBD"])
+        self.all_right(*short)
+        with self.assertRaisesRegex(wb.WorkbenchError, "read every text") as refused:
+            wb.write_review(self.work, scope="full", trigger="test", version="2.0.0")
+        self.assertCountEqual(refused.exception.details, short)
+
     def test_an_outdated_text_stops_the_review_until_it_is_corrected(self):
         fact = self.statement("Photos may be stored for a week.")
         self.assertIn(f"{fact}: Photos may be stored for a week.", self.read()["new"])

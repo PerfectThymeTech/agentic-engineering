@@ -5022,8 +5022,7 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
             else:
                 key = f"{Path(rel).name}:{number}"
                 texts[key] = line.strip()
-    return new, {key: text for key, text in texts.items()
-                 if settled & set(re.findall(ITEM_ID, text)) or len(re.findall(r"[^\W\d_]{2,}", text)) > 5}
+    return new, {key: text for key, text in texts.items() if text.strip()}
 
 
 def reading(project: Project, results: dict | None = None) -> dict:
