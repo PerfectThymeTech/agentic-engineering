@@ -1329,6 +1329,15 @@ flowchart LR
         self.assertEqual(list(wb._slide_folder(self.project).iterdir()), [])
         self.assertEqual({p.relative_to(self.root) for p in self.root.rglob("*")}, {p.relative_to(before) for p in before.rglob("*")})
 
+    @unittest.skipUnless(os.name == "posix", "Windows keeps the temporary folder of each user apart")
+    def test_pictures_for_slides_only_go_into_a_private_folder(self):
+        folder = wb._slide_folder(self.project)
+        self.addCleanup(shutil.rmtree, folder, True)
+        folder.mkdir()
+        folder.chmod(0o755)
+        with self.assertRaisesRegex(wb.WorkbenchError, "isn't private"):
+            wb._slide_pictures(self.project, ["DIA-001"])
+
     def test_the_version_for_a_customer_can_be_drawn(self):
         self.working_browser()
         self.addCleanup(shutil.rmtree, wb._slide_folder(self.project), True)

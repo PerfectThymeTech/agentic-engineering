@@ -8066,6 +8066,10 @@ def _slide_pictures(project: Project, refs: list[str]) -> tuple[dict[str, Path],
     browser, folder, pictures, kept = _browser(), _slide_folder(project), {}, set()
     hard, failed = [], []
     folder.mkdir(mode=0o700, exist_ok=True)
+    info = folder.lstat()
+    # On a shared computer, somebody else could have made this folder first.
+    if folder.is_symlink() or os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise WorkbenchError(f"{folder} isn't private. Delete it, then run `render handoff` again")
     for ref in refs:
         source = project.path(project.item(ref)["source"])
         try:
