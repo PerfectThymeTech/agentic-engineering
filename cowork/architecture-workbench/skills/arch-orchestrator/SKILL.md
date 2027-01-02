@@ -47,7 +47,9 @@ and **❓ your decision** only if needed. No closing prompt or command narration
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.**
+- **Read `interaction-standard.md` before the first message and talk to the person
+  as it says.** One question at a time in a native card; Skip is no answer and
+  never an approval.
 - **Cowork only.** Every choice, checkpoint, and output happens in this
   Cowork session. Don't rely on Copilot Chat features.
 - **Unknown beats assumption.** Never fill a gap with a plausible default.
