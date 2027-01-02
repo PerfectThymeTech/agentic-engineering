@@ -177,7 +177,8 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                                       "title": "Are the slides right now?", "whyItMatters": "Delay"})["id"]
         with self.assertRaisesRegex(wb.WorkbenchError, "changed since the finding was written.*--no-longer-detected"):
             wb.mark_asked(work, card)
-        deliver_review(work, "affected", [f"{agenda}={rel}/agenda.md", f"{slides}={rel}/slide-outline.md"])
+        review = deliver_review(work, "affected", [f"{agenda}={rel}/agenda.md", f"{slides}={rel}/slides.pptx"])
+        self.assertEqual(review["resolutionRefs"][slides], [f"{rel}/slide-outline.md"])
         settled = wb.settle_findings(work)
         self.assertEqual((settled["autoResolved"], settled["needsPerson"]), ([agenda], [slides]))
         wb.mark_asked(work, card)

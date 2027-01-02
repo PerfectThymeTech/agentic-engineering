@@ -5666,9 +5666,13 @@ def _field_digests(content: dict) -> dict[str, str]:
     return {key: _fingerprint(value) for key, value in content.items()}
 
 
+def _finding_page_ref(ref: str) -> str:
+    return re.sub(r"(?<=/)slides\.pptx$", "slide-outline.md", ref)
+
+
 def _finding_inputs(project: Project, finding: dict) -> set[str]:
     sources = {diagram["source"]: diagram["id"] for diagram in project.items("DIA")}
-    refs = {re.sub(r"(?<=/)slides\.pptx$", "slide-outline.md", ref) for ref in finding["affectedArtifacts"] + finding["evidence"]}
+    refs = set(map(_finding_page_ref, finding["affectedArtifacts"] + finding["evidence"]))
     return {sources.get(ref, ref) for ref in refs
             if ref in sources or ref == BRIEF or _current_page(project, ref) or project.item(ref)}
 
@@ -12332,7 +12336,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         finding = project.item(finding_id) or {}
         if finding.get("origin") == "deterministic":
             continue
-        given = refs.get(finding_id, [])
+        given = [_finding_page_ref(ref) for ref in refs.get(finding_id, [])]
         if not given:
             raise WorkbenchError(f"{finding_id} is a judgement finding: name what resolved it "
                                  f"(--no-longer-detected {finding_id}=Q-###,EVD-###), so nothing is hidden "
