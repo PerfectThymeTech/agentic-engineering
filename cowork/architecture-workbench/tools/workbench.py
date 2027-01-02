@@ -7300,7 +7300,7 @@ def _without_records(text: str) -> str:
 
 def _with_records(project: Project, text: str) -> str:
     """The brief with what the registers say. Text that somebody wrote in such a section stays below, except for the
-    copies of the register from older builds: they go when its entries come in for the first time."""
+    copies of the register from older builds: they go on the first refresh, even when no entries are shown."""
     def copied(entry: re.Match) -> str:
         refs = re.findall(OLD_COPY[title], entry[0])
         return "" if any(project.item(f"FLW-{ref:0>3}" if title == RUNTIME else ref) for ref in refs) else entry[0]
@@ -7317,18 +7317,24 @@ def _with_records(project: Project, text: str) -> str:
         written = found[2] if found else ""
         if found and title not in present:
             written = re.sub(r"\A(\s*)Not yet known\.?(\s*)\Z", rf"\1{NOT_KNOWN}\2", written)
-            rest = LIST_OR_ROW.sub(copied, written) if content else written
+            rest = LIST_OR_ROW.sub(copied, written)
             if rest != written:
                 written = EMPTY_TABLE.sub("", rest)
                 written = written if written.strip() else f"{end}{NOT_KNOWN}{end}{end}"
             text = text[:found.start(2)] + written + text[found.end(2):]
-        if not content:
+        if not content and (not found or title == SHOWN_WORK):
             continue
+        # Keep the markers even without records so later authored rows aren't mistaken for legacy copies.
         content = content.replace("\n", end)
-        block = f"{end}{RECORDS_START}{end}{end}{content}{end}{end}{RECORDS_END}{end}"
+        body = f"{end}{content}{end}{end}" if content else ""
+        block = f"{end}{RECORDS_START}{end}{body}{RECORDS_END}{end}"
         if found:
             stop = found.start(2) + len(written)
-            text = text[:found.start(2)] + block + (end if written.strip() in ("", NOT_KNOWN) else written) + text[stop:]
+            if content and written.strip() in ("", NOT_KNOWN):
+                written = end
+            elif not written.strip():
+                written = f"{end}{NOT_KNOWN}{end}{end}"
+            text = text[:found.start(2)] + block + written + text[stop:]
         else:
             number = int(title.partition(".")[0]) if title != SHOWN_WORK else 0
             later = next((h for h in re.finditer(r"(?m)^## (\d+)\. ", text) if int(h[1]) > number), None)

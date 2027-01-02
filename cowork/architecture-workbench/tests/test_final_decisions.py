@@ -1618,6 +1618,22 @@ class ShownWork(TextCase):
         backlog = wb.render_backlog(self.work)
         self.assertLess(backlog.index("| Nobody maintains it |"), backlog.index("| Later |"))
 
+    def test_legacy_risk_rows_are_removed_once_even_without_current_risks(self):
+        closed = self.risk("Settled")
+        self.change(closed, status="closed")
+        self.write_section(wb.RISKS, f"| Risk | Impact |\n| --- | --- |\n| {closed} old copy | high |\n\nKeep this note.\n")
+        wb.render_handoff(self.work)
+        self.assertNotIn("old copy", self.section())
+        self.assertNotIn("| Risk |", self.section())
+        self.assertIn("Keep this note.", self.section())
+
+        brief = self.work.path(wb.BRIEF)
+        later = f"| {closed} is still worth mentioning | high |"
+        wb.write_text(brief, brief.read_text("utf-8").replace("Keep this note.", later))
+        for _ in range(2):
+            wb.render_handoff(self.work)
+        self.assertIn(later, self.section())
+
     def test_a_brief_of_an_earlier_build_gets_the_missing_sections_in_order(self):
         brief = self.work.path(wb.BRIEF)
         brief.write_bytes(b"# Brief\r\n\r\n## 1. Goals and success criteria\r\n\r\nOne place.\r\n\r\n## 13. Glossary\r\n\r\nWords.\r\n")
