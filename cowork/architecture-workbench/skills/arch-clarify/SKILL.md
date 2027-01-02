@@ -96,13 +96,10 @@ levels raised by answers in `topic-depth-map.json`, and the regenerated
 Use `audience: technical-lead` for facts that the person in Cowork can know
 (verification role `Technical lead`) and `audience: customer` for facts that
 only others know. Do not put an audience or round
-on checkpoint cards. Before
-any live information question run `question budget --root <work>`. If this
-cycle has no `round` and a technology is undecided or a question is new, run
+on checkpoint cards. Every cycle starts with a round:
 `question start --root <work> --decision "<technology>" --known <code>=<ID>`
 once, as `technology-decisions.md` says (default five, `--round-size` up to 10).
-Do not restart on resume. Unmarked legacy cycles keep their existing
-limits; never reset a live interview by changing modes.
+Do not restart on resume.
 
 - `active`: ask one eligible lead card. Reassess evidence and the permitted
   depth before the next. `pending`: recover the exact same card. An
@@ -146,9 +143,9 @@ limits; never reset a live interview by changing modes.
    what users do while the solution is down (`QB-REL-02`). If no statement
    answers exactly that (a licence price is no budget), ask the lead
    (`technical-lead`) in the same round, right after the deciding facts and
-   before any other question. Then, while places are free, ask the lead what
-   decides how a must works: when something is blocked, released, deleted or
-   reported.
+   before any other question. Also write down what decides how a must works (when
+   something is blocked, released, deleted or reported) or whether a source may
+   be used. The round offers it.
    Before you choose the next card or prepare a meeting page, replace every
    open question that asks for a technology, also one of an earlier cycle: add
    the question about the deciding fact as its `question follow-up`.
@@ -186,8 +183,9 @@ limits; never reset a live interview by changing modes.
 5. **Apply the answer.**
    `workbench.py question answer --root <work> --id Q-### --choice N --by "<name>" --response-source <human|delegated> [--text "<verbatim>" --classification <class>]`
    and follow the handling table in `question-contract.md`:
-   - **Who answered:** if they asked you to choose, that is `delegated` and
-     stays a proposal: say so and ask a person to confirm.
+   - **Who answered:** if they asked you to choose, that is `delegated`. Choice
+     2–4 is your proposal: ask a person to confirm it. "You decide" in their own
+     words is choice 6: follow `message` at once.
    - **`decideAgain`** in the result: the last fact is there. Tell the
      orchestrator.
    - **Skip:** a card that comes back from the person without a choice is
@@ -216,12 +214,9 @@ limits; never reset a live interview by changing modes.
      the attributed evidence and present the returned `card` again with
      the original context and choices. The question is still pending,
      even on the last slot. Do not advance the round or charge a second slot.
-6. **Stop and say why.** For technical rounds use Technical round control,
-   never end a round automatically at its limit. For legacy interviews only,
-   when `ask` is empty, the person stops, or the live limit is reached, record it:
-   `workbench.py question stop --root <work> --reason no-blocking-questions|person-stopped|cap-reached --by "<name>"`.
-   The helper refuses a reason the counts contradict (for example
-   `cap-reached` with slots left). Put its `statement` in your envelope's
+6. **Stop and say why** (Technical round control). Never end a round
+   automatically at its limit. The helper refuses a reason the counts contradict.
+   Put its `statement` in your envelope's
    summary, word for word.
 7. **Backlog.** `workbench.py render backlog --root <work>` (the `--render`
    flag on `question answer` already does it).
@@ -254,9 +249,8 @@ the customer question sheet or the verification backlog, and an unanswered
 one stays pending in `current-status.md`.
 
 For a conflict, first check in `question-contract.md` whether it is one. If so,
-show both statements with their sources and dates in `whatWeKnow`. Choice 2 or
-3: set the conflict `status: resolved` with `resolution` (`by`, `at`,
-`outcome`), and record the person's answer as user evidence. Choice 4: write the
+the card shows both sides with their sources and dates. Choice 2 or 3 settles
+it; record the person's answer as user evidence. Choice 4: write the
 reformulated questions. Choice 1: the conflict stays open and goes on the meeting
 agenda.
 

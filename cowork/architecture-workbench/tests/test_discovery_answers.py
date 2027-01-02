@@ -93,7 +93,7 @@ class ResponseTypes(DiscoveryCase):
         for qid, (source, pos, extra) in zip(qids, cases):
             with self.subTest(source=source, extra=extra):
                 result = self.answer(qid, pos, source, "--from-request", *extra)
-                self.assertEqual((result["status"], result["proposal"]), ("unknown-verify", True))
+                self.assertEqual((result["status"], result["proposal"]), ("unknown-verify", pos == "2"))
                 self.assertEqual((result["created"], result["depth"], result["unblocked"]), ([], None, []))
                 saved = self.project.item(qid)
                 self.assertEqual(saved["answerEvents"][-1]["responseSource"], source)
@@ -105,6 +105,8 @@ class ResponseTypes(DiscoveryCase):
         self.assertEqual({k: len(self.project.items(k)) for k in counts}, counts)
         self.assertEqual([t["level"] for t in self.project.items("TOP")], levels)
         self.assertEqual(wb.next_batch(self.project)["needsFollowUp"], [])
+        self.assertEqual([p["id"] for p in wb.current_proposals(self.project)], qids[:1],
+                         "\"You decide\" in somebody's own words proposes nothing")
         self.assertTrue(wb.lint_tree(self.project)["ok"], wb.lint_tree(self.project)["problems"])
 
     def test_a_proposal_cannot_support_an_assumption_or_a_follow_up(self):
@@ -773,6 +775,22 @@ class StartConfirmation(ProjectCase):
         self.proof = self.proof.replace(self.synced.parent / "confirmation.json")
         self.refused(lambda: self.start(ok=False))
         self.refused(lambda: self.lock("acquire", proof=False)[1])
+
+    # #665
+    def test_the_first_cycle_waits_until_the_set_up_is_saved(self):
+        manifest = wb.Project(self.synced).require_manifest()
+        manifest["onboarding"]["savePending"] = True
+        wb.write_json(self.synced / wb.MANIFEST, manifest)
+        self.confirm()
+        before = self.files()
+        self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"])
+        self.assertEqual((self.files(), self.work.exists()), (before, False))
+        readiness = ("readiness", "--root", str(self.synced), "--write", "--mapping-evidence", str(self.proof))
+        self.assertEqual(self.cli(*readiness)[0], 0)
+        self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"])
+        with mock.patch.object(wb, "_real_pc_path", return_value="C:\\Example\\Architecture"):
+            self.assertEqual(self.cli(*readiness)[0], 0)
+        self.assertEqual(self.start()["cycle"], "C001")
 
     def test_a_yes_is_reused_until_a_save_completes(self):
         self.confirm()

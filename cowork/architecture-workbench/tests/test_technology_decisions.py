@@ -221,7 +221,7 @@ class SkillTexts(unittest.TestCase):
                 ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
                  ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
                 ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",
-                 ("while places are free", "what decides how a must works")),
+                 ("what decides how a must works", "whether a source may be used", "The round offers it")),
                 ("#626", "arch-options/SKILL.md", "4. **Compare.**", "5. **", ("calculation and source", "In the chat, name only")),
                 ("#626", "arch-review/review-checklist.md", "| EV-07 |", "| You |", ("with calculation and source",)),
                 ("#621", "arch-adr/SKILL.md", "3. **CP5: acceptance.**", "| Choice |",

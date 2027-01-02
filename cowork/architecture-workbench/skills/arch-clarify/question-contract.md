@@ -32,14 +32,6 @@ contract tests CT-01 to CT-07 check it.
   choice 1. An explanation repeats the same question; it isn't a new one
   (`explainRepeats` in `question budget`).
 - **Technical rounds** follow *Technical round control* in `SKILL.md`.
-- **Legacy interviews without rounds** (design v3.1). `question next`
-  puts a question in `ask` only when it blocks the next step: it blocks an
-  open or proposed decision point, it was raised by an open blocking finding,
-  or it resolves an open conflict that design work relies on (outside
-  discovery). Every other question goes to the meeting's question sheet and
-  the backlog (`forMeeting`). `ask` contains at most one card. `batch`
-  ranks up to three candidates; never present that list.
-- **The live limit** (`SKILL.md`): at most eight questions per legacy sparse cycle.
 - **Show choices natively** with `question card --format native`
   (`interaction-standard.md`).
 - **Deferring isn't a seventh choice.** After choice 1, a person can name an
@@ -70,10 +62,12 @@ Choices 2, 3, 4 and 6 always say who gave the answer.
 
 - `human`: the named person gave this answer.
 - `delegated`: a named person asked you to choose for them. `--by` is that
-  person. This is a **proposal**: the question stays `unknown-verify`, and
+  person. Choice 2–4 is a **proposal**: the question stays `unknown-verify`, and
   nothing is created, closed or unblocked. Show it under its own label. When a
   person confirms it, record their answer with `--from-request
-  --response-source human`. It never approves or decides anything.
+  --response-source human`. It never approves or decides anything. Choice 6
+  ("you decide") proposes nothing: infer the answer from the sources or pass the
+  question on, as the helper's `message` says.
 
 An answer from a file has no response type: `question answer --id Q --choice N
 --evidence EVD-###` takes author, date and words from the statement. It counts

@@ -213,12 +213,12 @@ class SimulatedSparseRun(unittest.TestCase):
         work.save_register(wb.PREFIX_REGISTER["SRC"])
         ids = [wb.add_item_with_rules(work, "Q", {
             "topic": topic, "depthLevel": "L0", "title": f"Does {topic} apply?", "whyItMatters": "Scope.",
-            "forward": forward("Yes", "Partly", "No"),
+            "forward": forward("Yes", "Partly", "No"), "audience": "customer",
             "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "2026-12-15"}})["id"]
             for topic in ("TOP-business", "TOP-users", "TOP-integration")]
         batch = wb.next_batch(wb.Project(work.root))
         self.assertEqual((batch["ask"], [e["id"] for e in batch["forMeeting"]]), ([], ids))
-        with self.assertRaisesRegex(wb.WorkbenchError, "doesn't block"):
+        with self.assertRaisesRegex(wb.WorkbenchError, "meeting sheet"):
             wb.mark_asked(wb.Project(work.root), ids[0])
         with self.assertRaisesRegex(wb.WorkbenchError, "cap wasn't reached"):
             wb.stop_clarification(wb.Project(work.root), "cap-reached", "Vera Lang")

@@ -912,6 +912,27 @@ class ExecutionFirst(ProjectCase):
         self.assertEqual(wb.Project(work.root).cycle_record("C001")["clarification"]["stopReason"],
                          "no-blocking-questions")
 
+    # #672
+    def test_an_open_question_for_the_lead_is_asked_although_it_blocks_nothing(self):
+        question = self.add_question(topic="TOP-cost", level="L0", title="May the new price list be used?")
+        other = self.add_question(topic="TOP-users", level="L0", title="How do users report a fault?", audience="customer")
+        work = self.start_cycle()
+        self.assertIn("question start", wb.next_batch(work)["next"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "question start"):
+            wb.stop_clarification(work, "no-blocking-questions", "Vera Lang")
+        wb.technical_round(work, "start", "Vera Lang", None)
+        batch = wb.next_batch(work)
+        self.assertEqual(([e["id"] for e in batch["ask"]], [e["id"] for e in batch["forMeeting"]]), ([question], [other]))
+        self.assertEqual(wb.mark_asked(work, question)["askedBecause"], wb.TECHNICAL_ROUND)
+        wb.apply_answer(work, question, 2, None, "Vera Lang")
+        self.assertEqual(wb.stop_clarification(work, "no-blocking-questions", "Vera Lang")["asked"], 1)
+
+    def test_a_cycle_without_a_round_is_not_saved_while_the_lead_could_be_asked(self):
+        self.add_question(topic="TOP-cost", level="L0", title="May the new price list be used?")
+        work = self.start_cycle()
+        with mock.patch.object(wb, "stop_clarification"), self.assertRaisesRegex(wb.WorkbenchError, "question start"):
+            review_and_pack(work)
+
     def test_missing_context_that_blocks_a_decision_is_asked_one_at_a_time(self):
         blocking = self.add_question(topic="TOP-reliability", level="L1", title="What availability is needed?")
         later = self.add_question(topic="TOP-cost", level="L0", title="Is there a budget envelope?")
