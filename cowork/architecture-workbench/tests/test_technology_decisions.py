@@ -548,39 +548,6 @@ class WorkbenchDecides(DecisionCase):
 
 
 class FromProvisionalToAccepted(DecisionCase):
-    def test_acceptance_redraws_only_the_changed_picture_and_reports_warnings(self):
-        dp = self.point()
-        self.assertEqual(self.decide(dp)[0], 0)
-        adr = self.adr(dp)
-        supply_views(self.work)
-        part = next(c for c in self.work.items("COMP") if c["name"] == "Request service")
-        self.work.item(adr)["components"] = [part["id"]]
-        self.work.save_register(wb.PREFIX_REGISTER["ADR"])
-        diagram = next(d for d in self.work.items("DIA") if d["type"] == "c4-context")
-        cycle = self.work.open_cycle()
-        source = self.work.path(diagram["source"])
-        picture_name = source.stem + ".png"
-        old = self.work.path(f"04-Diagrams/rendered/{cycle}/{picture_name}")
-        old.parent.mkdir(parents=True)
-        old.write_bytes(b"old picture")
-        wb.record_render(self.work, cycle, diagram["id"], [picture_name], wb._digest(source))
-        wb.sync_rendered(self.work, cycle)
-
-        def draw(_browser, _script, path, picture):
-            self.assertEqual(path, source)
-            self.assertRegex(path.read_text("utf-8"), r"Request service.*:::confirmed")
-            picture.write_bytes(b"new picture")
-            return "", ["small text"]
-
-        with (mock.patch.object(wb, "_browser", return_value=["browser"]),
-              mock.patch.object(wb, "_draw", side_effect=draw) as renderer):
-            code, accepted = self.cli("adr", "accept", "--root", str(self.work.root), "--id", adr, "--by", PERSON)
-        self.assertEqual((code, accepted["accepted"], accepted["confirmed"]), (0, True, [part["id"]]), accepted)
-        renderer.assert_called_once()
-        self.assertEqual(accepted["warnings"][0]["code"], "hard-to-read")
-        current = self.fresh().item(diagram["id"])["currentRenders"]
-        self.assertEqual([self.work.path(path).read_bytes() for path in current], [b"new picture"])
-
     def test_one_decision_from_the_missing_fact_to_the_named_acceptance(self):
         dp = self.point()
         fact = self.fact(dp)

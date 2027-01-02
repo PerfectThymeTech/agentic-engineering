@@ -961,9 +961,9 @@ class ViewCoverage(ProjectCase):
         brief = self.work.path(wb.BRIEF)
         before = brief.read_text("utf-8") if brief.is_file() else ""
         wb.write_text(brief, before + row.format("proposed"))
-        self.assertEqual(wb._confirm_parts(self.work)[0], [], "one of its decisions isn't accepted yet")
+        self.assertEqual(wb._confirm_parts(self.work), [], "one of its decisions isn't accepted yet")
         records.pop()
-        self.assertEqual(wb._confirm_parts(self.work)[0], [part["id"]])
+        self.assertEqual(wb._confirm_parts(self.work), [part["id"]])
         self.assertEqual(part["status"], "confirmed")
         self.assertIn(row.format("confirmed"), brief.read_text("utf-8"))
         result = wb.check_diagrams(self.work)

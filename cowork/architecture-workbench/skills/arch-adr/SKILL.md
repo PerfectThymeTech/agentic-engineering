@@ -115,9 +115,9 @@ and traceability links (`DP → ADR` as `decided-by`, `ADR → COMP` as
 
    Show the complete proposed file before confirmation. `adr accept` updates
    the record and its register entry, keeps the open checks, records CP5 over
-   both, and sets the DP to `decided`. Tell the orchestrator if the decider
-   isn't listed in the manifest (`warning`), and pass along any picture
-   warnings (`warnings`) from redrawing newly confirmed building blocks.
+   both, and sets the DP to `decided`. A decider who isn't listed in the
+   manifest gets a warning: tell the
+   orchestrator.
 4. **Supersede.** For a changed decision, draft
    a new ADR matching the new choice, with `supersedes: ADR-###` and the
    reason in its context. An old ADR that is only proposed is closed at once; carry
