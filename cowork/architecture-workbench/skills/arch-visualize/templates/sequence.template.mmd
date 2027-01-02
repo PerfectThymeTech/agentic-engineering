@@ -9,15 +9,14 @@ sequenceDiagram
     participant O as {Agent orchestration}
     participant X as {External system}
     Note over U,X: Legend: solid = sync · dashed = async or response · ? Q-### = unresolved · status per participant in DIA-{###}
-    U->>A: {FLW-###}:1 {Request} | {channel} | {auth}
+    U->>A: {Request}
     Note right of A: Identity: user-delegated token (on behalf of the user)
     A->>O: {Plan the action}
-    O->>X: {Read data} ({protocol}) ? {Q-###}
+    O->>X: {Read data} ? {Q-###}
     X-->>O: {Result}
     O-->>A: {Proposed action}
     A-->>U: {Ask for approval}
-    Note over U,A: Human approval point: the user confirms before anything changes
-    U->>A: {FLW-###}:7 {Approve} | {protocol} | {auth} | Human approval
-    A->>X: {Execute} (app identity)
+    U->>A: Human approval: {Approve}
+    A->>X: {Execute}
     X-->>A: {Confirmation}
-    A-->>U: {Status update} (async)
+    A-->>U: {Status update}

@@ -77,6 +77,6 @@ A flow's step numbers in `flows.json` match the numbers on the
 draw.io arrows and the sequence diagram's `autonumber`, so a reader
 can follow one flow across views.
 
-Keep message labels in register order: `FLW-001:2 Confirm request |
-HTTPS | user-delegated | Human approval`. Include the last marker only
-for a step marked `humanApproval`. The draw.io arrows carry only `1.2`.
+A message carries only its short text, `Confirm request`, and
+`Human approval: Confirm request` for a step marked `humanApproval`.
+The number, protocol and sign-in aren't repeated there.

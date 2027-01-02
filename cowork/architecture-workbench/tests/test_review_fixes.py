@@ -2,6 +2,7 @@
 
 import datetime as dt
 import itertools
+import re
 import shutil
 import tempfile
 import unittest
@@ -845,6 +846,10 @@ class ViewCoverage(ProjectCase):
     def test_corrupt_edges_labels_and_approval_path_do_not_pass(self):
         files = {d["type"]: self.work.path(d["source"]) for d in self.work.items("DIA")}
         self.assertTrue(wb.check_diagrams(self.work)["ok"], wb.check_diagrams(self.work))
+        labels = files["sequence"].read_text("utf-8")
+        wb.write_text(files["sequence"], re.sub(r"FLW-001:\d+ |\| HTTPS \| user-delegated( \|)?", "", labels) + "%% FLW-001\n")
+        self.assertTrue(wb.check_diagrams(self.work)["ok"], "the short text and the approval are enough (#678)")
+        wb.write_text(files["sequence"], labels)
         for kind, old, new in (("c4-container", '-- "Request confirmation" -->', "-->"),
                                ("c4-container", '"Forward confirmation" --> n3', '"Forward confirmation" --> n4'),
                                ("c4-context", ":::proposed", ":::confirmed"),
@@ -900,6 +905,19 @@ class ViewCoverage(ProjectCase):
             step["sync"] = False
         wb.write_text(path, original)
         self.assertIn("arrow 1.3: dashed only if", str(wb.check_diagrams(self.work)["problems"]))
+
+    def test_one_of_several_security_views_can_stay_inside_a_boundary(self):
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
+        path = self.work.path(diagram["source"])
+        page = ET.fromstring(path.read_text("utf-8"))
+        boundaries = [cell for cell in page.iter("mxCell") if "Trust boundary" in cell.get("value", "")]
+        for cell in page.iter("mxCell"):
+            if cell.get("parent") == boundaries[1].get("id"):
+                cell.set("parent", boundaries[0].get("id"))
+        wb.write_text(path, ET.tostring(page, encoding="unicode"))
+        self.assertIn("across explicit trust boundaries", str(wb.check_diagrams(self.work)["problems"]))
+        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append({**diagram, "id": "DIA-099"})
+        self.assertNotIn("across explicit trust boundaries", str(wb.check_diagrams(self.work)["problems"]))
 
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
