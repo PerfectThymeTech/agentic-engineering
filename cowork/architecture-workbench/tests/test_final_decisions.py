@@ -1965,7 +1965,7 @@ class SkillTexts(unittest.TestCase):
         for name, command in (("arch-context/SKILL.md", "--evidence EVD-###"), ("arch-options/SKILL.md", "--fact ID"),
                               ("_shared/technology-decisions.md", "`option text`"),
                               ("arch-clarify/SKILL.md", "`decideAgain`"), ("arch-orchestrator/SKILL.md", "`decideAgain`"),
-                              ("arch-review/SKILL.md", "DQ-08")):
+                              ("arch-review/review-checklist.md", "DQ-08")):
             with self.subTest(name):
                 self.assertIn(command, self.texts[name])
 

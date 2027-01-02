@@ -215,9 +215,12 @@ class SkillTexts(unittest.TestCase):
                 ("#637", "arch-review/review-checklist.md", "| MP-02 |", "| FE-01 |", ("no page that the person asked for",)),
                 ("#638", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize",
                  ("calculate the available days", "scope for each date as a decision")),
-                ("#624", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
-                 ("every accepted decision", "`arch-research`", "one line for each", "still holds and why")),
-                ("#624", "arch-review/review-checklist.md", "| DQ-09 |", "## Question quality", ("every accepted decision",)),
+                ("#679", "arch-orchestrator/SKILL.md", "After a new or changed must,", "Has a result",
+                 ("every decision", "`arch-research`", "it holds with new facts and a new *Why*", "decided again", "`obsolete`")),
+                ("#676", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("Compare each item, old or new, with all answers",)),
+                ("#681", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("name the person, the date and the reason",)),
+                ("#684", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("--results -`", "every entry in `read`")),
+                ("#687", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("open the files it names", "a wish and a binding rule that covers it", "allowed\" and the rule")),
                 ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
                  ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
                 ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",
@@ -239,7 +242,7 @@ class SkillTexts(unittest.TestCase):
                   "names something that the current page doesn't have, change the page first or ask")),
                 ("#634", "arch-clarify/question-contract.md", "**When two statements are no contradiction.**", "## ",
                  ("without a conflict or a card", "a wish or an opinion against a rule in force",
-                  "until somebody who may change it does so", "record with the wish why it isn't met")),
+                  "until somebody who may change it does so", "tells the person why not")),
                 ("#634", "arch-context/SKILL.md", "**Contradiction**", "add both items", ("`question-contract.md`",))):
             text = self.text(name)
             self.assertEqual(text.count(start), 1, issue)
@@ -628,6 +631,9 @@ class FromProvisionalToAccepted(DecisionCase):
         point = self.work.item(dp)
         self.assertIsNone(wb._agreed(point))
         self.assertEqual(point["selectionHistory"][-1]["agreedBy"]["by"], PERSON)
+        # Whoever reads before the save sees what the person agreed to.
+        name = self.work.item(point["options"][0])["name"]
+        self.assertRegex(wb._still_valid(self.work)[1][dp], rf"\| {PERSON} agreed on [-\d]+: {name}$")
 
     def test_an_outdated_decision_cannot_be_saved(self):
         dp = self.point()

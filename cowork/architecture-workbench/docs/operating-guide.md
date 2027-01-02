@@ -645,12 +645,12 @@ shows the decision, why, the deciding facts and what would change it.
   answered or open there. `Check before acceptance: ...` in the text of the record
   is listed, too, wherever it stands. `adr accept` returns the open checks as
   `openChecks` and keeps them at the top of the accepted record. It refuses a
-  record that still says that it isn't accepted. `review checks` lists under
-  `compare` the checks that stay although a related answer arrived, those that
-  went away only because a question has the same evidence (`goneBecauseOf`), and
-  sentences in the brief that still say "not decided yet". It also lists written lines, also in
-  diagram sources, and open findings that name a question or contradiction settled
-  in this cycle (`settled`). The reviewer reads and decides.
+  record that still says that it isn't accepted.
+- **Before each save**, the reviewer reads every text that still counts against
+  what the cycle brought (`new` and `read` of `review checks`): is each one still
+  right, changed, or closed? The review can't be written while an entry has no
+  result or an outdated text (`correct`) isn't corrected. `reading.json` in the
+  cycle's review folder keeps the results, each with the source of the change.
 - **You disagree:** say so and why. Your words, your name and the outcome are
   recorded, also when the decision stays.
 - **A technology is prescribed:** say so. It counts as your requirement and
