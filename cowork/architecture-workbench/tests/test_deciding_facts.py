@@ -500,6 +500,9 @@ class LookedAtInEachCycle(DecidingCase):
         self.refuse(start, "stop", "--reason", "no-blocking-questions")
         self.assertRegex(self.before_the_save(), start)
         self.assertRegex(self.envelope()[1], start)
+        blocker = self.unlinked("Who signs the contract?")
+        self.refuse(start, "card", "--id", blocker, "--mark-asked", "--person-requested")
+        self.assertEqual(self.ok("next", "--include-non-blocking")["ask"], [], "no other question comes before the round")
         known = self.project.cycle_record("C001")["technicalRounds"]["known"]
         self.start("none")
         rounds = self.work.cycle_record("C002")["technicalRounds"]
@@ -515,7 +518,9 @@ class LookedAtInEachCycle(DecidingCase):
         self.assertRegex(self.envelope()[1], f"waits for {other}, and nobody was asked")
         self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [other])
         self.answer(other, "1")
-        self.assertEqual((self.ok("next")["deciding"], self.ok("next")["ask"]), ([], []), "once in this cycle, too")
+        batch = self.ok("next")
+        self.assertEqual((batch["deciding"], [entry["id"] for entry in batch["ask"]]), ([], [blocker]), "once in this cycle, too")
+        self.answer(blocker)
         self.assertIn(other, [q["id"] for q in wb._open_information(self.work)])
         self.ok("stop", "--reason", "no-blocking-questions")
         self.assertIn(f"Decide it now with `add --prefix DP`, with {other} in `blockedBy`", self.envelope()[1])

@@ -2693,8 +2693,8 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
         live = [e for e in entries if e["id"] in budget["eligibleLead"]]
         if round_state != "active":
             cap = 0
-    else:
-        live = [e for e in entries if _no_round_deciding(budget, e["id"])
+    else:  # A question before the round would keep an undecided technology from being looked at.
+        live = [] if _carried(project) else [e for e in entries if _no_round_deciding(budget, e["id"])
                 or not project.item(e["id"]).get("audience")
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
@@ -3044,6 +3044,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")
             why = TECHNICAL_ROUND
             question["technicalRound"] = budget["round"]
+        elif _carried(project):
+            raise WorkbenchError(_start_round(project))
         elif _no_round_deciding(budget, question_id):
             why = DECIDING_QUESTION
         elif _lead_question(question):
