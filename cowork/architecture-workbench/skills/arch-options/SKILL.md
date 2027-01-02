@@ -80,7 +80,9 @@ traceability links (`DRV → DP` as `depends-on`).
    follows from it.
 2. **Criteria first.** From the drivers and quality scenarios, write 3–6
    criteria with source and weight (`evaluation-criteria.md`). For a
-   technology, check the musts first (`technology-decisions.md`).
+   technology, check the musts first (`technology-decisions.md`). If a notice period
+   or a check must come first, calculate the earliest date now (`arch-meeting`,
+   step 2). An option that misses a date which it relies on gets no points for it.
 3. **Three options.** For a technology take the best candidates of
    `technology-decisions.md` that no fact rules out. If fewer than three
    remain, add ruled-out ones with `ruledOutBy` (the Q-###, EVD-### or
@@ -108,7 +110,8 @@ traceability links (`DRV → DP` as `depends-on`).
 7. **Register the decision point**: `add --prefix DP` with
    `title`, `file`, `criteria` (objects `{name, ref, weight}`), `options`
    (the three objects of step 3), `facts` for a technology, `blockedBy`,
-   `drivers`, `recommendation` (`{option, conditional, conditions, routes}`,
+   `drivers`, `earliest` for a rule (`{date, why}` or null; with a date, every option
+   has `start`, the first date it counts on), `recommendation` (`{option, conditional, conditions, routes}`,
    which names options by `name`), and `status: proposed`. The helper records
    all of it or nothing and returns the IDs. Also set `kind`: `rule` for a rule or a risk, also when it
    mentions a product ("Data stays in SharePoint"), or `technology` with `technology`:

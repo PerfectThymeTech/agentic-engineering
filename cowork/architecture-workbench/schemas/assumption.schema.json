@@ -28,6 +28,15 @@
         "impact": { "type": "string", "enum": ["low", "medium", "high"] },
         "mitigation": { "type": ["string", "null"] },
         "owner": { "type": ["string", "null"] },
+        "now": {
+          "description": "What stops a danger that grows already, before the next meeting. Null: it doesn't grow now.",
+          "type": ["object", "null"], "required": ["action", "owner", "due"], "additionalProperties": false,
+          "properties": {
+            "action": { "type": "string", "minLength": 1 },
+            "owner": { "description": "The person who can stop it.", "type": "string", "minLength": 1 },
+            "due": { "type": "string", "format": "date" }
+          }
+        },
         "status": { "type": "string", "enum": ["open", "mitigated", "accepted", "closed"] },
         "acceptedBy": { "anyOf": [{ "$ref": "common.schema.json#/$defs/approval" }, { "type": "null" }] }
       }
