@@ -1046,6 +1046,13 @@ class ReadWhatStillCounts(MissingCase):
         self.assertEqual(self.work.item(finding)["dispositionRef"], diagram)
         wb._review_snapshot(self.work, self.work.current_cycle())
 
+    def test_an_earlier_finding_cannot_be_closed_by_an_unrelated_item(self):
+        question = self.unlinked()
+        finding, _ = self.old_finding()
+        self.read(closed={finding: f"{question}: no longer open"})
+        with self.assertRaisesRegex(wb.WorkbenchError, f"{finding}: unrelated resolving ID {question}"):
+            wb.write_review(self.work, "full", None, wb.VERSION)
+
     def test_a_person_still_confirms_a_blocking_one(self):
         finding, diagram = self.old_finding("blocking")
         self.read(closed={finding: f"{diagram} shows the new way"})

@@ -5537,7 +5537,7 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
     for ref in refs:
         digest = review.get("items", {}).get(ref)
         item = project.item(ref) or {}
-        if (not earlier and ref not in inputs and item.get("raisedBy") != finding_id
+        if (ref not in inputs and item.get("raisedBy") != finding_id
                 and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
             raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
         if not digest or not earlier and (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
