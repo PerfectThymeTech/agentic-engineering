@@ -118,8 +118,9 @@ Refresh `render handoff` after review and before the separate commit summary.
    not the topic. Name a `final-approved` demo. The helper makes and designs
    `slides.pptx` from the table.
 5. **Diagrams.** Draw again after any source edits. A diagram's ID under
-   *Source* gives its current picture the whole slide. For a `source-only` one, say
-   "source only" in the outline: a note, not an error.
+   *Source* gives it the whole slide. The helper draws it there without legend, "?",
+   IDs and sign-in, so say an open point that matters to the customer in words. For a
+   `source-only` one, say "source only" in the outline: a note, not an error.
 6. **Meeting outcome.** Never overwrite any existing outcome, even an
    unregistered one. Only in a new folder create `meeting-outcome.md` with headings for answers
    (by question ID), decisions, new topics, and actions, to be filled after

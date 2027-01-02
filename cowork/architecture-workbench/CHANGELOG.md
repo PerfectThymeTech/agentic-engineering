@@ -13,6 +13,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   gone (#659). Remove the last descriptions of a way without the helper (#658).
 - Give a promise to the customer its condition, or take it out, if an open risk,
   question or contradiction stands against it (#703).
+- Show pictures on slides without the marks of the team: no legend, "?", IDs, "Human
+  approval:" or notes about sign-in. The helper draws them from the same source, blue
+  for what is built and grey for what is around it. The picture in the project keeps
+  the marks (#700).
 - Write the brief once. The helper fills sections 2, 5, 6, 10 and 12 from the
   registers, as it does with 11: one line per entry, and a link where another page
   has the rest. The answers and the results of product research are in the context
