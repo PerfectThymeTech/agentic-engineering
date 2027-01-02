@@ -946,6 +946,18 @@ class Contradictions(FactCase):
         self.assertEqual(self.messages_about(conflict), "")
         self.assertIsNone(wb._statement_problem(self.work, rule))
 
+    def test_a_settled_contradiction_quotes_the_replacement(self):
+        withdrawn, replacement = "Guests should book rooms.", "I take that back: only staff book rooms."
+        old, rule = self.statement(withdrawn), self.statement("Only staff may book rooms.")
+        _, question = self.contradiction([old, rule])
+        new = self.statement(replacement)
+        self.change(old, freshness="superseded", supersededBy=new)
+        self.assertEqual(self.from_file(question, new, 2)[0], 0)
+        answer = next(row["answer"] for row in wb.current_answers(self.work) if row["id"] == question)
+        self.assertIn(replacement, answer)
+        self.assertIn(new, answer)
+        self.assertNotIn(withdrawn, answer)
+
 
 class EarlyCase(FactCase):
     """A project whose other topics are still thin, as after a first conversation."""

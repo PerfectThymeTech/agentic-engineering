@@ -1073,9 +1073,17 @@ def _settled_text(project: Project, question: dict, text: str) -> str:
         origin = filter(None, (side.get("speakerOrAuthor") or source, side.get("sourceDate"), side["id"]))
         return f"{' '.join(side['statement'].split())} ({', '.join(origin)})"
 
-    sides = _conflict_sides(project.item(question.get("ref") or "") or {}) if question.get("variant") == "conflict" else []
-    for (_, label), side in zip(VARIANTS["conflict"][:2], sides):
-        text = text.replace(label, "; ".join(told(item) for ref in side if (item := project.item(ref))) or label)
+    if question.get("variant") != "conflict":
+        return text
+    sides = _current_sides(project, project.item(question.get("ref") or "") or {})
+    answer = question.get("answer") or {}
+    for pos, ((_, label), side) in enumerate(zip(VARIANTS["conflict"][:2], sides), start=2):
+        if label not in text:
+            continue
+        evidence = answer.get("evidence") if answer.get("pos") == pos else None
+        if evidence and not _statement_problem(project, evidence, question):
+            side = [evidence]
+        text = text.replace(label, "; ".join(told(project.item(ref)) for ref in side) or label)
     return text
 
 
