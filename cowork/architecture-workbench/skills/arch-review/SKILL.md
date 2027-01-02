@@ -81,15 +81,12 @@ Review the brief normally; this is not a waiver of any finding or approval.
    before the orchestrator repairs them (including missing question owners
    or meetings). Keep this round's report and receipt. Verify each repair
    against that original round, not a reconstructed history.
-   `workbench.py review checks --root <work>`
-   returns candidate findings for the checks a script can decide. Review each
-   candidate: keep it, or drop it with a reason in the report if it's a false
-   positive. Then record them: `workbench.py review checks --root <work> --write`. That assigns
-   stable IDs, refreshes `lastSeen`, and reopens resolved findings that came
-   back. For each new false positive append `--exclude "CHECK:REF=reason"`
-   using the exact `candidateId` returned (including any comma-separated
-   references). This is a documented exclusion, never a resolution. It
-   cannot suppress an existing finding.
+   `workbench.py review checks --root <work>` returns candidates for the checks a
+   script can decide. Look at each, then record them by adding `--write`:
+   it assigns stable IDs and reopens resolved findings that came back. For each
+   new false positive append `--exclude "CHECK:REF=reason"` with the exact
+   `candidateId` (including any comma-separated references), and give the reason
+   in the report. That never resolves or suppresses an existing finding.
 3. **Read what still counts.** `review checks` also returns `new`, what this
    cycle brought, and `read`, every text that still counts: each must, risk,
    finding, contradiction, answer and choice, and the written lines of the

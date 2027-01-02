@@ -5534,12 +5534,16 @@ def _check_resolution(project: Project, review: dict, finding_id: str, hits: set
             digest = current
         if digest != _item_digest(project, ref):
             raise WorkbenchError(f"{finding_id}: {ref} changed without a matching review")
-    for ref in refs:
+    items = {ref: project.item(ref) or {} for ref in refs}
+    unrelated = [ref for ref, item in items.items() if ref not in inputs and item.get("raisedBy") != finding_id
+                 and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])
+                 and not (earlier and review["cycle"] == (item.get("createdCycle") if ref.startswith("EVD-") else
+                                                          (item.get("answerEvents") or [{}])[-1].get("cycle")))]
+    # A new fact or answer can settle an earlier finding, and the reason may name more than that.
+    if unrelated and (not earlier or len(unrelated) == len(items)):
+        raise WorkbenchError(f"{finding_id}: unrelated resolving ID {unrelated[0]}")
+    for ref, item in items.items():
         digest = review.get("items", {}).get(ref)
-        item = project.item(ref) or {}
-        if (ref not in inputs and item.get("raisedBy") != finding_id
-                and not set(_refs(item)).intersection(finding["affectedArtifacts"] + finding["evidence"])):
-            raise WorkbenchError(f"{finding_id}: unrelated resolving ID {ref}")
         if not digest or not earlier and (ref not in prior.get("items", {}) and item.get("raisedBy") != finding_id
                                           or prior.get("items", {}).get(ref) == digest):
             raise WorkbenchError(f"{finding_id}: {ref} needs a verified change since the earlier review")

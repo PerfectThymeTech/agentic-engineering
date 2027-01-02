@@ -127,11 +127,10 @@ Refresh `render handoff` after review and before the separate commit summary.
    nor a CP8 request in the agenda or the slides.
 9. **Refresh and check.** Run `workbench.py render handoff --root <work>`
    before every review and after the last settlements. Include every returned
-   `written` path, `slides` and the actual
-   `meeting.json` and sources in the handoff inventory. If a warning names
-   too much text, too many slides or a picture that is hard to read, correct it and
-   run it again. Look at the slides as pictures, like the customer. If no
-   PowerPoint file can be made, say so in one sentence and go on.
+   `written` path, `slides` and the actual `meeting.json` and sources in the
+   handoff inventory. If a warning names too much text, too many slides or a picture
+   that is hard to read, correct it and run it again. Look at the slides as pictures,
+   like the customer. If no PowerPoint file can be made, say so in one sentence and go on.
    The helper maintains marked sections; keep authored notes outside. Do
    not edit earlier packs, meeting outcomes or accepted ADRs. Do not claim an independent review from a receipt.
    Never edit the receiving copy to obtain a pass.
