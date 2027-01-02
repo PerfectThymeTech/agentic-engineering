@@ -5238,7 +5238,7 @@ def _pack_ref(ref: str) -> str:
 
 def _set_meeting(project: Project, date: str | None, title: str | None, details: str | None) -> dict:
     if not project.open_cycle():
-        raise WorkbenchError("set the meeting date or title only in an open cycle")
+        raise WorkbenchError("set the meeting date, title or details only in an open cycle")
     if project.exists(WORK_MARKER) and read_json(project.path(WORK_MARKER)).get("expectedPublication"):
         raise WorkbenchError("saving this cycle has already begun: finish that save with the same confirmed "
                              "summary, then set the meeting in the next cycle", EXIT_LOCKED)

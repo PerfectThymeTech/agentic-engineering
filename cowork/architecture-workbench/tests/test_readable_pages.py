@@ -485,6 +485,11 @@ class SmallContradictions(PageCase):
         self.assertEqual(code, 0, result)
         self.assertIn("not yet in the project record", result["saveStatus"])
 
+    def test_meeting_details_require_an_open_cycle(self):
+        code, result = self.cli("meeting", "--root", str(self.root), "--details", "10:00, room 4")
+        self.assertNotEqual(code, 0, result)
+        self.assertIn("date, title or details only in an open cycle", str(result))
+
     def test_takeover_rejects_invalid_meeting_details(self):
         metadata = wb.meeting_pack(self.work) / "meeting.json"
         meeting = wb.read_json(metadata)
