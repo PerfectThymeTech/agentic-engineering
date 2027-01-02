@@ -14,7 +14,7 @@ from unittest import mock
 
 import golden
 import test_live_run_findings as live
-from support import ProjectCase, deliver_review, load_tool, tree, wb
+from support import ProjectCase, deliver_review, load_tool, seal, tree, wb
 
 PERSON = "Vera Lang"
 QUOTED = "Ann O'Neil"
@@ -69,12 +69,9 @@ class UploadCase(live.LiveRunCase):
         return output, result
 
     def manual_draft(self, **changes):
-        """A draft folder as Cowork writes it, with or without the values of the helper."""
+        """A handoff whose files a test can change, with or without the values of the helper."""
         work, draft = self.reviewed_work(), self.tmp / "draft"
-        shutil.copytree(work.root, draft)
-        (draft / wb.WORK_MARKER).unlink()
-        for rel in wb.DRAFT_SKIP:
-            (draft / rel).unlink(missing_ok=True)
+        seal(shutil.copytree(work.root, draft))
         path = draft / "11-Cycle-History/C001/cycle.json"
         entry = {key: value for key, value in wb.read_json(path).items() if changes.get(key, "") is not None}
         wb.write_json(path, entry)
@@ -154,11 +151,7 @@ class ListOfFiles(UploadCase):
                 for part in ("still open", f"{finding}: Nobody owns the backup", step):
                     self.assertIn(part, refused)
                 self.assertFalse(output.exists())
-                if severity == "major":  # A draft prepared by hand is checked by `cycle preflight`.
-                    draft = self.target()
-                    shutil.copytree(work.root, draft)
-                    (draft / wb.WORK_MARKER).unlink()
-                    self.assertIn(refused, self.transfer("preflight", ok=False)["error"])
+                if severity == "major":
                     for _ in range(wb.MAX_REVIEW_ITERATIONS - 1):
                         deliver_review(work)
                     self.command(*prepare)
@@ -181,7 +174,6 @@ class ListOfFiles(UploadCase):
         checked = self.transfer("preflight")
         imported = self.transfer("import", "--work", str(self.tmp / "pc"))
         self.assertEqual(imported["draftDigest"], checked["draftDigest"])
-        self.assertEqual(imported["skipped"], [])
         self.commit(wb.Project(self.tmp / "pc"))
         for place in (self.root, self.tmp / "pc"):
             self.assertEqual([rel for rel in files_of(place) if rel.endswith(LIST)], [])
@@ -200,7 +192,7 @@ class ListOfFiles(UploadCase):
             upload(output, self.target())
             change(self.target())
             before = tree(self.root)
-            for action in ("preflight", "import", "stage"):
+            for action in ("preflight", "import"):
                 with self.subTest(kind=kind, action=action):
                     refused = self.transfer(action, "--work", str(work), ok=False)
                     self.assertEqual(refused["details"][kind], [named])
@@ -683,15 +675,13 @@ class PrintedCommands(CommandsCase):
         self.assertIn("$env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
         self.assertIn("'Ann O''Neil'", block)
 
-    def test_a_draft_gets_the_same_block_with_and_without_a_verified_review(self):
-        draft = self.manual_draft(baseFilesDigest=None)
+    def test_a_handoff_gets_the_same_block_from_upload_prepare(self):
+        draft, _ = self.handoff()
         self.known_path()
         saved = self.project.require_manifest()["locations"]["localPath"]
         prepare = ("upload", "prepare", "--folder", str(draft), "--pc-path", saved, "--user", PERSON)
         block = self.assert_complete(self.command(*prepare)["pcCommands"], cycle="C001")
         self.assertIn("$record = $env:USERPROFILE + '\\Contoso''s project\\Architecture'", block)
-        (draft / "08-Reviews/C001/review.json").unlink()
-        self.assertEqual(self.command(*prepare)["pcCommands"], {"save": block})
 
     def test_the_helper_is_found_in_the_skill_folder_or_at_the_given_path(self):
         folder = self.create(self.tmp)
@@ -981,9 +971,7 @@ class SaveTexts(unittest.TestCase):
             self.assertIn(part, text)
         self.assert_in_order(text.split("**Draft or finished cycle:**", 1)[1], "`cycle handoff`",
                              "verified handoff", "(#one-reviewed-transfer-one-local-commit)")
-        self.assertNotIn("`cycle stage`", text)
-        self.assert_in_order(self.guide, "**PC recovery for an existing legacy draft only:**",
-                             "`cycle stage`", "older draft without a helper receipt")
+        self.assertNotIn("`cycle stage`", self.guide)
         for text in (self.guide, (BASE / "docs/implementation-design.md").read_text("utf-8")):
             self.assertNotRegex(plain(text), "(?i)(first|second) block")
 

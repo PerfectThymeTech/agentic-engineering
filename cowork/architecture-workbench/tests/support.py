@@ -194,6 +194,22 @@ def review_and_pack(work, record=None):
         wb.summarize_cycle(record or wb.Project(wb.read_json(work.root / wb.WORK_MARKER)["record"]), work)
 
 
+def seal(draft):
+    """Bind a copied or changed draft as `cycle handoff` does, so that a test reaches the checks behind it."""
+    project = wb.Project(Path(draft))
+    cycle = project.open_cycle()
+    for path in [p for p in project.root.rglob("*") if p.is_file()]:
+        rel = path.relative_to(project.root).as_posix()
+        if (rel in (*wb.DRAFT_SKIP, wb.TRANSFER_LIST, wb.WORK_MARKER)
+                or rel.startswith("11-Cycle-History/") and not rel.startswith(f"11-Cycle-History/{cycle}/")):
+            path.unlink()
+    entry = project.cycle_record(cycle)
+    entry["handoffDigest"] = wb._handoff_digest(entry, {
+        p.relative_to(project.root).as_posix(): wb._shared_digest(p) for p in project.root.rglob("*") if p.is_file()})
+    project.save_cycle_record(entry)
+    return draft
+
+
 def disposition_card(work, fid, by, choice, *, source="human", text=None):
     """Simulate a prompted CP6 response in a disposable test record."""
     qid = wb.add_item_with_rules(work, "Q", {"variant": "finding-disposition", "ref": fid,

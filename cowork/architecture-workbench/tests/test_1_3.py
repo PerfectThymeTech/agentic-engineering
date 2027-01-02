@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import golden
 import test_review_fixes
-from support import ProjectCase, TOOLS, disposition_card, review_and_pack, wb
+from support import ProjectCase, TOOLS, disposition_card, review_and_pack, seal, wb
 from test_review_fixes import PERSON, decision, question, review
 
 
@@ -201,7 +201,7 @@ class Decisions(ProjectCase):
         work.save_register(wb.PREFIX_REGISTER["DP"])
         review(work)
         draft = self.tmp / "draft"
-        shutil.copytree(work.root, draft)
+        seal(shutil.copytree(work.root, draft))
         wb.discard_cycle(self.project, work, PERSON)
         with self.assertRaisesRegex(wb.WorkbenchError, "CP3 content changed"):
             wb.import_draft(self.project, draft, work, PERSON)
@@ -333,35 +333,6 @@ class Decisions(ProjectCase):
 
 
 class Continuity(ProjectCase):
-    def test_unverified_stage_needs_fresh_review_before_lock_and_summary(self):
-        work = self.start_cycle(PERSON)
-        review_and_pack(work)
-        draft = self.tmp / "manual"
-        shutil.copytree(work.root, draft)
-        wb.discard_cycle(self.project, work, PERSON)
-        handoff = next((draft / "11-Cycle-History/C001/envelopes").glob("*-arch-review.json"))
-        envelope = wb.read_json(handoff)
-        del envelope["reviewReceipt"]
-        wb.write_json(handoff, envelope)
-        before = self.project.path(wb.MANIFEST).read_bytes()
-        args = ("--record", str(self.root), "--work", str(work.root), "--user", PERSON)
-        code, result = self.cli("cycle", "stage", *args, "--draft", str(draft))
-        self.assertEqual(code, 0, result)
-        self.assertEqual(result["reviewStatus"], "unverified")
-        self.assertNotIn("reviewReceipt", wb.read_json(work.path(handoff.relative_to(draft).as_posix())))
-        with self.assertRaises(wb.WorkbenchError):
-            wb.summarize_cycle(self.project, work)
-        with self.assertRaises(wb.WorkbenchError):
-            wb.commit_cycle(self.project, work, PERSON)
-        self.assertNotEqual(self.cli("cycle", "start", *args, "--resume")[0], 0)
-        self.assertEqual(self.project.path(wb.MANIFEST).read_bytes(), before)
-        work = wb.Project(work.root)
-        review(work)
-        self.assertEqual(self.cli("cycle", "start", *args, "--resume")[0], 0)
-        self.assertEqual(wb.summarize_cycle(self.project, work)["reviewIterations"], 2)
-        wb.commit_cycle(self.project, work, PERSON)
-        self.assertEqual(self.project.require_manifest()["state"]["currentCycle"], "C001")
-
     def test_resume_legacy_work_refuses_before_reacquiring_lock(self):
         work = self.start_cycle(PERSON)
         entry = work.cycle_record("C001")
@@ -469,11 +440,8 @@ class Continuity(ProjectCase):
             wb.init_project(self.root, args)
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
-    def test_observer_and_draft_only_never_mutate_the_record(self):
+    def test_an_observer_never_mutates_the_record(self):
         before = {p: p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()}
-        code, info = self.cli("cycle", "start", "--record", str(self.root), "--draft-only")
-        self.assertEqual(code, 0)
-        self.assertEqual(info["mode"], "draft-only")
         self.assertEqual(self.cli("render", "current-status", "--root", str(self.root))[0], 0)
         self.assertEqual(before, {p: p.stat().st_mtime_ns for p in self.root.rglob("*") if p.is_file()})
         self.assertIn("unverified", wb.render_start_here(self.project))
@@ -605,7 +573,7 @@ class ReviewRevisions(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "already used"):
             review(work)
         draft = self.tmp / "output"
-        shutil.copytree(work.root, draft)
+        seal(shutil.copytree(work.root, draft))
         wb.discard_cycle(self.project, work, PERSON)
         args = ("--record", str(self.root), "--draft", str(draft), "--user", PERSON)
         for action in ("preflight", "import"):
@@ -666,7 +634,7 @@ class ReviewRevisions(ProjectCase):
         review(work, "affected", rechecked=[fid])
         self.assertEqual(len(wb.summarize_cycle(self.project, work)["autoResolved"]), 1)
         draft = self.tmp / "draft"
-        shutil.copytree(work.root, draft)
+        seal(shutil.copytree(work.root, draft))
         wb.discard_cycle(self.project, work, PERSON)
         imported = wb.import_draft(self.project, draft, work, PERSON)
         self.assertEqual(imported["reviewStatus"], "verified")
@@ -741,24 +709,11 @@ class ReviewRevisions(ProjectCase):
         with self.assertRaisesRegex(wb.WorkbenchError, "handoff|receipt"):
             wb.summarize_cycle(self.project, work)
         draft = self.tmp / "draft"
-        shutil.copytree(work.root, draft)
+        seal(shutil.copytree(work.root, draft))
         wb.discard_cycle(self.project, work, PERSON)
-        for before in ([], ["--before-review"]):
-            code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--draft", str(draft),
-                                    "--user", PERSON, *before)
-            self.assertNotEqual(code, 0)
-            self.assertRegex(result["error"], "handoff|receipt")
-        args = ("--record", str(self.root), "--user", PERSON, "--work", str(work.root))
-        code, result = self.cli("cycle", "stage", *args, "--draft", str(draft))
-        self.assertEqual(code, 0, result)
-        staged = wb.Project(work.root)
-        with self.assertRaisesRegex(wb.WorkbenchError, "recheck"):
-            review(staged, "affected")
-        self.assertEqual(wb.review_iterations(staged), 2)
-        review(staged, "affected", rechecked=["F-001", "F-002"])
-        code, result = self.cli("cycle", "start", *args, "--resume")
-        self.assertEqual(code, 0, result)
-        self.assertEqual(wb.summarize_cycle(self.project, staged)["reviewIterations"], 3)
+        code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--draft", str(draft), "--user", PERSON)
+        self.assertNotEqual(code, 0)
+        self.assertRegex(result["error"], "handoff|receipt")
 
 
 class ReviewDelivery(ProjectCase):

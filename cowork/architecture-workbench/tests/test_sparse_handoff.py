@@ -465,32 +465,6 @@ class SparseHandoff(ProjectCase):
         self.assertTrue((folder / "100-arch-review.json").is_file())
         self.assertEqual(self.save()["reviewIterations"], 2)
 
-    def test_a_draft_with_a_failed_review_is_ready_for_the_retry(self):
-        self.assess()
-        self.pack()
-        deliver_review(self.work)
-        deliver_review(self.work)
-        self.fail_final_review_archive()
-        drafts = [self.tmp / "review-failed", self.tmp / "other-failed"]
-        shutil.copytree(self.work.root, drafts[0])
-        with self.assertRaises(wb.WorkbenchError) as refused:
-            wb.commit_cycle(self.project, self.work, PERSON)
-        self.assertIn("the latest result of arch-review is failed", f"{refused.exception} {refused.exception.details}")
-        self.record_result("arch-context", "failed")
-        shutil.copytree(self.work.root, drafts[1])
-        wb.discard_cycle(self.project, self.work, PERSON)
-        stage = ["--work", str(self.tmp / "staged")]
-        for draft, action, options, expected in (
-                (drafts[0], "preflight", ["--before-review"], True), (drafts[0], "preflight", [], False),
-                (drafts[1], "preflight", ["--before-review"], False), (drafts[1], "stage", stage, False),
-                (drafts[0], "stage", stage, True)):
-            with self.subTest(draft=draft.name, action=action, options=options):
-                code, result = self.cli("cycle", action, "--record", str(self.root), "--draft", str(draft),
-                                        "--user", PERSON, *options)
-                self.assertEqual(code == 0, expected, result)
-        staged = wb.Project(self.tmp / "staged")
-        self.assertEqual(deliver_review(staged)["iteration"], 3)
-
     def test_a_lost_empty_folder_does_not_stop_the_cycle(self):
         for tree in (self.root, self.work.root):
             for folder in ("01-Evidence/snapshots", "04-Diagrams/src", "04-Diagrams/rendered", "09-Meeting-Packs"):

@@ -484,17 +484,14 @@ read-only recovery guidance. A Workspace label does not verify linkage.
 Two tenant checks decide how each cycle ends (design §21.3). Find them out on
 the first run (step 6 below), then use this table:
 
-| Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` on the record (A8) | Mode | What you do after Cowork stops |
+| Cowork writes Markdown and JSON into the record (A4) | Cowork runs `scripts/workbench.py` (A8) | Mode | What you do after Cowork stops |
 | --- | --- | --- | --- |
 | Yes | Yes | **Direct** | Nothing: Cowork shows the CP8 summary, you confirm in Cowork, and it commits |
-| Yes | No | **Manual draft** | Private `cycle stage` and fresh independent review before lock or CP8 |
-| No | Yes | **Draft** | Verified receipt: import and summary only. Without it: stage as above |
-| No | No | **Manual draft** | Private staging and fresh review |
+| No | Yes, on a private copy | **Draft** | Run the block from Cowork on your PC: it imports the handoff, shows the summary and asks you |
+| Any | No | None | There is no cycle without the helper |
 
-"Runs it on the record" means the script can see the record's files. A Python
-sandbox that can't reach the folder counts as **No**. In draft mode Cowork
-says "drafted, pending: not committed" and gives the staging or verified
-handoff commands. A successful import takes the lock. Don't reimport
+In draft mode Cowork says "not saved yet" and gives the block for your PC.
+A successful import takes the lock. Don't reimport
 over open work: use `cycle start --resume` to edit the working copy, or
 explicitly discard the uncommitted work before importing a corrected draft.
 Re-run `cycle summary` after edits. Never discard a partial commit.
@@ -657,13 +654,6 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    $OPERATOR = Read-Host "Your full name"
    ```
 
-   **Manual draft without a receipt:** run `python $WB cycle stage --record $REC --draft $DRAFT --work $WORK --user $OPERATOR`.
-   The isolated local work is unverified. Have an independent reviewer run
-   a fresh review there with the helper, report and recorded envelope. This
-   counts toward the three rounds. After review, use `cycle start --resume`
-   with the same record, work path and operator, then `cycle summary`.
-   Do not run import as well. No stage, resume or CP8 for output-only tests.
-
    **Verified draft only:** Run `render handoff` on the private working
    draft before review and after final changes. Keep each review report,
    outcome and logged receipt. Require successful final preflight against
@@ -677,13 +667,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    python $WB cycle summary --record $REC --work $WORK
    ```
 
-   `cycle import` names the draft it found and the pending status, lists what
-   it took and what it skipped (the manifest, START-HERE, current-status, the
-   cycle log, anything outside the numbered folders). The draft must copy
-   `projectId`, `recordId`, `baseCycle` from the manifest, retain the
-   creating helper's `buildId`, `skillVersions`, `baseDigest` and
-   `baseFilesDigest`, and record the
-   effective `mode` and Boolean `sparse` after discovery. Invalid imports
+   `cycle import` names the draft it found and the pending status and lists what
+   it took. It accepts only a folder from `cycle handoff`. Invalid imports
    fail without replacing work. Correct the draft first. Review EV-06
    warnings against the actual text: lexical checks can't prove meaning or
    attribution. Check the review outcome, unresolved routes, settlements,

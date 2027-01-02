@@ -4,7 +4,7 @@ import shutil
 from unittest import mock
 
 import golden
-from support import ProjectCase, deliver_review, tree, wb
+from support import ProjectCase, deliver_review, seal, tree, wb
 
 PERSON = "Vera Lang"
 BASE = golden.WORKBENCH_ROOT
@@ -283,7 +283,7 @@ class TransferredMeeting(LiveRunCase):
         shutil.copytree(work.root, draft)
         path = draft / pack.relative_to(work.root) / "meeting.json"
         wb.write_json(path, {**wb.read_json(path), **meeting})
-        return draft
+        return seal(draft)
 
     def import_and_commit(self, draft):
         checked = self.transfer("preflight", draft)
@@ -331,20 +331,14 @@ class TransferredMeeting(LiveRunCase):
         manifest = self.project.require_manifest()
         manifest["state"]["nextMeeting"] = {"date": "TBD", "title": old}
         self.project.save_manifest(manifest)
-        self.transfer("stage", self.manual_draft(date=DATE), "--work", str(self.tmp / "pc"))
+        work = self.cowork_cycle()
+        self.meeting(work, "--date", DATE)
+        self.write_pages(work)
+        deliver_review(work)
+        output = self.tmp / "out" / "handoff"
+        self.transfer("handoff", output, "--work", str(work.root))
+        self.transfer("import", output, "--work", str(self.tmp / "pc"))
         self.assertEqual(wb._meeting(wb.Project(self.tmp / "pc")), {"date": DATE, "title": old})
-
-    def test_the_record_takes_the_date_of_a_staged_draft(self):
-        draft = self.manual_draft(date=DATE, title=TITLE)
-        self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
-        staged = wb.Project(self.tmp / "pc")
-        self.assertEqual(wb._meeting(staged), {"date": DATE, "title": TITLE})
-        self.assertIsNotNone(wb.latest_meeting_pack(staged))
-        deliver_review(staged)
-        self.command("cycle", "start", "--record", str(self.root), "--work", str(staged.root), "--user", PERSON,
-                     "--resume")
-        self.commit(wb.Project(staged.root))
-        self.assert_everywhere()
 
     def test_a_wrong_date_or_title_in_a_draft_is_refused(self):
         draft = self.manual_draft()
@@ -354,20 +348,14 @@ class TransferredMeeting(LiveRunCase):
                                          {"title": " "}, {"title": 5})):
             with self.subTest(values=values):
                 wb.write_json(path, {**original, **values})
+                seal(draft)
                 work = self.tmp / f"pc{number}"
-                code, result = self.cli("cycle", "stage", "--record", str(self.root), "--draft", str(draft),
+                code, result = self.cli("cycle", "import", "--record", str(self.root), "--draft", str(draft),
                                         "--user", PERSON, "--work", str(work))
                 self.assertNotEqual(code, 0, result)
                 self.assertIn("meeting.json", result["error"])
                 self.assertEqual(tree(self.root), before)
                 self.assertFalse(work.exists())
-
-    def test_a_draft_without_a_pack_keeps_the_date_of_the_record(self):
-        work = self.cowork_cycle()
-        draft = self.tmp / "output" / self.root.parent.name / wb.DRAFTS_DIR / "C001"
-        shutil.copytree(work.root, draft)
-        self.transfer("stage", draft, "--work", str(self.tmp / "pc"))
-        self.assertEqual(wb._meeting(wb.Project(self.tmp / "pc")), wb._meeting(self.project))
 
     def test_abandoned_meeting_stage_is_not_handed_off_after_retry(self):
         work = self.cowork_cycle()
@@ -441,7 +429,7 @@ class CheckBeforeReview(LiveRunCase):
     def test_the_error_without_a_draft_says_what_to_do(self):
         work = self.start_cycle(PERSON)
         code, result = self.cli("cycle", "preflight", "--record", str(self.root), "--work", str(work.root),
-                                "--user", PERSON, "--before-review")
+                                "--user", PERSON)
         self.assertNotEqual(code, 0)
         self.assertIn("--draft", result["error"])
         self.assertIn("the last review runs the same check itself", result["error"])

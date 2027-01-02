@@ -169,8 +169,9 @@ class TemporaryFolders(ProjectCase):
                 self.assertEqual(wb.Project(self.work.root).cycle_record("C001")["commit"]["status"], "failed")
 
             with self.subTest(cleanup="replaced working copy"):
+                wb.release_lock(wb.Project(self.root), OPERATOR)
                 with redirect_stderr(io.StringIO()) as err:
-                    with wb._stage(self.project, self.work, OPERATOR, False, "C001", isolated=True) as staged:
+                    with wb._stage(self.project, self.work, OPERATOR, False, "C001") as staged:
                         staged.path("replacement.txt").write_text("ready", encoding="utf-8")
                 self.assertEqual(self.work.path("replacement.txt").read_text(encoding="utf-8"), "ready")
                 self.assertRegex(err.getvalue(),
@@ -362,7 +363,7 @@ class TemporaryFolders(ProjectCase):
         self.reviewed_private_cycle()
         code, _, err = self.handoff()
         self.assertEqual(code, wb.EXIT_OK, err)
-        for command in ("import", "stage", "preflight"):
+        for command in ("import", "preflight"):
             with self.subTest(command=command):
                 target = (self.tmp / command).resolve()
                 target.mkdir()
@@ -402,7 +403,7 @@ class TemporaryFolders(ProjectCase):
         code, _, err = self.handoff()
         self.assertEqual(code, wb.EXIT_OK, err)
         draft = "--draft", self.output
-        for command in (("start",), ("import", *draft), ("stage", *draft), ("preflight", *draft)):
+        for command in (("start",), ("import", *draft), ("preflight", *draft)):
             folder = (self.tmp / f"new-{command[0]}").resolve()
             folder.mkdir()
             self.assert_every_failed_look_warns(folder, *command)

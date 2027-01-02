@@ -203,13 +203,8 @@ keep the original report, record named CP6 actions against its digest and
 show remaining counts/routes separately. Material edits still require
 review; restore the reviewed bytes or restart safely without erasing history.
 
-Recovery of an existing legacy draft uses `cycle stage` on the PC in a fresh
-private folder, without a record lock or fabricated receipt. It is not a
-fallback for a new Cowork cycle. A fresh review there must exceed the staged
-iteration, identify that staging instance and have a matching report and
-envelope. Only then can `cycle start --resume` acquire the lock and permit CP8.
-Never move an active cycle between builds. Explicit output-only work takes
-precedence and ends before any PC staging.
+Every draft comes from `cycle handoff` (#642). `cycle import` and `save` refuse any other
+one before they write anything. Never move an active cycle between builds.
 
 | Area | Invariant and operator action |
 |---|---|
@@ -218,7 +213,7 @@ precedence and ends before any PC staging.
 | Clarification | One card at a time. A card that comes back without a choice is Skip. An error, a reported cancellation, an interruption or a card that is still open is no answer. Count open information items, meeting items, live blockers and pending gates separately. A partial answer delegates its remaining dependency to the linked same-topic, same-level follow-up. Preserve `answerEvents` across corrections and bind user evidence to the originating event. Reopening supersedes a skipped gate without replacing its history. |
 | Decisions | CP3 cards carry `optionId`, canonical visible label and a digest of all criteria, options and recommendation. Check the exact displayed answer and digest at selection, import and CP5. No selection by ordinal. Conditional `routes` contain a distinct `when` for every option including fallback. Generate the assessment section from these routes with `option recommendation --write` only where an earlier page still has it. |
 | Continuity | Retain every prior ID, all append-only histories, trace links, cycle files and meeting notes. Reserve the complete ID set on commit, and consult historical deltas for older records. The `meeting` command binds `meetingInstance`, producing cycle, date and title to `meeting.json` and `nextMeetingPack`. A new cycle creates a new outcome page. `meeting --date` and `--title` change `state.nextMeeting` in the open cycle until its save begins. They reserve no pack; one that exists gets the values in its `meeting.json` and its folder name, and keeps its pages and identity. Never infer recency from filename order. |
-| Review | `reviewedInputs` hashes the brief, design files, evidence, decision records, diagram sources and outputs, material manifest fields and finding content. Generated pages, settlement metadata and subsequent meeting bookkeeping are excluded. Use `review changes` and re-review the affected inputs. Record a matching review report and envelope with `envelope check --record` before settlement. The receipt covers the actual report and outcome. Independence is a runtime fact, never inferred from hashes. A manual draft without verifiable coverage remains pending. Surface carried IDs and consequences, not a readiness label alone. |
+| Review | `reviewedInputs` hashes the brief, design files, evidence, decision records, diagram sources and outputs, material manifest fields and finding content. Generated pages, settlement metadata and subsequent meeting bookkeeping are excluded. Use `review changes` and re-review the affected inputs. Record a matching review report and envelope with `envelope check --record` before settlement. The receipt covers the actual report and outcome. Independence is a runtime fact, never inferred from hashes. Surface carried IDs and consequences, not a readiness label alone. |
 | Rendering and demo | A render is current only with verified source and image hashes from a successful render. Keep historical paths but use only `currentRenders`. CP7b covers the complete staged media set, intended paths, bytes, disclosures and the approved storyboard. Check again after copying and before publishing. No implicit permission to share. |
 | Publication | Before CP8 verify the final meeting pack, content-bound handoff and decision chain. Stage generated output in a private sibling; on prepublication failure the original manifest and working files stay resumable. For partial writes keep the original working copy and publication tree unchanged; retry the same confirmation only. Resume uses the saved mode, phase, pending card and legal next action, not the projected next cycle. |
 | Compatibility | Keep committed history readable. Legacy selections are not evidence for new acceptances; obtain fresh CP3. Do not upgrade or convert a pending cycle by editing its identity, review receipt or version. Finish with the original build or restore the complete idle base first. Use `build-info` to compare the SHA-256 content ID and twelve-role version map on both layouts. |
@@ -2533,7 +2528,7 @@ On the person's PC, once OneDrive has synced the record and the draft, the block
 python workbench.py save --root <record> --by "<name>" [--cycle C###]
 ```
 
-- **`save`** compares the uploaded files with `transfer-files.json`, asks about sync and access if needed, imports or resumes the working copy, shows the two lines and the complete list of open points, and asks for CP8. Without a person at a terminal it stops before the import. A draft without a verified review is only staged.
+- **`save`** compares the uploaded files with `transfer-files.json`, asks about sync and access if needed, imports or resumes the working copy, shows the two lines and the complete list of open points, and asks for CP8. Without a person at a terminal it stops before the import.
 - It keeps the evidence, the working copy and `last-save.json` in `%LOCALAPPDATA%\ArchWorkbench\<slug>`. The same block resumes an interrupted run or partial commit there, within the recovery rules of §23.
 - Its last line, such as `C001 saved, 54 files, check 7f3a9c`, goes back to Cowork. The check value comes from the uploaded list, so a line of another upload doesn't match. The line is a report; the record is the proof.
 
@@ -2545,7 +2540,7 @@ python workbench.py cycle summary --record <record>
 ```
 
 - **`--draft`** (v3.1) accepts the cycle folder, its `Architecture-drafts` folder, or the Cowork task's `output` folder. Given a parent folder, the import looks for `Architecture-drafts` folders, picks the record's next cycle, and, when several projects drafted that cycle, the one under the record's project slug. It names the folder to pass when it can't find exactly one draft.
-- **`cycle import`** checks readiness, slug, instance and base before overlay. It stages only the numbered files, skipping the manifest, generated status and log, hidden files and prior history. Import, summary and commit reject invalid schemas, lint errors, unsupported approvals, missing review evidence and uncovered meeting items. Failed staging restores the prior lock; fix the draft first. A successful import is not saved yet. Resume an existing working copy rather than overwriting it.
+- **`cycle import`** checks readiness, slug, instance and base before overlay. It takes only a folder from `cycle handoff` and refuses any file that isn't part of one. Import, summary and commit reject invalid schemas, lint errors, unsupported approvals, missing review evidence and uncovered meeting items. Failed staging restores the prior lock; fix the draft first. A successful import is not saved yet. Resume an existing working copy rather than overwriting it.
 - **`cycle summary`** is CP8: changed artifacts, new IDs, status changes, every finding resolved by re-review, the `question budget` statement, and `recordStatus` ("not saved yet: only `cycle commit` saves it", v3.1).
 - **`cycle status`** (v3.1) says whether a cycle is open in the working copy and not saved yet, who holds the lock, and the record's last committed cycle.
 - **`cycle commit --confirmed-by <name>`** checks the lock holder and the base cycle again, then writes in protocol order (§21.1): artifacts → registers → cycle → status → manifest. The final manifest write releases the lock.

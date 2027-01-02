@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 import golden
-from support import ProjectCase, deliver_review, disposition_card, forward, load_tool, review_and_pack, wb
+from support import ProjectCase, deliver_review, disposition_card, forward, load_tool, review_and_pack, seal, wb
 
 SIX = ["unknown", "option", "option", "option", "explain", "freetext"]
 
@@ -715,6 +715,7 @@ class DispositionBinding(ProjectCase):
             original = event[key]
             event[key] = changed
             edited.save_register(wb.PREFIX_REGISTER["Q"])
+            seal(draft)
             with self.subTest(key=key), self.assertRaisesRegex(wb.WorkbenchError, "CP6"):
                 wb.import_draft(self.project, draft, self.work, self.by)
             event[key] = original
@@ -808,14 +809,8 @@ class CommitGate(ProjectCase):
                                               "whyItMatters": "x", "forward": forward("A", "B", "C"),
                                               "verifyWith": {"stakeholderRole": "Product owner",
                                                              "targetMeeting": "TBD"}})
-        wb.write_text(draft / ".hidden/notes.md", "x")
-        wb.write_text(draft / "Unrelated/notes.md", "x")
         review_and_pack(project)
-        # This extra manifest isn't a review input or an overlay: the base record is authoritative.
-        manifest = project.require_manifest()
-        manifest["project"]["name"] = "Changed in the draft"
-        project.save_manifest(manifest)
-        return draft
+        return seal(draft)
 
     def test_d2_a_cowork_draft_is_imported_and_committed_on_the_pc(self):
         draft = self.draft()
@@ -825,8 +820,6 @@ class CommitGate(ProjectCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(result["cycle"], "C001")
         self.assertIn(wb.PREFIX_REGISTER["Q"], result["imported"])
-        self.assertTrue({wb.MANIFEST, ".hidden/notes.md", "Unrelated/notes.md"} <= set(result["skipped"]))
-        self.assertFalse((work / "Unrelated").exists())
         self.assertEqual(self.reload().require_manifest()["state"]["lock"]["heldBy"], wb.TEST_AGENT)
         entry = wb.Project(work).cycle_record("C001")
         self.assertEqual((entry["lockHolder"], entry["baseCycle"], entry["commit"]["status"]),
@@ -836,10 +829,21 @@ class CommitGate(ProjectCase):
         self.assertEqual(committed["status"], "committed")
         record = self.reload()
         self.assertEqual(record.require_manifest()["state"]["currentCycle"], "C001")
-        self.assertNotEqual(record.require_manifest()["project"]["name"], "Changed in the draft")
         self.assertTrue(any(q["title"] == "Who uses it?" for q in record.items("Q")))
         with self.assertRaisesRegex(wb.WorkbenchError, "already in the record"):
             wb.import_draft(record, draft, wb.Project(self.tmp / "work2"), "Vera Lang")
+
+    def test_d2_only_the_files_of_a_handoff_are_taken(self):
+        draft = self.draft()
+        for rel in (wb.MANIFEST, ".hidden/notes.md", "Unrelated/notes.md"):
+            path = draft / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(self.project.path(rel).read_bytes() if rel == wb.MANIFEST else b"x")
+            with self.subTest(rel=rel), self.assertRaisesRegex(wb.WorkbenchError, "isn't part of a handoff"):
+                wb.import_draft(self.reload(), draft, wb.Project(self.tmp / "work"), "Vera Lang")
+            path.unlink()
+        self.assertFalse((self.tmp / "work").exists())
+        self.assertIsNone(self.reload().require_manifest()["state"]["lock"]["heldBy"])
 
     def test_d2_import_refuses_a_moved_record_a_held_lock_and_a_missing_base(self):
         draft = self.draft(base="C000")

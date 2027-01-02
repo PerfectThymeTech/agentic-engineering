@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import test_direct_upload as uploads  # The module only, so that its cases don't run twice.
-from support import deliver_review, tree, wb
+from support import deliver_review, seal, tree, wb
 from test_direct_upload import LIST, PERSON, files_of, upload
 
 REMARKS = "11-Cycle-History/C001/remarks.md"  # Not a design file, so the review stays valid.
@@ -93,9 +93,9 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         return result.get("savedLine")
 
     def prepared(self, folder):
-        """A draft that Cowork corrects later: a finished handoff can't be changed. An earlier build prepared it."""
-        with mock.patch.object(wb, "_compatible_build"):
-            result = self.command("upload", "prepare", "--folder", str(folder))
+        """The upload of a corrected cycle."""
+        seal(folder)
+        result = self.command("upload", "prepare", "--folder", str(folder))
         if self.target().exists():
             shutil.rmtree(self.target())
         upload(folder, self.target())
@@ -316,38 +316,6 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         self.assertTrue((self.root / REMARKS).read_text(encoding="utf-8").endswith("Corrected notes\n"))
         self.assertNotIn("Nothing was saved", text)
 
-    def test_an_isolated_copy_of_an_older_upload_is_replaced_only_if_untouched(self):
-        original = self.manual_draft(buildId=None)
-        entry_path = original / "11-Cycle-History/C001/cycle.json"
-        original_entry = wb.read_json(entry_path)
-        for changed in (False, True):
-            with self.subTest(changed=changed):
-                wb.write_json(entry_path, original_entry)
-                self.prepared(original)
-                code, text = self.run_save()
-                self.assertNotEqual(code, 0)
-                self.assertIn("ready for an independent review", text)
-                self.assertIsNone(self.state()["lock"]["heldBy"])
-                if changed:
-                    wb.write_text(self.work / REMARKS, "Kept on this PC\n")
-                wb.write_json(entry_path, {**original_entry, "buildId": wb.build_info()["buildId"]})
-                self.prepared(original)
-                if not changed:
-                    wb.acquire_lock(self.reload(), "Vera Lang")
-                    code, text = self.run_save("yes")
-                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
-                    self.assertEqual(self.state()["lock"]["heldBy"], "Vera Lang")
-                    self.assertTrue(self.work.exists())
-                    wb.release_lock(self.reload(), "Vera Lang")
-                code, text = self.run_save("yes" if changed else "no")
-                if changed:
-                    self.assertEqual(code, wb.EXIT_UNCOMMITTED, text)
-                    self.assertEqual((self.work / REMARKS).read_text("utf-8"), "Kept on this PC\n")
-                else:
-                    self.assertEqual(code, wb.EXIT_ONBOARDING, text)
-                    self.assertIn("unchanged private copy of the earlier one was deleted", text)
-                    self.assertFalse(self.work.exists())
-
     def test_a_changed_copy_of_an_older_upload_stops_with_the_command_that_removes_it(self):
         draft = self.manual_draft()
         self.prepared(draft)
@@ -364,50 +332,22 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
 
     def test_a_refused_replacement_preserves_the_older_copy_and_lock(self):
         draft = self.manual_draft()
-        entry_path = draft / "11-Cycle-History/C001/cycle.json"
-        original = wb.read_json(entry_path)
-        for isolated in (True, False):
-            with self.subTest(isolated=isolated):
-                old = dict(original)
-                if isolated:
-                    old.pop("buildId")
-                wb.write_json(entry_path, old)
-                self.prepared(draft)
-                self.run_save()
-                self.assertEqual(self.state()["lock"]["heldBy"], None if isolated else wb.TEST_AGENT)
-                before, lock = tree(self.work), self.state()["lock"]
-                for replacement, error in (({**original, "recordId": "a" * 32}, "recordId mismatch"),
-                                           ({**original, "handoffDigest": "b" * 64}, "reviewed handoff changed")):
-                    wb.write_json(entry_path, replacement)
-                    self.prepared(draft)
-                    code, text = self.run_save("yes")
-                    self.assertNotEqual(code, 0, text)
-                    self.assertIn(error, text)
-                    self.assertEqual(tree(self.work), before)
-                    self.assertEqual(self.state()["lock"], lock)
-                wb.discard_cycle(self.reload(), wb.Project(self.work), wb.TEST_AGENT)
-
-    def test_an_unreviewed_replacement_releases_the_old_lock_only_when_published(self):
-        draft = self.manual_draft()
         self.prepared(draft)
         self.run_save()
         before, lock = tree(self.work), self.state()["lock"]
         self.assertEqual(lock["heldBy"], wb.TEST_AGENT)
-        entry_path = draft / "11-Cycle-History/C001/cycle.json"
-        entry = wb.read_json(entry_path)
-        entry.pop("buildId")
-        wb.write_json(entry_path, entry)
-        wb.write_text(draft / REMARKS, "A newer note\n")
-        self.prepared(draft)
-        with mock.patch.object(wb, "_replace_folder", side_effect=wb.WorkbenchError("cannot publish working copy")):
-            _, text = self.run_save()
-        self.assertIn("cannot publish working copy", text)
-        self.assertEqual(tree(self.work), before)
-        self.assertEqual(self.state()["lock"], lock)
-        _, text = self.run_save()
-        self.assertIn("ready for an independent review", text)
-        self.assertIn("A newer note", (self.work / REMARKS).read_text("utf-8"))
-        self.assertIsNone(self.state()["lock"]["heldBy"])
+        path = self.target() / "11-Cycle-History/C001/cycle.json"
+        original = wb.read_json(path)
+        for changes, error in (({"recordId": "a" * 32, "handoffDigest": "b" * 64}, "recordId mismatch"), ({"handoffDigest": "b" * 64}, "reviewed handoff changed"),
+                               ({"handoffDigest": None}, "doesn't come from `cycle handoff`")):
+            with self.subTest(error=error):
+                wb.write_json(path, {key: value for key, value in {**original, **changes}.items() if value is not None})
+                self.command("upload", "prepare", "--folder", str(self.target()))
+                code, text = self.run_save("yes")
+                self.assertNotEqual(code, 0, text)
+                self.assertIn(error, text)
+                self.assertEqual(tree(self.work), before)
+                self.assertEqual(self.state()["lock"], lock)
 
     def test_without_a_terminal_nothing_is_imported(self):
         self.uploaded()
@@ -435,18 +375,18 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
         code, text = self.run_save("yes")
         self.assertEqual((code, self.line(text)), (0, expected), text)
 
-    def test_a_draft_without_a_verified_review_is_only_staged(self):
-        draft = self.manual_draft(baseFilesDigest=None)
-        self.prepared(draft)
+    def test_a_draft_written_by_hand_is_refused_before_anything_is_written(self):
+        draft = self.manual_draft(handoffDigest=None)
+        self.command("upload", "prepare", "--folder", str(draft))
+        upload(draft, self.target())
         before = tree(self.project.root)
         code, text = self.run_save("yes")
         self.assertNotEqual(code, 0)
-        self.assert_line(text, r"C001 not saved: .*review.*")
-        self.assertEqual(self.prompts, [])
-        self.assertTrue(self.work.is_dir())
-        self.assertEqual(tree(self.project.root), before)
+        self.assert_line(text, r"C001 not saved: .*doesn't come from `cycle handoff`, so nothing was written.*")
+        self.assertEqual((self.prompts, tree(self.project.root)), ([], before))
+        self.assertFalse(self.work.exists())
 
-    def test_a_draft_that_changed_after_its_review_is_only_staged(self):
+    def test_a_draft_that_changed_after_its_review_is_refused(self):
         draft = self.manual_draft()
         page = next(rel for rel in files_of(draft) if re.match("0[2-5]-.*[.]md$", rel))
         report = "08-Reviews/C001/review-report.md"
@@ -470,9 +410,9 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.prepared(changed)
                 code, text = self.run_save("yes")
                 self.assertNotEqual(code, 0)
-                self.assert_line(text, r"C001 not saved: .+[.] (Review the cycle first|Correct the cycle in Cowork)[.]")
+                self.assert_line(text, r"C001 not saved: .+[.] Correct the cycle in Cowork[.]")
                 self.assertEqual((self.prompts, tree(self.project.root)), ([], before))
-                shutil.rmtree(self.private)
+                self.assertFalse(self.work.exists())
 
     def synced(self):
         """The same upload in a folder that OneDrive syncs, where the person's access has to be confirmed."""
@@ -728,7 +668,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                 self.assert_saved_without_matching_upload(code, text, self.target())
                 self.assertEqual(self.state()["currentCycle"], "C001")
                 self.assertEqual((self.target() / REMARKS).read_text(encoding="utf-8"),
-                                 f"{wb.TEST_RECORD_BANNER}\n\nToo late\n")
+                                 "Too late\n")
 
     def test_retry_rejects_an_inventory_not_bound_to_the_saved_handoff(self):
         for already_saved, complete_list in ((False, False), (True, False), (True, True)):
