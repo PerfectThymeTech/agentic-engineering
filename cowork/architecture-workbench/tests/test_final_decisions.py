@@ -945,6 +945,9 @@ class Contradictions(FactCase):
                          ("resolved", "source-b", AUTHOR))
         self.assertEqual(self.messages_about(conflict), "")
         self.assertIsNone(wb._statement_problem(self.work, rule))
+        answer = next(row["answer"] for row in wb.current_answers(self.work) if row["id"] == question)
+        self.assertIn(rule, answer)
+        self.assertNotIn(new, answer)
 
     def test_a_settled_contradiction_quotes_the_replacement(self):
         withdrawn, replacement = "Guests should book rooms.", "I take that back: only staff book rooms."
@@ -957,6 +960,19 @@ class Contradictions(FactCase):
         self.assertIn(replacement, answer)
         self.assertIn(new, answer)
         self.assertNotIn(withdrawn, answer)
+
+    def test_file_evidence_does_not_replace_the_text_of_the_chosen_side(self):
+        side = self.statement("Guests should book rooms.")
+        rule = self.statement("Only staff may book rooms.")
+        _, question = self.contradiction([side, rule])
+        evidence = self.statement("The office pays for the meeting.")
+        self.assertEqual(self.from_file(question, evidence, 2)[0], 0)
+        answer = next(row for row in wb.current_answers(self.work) if row["id"] == question)
+        self.assertEqual(answer["evidence"], evidence)
+        decision_fact, = wb._fact_texts(self.work, {"facts": [question]})
+        for text in (answer["answer"], decision_fact["text"]):
+            self.assertIn(side, text)
+            self.assertNotIn(evidence, text)
 
 
 class EarlyCase(FactCase):

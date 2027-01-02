@@ -1075,13 +1075,15 @@ def _settled_text(project: Project, question: dict, text: str) -> str:
 
     if question.get("variant") != "conflict":
         return text
-    sides = _current_sides(project, project.item(question.get("ref") or "") or {})
+    conflict = project.item(question.get("ref") or "") or {}
+    sides = zip(VARIANTS["conflict"][:2], _current_sides(project, conflict), _conflict_sides(conflict))
     answer = question.get("answer") or {}
-    for pos, ((_, label), side) in enumerate(zip(VARIANTS["conflict"][:2], sides), start=2):
+    for pos, ((_, label), side, original) in enumerate(sides, start=2):
         if label not in text:
             continue
         evidence = answer.get("evidence") if answer.get("pos") == pos else None
-        if evidence and not _statement_problem(project, evidence, question):
+        if (evidence and any(_latest_statement(project, ref) == evidence for ref in original)
+                and not _statement_problem(project, evidence, question)):
             side = [evidence]
         text = text.replace(label, "; ".join(told(project.item(ref)) for ref in side) or label)
     return text
