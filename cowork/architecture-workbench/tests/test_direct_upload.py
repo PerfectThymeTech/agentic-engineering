@@ -415,7 +415,7 @@ class ProjectUpload(NewProjectCase):
         self.assertIn("sources.json", self.command("upload", "prepare", "--folder", str(folder), code=2)["error"])
         self.assertFalse((folder / LIST).exists())
 
-    def test_the_uploaded_project_passes_readiness_and_starts_a_cycle(self):
+    def test_readiness_allows_a_local_cycle_but_cannot_replace_the_shared_setup_save(self):
         for shared in (True, False):
             with self.subTest(shared=shared):
                 case = self.tmp / str(shared)
@@ -436,8 +436,12 @@ class ProjectUpload(NewProjectCase):
                 self.command("add", *root, "--prefix", "SRC", "--file", str(target / "sources.json"))
                 self.command("lint", *root)
                 self.command("readiness", *root, "--write")
-                self.command("cycle", "start", "--record", str(record), "--work", str(work), "--user", PERSON, *root[2:])
-                for place in (record, work):
+                started = self.command("cycle", "start", "--record", str(record), "--work", str(work), "--user", PERSON,
+                                       *root[2:], code=wb.EXIT_ONBOARDING if shared else wb.EXIT_OK)
+                if shared:
+                    self.assertIn("Save it first (upload, then the block)", started["error"])
+                    self.assertFalse(work.exists())
+                for place in (record,) if shared else (record, work):
                     self.assertTrue((place / NOTES).is_file())
                     self.assertEqual([item["title"] for item in wb.Project(place).items("SRC")], ["Notes"])
 

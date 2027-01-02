@@ -785,6 +785,12 @@ class StartConfirmation(ProjectCase):
         before = self.files()
         self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"])
         self.assertEqual((self.files(), self.work.exists()), (before, False))
+        readiness = ("readiness", "--root", str(self.synced), "--write", "--mapping-evidence", str(self.proof))
+        self.assertEqual(self.cli(*readiness)[0], 0)
+        self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"])
+        with mock.patch.object(wb, "_real_pc_path", return_value="C:\\Example\\Architecture"):
+            self.assertEqual(self.cli(*readiness)[0], 0)
+        self.assertEqual(self.start()["cycle"], "C001")
 
     def test_a_yes_is_reused_until_a_save_completes(self):
         self.confirm()

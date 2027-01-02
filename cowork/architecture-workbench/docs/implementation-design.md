@@ -68,8 +68,9 @@ precedence over older text about CP3, facts and test projects below.
   settles the contradiction itself. An answer follows its statement: once a newer
   one replaces it, that one counts and is shown with "before: ..." (#680).
 - **Set-up first (#665).** `init` on a private copy marks the project with
-  `onboarding.savePending`; the save on the PC removes it, and `cycle start` refuses
-  until then.
+  `onboarding.savePending`. Only a completed save on the PC removes it, or
+  `readiness --write` on the PC if the helper wrote the shared folder directly.
+  `cycle start` refuses until then.
 - **Its own facts only.** `facts` names what decides. If the full design hasn't
   begun, the helper marks the decision as `early`: it needs no other topic, no
   assessment and no view except the context, and discovery goes on.
