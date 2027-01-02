@@ -110,21 +110,25 @@ class ListOfFiles(UploadCase):
         draft = self.manual_draft()
         path = draft / "11-Cycle-History/C001/cycle.json"
         entry = wb.read_json(path)
-        for changes in ({"buildId": "0" * 64}, {"buildId": None}):
-            with self.subTest(changes=changes):
-                wb.write_json(path, {k: v for k, v in {**entry, **changes}.items() if v is not None})
-                before = files_of(draft)
-                self.assertIn("incompatible", self.refused("upload", "prepare", "--folder", str(draft))["error"])
-                self.assertEqual(files_of(draft), before)
+        wb.write_json(path, {**entry, "buildId": "0" * 64})
+        before = files_of(draft)
+        self.assertIn("incompatible", self.refused("upload", "prepare", "--folder", str(draft))["error"])
+        self.assertEqual(files_of(draft), before)
 
     def test_a_draft_without_the_mark_of_the_handoff_is_refused_before_the_upload(self):
-        draft = self.manual_draft(handoffDigest=None)
-        before = tree(draft)
-        refused = self.refused("upload", "prepare", "--folder", str(draft))["error"]
-        self.assertIn("doesn't come from `cycle handoff`, so nothing was written", refused)
-        self.assertEqual(refused, self.refused("cycle", "import", "--record", str(self.root), "--draft", str(draft),
-                                               "--work", str(self.tmp / "pc"), "--user", PERSON)["error"])
-        self.assertEqual(tree(draft), before)
+        draft = self.manual_draft()
+        path = draft / "11-Cycle-History/C001/cycle.json"
+        entry = wb.read_json(path)
+        for missing in (("handoffDigest",), ("buildId",), ("handoffDigest", "buildId")):
+            with self.subTest(missing=missing):
+                wb.write_json(path, {key: value for key, value in entry.items() if key not in missing})
+                before = tree(draft)
+                refused = self.refused("upload", "prepare", "--folder", str(draft))["error"]
+                self.assertIn("doesn't come from `cycle handoff`, so nothing was written", refused)
+                self.assertEqual(refused, self.refused("cycle", "import", "--record", str(self.root), "--draft", str(draft),
+                                                       "--work", str(self.tmp / "pc"), "--user", PERSON)["error"])
+                self.assertEqual(tree(draft), before)
+        wb.write_json(path, entry)
         self.command("upload", "prepare", "--folder", str(seal(draft)))
 
     # AC-004 of #472

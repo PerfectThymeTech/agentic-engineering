@@ -13761,9 +13761,9 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
-    _compatible_build(entry)  # The save refuses both, too: then nothing is uploaded for nothing.
     if cycle != "C000":
         _require_handoff(entry)
+    _compatible_build(entry)  # The save refuses both, too: then nothing is uploaded for nothing.
     # A draft has no manifest, but the test agent started its cycle.
     test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
     user = TEST_AGENT if test and args.user else args.user
