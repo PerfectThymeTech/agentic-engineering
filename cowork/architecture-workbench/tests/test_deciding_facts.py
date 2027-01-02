@@ -448,6 +448,127 @@ class FromTheReview(DecidingCase):
             self.assertEqual(any("won't be asked" in text for text in result["warnings"]), warned)
 
 
+class LookedAtInEachCycle(DecidingCase):
+    """#709: a question that went to the meeting came back in no later cycle, although the record answered it."""
+    TITLE, OTHER = "Which interfaces does the warehouse program offer?", "Who else uses the same connections?"
+
+    def passed_on(self, title, code, *answer):
+        """Asked in the round, then handed to somebody else."""
+        self.answer(self.lead(title, code), *answer)
+        return self.question(title, code)
+
+    def left_to_us(self, question):
+        self.ok("card", "--id", question, "--mark-asked")
+        return self.ok("answer", "--id", question, "--choice", "6", "--text", "You decide.", "--classification", "direct",
+                       "--by", PERSON, "--response-source", "delegated")
+
+    def envelope(self):
+        path = self.tmp / "envelope.json"
+        wb.write_json(path, {"skill": "arch-options", "version": wb.VERSION, "cycle": self.work.open_cycle(), "status": "ok",
+                             "summary": "The direction stays.", "writes": [], "stateChanges": [], "routes": [], "userPrompts": [],
+                             "errors": []})
+        code, result = self.cli("envelope", "check", "--root", str(self.work.root), "--record", str(path))
+        self.fresh()
+        return code, "".join(result["problems"])
+
+    def before_the_save(self):
+        try:
+            wb._preflight(self.project, self.work, self.work.open_cycle(), before_review=True)
+        except wb.WorkbenchError as exc:
+            return str(exc)
+        return ""
+
+    def second_cycle(self):
+        self.start("Integration", known=self.all_but("QB-INT-04", "QB-INT-08", technology="Integration"))
+        interface = self.passed_on(self.TITLE, "QB-INT-04", "1")
+        other = self.lead(self.OTHER, "QB-INT-08")
+        self.left_to_us(other)
+        other = self.question(self.OTHER, "QB-INT-08")
+        self.assertEqual(self.ok("next")["ask"], [], "once in a cycle")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.save()
+        self.work = wb.Project(self.tmp / "second")
+        wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
+        self.assertEqual(self.cli("assess", "--root", str(self.work.root), "--handoff")[0], 0)
+        self.fresh()
+        return interface, other
+
+    def test_open_facts_of_an_earlier_cycle_are_looked_at_once_more(self):
+        interface, other = self.second_cycle()
+        start = 'Not decided yet: Integration.*question start --decision "Integration"'
+        self.assertRegex(self.ok("next")["next"], start)
+        self.refuse(start, "stop", "--reason", "no-blocking-questions")
+        self.assertRegex(self.before_the_save(), start)
+        self.assertRegex(self.envelope()[1], start)
+        known = self.project.cycle_record("C001")["technicalRounds"]["known"]
+        self.start("none")
+        rounds = self.work.cycle_record("C002")["technicalRounds"]
+        self.assertEqual((rounds["decisions"], rounds["known"]), (["Integration"], known), "nobody has to repeat them")
+
+        old = self.statement("The warehouse program offers a nightly file and no other interface.", freshness="possibly-stale")
+        batch = self.ok("next")
+        self.assertEqual(batch["deciding"], [interface, other])
+        self.assertEqual({entry["id"]: list(entry["statements"]) for entry in batch["mayAnswer"]}, {interface: [old]})
+        self.assertIn(f"question answer --id {interface} ", batch["mayAnswer"][0]["command"])
+        self.assertRegex(batch["next"], "First read the statements in `mayAnswer`")
+        self.ok("answer", "--id", interface, "--choice", "2", "--evidence", old)
+        self.assertRegex(self.envelope()[1], f"waits for {other}, and nobody was asked")
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [other])
+        self.answer(other, "1")
+        self.assertEqual((self.ok("next")["deciding"], self.ok("next")["ask"]), ([], []), "once in this cycle, too")
+        self.assertIn(other, [q["id"] for q in wb._open_information(self.work)])
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertIn(f"Decide it now with `add --prefix DP`, with {other} in `blockedBy`", self.envelope()[1])
+
+    def test_a_direction_stays_provisional_if_nobody_here_knows_the_fact(self):
+        interface, other = self.second_cycle()
+        self.start("Integration")
+        for question in (interface, other):
+            self.answer(question, "1")
+        self.ok("stop", "--reason", "no-blocking-questions")
+        self.assertEqual(self.envelope(), (0, ""))
+        self.assertIn(interface, self.brief())
+
+    def test_you_decide_is_no_end(self):
+        _, other = self.second_cycle()
+        self.start("Integration", known=self.known("QB-INT-04"))
+        self.assertNotIn("QB-INT-04", str(self.ok("next")["mayAnswer"]))
+        self.left_to_us(other)
+        left = f"{other} was left to you.*infer it.*pass it on"
+        self.assertRegex(self.ok("next")["next"], left)
+        self.refuse(left, "stop", "--reason", "no-blocking-questions")
+        self.ok("stop", "--reason", "person-stopped", "--by", PERSON)
+        self.assertRegex(self.before_the_save(), left)
+        self.assertRegex(self.envelope()[1], left)
+        handed = self.question(self.OTHER, "QB-INT-08")
+        self.assertEqual(self.work.item(other)["supersededBy"], handed)
+        decide = f"Integration: no deciding fact is missing. Decide it now with `add --prefix DP`, with {handed} in `blockedBy`"
+        self.assertIn(decide, self.envelope()[1])
+        dp = self.point(technology="Integration", blockedBy=[handed])
+        result = self.decided(dp)
+        self.assertFalse(result["provisional"])
+        self.assertIn(handed, self.line(result["text"], "Check before acceptance"))
+        self.assertEqual(self.envelope(), (0, ""))
+
+    def test_the_answer_that_makes_a_question_pointless_is_shown_with_it(self):
+        self.start("Runtime", known=self.all_but("QB-DLV-10", "QB-DLV-13", technology="Runtime"))
+        azure, network = self.lead("Is there an Azure foundation?", "QB-DLV-10"), self.lead("Is the network closed?", "QB-DLV-13")
+        self.answer(azure, "4")
+        entry, = self.ok("next")["mayAnswer"]
+        self.assertEqual((entry["id"], entry["statements"][azure]), (network, "Is there an Azure foundation? Third"))
+        self.assertEqual(self.ok("next", "--known", f"QB-DLV-13={azure}")["deciding"], [])
+
+    def test_a_missing_fact_is_named_once_with_all_that_wait_for_it(self):
+        self.start("Runtime", "Integration", known=[*self.all_but("QB-DLV-10", "QB-DLV-13", technology="Runtime"),
+                                                    *self.all_but("QB-DLV-10", "QB-INT-08", technology="Integration")])
+        azure, other = self.lead("Is there an Azure foundation?", "QB-DLV-10"), self.lead(self.OTHER, "QB-INT-08")
+        text = self.brief()
+        self.assertIn("Not decided yet: Runtime, Integration\n\nMissing:", text)
+        self.assertIn(f"- Is there an Azure foundation? (Technical lead can know it; {azure}) for Runtime, Integration\n", text)
+        self.assertIn(f"- {self.OTHER} (Technical lead can know it; {other}) for Integration", text)
+        self.assertEqual(text.count("Azure foundation"), 1)
+
+
 class OnlyWhatChangesSomething(DecidingCase):
     """Issue #573: superfluous questions came, while licences, owner and time limit for data weren't asked."""
 
