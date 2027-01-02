@@ -2407,7 +2407,7 @@ def _date_problem(project: Project, item: dict, day: str) -> str:
             return "name the person who can stop it in `now.owner`"
         if day < meeting != "TBD" and now["due"] >= meeting:  # On the day of the meeting, only today is left.
             return f"`now.due` must be before the meeting on {meeting}"
-    for option in filter(None, map(project.item, item["options"] if earliest else [])):
+    for option in filter(None, map(project.item, (item.get("options") or []) if earliest else [])):
         if not option.get("start"):
             return f"say in `start` on which date {option['name']} counts first"
         if option["start"] < earliest["date"] and not option.get("ruledOutBy"):
@@ -3971,7 +3971,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
         if not project.item(item.get("decisionPoint") or ""):
             _require_decision_handoff(project)
     if prefix == "DP":
-        if any(isinstance(option, dict) for option in item.get("options", [])):
+        if any(isinstance(option, dict) for option in item.get("options") or []):
             return _add_with_options(project, item)
         if is_technology_decision(project, item):
             item = {**item, "kind": "technology", "id": item.get("id") or next_id(project, "DP"),
@@ -3980,7 +3980,7 @@ def add_item_with_rules(project: Project, prefix: str, item: dict) -> dict:
             raise WorkbenchError(f"say in `technology` which one this decides: {', '.join(DECIDING_FACTS)} or other")
         if _decides_early(project, item):
             item["early"] = True
-        for option_id in item.get("options", []):
+        for option_id in item.get("options") or []:
             option = project.item(option_id)
             if option is None:
                 raise WorkbenchError(f"{option_id} doesn't exist; add the three options first")

@@ -136,6 +136,10 @@ class Dates(CardCase):
                              ((self.day(9), self.day(30), self.day(30)), "Trial now counts on .* nothing can start before")):
             with self.subTest(said), self.assertRaisesRegex(wb.WorkbenchError, said):
                 add(*starts)
+        for options in ({}, {"options": None}):
+            with self.subTest(options), self.assertRaisesRegex(wb.WorkbenchError, "schema"):
+                wb.add_item_with_rules(self.work, "DP", {"title": "Trial", "kind": "rule", "criteria": ["cost"], "status": "open",
+                                                         **earliest, **options})
         self.assertEqual((self.work.items("DP"), self.work.items("OPT")), ([], []))
         add(self.day(9), self.day(28), self.day(60), ruledOutBy=[self.work.items("EVD")[0]["id"]])
         self.assertEqual(wb.validate_tree(self.work)["problems"], {})
