@@ -9,6 +9,20 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Ask what is open: every cycle starts with a round, also if nothing blocks a
+  decision. Before, a cycle could end without a question although important ones
+  were open (#672).
+- Show every statement of a contradiction on the sheet and the card. With more than
+  two, `sides` says which stand together (#666). A statement that was taken back is
+  no longer offered, `lint` names the contradiction, and an answer settles it (#673).
+- Start the first cycle of a new project only after the PC saved the set-up. Before,
+  the first save could be refused at the end (#665).
+- Treat "You decide, and tell me why" as a task: the answer is inferred from the
+  sources, or the question goes to somebody who can know and becomes an open check.
+  It's never shown as a proposal, and the decision can be accepted. A question that
+  is passed on exists only once (#667).
+- List sentences of the brief that call something unknown under `compare` of `review
+  checks` once a question was answered (#668).
 - Record a statement again if the earlier one is outdated. Before, a fact that was
   confirmed in the same words was thrown away (#652).
 - Save after a corrected fact without another approval, also if the accepted record

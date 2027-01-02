@@ -1054,7 +1054,9 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
     def test_a_new_project_is_finished_in_one_run(self):
         for shared in (False, True):
             with self.subTest(shared=shared):
-                _, target, expected = self.uploaded(f"case{shared}", shared=shared)
+                folder, target, expected = self.uploaded(f"case{shared}", shared=shared)
+                pending = wb.Project(folder / "Architecture").require_manifest()["onboarding"].get("savePending")
+                self.assertEqual(pending, True if shared else None)
                 rows = json.loads((target / "sources.json").read_text(encoding="utf-8"))
                 code, text = self.save(target / "Architecture", "yes", "yes", "yes")
                 self.assertEqual(code, 0, text)
@@ -1063,8 +1065,9 @@ class SaveProject(SaveMixin, uploads.NewProjectCase):
                 self.assertLessEqual(len(self.prompts), 3)
                 self.assertFalse([prompt for prompt in self.prompts if prompt.startswith("Save ")])
                 self.assertEqual(self.registered(target), [row["title"] for row in rows])
-                state = wb.Project(target / "Architecture").require_manifest()["state"]
-                self.assertTrue(state["readiness"].startswith("ready"), text)
+                manifest = wb.Project(target / "Architecture").require_manifest()
+                self.assertNotIn("savePending", manifest["onboarding"])
+                self.assertTrue(manifest["state"]["readiness"].startswith("ready"), text)
                 self.assertTrue((target / "sources.json").is_file())
                 before = tree(target)
                 code, text = self.save(target / "Architecture")

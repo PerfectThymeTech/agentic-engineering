@@ -845,6 +845,108 @@ class RepeatedStatements(FactCase):
         self.assertNotIn("related", wb.add_item_with_rules(self.work, "Q", {**question, "title": "Who pays?"}))
 
 
+class LeftToTheWorkbench(FactCase):
+    """#667: "You decide, and tell me why." is no answer and no proposal, and must not hold up a decision for good."""
+
+    def setUp(self):
+        super().setUp()
+        self.dp = self.point()
+        self.question = self.fact(self.dp)
+        self.advise(self.dp, rec=0, conditional=True, conditions=(self.question,))
+        self.assertEqual(self.decide(self.dp, 0, SUCCESSOR_REASON)[0], 0)
+        self.result = wb.apply_answer(self.work, self.question, 6, "You decide, and tell me why.", PERSON, "direct",
+                                      from_request=True, response_source="delegated")
+
+    def accept(self):
+        self.advise(self.dp, rec=0)
+        code, decision = self.decide(self.dp)
+        self.assertEqual((code, decision["provisional"]), (0, False), decision)
+        return decision["text"], wb.accept_adr(self.work, self.adr(self.dp), PERSON)
+
+    def test_until_then_the_decision_waits_and_nothing_is_proposed(self):
+        self.assertIn("question answer --evidence", self.result["message"])
+        self.assertEqual(wb.current_proposals(self.work), [])
+        self.assertEqual(wb.missing_facts(self.work, self.work.item(self.dp)), [self.question])
+
+    def test_an_inferred_statement_answers_it(self):
+        inferred = self.statement("Office staff look after the tools, so they maintain this one.", inferred=True)
+        code, result = self.from_file(self.question, inferred)
+        self.assertEqual((code, result["decideAgain"]), (0, [self.dp]), result)
+        self.assertNotIn("openChecks", self.accept()[1])
+        other = self.fact(self.dp, "Which rules apply?")
+        self.assertEqual(self.from_file(other, inferred)[0], 1, "only if somebody left the question to the Workbench")
+
+    def test_somebody_else_can_know_it_and_the_decision_says_so(self):
+        question = {key: self.work.item(self.question)[key] for key in ("topic", "depthLevel", "title", "whyItMatters")}
+        added = wb.add_item_with_rules(self.work, "Q", {
+            **question, "audience": "customer", "forward": [{"label": x} for x in "ABC"],
+            "verifyWith": {"stakeholderRole": "Operations lead", "targetMeeting": "TBD"}})
+        self.assertIn(f"decide {self.dp} again", str(added["warnings"]))
+        self.assertEqual(self.work.item(self.question)["supersededBy"], added["id"])
+        line = f"{question['title']} (Operations lead can know it; {added['id']})"
+        text, accepted = self.accept()
+        self.assertIn(f"Check before acceptance:\n- {line}", text)
+        self.assertEqual(accepted["openChecks"], [line])
+
+
+class Contradictions(FactCase):
+    """#666 and #673: the sides are all statements that nobody took back."""
+
+    def contradiction(self, evidence, **extra):
+        conflict = wb.add_item_with_rules(self.work, "CFL", {
+            "topics": ["TOP-business"], "evidence": evidence, "description": "They disagree.", "status": "open", **extra})["id"]
+        question = wb.add_item_with_rules(self.work, "Q", {
+            "variant": "conflict", "ref": conflict, "topic": "TOP-business", "depthLevel": "L0", "title": "May guests book?",
+            "whyItMatters": "Test.", "audience": "customer",
+            "verifyWith": {"stakeholderRole": "Business owner", "targetMeeting": "TBD"}})["id"]
+        self.change(conflict, question=question)
+        return conflict, question
+
+    def options(self):
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        sheet = (pack / "question-sheet.md").read_text("utf-8").split("**May guests book?**")[1]
+        return next(line for line in sheet.splitlines() if "Options:" in line)
+
+    def test_three_statements_need_two_sides_and_all_are_shown(self):
+        texts = ("Guests should book rooms.", "Visitors need to book, too.", "Only staff may book rooms.")
+        first, second, rule = map(self.statement, texts)
+        with self.assertRaisesRegex(wb.WorkbenchError, "`sides`"):
+            self.contradiction([first, second, rule])
+        conflict, question = self.contradiction([first, second, rule], sides=[[first, second], [rule]])
+        for text in texts:
+            self.assertIn(text, self.options())
+        card = wb.render_card(self.work, self.work.item(question), "native")["options"]
+        self.assertTrue(all(text in card[1]["description"] for text in texts[:2]), card)
+        self.assertIn(texts[2], card[2]["description"])
+        self.change(conflict, sides=None)  # Recorded by an earlier build.
+        self.assertIn(f"{conflict}: name in `sides`", self.messages_about(conflict))
+        for text in texts:
+            self.assertIn(text, self.options())
+
+    def messages_about(self, conflict):
+        return " ".join(w for w in wb.lint_tree(self.work)["warnings"] if conflict in w)
+
+    def test_a_statement_that_was_taken_back_settles_it(self):
+        old, rule = self.statement("Guests should book rooms."), self.statement("Only staff may book rooms.")
+        conflict, question = self.contradiction([old, rule])
+        self.assertEqual(self.messages_about(conflict), "")
+        new = self.statement("I take that back: only staff book rooms.")
+        self.change(old, freshness="superseded", supersededBy=new)
+        self.assertIn(f"{old} was replaced", self.messages_about(conflict))
+        self.assertNotIn("Guests should book", self.options())
+        with self.assertRaisesRegex(wb.WorkbenchError, "was replaced"):
+            wb.render_card(self.work, self.work.item(question), "native")
+        self.assertEqual(self.from_file(question, new, 3)[0], 0)
+        settled = self.work.item(conflict)
+        self.assertEqual((settled["status"], settled["resolution"]["outcome"], settled["resolution"]["by"]),
+                         ("resolved", "source-b", AUTHOR))
+        self.assertEqual(self.messages_about(conflict), "")
+        self.assertIsNone(wb._statement_problem(self.work, rule))
+
+
 class EarlyCase(FactCase):
     """A project whose other topics are still thin, as after a first conversation."""
 

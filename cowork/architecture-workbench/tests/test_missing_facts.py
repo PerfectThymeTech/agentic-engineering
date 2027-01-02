@@ -942,6 +942,17 @@ class AnsweredChecks(MissingCase):
         self.assertEqual(found["04-Views/approval.mmd"]["settled"], [question])
         self.assertIn("one or two people", found["04-Views/approval.mmd"]["text"])
 
+    # #668
+    def test_a_sentence_that_calls_something_unknown_is_shown_after_an_answer(self):
+        line = "Success measure and budget: not yet known."
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, brief.read_text("utf-8") + f"\n{line}\n\n{wb.NOT_KNOWN}\n")
+        question = self.asked(title="What is the budget?")
+        found = lambda: [(e["text"], e["answered"]) for e in self.compared() if "answered" in e and wb.BRIEF in e["where"]]
+        self.assertEqual(found(), [])
+        self.say(question)
+        self.assertEqual(found(), [(line, [question])])
+
     def test_an_open_finding_about_an_answered_question_is_shown_to_the_reviewer(self):
         question, other = self.asked(title="How much may it cost a month?"), self.asked(title="Who pays?")
         def finding(text, *evidence):

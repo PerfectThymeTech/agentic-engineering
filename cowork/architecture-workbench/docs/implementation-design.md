@@ -52,7 +52,23 @@ precedence over older text about CP3, facts and test projects below.
 - **Facts.** `answered` is the only rule: what a person said, answered on a card
   or wrote in a file (`question answer --evidence`) counts. An answer from a file
   counts while its statement is current and in no conflict. "You choose", an
-  assumption and an inference never count.
+  assumption and an inference never count; #667 has the one exception.
+- **"You decide" (#667).** In somebody's own words (`delegated`, choice 6) this is
+  no answer and no proposal. The question then takes one of two ways. An inferred
+  statement may answer it, only because a person left it to the Workbench, and the
+  pages say "inferred". Or it's passed on to somebody who can know; then it holds
+  up no acceptance and stands in the decision as an open check. Until then the
+  decision waits.
+- **Every cycle starts with a round (#672).** Without one the helper neither
+  records `no-blocking-questions` nor saves while the lead could be asked. A
+  question without an `audience` is for the lead in the round.
+- **Sides of a contradiction (#666, #673).** They are its statements that nobody
+  took back. With more than two, `sides` says which stand together. If one side is
+  gone, no card is possible and `lint` names it. An answer, also from a statement,
+  settles the contradiction itself.
+- **Set-up first (#665).** `init` on a private copy marks the project with
+  `onboarding.savePending`; the save on the PC removes it, and `cycle start` refuses
+  until then.
 - **Its own facts only.** `facts` names what decides. If the full design hasn't
   begun, the helper marks the decision as `early`: it needs no other topic, no
   assessment and no view except the context, and discovery goes on.

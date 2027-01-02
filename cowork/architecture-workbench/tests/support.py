@@ -150,6 +150,8 @@ def supply_views(work):
 
 
 def deliver_review(work, scope="full", resolved=None, rechecked=None, *, prepare=True):
+    if work.open_cycle() and wb._needs_round(work, wb.question_budget(work)):
+        wb.stop_clarification(work, "person-stopped", "Vera Lang")
     if prepare:
         supply_views(work)
         wb.render_handoff(work)
