@@ -5287,7 +5287,8 @@ def _check_meeting(meeting: dict, current: dict) -> None:
         raise WorkbenchError("meeting date must be yyyy-mm-dd or TBD")
     if title != current["title"] and (not isinstance(title, str) or not title or title != " ".join(title.split())):
         raise WorkbenchError("meeting title must be one line of text")
-    if not isinstance(meeting.get("details") or "", str):
+    details = meeting.get("details")
+    if details is not None and (not isinstance(details, str) or details != " ".join(details.split())):
         raise WorkbenchError("meeting details must be one line of text")
 
 
@@ -5300,13 +5301,13 @@ def _take_over_meeting(work: Project, manifest: dict) -> None:
     meeting = {key: saved.get(key) for key in ("date", "title", "details")}
     stored = manifest["state"].get("nextMeeting") or {}
     current = _display_meeting(stored)
-    changes = {key: value for key, value in meeting.items() if (value or None) != current.get(key)}
-    if not changes:
-        return
     try:
         _check_meeting(meeting, current)
     except WorkbenchError as exc:
         raise WorkbenchError(f"{folder.name}/meeting.json: {exc}; correct the draft") from exc
+    changes = {key: value for key, value in meeting.items() if (value or None) != current.get(key)}
+    if not changes:
+        return
     manifest["state"]["nextMeeting"] = {**stored, **changes}
     work.save_manifest(manifest)
 

@@ -485,6 +485,18 @@ class SmallContradictions(PageCase):
         self.assertEqual(code, 0, result)
         self.assertIn("not yet in the project record", result["saveStatus"])
 
+    def test_takeover_rejects_invalid_meeting_details(self):
+        metadata = wb.meeting_pack(self.work) / "meeting.json"
+        meeting = wb.read_json(metadata)
+        manifest = self.work.require_manifest()
+        manifest["state"]["nextMeeting"] = None
+        for details in ("10:00\nRoom 4", []):
+            with self.subTest(details=details):
+                wb.write_json(metadata, {**meeting, "details": details})
+                with self.assertRaisesRegex(wb.WorkbenchError, r"meeting\.json: meeting details must be one line"):
+                    wb._take_over_meeting(self.work, manifest)
+                self.assertIsNone(manifest["state"]["nextMeeting"])
+
     def test_time_and_place_stand_on_the_agenda_until_the_day_changes(self):
         """#693"""
         root, details = str(self.work.root), "10:00 to 11:30, room 4, no longer because of the shift change"
