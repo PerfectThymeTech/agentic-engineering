@@ -15,6 +15,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   summary, all risks are in the backlog. A project from an earlier build loses its
   hand-written copies at the first `render handoff`: table rows and list items that
   name a registered entry. All other text stays (#685).
+- Accept the answer to the OneDrive question of a test project under the person's own
+  name. Say first that the set-up must be saved on the PC, name what an early yes waits
+  for before the upload and the save, and list the empty sections of the brief once.
 - Stop a danger that grows already before the meeting: a new risk names the action,
   the person who can stop it and a date, and the helper puts it first on the agenda,
   the cards and the summary page. The Workbench only proposes it (#674).

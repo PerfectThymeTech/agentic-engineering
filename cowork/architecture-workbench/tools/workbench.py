@@ -2240,8 +2240,8 @@ def _agreed(dp: dict) -> dict | None:
     return (dp.get("pendingSelection") or ({} if dp.get("status") == "decided" else dp.get("selection")) or {}).get("agreedBy")
 
 
-def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str = "") -> str:
-    """The state of a decision in one line. `brief` shortens long names."""
+def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str = "", waits: bool = False) -> str:
+    """The state of a decision in one line. `brief` shortens long names; `waits` says what an early yes waits for."""
     shown = _brief if brief else str
     choice, replacement = dp.get("selection"), dp.get("pendingSelection")
     if not choice:
@@ -2253,6 +2253,10 @@ def _decision_state(project: Project, dp: dict, *, brief: bool = False, ref: str
         state += f", {checks} check{'s' * (checks > 1)} open"
     if agreed := _agreed(dp):
         state += f"; {agreed['by']} agreed on {agreed['on']}"
+        refs = dict.fromkeys(ref for subject in (dp, *_open_records(project, dp, replacement or choice))
+                             for ref in (_waits_for(project, dp) if subject is dp else unresolved(project, subject))) if waits else ()
+        if refs:
+            state += f", waits for: {', '.join((project.item(r) or {}).get('title') or _short_missing(project, r) for r in refs)}"
     if replacement:
         label = "provisional replacement" if brief and is_provisional(project, dp, pending=True) else "proposed instead"
         state += f"; {label}: {shown(project.item(replacement['option'])['name'])}"
@@ -2308,7 +2312,7 @@ def _brought(project: Project) -> tuple[list[str], list[dict], bool]:
 def _new_line(project: Project) -> str:
     """What the current cycle brings, with the names of the decisions."""
     counts, decided, no_ai = _brought(project)
-    decisions = [_decision_state(project, dp, brief=True) for dp in decided]
+    decisions = [_decision_state(project, dp, brief=True, waits=True) for dp in decided]
     enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
     parts = [f"{_names(enabled)} are switched on for this project" if enabled else "", ", ".join(counts),
              "The solution uses no AI" if no_ai else "",
@@ -2471,10 +2475,6 @@ def open_points(project: Project) -> str:
         role, owner = (q.get("verifyWith") or {}).get("stakeholderRole"), (q.get("deferral") or {}).get("owner")
         return f"{role}, assigned to {owner}" if role and owner and role != owner else _knows(q)
 
-    def decision(dp: dict) -> str:
-        waits = ", ".join(_short_missing(project, ref) for ref in _waits_for(project, dp)) if _agreed(dp) else ""
-        return _decision_state(project, dp) + (f"; waits for {waits}" if waits else "")
-
     following = (f"{meeting['title']}, {meeting['date']}." if meeting["date"] != "TBD"
                  else "the date of the next meeting isn't known yet.")
     enabled = [OPTIONAL_WORK[name] for name in _enabled(project.cycle_record(project.current_cycle()) or {})]
@@ -2483,7 +2483,7 @@ def open_points(project: Project) -> str:
              ("Your sources disagree", [f"{' / '.join(c['sides'])} ({c['owner']} can settle it)" for c in conflicts]),
              ("Not decided yet", undecided),
              ("Still open", [*(f"{q['title']} ({who(q)})" for q in questions), *_unasked_before_acceptance(project)]),
-             ("Decisions", [*map(decision, project.items("DP"))]),
+             ("Decisions", [_decision_state(project, dp, waits=True) for dp in project.items("DP")]),
              ("Tried and shown", [f"{what.rstrip('.')} ({kind.lower()}; {state})"
                                   for kind, what, state, _ in _shown_work(project)]),
              ("Required", [d["statement"].rstrip(".") for d in required]))
@@ -5111,7 +5111,7 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
         if (Path(rel).suffix not in (".md", ".mmd", ".drawio") or rel.startswith((SOURCE_FILES + "/", "01-Evidence/snapshots/"))
                 or records.get(rel, "proposed") != "proposed"):
             continue
-        text, key = project.path(rel).read_text(encoding="utf-8"), None
+        text, key, heading, empty = project.path(rel).read_text(encoding="utf-8"), None, "", {}
         if rel.endswith(".md"):
             text = _authored_text(text, keep_lines=True)
         for number, line in enumerate((_without_earlier(text) if rel == BRIEF else text).splitlines(), 1):
@@ -5119,12 +5119,16 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
                 if named := [m for m in re.finditer(ITEM_ID, line) if m[0] in settled]:
                     texts[f"{rel}:{number}"] = line[max(0, named[0].start() - 150):named[0].end() + 150].strip()
             elif not line.strip() or line.startswith(("#", ">")):
-                key = None
+                key, heading = None, line.strip("# ") if line.startswith("#") else heading
+            elif line.strip() == NOT_KNOWN:
+                empty[f"{rel}:{number}"] = heading
             elif key and len(f"{texts[key]} {line}".split()) <= 60:
                 texts[key] += f" / {line.strip()}"
             else:
                 key = f"{rel}:{number}"
                 texts[key] = line.strip()
+        if empty:  # One entry for all empty sections.
+            texts[next(iter(empty))] = f"Not yet known: {'; '.join(empty.values())}"
     return new, {key: text for key, text in texts.items() if text.strip()}
 
 
@@ -8594,7 +8598,9 @@ def _session_evidence(project: Project, manifest: dict, user: str | None, write:
     observed, expires = (_dt.datetime.fromisoformat(evidence[k].replace("Z", "+00:00"))
                          for k in ("observedAt", "validUntil"))
     operator = evidence["operator"]
-    if (not is_named_person(operator) or (user is not None and user != operator)
+    # In a test project the helper replaces the name of the user by the test agent, so the answer can have the real one.
+    other = user is not None and user != operator and not (manifest["project"].get("testRecord") and _is_test_agent(user))
+    if (not is_named_person(operator) or other
             or not observed <= now_utc() < expires <= observed + _dt.timedelta(hours=1)
             or evidence["syncCurrent"] is not True or (write and evidence.get("singleWriter") is not True)
             or evidence["localRoot"] != str(project.root.resolve())
@@ -10219,13 +10225,13 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
     if resume and enable:
         raise WorkbenchError(later, EXIT_USAGE)
     _check_work_location(record, work)
-    record_manifest = _ready(record)
-    _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
-    if record_manifest["onboarding"].get("savePending"):
+    if record.require_manifest()["onboarding"].get("savePending"):
         raise WorkbenchError("the set-up of this project isn't saved on the PC yet, and that save changes it. Save it first "
                              "(upload, then the block), then download the project again and start from that copy. Without an upload, because "
                              "the helper wrote the shared folder directly, run `readiness --write` on the PC instead",
                              EXIT_ONBOARDING)
+    record_manifest = _ready(record)
+    _mapping_access(record, record_manifest, user=user, write=True, inspect_tree=True)
     pending = _pending_cycle(work)
     if pending:
         if _published(record, work, pending) and not discard:

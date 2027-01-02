@@ -568,7 +568,8 @@ class FromProvisionalToAccepted(DecisionCase):
         self.assertEqual((early["accepted"], early["waitsFor"]), (False, [fact]), early)
         self.assertEqual(self.work.item(adr)["status"], "proposed")
         self.assertIn("(provisional; Kim Berg agreed on 2026-12-28)", wb._decision_state(self.work, self.work.item(dp)))
-        self.assertRegex(wb.open_points(self.work), rf"Kim Berg agreed on 2026-12-28\); waits for {fact} ")
+        for shown in (wb.open_points(self.work), wb._new_line(self.work)):
+            self.assertIn("Kim Berg agreed on 2026-12-28, waits for: Who maintains it?)", shown)
         self.save()
         saved = self.project.item(dp)
         self.assertTrue(wb.is_provisional(self.project, saved))
@@ -611,6 +612,19 @@ class FromProvisionalToAccepted(DecisionCase):
         wb.start_cycle(self.project, self.work, PERSON, None, False, False, False)
         self.save()
         self.assertEqual(self.project.item(dp)["selection"]["agreedBy"]["by"], "Kim Berg")
+
+    def test_the_summaries_name_a_condition_of_the_record_alone(self):
+        dp = self.point()
+        question = self.fact(dp, "Who signs?")
+        self.work.item(question)["blocks"] = []
+        self.work.save_register(wb.PREFIX_REGISTER["Q"])
+        self.assertEqual(self.decide(dp)[0], 0)
+        adr = self.adr(dp)
+        self.work.item(adr)["conditions"] = [question]
+        self.work.save_register(wb.PREFIX_REGISTER["ADR"])
+        self.accepts_too_early(self.work, adr, PERSON, question)
+        for shown in (wb.open_points(self.work), wb._new_line(self.work)):
+            self.assertRegex(shown, rf"\(not accepted yet; {PERSON} agreed on [-\d]+, waits for: Who signs\?\)")
 
     def test_an_early_yes_in_a_later_cycle_can_be_saved(self):
         dp = self.point()

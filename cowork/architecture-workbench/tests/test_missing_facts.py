@@ -1018,6 +1018,13 @@ class ReadWhatStillCounts(MissingCase):
                 wb.reading(self.work, {"right": [next(iter(before["read"]))], **wrong})
             self.assertEqual(self.read(), before, "nothing was recorded")
 
+    def test_all_empty_sections_of_the_brief_are_one_entry(self):
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, f"# Brief\n\n## 1. Goals\n\n{wb.NOT_KNOWN}\n\n## 2. Users\n\nThe office.\n\n## 3. Scope\n\n{wb.NOT_KNOWN}\n")
+        self.statement("Photos may be stored for a week.")
+        entries = [text for key, text in self.read()["read"].items() if key.startswith(wb.BRIEF)]
+        self.assertEqual(entries, ["The office.", "Not yet known: 1. Goals; 3. Scope"])
+
     def test_the_command_takes_the_results(self):
         self.statement("Photos may be stored for a week.")
         path = self.root / "results.json"
