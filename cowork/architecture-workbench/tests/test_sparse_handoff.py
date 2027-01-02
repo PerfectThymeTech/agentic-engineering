@@ -61,7 +61,7 @@ class SparseHandoff(ProjectCase):
         self.entry()
         self.assertFalse(wb.select_mode(self.work)["sparse"])
 
-    def withdraw(self, freshness="possibly-stale"):
+    def withdraw(self, freshness="superseded"):
         for ref in self.given:
             self.work.item(ref)["freshness"] = freshness
         self.work.save_register(wb.PREFIX_REGISTER["EVD"])

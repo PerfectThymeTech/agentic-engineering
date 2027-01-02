@@ -104,7 +104,7 @@ class Facts(FactCase):
         wb.apply_answer(self.work, question, 2, None, PERSON, from_request=True, response_source="delegated")
         self.assertEqual(wb.unresolved(self.work, self.work.item(dp)), [question])
         other = self.statement("Developers maintain it.")
-        cases = {"inferred": self.statement(inferred=True), "outdated": self.statement(freshness="possibly-stale"),
+        cases = {"inferred": self.statement(inferred=True),
                  "replaced": self.statement(freshness="superseded", supersededBy=other),
                  "opinion": self.statement(statementType="opinion"), "question": self.statement(statementType="question"),
                  "unknown": "EVD-999", "not evidence": question}
@@ -162,7 +162,7 @@ class Facts(FactCase):
         self.assertEqual(self.from_file(question, evidence)[0], 0)
         with self.assertRaises(wb.WorkbenchError):
             wb.mark_asked(self.work, question)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         wb.mark_asked(self.work, question)
         wb.apply_answer(self.work, question, 3, None, PERSON, response_source="human")
         self.assertEqual((wb.answered(self.work, question), wb.unresolved(self.work, self.work.item(dp))), (True, []))
@@ -972,6 +972,21 @@ class Contradictions(FactCase):
         self.assertIn(rule, answer)
         self.assertNotIn(new, answer)
 
+    def test_review_shows_both_sides_after_a_statement_is_replaced(self):
+        old = self.statement("The first release starts in April.")
+        other = self.statement("The first release starts in June.", speakerOrAuthor="Mara Li")
+        conflict, _ = self.contradiction([old, other])
+        interim = self.statement("The first release starts in May.")
+        latest = self.statement("The first release starts in March.", sourceDate="2026-02-05")
+        self.change(old, freshness="superseded", supersededBy=interim)
+        self.change(interim, freshness="superseded", supersededBy=latest)
+
+        text = wb._still_valid(self.work)[1][conflict]
+        self.assertIn(f'{AUTHOR}, 2026-02-05: "The first release starts in March."', text)
+        self.assertIn('Mara Li, 2026-01-15: "The first release starts in June."', text)
+        self.assertNotIn("April", text)
+        self.assertNotIn("May", text)
+
     def test_a_settled_contradiction_quotes_the_replacement(self):
         withdrawn, replacement = "Guests should book rooms.", "I take that back: only staff book rooms."
         old, rule = self.statement(withdrawn), self.statement("Only staff may book rooms.")
@@ -1015,7 +1030,7 @@ class Contradictions(FactCase):
         self.assertIn("before: The records stay for five years.", current[plain]["answer"])
         self.assertNotIn(question, [q["id"] for q in wb._open_information(self.work)])
         self.assertNotIn(plain, [q["id"] for q in wb._open_information(self.work)])
-        self.change(new, freshness="possibly-stale")
+        self.change(new, freshness="superseded")
         self.assertFalse(wb.answered(self.work, plain), "the newer one has to hold, too")
 
 
@@ -1266,6 +1281,102 @@ class TextCase(FactCase):
         return next(line for line in text.split("\n\n") if line.startswith(part + ":"))
 
 
+class OldSources(TextCase):
+    """#701: age alone blocks no decision; each old source is one check before the acceptance."""
+
+    def setUp(self):
+        super().setUp()
+        self.old = self.statement("The office looks after the tools.", freshness="possibly-stale")
+        self.source = self.work.item(self.old)["sourceId"]
+        self.more = self.statement("There is no cloud environment.", freshness="possibly-stale", sourceId=self.source)
+        self.dp = self.point()
+        question = self.unlinked("Is there a cloud environment?")
+        self.assertEqual(self.from_file(question, self.more)[0], 0)
+        code, self.result = self.decide(self.dp, 0, REASON, "--fact", self.old, "--fact", question)
+        self.assertEqual((code, self.result["provisional"]), (0, False), self.result)
+        self.record = self.adr(self.dp)
+
+    def asked(self):
+        return [q for q in self.work.items("Q") if q.get("ref") == self.source]
+
+    def test_one_question_for_the_source_and_a_yes_releases_everything(self):
+        question, = self.asked()
+        self.assertRegex(question["title"], r"^Is '.+' of \d+ \w+ \d{4} still right\?$")
+        self.assertIn(f"Check before acceptance:\n- {question['title']} ({AUTHOR} can know it; {question['id']})", self.result["text"])
+        self.accepts_too_early(self.work, self.record, PERSON, question["id"])
+        other = self.point()
+        self.assertEqual(self.decide(other, 0, REASON, "--fact", self.old)[0], 0)
+        self.assertEqual(self.asked(), [question], "asked once for all decisions")
+        replaced = self.statement("Five people.", freshness="superseded", supersededBy=self.old, sourceId=self.source)
+        self.say(question["id"])
+        self.assertEqual([self.work.item(ref)["freshness"] for ref in (self.old, self.more, replaced)],
+                         ["current", "current", "superseded"])
+        self.assertTrue(wb.accept_adr(self.work, self.record)["accepted"])
+
+    def test_without_a_full_yes_its_statements_no_longer_count(self):
+        question, = self.asked()
+        topic = self.work.item(self.old)["topics"][0]
+        count = wb.evidence_per_core_topic(self.work)[topic]
+        self.assertIn("decide again", self.say(question["id"], 3)["message"])
+        self.assertEqual(wb.missing_facts(self.work, self.work.item(self.dp)), self.work.item(self.dp)["facts"],
+                         "the statement, and the question that another one of the source answered")
+        self.assertEqual(wb.evidence_per_core_topic(self.work)[topic], count - 2)
+        self.assertTrue(wb.is_provisional(self.work, self.work.item(self.dp)))
+        self.assertNotEqual(self.from_file(self.unlinked(), self.old)[0], 0)
+
+    def test_rejected_source_stops_contributing_to_topic_coverage(self):
+        question, = self.asked()
+        topic = self.work.item(self.old)["topics"][0]
+        current = self.statement("The office looks after the current tools.")
+        before = wb.evidence_per_core_topic(self.work)[topic]
+        prompt = {"topic": topic, "title": "Who looks after the tools?"}
+        self.say(question["id"], 3)
+        self.assertEqual(wb.evidence_per_core_topic(self.work)[topic], before - 2)
+        related = {item["id"] for item in wb._related_statements(self.work, prompt)}
+        self.assertIn(current, related)
+        self.assertNotIn(self.old, related)
+
+    def test_a_file_answer_to_a_passed_on_fact_blocks_acceptance_if_its_source_is_rejected(self):
+        dp = self.point()
+        fact = self.fact(dp, "Who looks after the tools?")
+        wb.apply_answer(self.work, fact, 6, "You decide, and tell me why.", PERSON, "direct", from_request=True,
+                        response_source="delegated")
+        question = self.work.item(fact)
+        passed_on = wb.add_item_with_rules(self.work, "Q", {
+            **{key: question[key] for key in ("topic", "depthLevel", "title", "whyItMatters", "verifyWith")},
+            "audience": "customer", "forward": [{"label": x} for x in ("Office staff", "Technical lead", "Vendor")]})["id"]
+        self.assertEqual(self.work.item(fact)["supersededBy"], passed_on)
+        self.assertEqual(self.from_file(passed_on, self.old)[0], 0)
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", fact)[0], 0)
+
+        source_check, = self.asked()
+        self.say(source_check["id"], 4)
+        self.assertEqual(self.missing(dp), [passed_on])
+        result = wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertEqual((result["accepted"], result["waitsFor"]), (False, [passed_on]))
+
+    def test_an_old_statement_cannot_confirm_its_source(self):
+        question, = self.asked()
+        self.assertNotEqual(self.from_file(question["id"], self.more)[0], 0)
+        self.assertFalse(wb.answered(self.work, question["id"]))
+
+    def test_a_source_that_got_old_later_is_asked_about_at_the_acceptance(self):
+        other = wb._add_item(self.work, "SRC", {**{k: v for k, v in self.work.item(self.source).items() if k != "id"},
+                                               "title": "Team list", "location": "Mail: Team list"})
+        late = self.statement("Ten people.")
+        self.change(late, sourceId=other)
+        dp = self.point()
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", late)[0], 0)
+        self.change(late, freshness="possibly-stale")
+        result = wb.accept_adr(self.work, self.adr(dp), PERSON)
+        question, = [q["id"] for q in self.work.items("Q") if q.get("ref") == other]
+        self.assertEqual((result["accepted"], result["waitsFor"]), (False, [question]))
+
+    def test_the_cycle_can_be_saved_with_the_open_question(self):
+        self.save()
+        self.assertEqual(self.project.item(self.dp)["status"], "proposed")
+
+
 class DecisionText(TextCase):
     """The text, the conditions and the review come from one source."""
 
@@ -1439,7 +1550,7 @@ class DecisionText(TextCase):
         self.assertEqual(self.from_file(question, evidence, 2)[0], 0)
         self.assertEqual(self.decide(dp, 0, REASON, "--fact", question)[0], 0)
         self.assertTrue(self.text(dp).startswith("Decision: "))
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         result = self.say(question, 3)
         self.assertEqual(result.get("decideAgain"), [dp])
         self.assertEqual(len(self.checks("DQ-08")), 1)
@@ -2215,6 +2326,20 @@ class IndependentReview(TextCase):
                 wb.accept_adr(self.work, adr, PERSON)
                 self.assertEqual(self.work.item(dp)["status"], "decided")
 
+    def test_accepting_a_human_choice_does_not_ask_about_an_old_source(self):
+        fact = self.statement("The office keeps the paper records for five years.", freshness="possibly-stale")
+        source = self.work.item(fact)["sourceId"]
+        dp = self.point(("Keep it", "Delete it", "Archive it"), kind="rule", facts=[fact])
+        card = wb.add_item_with_rules(self.work, "Q", {
+            "purpose": "CP3", "ref": dp, "title": "Which rule?", "whyItMatters": "Test.", "blocks": [dp],
+            "topic": "TOP-business", "depthLevel": "L0"})["id"]
+        wb.mark_asked(self.work, card)
+        wb.apply_answer(self.work, card, 2, None, PERSON)
+        wb.select_option(self.work, dp, self.work.item(dp)["options"][0], PERSON)
+
+        self.assertTrue(wb.accept_adr(self.work, self.adr(dp), PERSON)["accepted"])
+        self.assertFalse(any(q.get("ref") == source for q in self.work.items("Q")))
+
     def test_a_condition_that_starts_with_its_question_is_that_question(self):
         question = self.unlinked()
         dp = self.waiting(f"{question} resolves to few steps")
@@ -2321,7 +2446,7 @@ class IndependentReview(TextCase):
         adr = self.adr(dp)
         self.change(adr, conditions=[question])
         wb.accept_adr(self.work, adr, PERSON)
-        self.change(evidence, freshness="possibly-stale")
+        self.change(evidence, freshness="superseded")
         wb.apply_answer(self.work, question, 6, "The office, partly.", PERSON, "partial", from_request=True,
                         response_source="human")
         self.assertEqual(wb.unresolved(self.work, self.work.item(adr)), [])
