@@ -9,6 +9,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Accept the answer to the OneDrive question of a test project under the person's own
+  name. Say first that the set-up must be saved on the PC, name what an early yes waits
+  for before the upload and the save, and list the empty sections of the brief once.
 - Keep a yes that comes before a decision can be accepted. The pages say who agreed
   and when, `adr accept` says what is missing, and nobody is asked again. An answer
   for several decisions is recorded for each of them (#688).

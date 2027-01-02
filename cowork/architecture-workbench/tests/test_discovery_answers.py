@@ -764,7 +764,7 @@ class StartConfirmation(ProjectCase):
     def test_anything_but_a_current_yes_changes_no_file(self):
         self.refused(lambda: self.start(proof=False, ok=False))
         for change in ({"singleWriter": False}, {"singleWriter": None}, {"singleWriter": "yes"},
-                       {"syncCurrent": False}, {"operator": "Second Operator"}, {"recordId": "0" * 32},
+                       {"syncCurrent": False}, {"operator": "user"}, {"recordId": "0" * 32},
                        {"currentCycle": "C019"}, {"localRoot": str(self.root)},
                        {"validUntil": "2020-01-01T00:00:00Z"},
                        {"validUntil": wb.iso(wb.now_utc() + dt.timedelta(hours=2))}):
@@ -776,12 +776,21 @@ class StartConfirmation(ProjectCase):
         self.refused(lambda: self.start(ok=False))
         self.refused(lambda: self.lock("acquire", proof=False)[1])
 
+    def test_the_answer_counts_under_the_name_of_the_person(self):
+        """In a test project every name stands for the test agent, also the one in the answer."""
+        self.confirm(operator="Kim Berg")
+        self.assertEqual(self.start(user="Kim Berg")["cycle"], "C001")
+
     # #665
     def test_the_first_cycle_waits_until_the_set_up_is_saved(self):
         manifest = wb.Project(self.synced).require_manifest()
         manifest["onboarding"]["savePending"] = True
+        ready, manifest["state"]["readiness"] = manifest["state"]["readiness"], "not-ready"
         wb.write_json(self.synced / wb.MANIFEST, manifest)
         self.confirm()
+        self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"], "before anything else is asked")
+        manifest["state"]["readiness"] = ready
+        wb.write_json(self.synced / wb.MANIFEST, manifest)
         before = self.files()
         self.assertIn("isn't saved on the PC yet", self.start(ok=False)["error"])
         self.assertEqual((self.files(), self.work.exists()), (before, False))
