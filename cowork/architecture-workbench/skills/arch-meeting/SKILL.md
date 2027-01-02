@@ -71,8 +71,8 @@ Keep the meeting date `TBD` if unknown. Include known scope, unresolved
 customer requirements and owners, not invented views, decisions or filler.
 Refresh `render handoff` after review and before the separate commit summary.
 
-1. **The meeting.** As soon as somebody names the date or title of the next
-   meeting, save it: `meeting --root <work> --date <yyyy-mm-dd> --title "<title>"`
+1. **The meeting.** As soon as somebody names the date, title, time or place of the next
+   meeting, save it: `meeting --root <work> --date <yyyy-mm-dd> --title "<title>" --details "<time, place, limits>"`
    (only the value that changed). Then `state.nextMeeting` and every generated
    page show it. Keep an unknown date `TBD`; don't block preparation.
    Run `meeting --root <work>` for a cycle-specific folder and outcome page.

@@ -485,6 +485,41 @@ class SmallContradictions(PageCase):
         self.assertEqual(code, 0, result)
         self.assertIn("not yet in the project record", result["saveStatus"])
 
+    def test_meeting_details_require_an_open_cycle(self):
+        code, result = self.cli("meeting", "--root", str(self.root), "--details", "10:00, room 4")
+        self.assertNotEqual(code, 0, result)
+        self.assertIn("date, title or details only in an open cycle", str(result))
+
+    def test_takeover_rejects_invalid_meeting_details(self):
+        metadata = wb.meeting_pack(self.work) / "meeting.json"
+        meeting = wb.read_json(metadata)
+        manifest = self.work.require_manifest()
+        manifest["state"]["nextMeeting"] = None
+        for details in ("10:00\nRoom 4", []):
+            with self.subTest(details=details):
+                wb.write_json(metadata, {**meeting, "details": details})
+                with self.assertRaisesRegex(wb.WorkbenchError, r"meeting\.json: meeting details must be one line"):
+                    wb._take_over_meeting(self.work, manifest)
+                self.assertIsNone(manifest["state"]["nextMeeting"])
+
+    def test_time_and_place_stand_on_the_agenda_until_the_day_changes(self):
+        """#693"""
+        root, details = str(self.work.root), "10:00 to 11:30, room 4, no longer because of the shift change"
+        self.assertEqual(self.cli("meeting", "--root", root, "--date", "2027-01-14", "--details", details)[0], 0)
+        self.fresh()
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        self.assertIn(f"2027-01-14 - {details}", (pack / "agenda.md").read_text("utf-8"))
+        manifest = self.work.require_manifest()  # A draft carries the meeting only in its pack.
+        manifest["state"]["nextMeeting"] = None
+        wb._take_over_meeting(self.work, manifest)
+        self.assertEqual(manifest["state"]["nextMeeting"]["details"], details)
+        self.assertEqual(self.cli("meeting", "--root", root, "--date", "2027-01-21")[0], 0)
+        self.fresh()
+        self.assertNotIn("details", wb._meeting(self.work))
+
 
 DATAVERSE = "Azure SQL is ruled out; standalone Dataverse needs a licence beyond Microsoft 365 ({})."
 
@@ -956,13 +991,14 @@ class IndependentReview(CitedSources):
         self.assertEqual(len(self.hits()), 1)
 
     def test_ids_in_a_quoted_sentence_stay_out_of_the_first_columns(self):
+        """A statement inside the sentence has no title, so its ID stays readable there (#689)."""
         for sentence in (f"Dataverse needs a licence [{self.automate}].", f"According to {self.automate}, Dataverse is apart."):
             with self.subTest(sentence):
                 self.write_brief(sentence)
                 found = self.hits()
                 wb.record_checks(self.work, found)
                 row = next(row for row in status_rows(self.work)[0] if "Dataverse" in row[0])
-                self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
+                self.assertEqual(re.findall(IDENTIFIER, " ".join(row[:3])), [self.automate] if "According" in sentence else [])
                 self.assertIn(self.automate, row[3])
 
 
