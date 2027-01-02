@@ -82,8 +82,9 @@ Refresh `render handoff` after review and before the separate commit summary.
    stay as it is after the last review. A new cycle gets a new pack.
    Never select a pack by filename order.
 2. **Agenda** (`templates/agenda.template.md`). Start from the actions and open
-   items of the last agenda. Compare each item, old or new, with all answers: leave it
-   out if it's answered, done or no longer needed, or name only the missing part.
+   items of the last agenda. Compare each item, old or new, with all answers. Leave
+   it out only if a source or an answer says that it's answered, done or no longer
+   needed; if only part is open, name that part.
    If a proposal replaces what a person accepted or agreed to, name the person, the
    date and the reason in one line. If the sources name a deadline and how much
    time people have, calculate the available days, name them with their sources,

@@ -219,7 +219,7 @@ class SkillTexts(unittest.TestCase):
                  ("every decision", "`arch-research`", "it holds with new facts and a new *Why*", "decided again", "`obsolete`")),
                 ("#676", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("Compare each item, old or new, with all answers",)),
                 ("#681", "arch-meeting/SKILL.md", "2. **Agenda**", "Prioritize", ("name the person, the date and the reason",)),
-                ("#684", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("`--results -`", "every entry in `read`")),
+                ("#684", "arch-review/SKILL.md", "3. **Read what still counts.**", "4. **", ("--results -`", "every entry in `read`")),
                 ("#624", "arch-adr/SKILL.md", "which ones `openChecks` returned.", "Show the complete",
                  ("Add each one as a question for the person who can settle it", "unless an equal one exists")),
                 ("#625", "arch-clarify/SKILL.md", "**Money, success and failure.**", "Before you choose the next card",

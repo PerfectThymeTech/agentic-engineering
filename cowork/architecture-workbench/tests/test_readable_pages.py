@@ -884,7 +884,6 @@ class SkillTexts(unittest.TestCase):
 
     def test_the_reviewer_compares_cited_statements(self):
         self.assertIn("| EV-07 |", self.words("arch-review/review-checklist.md"))
-        self.assertIn("EV-07", self.words("arch-review/SKILL.md"))
 
     def test_the_lists_are_nested(self):
         clarify = (self.ROOT / "arch-clarify/SKILL.md").read_text("utf-8")

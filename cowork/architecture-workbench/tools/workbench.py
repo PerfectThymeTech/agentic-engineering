@@ -4960,7 +4960,7 @@ def _own_statements(project: Project) -> Iterator[tuple[str, list[str]]]:
 
 
 READ_FIELDS = {"DRV": ("statement",), "QAS": ("stimulus", "response", "measure"), "RSK": ("description", "mitigation"),
-               "F": ("description", "consequence", "suggestedQuestion"), "CFL": ("description",),
+               "F": ("description", "consequence", "suggestedQuestion"), "CFL": ("description", "status"),
                "OPT": ("name", "summary", "fitsWhen", "advantages", "disadvantages", "risks")}
 
 
@@ -4981,15 +4981,13 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
                                           or item["disposition"] not in OPEN_DISPOSITIONS)):
                 continue
             values = [v for field in fields for v in (item[field] if isinstance(item.get(field), list) else [item.get(field)])]
-            if prefix == "CFL":
-                values += [item["status"], (item.get("resolution") or {}).get("note")]
-            texts[item["id"]] = " | ".join(filter(None, values))
+            texts[item["id"]] = " | ".join(filter(None, [*values, (item.get("resolution") or {}).get("note")]))
     for q in project.items("Q"):
         if not (checkpoint_card(q) or q.get("supersededBy") or q["status"] == "obsolete"):
             answer = answers.get(q["id"])
             texts[q["id"]] = f"{q['title']} " + (f"Answer: {answer}" if answer else f"Open. {q.get('whatWeKnow') or ''}")
-            if answer and (q.get("answerEvents") or [{}])[-1].get("cycle") == cycle:
-                new.append(f"{q['id']}: {texts[q['id']]}")
+            new += [f"{q['id']}: {texts[q['id']]}"] if (
+                answer and (q.get("answerEvents") or [{}])[-1].get("cycle") == cycle) else []
     for dp in project.items("DP"):
         selection = dp.get("pendingSelection") or dp.get("selection")
         if selection:
@@ -5009,8 +5007,7 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
             text = re.sub(r"(?s)<!--.*?-->", lambda m: "\n" * m[0].count("\n"), _authored_text(text, keep_lines=True))
         for number, line in enumerate((_without_earlier(text) if rel == BRIEF else text).splitlines(), 1):
             if rel not in pages:  # Elsewhere only a line that names something settled can be overtaken.
-                named = [m for m in re.finditer(ITEM_ID, line) if m[0] in settled]
-                if named:
+                if named := [m for m in re.finditer(ITEM_ID, line) if m[0] in settled]:
                     texts[f"{rel}:{number}"] = line[max(0, named[0].start() - 150):named[0].end() + 150].strip()
             elif not line.strip() or line.startswith(("#", ">")):
                 key = None
@@ -5037,10 +5034,9 @@ def reading(project: Project, results: dict | None = None) -> dict:
                                  EXIT_USAGE)
         given = {str(key): ("right", None) for key in results.get("right", [])}
         given |= {key: (kind, why) for kind in ("changed", "closed") for key, why in results.get(kind, {}).items()}
-        wrong = [f"{key}: not in the list" for key in given if key not in texts] + [
+        if wrong := [f"{key}: not in the list" for key in given if key not in texts] + [
             f"{key}: say what is new and where it stands" for key, (kind, why) in given.items()
-            if kind != "right" and not re.search(ITEM_ID, str(why))]
-        if wrong:
+            if kind != "right" and not re.search(ITEM_ID, str(why))]:
             raise WorkbenchError("nothing was recorded", EXIT_USAGE, wrong)
         saved["read"] |= {_fingerprint(texts[key]): {"key": key, "result": kind, "facts": len(facts)}
                           | ({"reason": why} if why else {}) for key, (kind, why) in given.items()}
@@ -11759,8 +11755,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         own = {_pack_ref(r): r for r in finding.get("affectedArtifacts", []) + finding.get("evidence", [])}
         refs[finding_id] = [own.get(_pack_ref(r), r) for r in given]
     still = reading(project)
-    left = [key for key in [*still["read"], *still["correct"]] if key not in named]
-    if left:
+    if left := [key for key in [*still["read"], *still["correct"]] if key not in named]:
         raise WorkbenchError("read every text in `review checks` against what is new and record the result; correct what "
                              "is no longer right", EXIT_FAIL, left)
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
