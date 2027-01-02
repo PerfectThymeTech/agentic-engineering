@@ -152,6 +152,12 @@ class VisibleState(ProjectCase):
         for value in (qid, fid, "CP6", title):
             self.assertIn(value, row)
 
+    def test_an_open_point_names_things_by_their_title(self):
+        """#689"""
+        short, long = self.add_question(title="Which list counts?"), self.add_question(title="Which of the lists " + "counts " * 20)
+        self.finding("major", description=f"Two views say that {short} is open. {long} and EVD-999 stay as they are.")
+        self.assertIn(f"Two views say that 'Which list counts?' is open. {long} and EVD-999 stay", self.waiting())
+
     # AC-007
     def drafted(self):
         """A work copy with a question, a brief and a meeting pack that pass the page check."""

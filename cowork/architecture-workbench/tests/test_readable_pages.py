@@ -485,6 +485,24 @@ class SmallContradictions(PageCase):
         self.assertEqual(code, 0, result)
         self.assertIn("not yet in the project record", result["saveStatus"])
 
+    def test_time_and_place_stand_on_the_agenda_until_the_day_changes(self):
+        """#693"""
+        root, details = str(self.work.root), "10:00 to 11:30, room 4, no longer because of the shift change"
+        self.assertEqual(self.cli("meeting", "--root", root, "--date", "2027-01-14", "--details", details)[0], 0)
+        self.fresh()
+        pack = wb.meeting_pack(self.work)
+        for name in wb.HANDOFF_MEETING_PAGES:
+            wb.write_text(pack / name, "# Page\n")
+        wb.render_handoff(self.work)
+        self.assertIn(f"2027-01-14 - {details}", (pack / "agenda.md").read_text("utf-8"))
+        manifest = self.work.require_manifest()  # A draft carries the meeting only in its pack.
+        manifest["state"]["nextMeeting"] = None
+        wb._take_over_meeting(self.work, manifest)
+        self.assertEqual(manifest["state"]["nextMeeting"]["details"], details)
+        self.assertEqual(self.cli("meeting", "--root", root, "--date", "2027-01-21")[0], 0)
+        self.fresh()
+        self.assertNotIn("details", wb._meeting(self.work))
+
 
 DATAVERSE = "Azure SQL is ruled out; standalone Dataverse needs a licence beyond Microsoft 365 ({})."
 
@@ -957,13 +975,14 @@ class IndependentReview(CitedSources):
         self.assertEqual(len(self.hits()), 1)
 
     def test_ids_in_a_quoted_sentence_stay_out_of_the_first_columns(self):
+        """A statement inside the sentence has no title, so its ID stays readable there (#689)."""
         for sentence in (f"Dataverse needs a licence [{self.automate}].", f"According to {self.automate}, Dataverse is apart."):
             with self.subTest(sentence):
                 self.write_brief(sentence)
                 found = self.hits()
                 wb.record_checks(self.work, found)
                 row = next(row for row in status_rows(self.work)[0] if "Dataverse" in row[0])
-                self.assertNotRegex(" ".join(row[:3]), IDENTIFIER)
+                self.assertEqual(re.findall(IDENTIFIER, " ".join(row[:3])), [self.automate] if "According" in sentence else [])
                 self.assertIn(self.automate, row[3])
 
 

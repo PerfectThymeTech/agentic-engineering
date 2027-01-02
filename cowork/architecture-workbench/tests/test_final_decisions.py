@@ -631,6 +631,19 @@ class CorrectedFacts(FactCase):
         self.change(self.old, freshness="superseded", supersededBy=new)
         return new
 
+    def test_the_page_names_a_replaced_source_that_decided_nothing(self):
+        """#693"""
+        old, new = map(self.statement, ("It costs 400 euros a month.", "It costs 700 euros a month."))
+        path = self.work.path(self.work.item(self.record)["file"])
+        wb.write_text(path, f"{wb.HANDOFF_START}\nADR-only checks: the limit ({old}, {self.old}).\n{wb.HANDOFF_END}\n"
+                      + path.read_text("utf-8"))
+        text = wb.decision_text(self.work, self.work.item(self.dp))
+        self.assertNotIn("Changed since", text)
+        self.change(old, freshness="superseded", supersededBy=new)
+        text = wb.decision_text(self.work, self.work.item(self.dp))
+        self.assertIn(f"Changed since:\n- It costs 700 euros a month. ({new}), before: It costs 400 euros a month. ({old})", text)
+        self.assertNotIn(self.old, text.partition("Changed since")[2])
+
     def outdated(self):
         return [f["affectedArtifacts"] for f in wb.deterministic_checks(self.work) if f["type"] == "STALE_DECISION"]
 
@@ -1275,8 +1288,7 @@ class DecisionText(TextCase):
         rel = self.work.item(adr)["file"]
         acceptance = self.unlinked("Who signs the record?")
         self.change(adr, conditions=[acceptance, question])
-        with self.assertRaisesRegex(wb.WorkbenchError, f"(?s){question}.*{product}|{product}.*{question}"):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, f"(?s){question}.*{product}|{product}.*{question}")
         for blockers in (f"{question}, {product}", product):
             wb.render_handoff(self.work)
             page = self.work.path(rel).read_text("utf-8")
@@ -1338,8 +1350,7 @@ class DecisionText(TextCase):
         line = self.line(text, "Check before acceptance")
         self.assertIn("the price of the service", line)
         self.assertIn(f"- Who approves the record? (Operations lead can know it; {question})", line)
-        with self.assertRaisesRegex(wb.WorkbenchError, question):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, question)
         self.say(question)
         wb.accept_adr(self.work, adr, PERSON)
         self.assertNotIn(question, self.text(dp))
@@ -1379,8 +1390,7 @@ class DecisionText(TextCase):
         self.assertNotIn("Deciding facts", text)
         self.assertEqual([f["evidence"] for f in self.checks("DQ-03")], [[dp, statement]])
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, statement):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, statement)
         self.change(conflict, status="obsolete")
         wb.accept_adr(self.work, adr, PERSON)
         accepted = self.text(dp)
@@ -1436,8 +1446,7 @@ class DecisionText(TextCase):
         self.assertIn("Some", self.line(self.text(dp), "Deciding facts"))
         self.assertEqual(self.missing(dp), [])
         adr = self.adr(dp)
-        with self.assertRaisesRegex(wb.WorkbenchError, "decide again"):
-            wb.accept_adr(self.work, adr, PERSON)
+        self.accepts_too_early(self.work, adr, PERSON, "decide again")
         self.assertEqual(self.decide(dp)[0], 0)
         self.assertTrue(self.text(dp).startswith("Decision: "))
         self.assertEqual(self.checks("DQ-08"), [])

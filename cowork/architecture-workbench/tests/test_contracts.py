@@ -11,6 +11,7 @@ import contextlib
 import copy
 import hashlib
 import io
+import itertools
 import os
 import shutil
 import subprocess
@@ -1116,6 +1117,12 @@ class RendererAndRouting(ProjectCase):
                 f"  participant P{n} as Participant {n}\n" for n in range(8)) + "".join(
                 f"  P{n}->>P{n + 1}: {text}\n" for n in range(7)) + f"  P2->>P7: {text}\n"
 
+        links = [(0, 1), (1, 2), (2, 1), (2, 3), (2, 4), (2, 5), (2, 6), (2, 7), (8, 5), (7, 5), (5, 9), (9, 5), (9, 6),
+                 (9, 7), (9, 10), (9, 11), (9, 4), (9, 12)]
+        boxes = "flowchart TD\n" + "".join(
+            f'  B{n}["Part number {n} of the solution<br/>[Container: technology]"]\n' for n in range(13)) + "".join(
+            f'  B{a} -- "{n} Reads the list" --> B{b}\n' for n, (a, b) in enumerate(links)) + (
+            "  subgraph Legend\n  direction LR\n  L1[Confirmed] ~~~ L2[Proposed] ~~~ L3[Assumed] ~~~ L4[Open] ~~~ L5[External]\n  end\n")
         row, arrows = {1: (0, 0), 2: (500, 0), 3: (1000, 0)}, [(1, 3), (2, 3)]
         long = "Looks up the released edition for the serial number in the list of the library | HTTPS | user-delegated " * 3
         for name, source, remarks in (
@@ -1123,6 +1130,7 @@ class RendererAndRouting(ProjectCase):
                  ["arrow 1.1 runs through COMP-002", "arrows 1.1 and 1.2 lie on top of each other"]),
                 ("free.drawio", view({**row, 2: (500, 300)}, arrows), []),
                 ("cross.drawio", view({1: (0, 0), 2: (0, 400), 3: (900, 0), 4: (900, 400)}, [(1, 4), (2, 3)]), []),
+                ("boxes.mmd", boxes, []),
                 ("short.mmd", sequence("Looks up the released edition"), []),
                 ("long.mmd", sequence(long), ["its smallest text is"])):
             with self.subTest(name):
@@ -1152,10 +1160,11 @@ class RendererAndRouting(ProjectCase):
 
     def test_draw_goes_on_when_a_browser_hangs_or_is_missing(self):
         hung = mock.Mock()
-        hung.wait.side_effect = [wb.subprocess.TimeoutExpired("browser", 60), None]
+        hung.wait.side_effect = itertools.cycle([wb.subprocess.TimeoutExpired("browser", 60), None])
+        hangs = {1, 2, 3}
 
         def launch(command, *, stdout, **_kwargs):
-            if launches.call_count == 1:
+            if launches.call_count in hangs:
                 return hung
             shot = next(arg.partition("=")[2] for arg in command if arg.startswith("--screenshot="))
             Path(shot).write_bytes(b"picture")
@@ -1166,7 +1175,8 @@ class RendererAndRouting(ProjectCase):
               mock.patch.object(wb.subprocess, "Popen", side_effect=launch) as launches,
               mock.patch.object(wb.os, "killpg", create=True)):
             drawn = wb.draw_diagrams(self.project, "C001")
-        self.assertEqual(hung.wait.call_args_list[0], mock.call(60))
+        self.assertEqual([call for call in hung.wait.call_args_list if call.args], [mock.call(20), mock.call(60), mock.call(20)],
+                         "the second start of the next one works")
         self.assertEqual(drawn["warnings"], [
             {"code": "render-failed", "message": "DIA-001 has no picture: no picture after 60 seconds"}
         ])

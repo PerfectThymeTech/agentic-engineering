@@ -59,6 +59,13 @@ precedence over older text about CP3, facts and test projects below.
   pages say "inferred". Or it's passed on to somebody who can know; then it holds
   up no acceptance and stands in the decision as an open check. Until then the
   decision waits.
+- **A yes that comes too early (#688)** stays with the choice as `agreedBy` (who, on
+  which day, recorded when). It's carried over while the same option is decided
+  again, and `adr accept` without `--by` uses it. With another option it stays in
+  `selectionHistory` and counts for nothing.
+- **Building blocks follow their decisions (#692).** `adr accept` and `diagrams draw`
+  turn a `proposed` component into `confirmed` once every ADR that names it is
+  accepted. Open questions and assumptions keep their own state.
 - **Open checks stay visible (#677).** The decision page and the brief show them
   before and after the acceptance from the same source, until they're settled.
 - **Every cycle starts with a round (#672).** Without one the helper neither

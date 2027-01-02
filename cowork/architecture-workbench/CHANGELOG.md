@@ -9,6 +9,17 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Keep a yes that comes before a decision can be accepted. The pages say who agreed
+  and when, `adr accept` says what is missing, and nobody is asked again. An answer
+  for several decisions is recorded for each of them (#688).
+- Name things by their title on the status page instead of "the reference" (#689).
+- Show a building block as confirmed once all its decisions are accepted: in the
+  register, in the brief's table and in the pictures, which are drawn again (#692).
+- Put time, place and limits of the meeting at the top of its pages
+  (`meeting --details`), and name on a decision page every statement that the accepted
+  record cites and a newer one replaced (#693).
+- Draw context and container views with larger text, and start the browser again if
+  it hangs.
 - Show the open checks of a decision after its acceptance, too: "Still to check" on
   its page, and "in force, 3 checks open" in the brief (#677).
 - Draw sequences that can be read on a slide. Long texts are broken at the width

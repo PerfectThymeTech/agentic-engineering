@@ -23,7 +23,8 @@ when a diagram needs something the registers don't have, you report the gap.
   and cycle, contains a legend, and tags every element with exactly one
   status (`legend-and-status-styles.md`). `lint` checks this.
 - **Status comes from evidence.** `confirmed`: confirmed evidence or an
-  accepted ADR. `proposed`: recommended, not decided. `assumed`: rests on an
+  accepted ADR; the helper sets it at the acceptance, in the register, the
+  sources and the brief's table. `proposed`: recommended, not decided. `assumed`: rests on an
   assumption (name the ASM-###). `unresolved`: depends on an open question
   (add a `?` and the Q-###). `external`: outside the solution boundary.
   Never show `low` confidence content as confirmed (review check EV-02).
@@ -87,7 +88,7 @@ The pipeline of §15.6:
    evidence demands confirmation. Show the person's confirmation to the
    channel and its forwarding to the runtime before a consequential action;
    don't jump from a channel receipt to a different sender. Register known
-   deployment placement as `COMP.deployment`. Derive status from evidence.
+   deployment placement as `COMP.deployment`.
 2. **Generate the source** from the templates: `templates/c4-context.template.mmd`,
    `templates/c4-container.template.mmd`, `templates/sequence.template.mmd`,
    and `templates/ms-solution.template.drawio`. Follow `c4-conventions.md`
