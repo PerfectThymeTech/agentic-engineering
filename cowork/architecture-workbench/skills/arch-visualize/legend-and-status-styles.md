@@ -54,13 +54,13 @@ Q-### in the label of any unresolved step.
 
 | Status | Style string |
 | --- | --- |
-| `confirmed` | `rounded=1;whiteSpace=wrap;html=1;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;` |
-| `proposed` | `rounded=1;whiteSpace=wrap;html=1;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;` |
-| `assumed` | `rounded=1;whiteSpace=wrap;html=1;fillColor=#FFF2CC;strokeColor=#BF9000;dashed=1;dashPattern=6 3;` |
-| `unresolved` | `rounded=1;whiteSpace=wrap;html=1;fillColor=#FCE4D6;strokeColor=#C00000;dashed=1;dashPattern=2 2;` |
-| `external` | `rounded=1;whiteSpace=wrap;html=1;fillColor=#EDEDED;strokeColor=#7F7F7F;` |
-| Trust boundary | `rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#595959;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;` |
-| Edge | `edgeStyle=orthogonalEdgeStyle;endArrow=block;html=1;strokeColor=#404040;fontSize=16;fontStyle=1;labelBackgroundColor=#FFFFFF;`, asynchronous with `dashed=1;` |
+| `confirmed` | `rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#DDEBF7;strokeColor=#1F4E78;strokeWidth=2;` |
+| `proposed` | `rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#E2F0D9;strokeColor=#548235;strokeWidth=2;` |
+| `assumed` | `rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#FFF2CC;strokeColor=#BF9000;dashed=1;dashPattern=6 3;` |
+| `unresolved` | `rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#FCE4D6;strokeColor=#C00000;dashed=1;dashPattern=2 2;` |
+| `external` | `rounded=1;whiteSpace=wrap;html=1;fontSize=16;fillColor=#EDEDED;strokeColor=#7F7F7F;` |
+| Trust boundary | `rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#595959;dashed=1;dashPattern=8 4;verticalAlign=top;align=left;fontSize=16;` |
+| Edge | `endArrow=block;html=1;strokeColor=#404040;fontSize=18;fontStyle=1;labelBackgroundColor=#FFFFFF;`, asynchronous with `dashed=1;` |
 
 ## Rules
 

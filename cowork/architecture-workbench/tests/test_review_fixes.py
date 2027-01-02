@@ -2,6 +2,7 @@
 
 import datetime as dt
 import itertools
+import re
 import shutil
 import tempfile
 import unittest
@@ -845,6 +846,10 @@ class ViewCoverage(ProjectCase):
     def test_corrupt_edges_labels_and_approval_path_do_not_pass(self):
         files = {d["type"]: self.work.path(d["source"]) for d in self.work.items("DIA")}
         self.assertTrue(wb.check_diagrams(self.work)["ok"], wb.check_diagrams(self.work))
+        labels = files["sequence"].read_text("utf-8")
+        wb.write_text(files["sequence"], re.sub(r"FLW-001:\d+ |\| HTTPS \| user-delegated( \|)?", "", labels) + "%% FLW-001\n")
+        self.assertTrue(wb.check_diagrams(self.work)["ok"], "the short text and the approval are enough (#678)")
+        wb.write_text(files["sequence"], labels)
         for kind, old, new in (("c4-container", '-- "Request confirmation" -->', "-->"),
                                ("c4-container", '"Forward confirmation" --> n3', '"Forward confirmation" --> n4'),
                                ("c4-context", ":::proposed", ":::confirmed"),
@@ -900,6 +905,40 @@ class ViewCoverage(ProjectCase):
             step["sync"] = False
         wb.write_text(path, original)
         self.assertIn("arrow 1.3: dashed only if", str(wb.check_diagrams(self.work)["problems"]))
+
+    def test_at_least_one_security_view_crosses_a_trust_boundary(self):
+        """#682: a flow that stays inside a boundary can have its own view beside another one."""
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
+        path = self.work.path(diagram["source"])
+        crossing = path.read_text("utf-8")
+        page = ET.fromstring(crossing)
+        outer, inner = [cell.get("id") for cell in page.iter("mxCell") if "Trust boundary" in cell.get("value", "")]
+        for cell in page.iter("mxCell"):
+            if cell.get("parent") == inner:
+                cell.set("parent", outer)
+        wb.write_text(path, ET.tostring(page, encoding="unicode"))
+        missing = "both sides of a flow"
+        self.assertIn(missing, str(wb.check_diagrams(self.work)["problems"]))
+        other = {**diagram, "id": "DIA-099", "source": "04-Diagrams/src/DIA-099-security.drawio"}
+        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append(other)
+        for source, refused in ((path.read_text("utf-8"), True), (crossing, False)):
+            wb.write_text(self.work.path(other["source"]), source.replace(diagram["id"], other["id"]))
+            self.assertEqual(missing in str(wb.check_diagrams(self.work)["problems"]), refused)
+
+    def test_more_than_two_flows_in_a_view_warn(self):
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
+        path, flow = self.work.path(diagram["source"]), self.work.items("FLW")[0]
+        page = ET.fromstring(path.read_text("utf-8"))
+        edges = [(cell, cell.get("value")) for cell in page.iter("mxCell") if cell.get("edge")]
+        for number in (2, 3):
+            self.work.register(wb.PREFIX_REGISTER["FLW"])["items"].append({**flow, "id": f"FLW-00{number}"})
+            diagram["flows"].append(f"FLW-00{number}")
+            for edge, label in edges:
+                edge.set("value", " · ".join(re.sub(r"\b1\.", f"{n}.", label) for n in range(1, number + 1)))
+            wb.write_text(path, ET.tostring(page, encoding="unicode"))
+            result = wb.check_diagrams(self.work)
+            self.assertFalse([p for p in result["problems"] if diagram["id"] in p], result)
+            self.assertEqual("of its 3 flows" in str(result["warnings"]), number == 3)
 
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
