@@ -970,6 +970,24 @@ class ReadWhatStillCounts(MissingCase):
         self.assertEqual(result["new"], [f"{later}: Photos may be stored for a day only."])
         self.assertIn(self.must, result["read"], "a later fact can overtake a text that was right")
 
+    def test_identical_texts_have_independent_results(self):
+        text = self.work.item(self.must)["statement"]
+        brief = self.work.path(wb.BRIEF)
+        wb.write_text(brief, f"# Brief\n\n{text}\n")
+        fact = self.statement("Photos may be stored for a week.")
+        duplicates = [key for key, value in self.read()["read"].items() if value == text]
+        read = self.all_right(*duplicates)["read"]
+        self.assertEqual(list(read.values()), [text, text])
+        line = next(key for key in read if key != self.must)
+        result = self.read(right=[self.must], changed={line: f"{fact}: a week is allowed"})
+        self.assertEqual((result["read"], list(result["correct"])), ({}, [line]))
+        corrected = "Photos are deleted after one week."
+        wb.write_text(brief, f"# Brief\n\n{corrected}\n")
+        result = self.read()
+        self.assertEqual((result["read"], result["correct"]), ({line: corrected}, {}))
+        wb.write_text(wb.meeting_pack(self.work) / brief.name, f"# Meeting note\n\n{corrected}\n")
+        self.assertEqual(list(self.read(right=[line])["read"].values()), [corrected])
+
     def test_a_result_needs_an_entry_of_the_list_and_a_source(self):
         self.statement("Photos may be stored for a week.")
         before = self.read()

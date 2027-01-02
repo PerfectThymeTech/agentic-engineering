@@ -5020,18 +5020,19 @@ def _still_valid(project: Project) -> tuple[list[str], dict[str, str]]:
             elif key and len(f"{texts[key]} {line}".split()) <= 60:
                 texts[key] += f" / {line.strip()}"
             else:
-                key = f"{Path(rel).name}:{number}"
+                key = f"{rel}:{number}"
                 texts[key] = line.strip()
     return new, {key: text for key, text in texts.items() if text.strip()}
 
 
 def reading(project: Project, results: dict | None = None) -> dict:
     """What the reviewer still has to read against what is new, and what still has to be corrected (#684). A result
-    counts for one wording and the facts known at that time: a corrected text and a later fact come back."""
+    counts for one entry, its wording and the facts known then: a corrected text and a later fact come back."""
     new, texts = _still_valid(project)
     path = project.path(f"{REVIEWS_DIR}/{project.current_cycle()}/reading.json")
     saved = read_json(path) if path.is_file() else {"facts": [], "read": {}}
     facts = list(dict.fromkeys([*saved["facts"], *map(_fingerprint, new)]))
+    entries = {key: _fingerprint((key, text)) for key, text in texts.items()}
     if results is not None:
         kinds = {"right": list, "changed": dict, "closed": dict}
         if not isinstance(results, dict) or not all(isinstance(value, kinds.get(key, ())) for key, value in results.items()):
@@ -5043,10 +5044,10 @@ def reading(project: Project, results: dict | None = None) -> dict:
             f"{key}: say what is new and where it stands" for key, (kind, why) in given.items()
             if kind != "right" and not re.search(ITEM_ID, str(why))]:
             raise WorkbenchError("nothing was recorded", EXIT_USAGE, wrong)
-        saved["read"] |= {_fingerprint(texts[key]): {"key": key, "result": kind, "facts": len(facts)}
+        saved["read"] |= {entries[key]: {"key": key, "result": kind, "facts": len(facts)}
                           | ({"reason": why} if why else {}) for key, (kind, why) in given.items()}
         write_json(path, {"facts": facts, "read": saved["read"]})
-    known = {key: saved["read"].get(_fingerprint(text), {"facts": 0}) for key, text in texts.items()} if new else {}
+    known = {key: saved["read"].get(entry, {"facts": 0}) for key, entry in entries.items()} if new else {}
     unread = [key for key, entry in known.items() if entry["facts"] < len(facts) and entry.get("result", "right") == "right"]
     since = facts[min((known[key]["facts"] for key in unread), default=len(facts)):]
     return {"new": [text for text in new if _fingerprint(text) in since], "read": {key: texts[key] for key in unread},
