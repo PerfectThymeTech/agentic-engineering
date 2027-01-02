@@ -16,6 +16,10 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - Let a later statement of the person who decides replace the earlier one, instead of
   recording a contradiction. The reading before a save shows who said what and when
   (#702).
+- Show pictures on slides without the marks of the team: no legend, "?", IDs, "Human
+  approval:" or notes about sign-in. The helper draws them from the same source, blue
+  for what is built and grey for what is around it. The picture in the project keeps
+  the marks (#700).
 - Write the brief once. The helper fills sections 2, 5, 6, 10 and 12 from the
   registers, as it does with 11: one line per entry, and a link where another page
   has the rest. The answers and the results of product research are in the context
