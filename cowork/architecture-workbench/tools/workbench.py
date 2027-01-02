@@ -7644,7 +7644,7 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
 
 def _deck_rows(points: list[str], lines: int) -> tuple[list[list[str]], list[float], int]:
     """The rows below a title, their column widths in inches, and the largest text that fits. 0: too much text.
-    If every point begins with a date, a figure or a name ("1 June: start"), that is a column of its own."""
+    If every point has a short beginning with a colon, such as "1 June: start", that is a column of its own."""
     rows = [list(match.groups()) if (match := re.match(r"(.{1,40}?): +(\S.*)", point)) else [point] for point in points]
     if any(len(row) == 1 for row in rows):
         rows = [[point] for point in points]
@@ -7770,7 +7770,7 @@ def build_deck(project: Project) -> dict:
                     if n < len(rows) - 1:
                         cell._tc.get_or_add_tcPr().insert(0, parse_xml(
                             '<a:lnB xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="9525"><a:solidFill>'
-                            '<a:srgbClr val="C8CDD3"/></a:solidFill></a:lnB>'))
+                            '<a:schemeClr val="tx1"><a:lumMod val="25000"/><a:lumOff val="75000"/></a:schemeClr></a:solidFill></a:lnB>'))
     about = deck.core_properties
     about.title, about.author, about.last_modified_by = name, "", ""
     deck.save(target)

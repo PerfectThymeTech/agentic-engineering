@@ -4,9 +4,9 @@
 
 > `slides.pptx` is a title slide and this table. *Slide* is the title and says the
 > message in plain words, without IDs. *Content* is the text on the slide: at most
-> five short points, separated by `<br>`, or one line above a diagram. Points that all
-> look like `1 June: first users` become two columns. Leave out a slide that has
-> nothing to show.
+> five short points, separated by `<br>`, or one line above a diagram. If every
+> point has a short beginning with a colon (`1 June: first users`), they become two
+> columns. Leave out a slide that has nothing to show.
 
 | # | Slide | Content | Source |
 | --- | --- | --- | --- |

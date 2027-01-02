@@ -1252,6 +1252,7 @@ class RendererAndRouting(ProjectCase):
         tables = [[[cell.text for cell in row.cells] for row in x.table.rows] for s in deck.slides for x in s.shapes if x.has_table]
         self.assertEqual(tables, [[["EUR 90", "a day"], ["1 June", "start"]], [["1 June: start"], ["Then more"]]])
         self.assertEqual(['type="slidenum"' in etree.tostring(s._element).decode() for s in deck.slides], [False, True, True, True])
+        self.assertFalse([s for s in deck.slides if b"srgbClr" in etree.tostring(s._element)], "every color follows the theme")
         self.assertEqual(deck.core_properties.title, name)
         self.assertEqual([x.text_frame.text for x in deck.slides[3].shapes if x.shape_type == 17], ["Provisional"])
         shown = next(x for x in deck.slides[3].shapes if x.shape_type == 13)

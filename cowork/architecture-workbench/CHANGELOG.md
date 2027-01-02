@@ -10,7 +10,7 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 ### Workbench 2.0.0 candidate
 
 - Make slides that a customer can see as they are: a title page, titles that say the
-  message, figures and dates in their own column, each picture on a whole slide, page
+  message, a date, figure or topic in its own column, each picture on a whole slide, page
   numbers, and at most ten slides. A picture that is hard to read stays out, and a
   warning names it (#691).
 - Compare each scene of a demo with the project's rules before its storyboard is

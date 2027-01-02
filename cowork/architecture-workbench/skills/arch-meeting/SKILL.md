@@ -107,7 +107,7 @@ Refresh `render handoff` after review and before the separate commit summary.
    the technical lead and without checkpoints. So correct a question in the
    register, never on the page.
 4. **Slide outline** (`templates/slide-outline.template.md`): what the customer
-   sees. At most ten slides: problem, solution, how it works, dates and money, open
+   sees. At most ten slides with the title page: problem, solution, how it works, dates and money, open
    decisions, next steps. A title says the message ("30 hours of searching a day"),
    not the topic. Name a `final-approved` demo. The helper makes and designs
    `slides.pptx` from the table.
