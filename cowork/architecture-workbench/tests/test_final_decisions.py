@@ -1305,6 +1305,37 @@ class OldSources(TextCase):
         self.assertTrue(wb.is_provisional(self.work, self.work.item(self.dp)))
         self.assertNotEqual(self.from_file(self.unlinked(), self.old)[0], 0)
 
+    def test_rejected_source_stops_contributing_to_topic_coverage(self):
+        question, = self.asked()
+        topic = self.work.item(self.old)["topics"][0]
+        current = self.statement("The office looks after the current tools.")
+        before = wb.evidence_per_core_topic(self.work)[topic]
+        prompt = {"topic": topic, "title": "Who looks after the tools?"}
+        self.say(question["id"], 3)
+        self.assertEqual(wb.evidence_per_core_topic(self.work)[topic], before - 2)
+        related = {item["id"] for item in wb._related_statements(self.work, prompt)}
+        self.assertIn(current, related)
+        self.assertNotIn(self.old, related)
+
+    def test_a_file_answer_to_a_passed_on_fact_blocks_acceptance_if_its_source_is_rejected(self):
+        dp = self.point()
+        fact = self.fact(dp, "Who looks after the tools?")
+        wb.apply_answer(self.work, fact, 6, "You decide, and tell me why.", PERSON, "direct", from_request=True,
+                        response_source="delegated")
+        question = self.work.item(fact)
+        passed_on = wb.add_item_with_rules(self.work, "Q", {
+            **{key: question[key] for key in ("topic", "depthLevel", "title", "whyItMatters", "verifyWith")},
+            "audience": "customer", "forward": [{"label": x} for x in ("Office staff", "Technical lead", "Vendor")]})["id"]
+        self.assertEqual(self.work.item(fact)["supersededBy"], passed_on)
+        self.assertEqual(self.from_file(passed_on, self.old)[0], 0)
+        self.assertEqual(self.decide(dp, 0, REASON, "--fact", fact)[0], 0)
+
+        source_check, = self.asked()
+        self.say(source_check["id"], 4)
+        self.assertEqual(self.missing(dp), [passed_on])
+        result = wb.accept_adr(self.work, self.adr(dp), PERSON)
+        self.assertEqual((result["accepted"], result["waitsFor"]), (False, [passed_on]))
+
     def test_an_old_statement_cannot_confirm_its_source(self):
         question, = self.asked()
         self.assertNotEqual(self.from_file(question["id"], self.more)[0], 0)
