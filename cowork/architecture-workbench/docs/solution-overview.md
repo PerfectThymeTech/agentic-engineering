@@ -154,7 +154,7 @@ kind of mistake we want to prevent.
   security, privacy or legal review.
 - It doesn't collect complete requirements, create Azure resources or write
   production code.
-- It doesn't design slides. It makes a plain PowerPoint file you can restyle.
+- It doesn't use your company's template. It makes simple slides you can restyle.
 - A prototype or video shows an idea. It isn't a product, and it's always
   marked as a simulation.
 - It works in Cowork only. There is no Teams bot, no own web app and no

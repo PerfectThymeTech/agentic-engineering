@@ -73,9 +73,13 @@ one that exists (design §19).
   saving, duration or other number that the project doesn't have. Leave out what is
   still undecided, or let that picture say in a few words that it's open, without a
   second notice.
-- **One notice, always visible**, for example "Simulated · invented data".
-  A video says it once, in one short sentence at the start.
-  That's enough: the complete disclosures are text (`disclosure-rules.md`).
+- **It breaks no rule of the project.** Before you show the storyboard, compare each
+  scene with the musts and safety rules in `02-Requirements/drivers.json`: does it
+  show or imply something a rule forbids, or skip a step a rule requires?
+- **One notice, always visible**, for example "Simulated · invented data", and no
+  second one, also not at the bottom of the page or the end of the video.
+  A video says it once, in one short sentence at the start. The complete
+  disclosures are text (`disclosure-rules.md`).
 - **The picture is full** and readable on a phone. Nothing is cut off or
   covered, and every tap is visible. No internal IDs; in a video also no
   controls such as "Next".
@@ -105,8 +109,9 @@ saved versions as they are. Change prototype and video together.
    clearly made-up names ("Sample cream A"). Set `status: storyboard-draft`.
 4. **CP7a.** Show the scenes as a short table directly above the card: who
    does what, and what happens. The card repeats the story in one sentence,
-   because Cowork folds away the text above it. Ask for storyboard approval
-   (approve · revise · stop). On approval, record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
+   because Cowork folds away the text above it. It also says in half a sentence each
+   what you left out on purpose, such as a wish of the person, and why. Ask for
+   storyboard approval (approve · revise · stop). On approval, record `workbench.py approve --root <work> --checkpoint CP7a --by "<name>" --decision
    "storyboard approved" --ref DEM-###`; copy its `by`, `at`, `cycle` into
    `storyboardApproval` and set `status: storyboard-approved`.
 5. **Prototype first**, if the type has one. Check

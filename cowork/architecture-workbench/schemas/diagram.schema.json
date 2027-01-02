@@ -25,6 +25,10 @@
         }
       }
     },
+    "hardToRead": {
+      "description": "What `diagrams draw` found in the current picture. Such a picture isn't put on a slide.",
+      "type": "array", "items": { "type": "string" }
+    },
     "renderStatus": { "type": "string", "enum": ["rendered", "source-only"] },
     "cycle": { "$ref": "common.schema.json#/$defs/cycleId" },
     "provisional": { "type": "boolean" },
