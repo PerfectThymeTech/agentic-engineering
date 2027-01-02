@@ -6384,7 +6384,10 @@ def check_diagrams(project: Project) -> dict:
             flows = [project.item(f) for f in diagram.get("flows", [])]
             if any(not f for f in flows) or (kind in coverage and not flows):
                 raise WorkbenchError("register the flows shown in this view")
-            if kind in ("ms-solution", "security-dataflow") or (kind == "deployment" and path.suffix == ".drawio"):
+            flow_view = kind in ("ms-solution", "security-dataflow")
+            if flow_view or (kind == "deployment" and path.suffix == ".drawio"):
+                if flow_view and len(flows) > 2:
+                    raise WorkbenchError("register at most two flows per view; split the flows into separate views")
                 if path.suffix != ".drawio":
                     raise WorkbenchError("use editable .drawio XML for this view")
                 readable, occupied_scopes = _check_drawio(text, diagram, components, flows, min_scopes)

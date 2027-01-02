@@ -934,6 +934,27 @@ class ViewCoverage(ProjectCase):
                 if not ok:
                     self.assertIn(f"{extra_id}: map the data flow across explicit trust boundaries", result["problems"])
 
+    def test_drawio_solution_and_security_views_allow_at_most_two_flows(self):
+        flow = self.work.items("FLW")[0]
+        step = {**flow["steps"][2], "n": 1}
+        extra_ids = [wb.add_item_with_rules(self.work, "FLW", {"name": name, "steps": [step]})["id"]
+                     for name in ("Send a reminder", "Send a status update")]
+        views = [d for d in self.work.items("DIA") if d["type"] in ("ms-solution", "security-dataflow")]
+        sources = {d["id"]: self.work.path(d["source"]).read_text("utf-8") for d in views}
+        for extra in (extra_ids[:1], extra_ids):
+            with self.subTest(flow_count=1 + len(extra)):
+                label = " · ".join(["1.3", *(f"{int(ref[4:])}.1" for ref in extra)])
+                for d in views:
+                    d["flows"] = [flow["id"], *extra]
+                    text = sources[d["id"]].replace('value="1.3"', f'value="{label}"')
+                    wb.write_text(self.work.path(d["source"]), text)
+                result = wb.check_diagrams(self.work)
+                self.assertEqual(result["ok"], len(extra) == 1, result)
+                if len(extra) == 2:
+                    for d in views:
+                        self.assertIn(f"{d['id']}: register at most two flows per view; split the flows into separate views",
+                                      result["problems"])
+
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
         path = self.work.path(diagram["source"])
