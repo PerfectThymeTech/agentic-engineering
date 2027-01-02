@@ -6596,10 +6596,25 @@ def _confirm_parts(project: Project) -> list[str]:
     if not parts:
         return []
     named = re.compile(rf"\b(?:{'|'.join(parts)})\b")
-    colors = {"#E2F0D9": "#DDEBF7", "#548235": "#1F4E78", "proposed": "confirmed"}
+    attrs = re.compile(r"""([\w:-]+)\s*=\s*(["'])(.*?)\2""", re.DOTALL)
+    colors = {"fillColor=#E2F0D9": "fillColor=#DDEBF7", "strokeColor=#548235": "strokeColor=#1F4E78"}
 
-    def confirm(text: str) -> str:
-        return re.sub("|".join(colors), lambda word: colors[word[0]], text)
+    def confirm_cell(cell: re.Match, heading: str) -> str:
+        values = {key: value for key, _, value in attrs.findall(cell[0])}
+        ref = re.search(r"\bCOMP-\d+\b", values.get("value", ""))
+        component = ref[0] if ref and ref[0] in parts and values.get("vertex") == "1" else None
+
+        def update(attr: re.Match) -> str:
+            key, quote, value = attr.groups()
+            if key == "value" and values.get("id") == "title":
+                value = re.sub(heading, rf"\g<1>{cycle}", value, count=1)
+            elif key == "value" and component:
+                value = re.sub(rf"(\b{component}\]?[ \t]+)proposed(?=\s|&lt;|$)", r"\1confirmed", value, count=1)
+            elif key == "style" and component:
+                value = ";".join(colors.get(style, style) for style in value.split(";"))
+            return attr[0][:attr.start(3) - attr.start()] + value + quote
+
+        return attrs.sub(update, cell[0])
 
     for part in parts.values():
         part["status"] = "confirmed"
@@ -6610,10 +6625,17 @@ def _confirm_parts(project: Project) -> list[str]:
         if not shown or not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
-        for alias in [alias for alias, ref in re.findall(r"([\w-]+)\s*=\s*(COMP-\d+)", text) if ref in parts]:
-            text = re.sub(rf"(?m)^[ \t]*{re.escape(alias)}\s*[\[({{].*$", lambda node: confirm(node[0]), text)
-        text = re.sub(r'<mxCell(?:\s+[\w:-]+="[^"]*")*', lambda cell: confirm(cell[0]) if named.search(cell[0]) else cell[0], text)
-        write_text(path, re.sub(rf"\bcycle {diagram['cycle']}\b", f"cycle {cycle}", text))
+        heading = rf"(\b{diagram['id']}\s*·\s*cycle ){diagram['cycle']}\b"
+        if path.suffix == ".mmd":
+            for alias, ref in re.findall(r"([\w-]+)\s*=\s*(COMP-\d+)", text):
+                if ref in parts:
+                    node = rf"(?m)^([ \t]*{re.escape(alias)}[ \t]*[\[({{].*[\])}}]:::)proposed([ \t]*)$"
+                    text = re.sub(node, r"\1confirmed\2", text)
+            text = re.sub(r"\A(%%[ \t]+)" + heading, rf"\g<1>\g<2>{cycle}", text)
+        elif path.suffix == ".drawio":
+            text = re.sub(r"<mxCell\b(?:\s+[\w:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'))*",
+                          lambda cell: confirm_cell(cell, heading), text)
+        write_text(path, text)
         for element in shown:
             element["status"] = "confirmed"
         diagram["cycle"] = cycle
