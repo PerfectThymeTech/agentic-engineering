@@ -1,6 +1,6 @@
 # Disclosure rules
 
-Every demo carries six disclosures (design §19.3). They stand complete in
+Every demo carries six disclosures. They stand complete in
 `disclosures.md` next to the media and go along whenever the media is shared.
 The media itself says only what `SKILL.md` asks for. The publish gate checks that
 `disclosures.md` has a heading with each of these exact phrases.

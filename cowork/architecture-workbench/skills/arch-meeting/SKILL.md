@@ -12,7 +12,7 @@ metadata:
 
 You turn the cycle's state into a ready-to-use package for the next
 conversation with the customer: what to decide, what to ask whom, and what
-to show (design §20). The meeting is where unknowns become answers, so
+to show. The meeting is where unknowns become answers, so
 nothing that blocks a decision may be missing from the pack.
 
 ## Hard rules
@@ -27,8 +27,8 @@ nothing that blocks a decision may be missing from the pack.
   acceptable answer; never pressure for one.
 - **Sparse context: the first-call agenda** (step 2), and must-cover topics
   ordered by: blocks the most decisions → the customer can answer → short to
-  answer (§12.3).
-- **Label AI-generated content** (§22). Internal IDs stay as references; don't
+  answer.
+- **Label AI-generated content**. Internal IDs stay as references; don't
   use review jargon without explaining it.
 - **Write only** `agenda.md`, `slide-outline.md`, the headings of
   `meeting-outcome.md`, and every page that the person asks for: as a draft in
@@ -43,8 +43,7 @@ nothing that blocks a decision may be missing from the pack.
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
 ## Inputs
 
@@ -93,7 +92,7 @@ Refresh `render handoff` after review and before the separate commit summary.
    scope for each date as a decision. Never estimate an effort that nobody gave.
    If a new source shows that a known danger grows already, set its `now`
    (`arch-discovery`, step 7): the helper puts it first. You only propose it, never
-   send anything. Prioritize (§20.2): blocking
+   send anything. Prioritize: blocking
    findings → unknown-verify questions → open conflicts → decision points
    ready for decision → major risks. Group by stakeholder and topic, and
    timebox each item. In discovery mode or sparse context, use the
@@ -118,7 +117,7 @@ Refresh `render handoff` after review and before the separate commit summary.
    decisions, next steps. A title says the message ("30 hours of searching a day"),
    not the topic. Name a `final-approved` demo. The helper makes and designs
    `slides.pptx` from the table.
-5. **Diagrams.** Sync after any source edits. A diagram's ID under
+5. **Diagrams.** Draw again after any source edits. A diagram's ID under
    *Source* gives it the whole slide. The helper draws it there without legend, "?",
    IDs and sign-in, so say an open point that matters to the customer in words. For a
    `source-only` one, say "source only" in the outline: a note, not an error.

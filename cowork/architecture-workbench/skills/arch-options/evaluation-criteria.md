@@ -2,7 +2,7 @@
 
 ## Where criteria come from
 
-Each criterion has a source and a weight (design §14.1).
+Each criterion has a source and a weight.
 
 | Source | Example criterion | Reference in `criteria` |
 | --- | --- | --- |

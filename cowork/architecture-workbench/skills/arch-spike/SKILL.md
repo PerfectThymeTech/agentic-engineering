@@ -12,14 +12,12 @@ metadata:
 
 A spike answers one falsifiable question, such as "Can X do Y under Z?",
 within a fixed timebox, with throwaway code, so that a decision rests on
-evidence (design §17).
+evidence.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native question (`ask_user`), asked alone; then wait. Skip is
-  no answer, never an approval.
-- **Opt-in, every time.** A spike runs only when all of these hold (CT-08):
+- **Talk to the person as `interaction-standard.md` says.**
+- **Opt-in, every time.** A spike runs only when all of these hold:
   spikes are switched on; a person clearly asked for the experiment or chose
   choice 3 in the spike question; a named person approved the plan and timebox
   (CP4); and `workbench.py gate spike --root <work> --id SPK-###` returns
@@ -57,8 +55,6 @@ manifest's `capabilities.spike` and `governance`, and
 risks, assumptions, and updates to the decision point and ADR.
 
 ## Procedure
-
-The spike flow of §17.1:
 
 1. **Is it material?** Verify the research result and the remaining
    testable gap. If absent, return to the orchestrator for `arch-research`

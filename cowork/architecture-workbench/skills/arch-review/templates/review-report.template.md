@@ -36,7 +36,7 @@ An outcome with unresolved conditions is not acceptance.
 ## No longer detected
 
 This re-review no longer raises these. The orchestrator marks the major,
-minor, and observation findings "resolved by re-review" (D1); a person
+minor, and observation findings "resolved by re-review"; a person
 confirms each blocking one (CP6). The reviewer resolves none of them.
 
 - {F-###} ({severity}): {why it's no longer detected}

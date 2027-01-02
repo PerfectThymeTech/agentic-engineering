@@ -1,4 +1,4 @@
-# Interaction standard (every skill, design v3.1)
+# Interaction standard (every skill)
 
 The skill's own rules say *what* to ask; this file says *how*, and how you
 present.
@@ -139,7 +139,7 @@ Cowork skills request it with the `ask_user` tool.
   explanation in plain language: `question answer --root <work> --id Q-###
   --choice 5 --text "<explanation>"`. Then send the returned native `card`
   (or resume's `nativeCard`): it shows the explanation, the same `header`
-  and the same options in the same order (contract test CT-04). Count one information
+  and the same options in the same order. Count one information
   question, not the number of repeats.
 - **Persist before advancing.** On the private working copy, read back
   `questions.json`, the cycle counts and the backlog.

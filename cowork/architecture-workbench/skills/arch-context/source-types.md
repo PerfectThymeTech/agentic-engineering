@@ -1,6 +1,6 @@
 # Source types
 
-Each source in `01-Evidence/sources.json` has a type (design §11.1). The type
+Each source in `01-Evidence/sources.json` has a type. The type
 sets what you look for and the default confidence of what you extract.
 `governance.allowedSourceTypes` in the manifest says which types this project
 may use.

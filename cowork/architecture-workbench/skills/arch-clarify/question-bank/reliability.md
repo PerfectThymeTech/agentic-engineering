@@ -5,11 +5,9 @@
 - **Typically answered by:** Service owner, Business owner, Operations lead, Platform / infrastructure owner, Enterprise architect
 - **Version:** 2.0.0
 
-`arch-clarify` uses these questions as starting points. It picks questions for
-the topic's allowed depth (current level + 1; an L3 question only when it blocks a
-decision point, an L4 question only from maturity M3), adapts the wording to the
-evidence it already has, and scores them with the priority formula. Each
-question below supplies the three neutral options for positions 2-4.
+Starting points for `arch-clarify`: pick one at the topic's allowed depth and adapt
+its wording to the evidence you already have. Each supplies the three neutral
+options for positions 2–4.
 
 ## `TOP-reliability` · L0 Relevance
 

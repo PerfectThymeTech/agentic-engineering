@@ -13,17 +13,12 @@ metadata:
 You set up one project so the architecture process can run: who owns it,
 where its durable record lives, what may be used as a source, and what's
 optional. You create the record; you don't collect evidence, ask
-architecture questions, or start a design cycle (design §10). You're the only
-sub-skill that writes the manifest, and only when you create it (§4.3).
+architecture questions, or start a design cycle. You're the only
+sub-skill that writes the manifest, and only when you create it.
 
 ## Hard rules
 
-- **Talk to the person as `interaction-standard.md` says.** Every question or
-  approval is one native single-select question (Cowork's `ask_user`: five
-  options plus free text, in the six-choice order), asked alone; then wait.
-  Skip is no answer, never an approval. Messages are short and structured:
-  restrained icons, tables, numbered steps, captioned diagrams; ledgers stay
-  in the artifacts.
+- **Talk to the person as `interaction-standard.md` says.**
 - **The record is group-owned.** The system of record is a library or folder
   in the engagement's Team site. Personal OneDrive is never the record of a
   real project (R5). A **test record** (`init --test-record`) may live in a
@@ -37,13 +32,12 @@ sub-skill that writes the manifest, and only when you create it (§4.3).
   real alternatives (classification, Workspace, capabilities). "I don't know
   yet" never becomes a default value: the check stays open.
 - **Warn about over-sharing.** If the library is shared with "Everyone" or a
-  whole tenant, say so and record it as an exception (§22).
+  whole tenant, say so and record it as an exception.
 
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 Only `init` creates the manifest and the registers.
 
 ## Inputs
@@ -109,7 +103,7 @@ Only proceed below for a verified empty, writable new destination.
    the latest review report, and add the instruction: "Use the Architecture
    Design Workbench. Canonical record: {SharePoint URL}. Start with
    00-Start-Here/START-HERE.md." If Workspaces aren't available or can't be
-   shared (assumption A6), leave the name empty: `START-HERE.md` is the
+   shared, leave the name empty: `START-HERE.md` is the
    entry point.
 6. **Initial sources (R9).** Ask for the Teams channel, key mail threads,
    meeting series, and files, unless the request or the attached Workspace
@@ -167,7 +161,7 @@ Only proceed below for a verified empty, writable new destination.
 
 ## User interactions
 
-The onboarding questions (§10.1). Use six-choice cards for questions with
+Use six-choice cards for questions with
 real alternatives, for example:
 
 | Question | Positions 2–4 |
@@ -213,7 +207,7 @@ Return `status: blocked` with the failing checks when readiness is
 ## Files
 
 - `readiness-checklist.md`: the R1–R12 checks, what passes, and what happens on failure.
-- `folder-structure.md`: the canonical project tree (design §6.1) and naming rules.
+- `folder-structure.md`: the canonical project tree and naming rules.
 - `templates/project-manifest.template.json`: the manifest `init` writes.
 - `templates/start-here.template.md`: the new joiner's entry point.
 - `templates/raci.template.md`: owners, deciders, reviewers, contributors.

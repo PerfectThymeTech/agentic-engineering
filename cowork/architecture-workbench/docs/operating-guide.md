@@ -846,7 +846,8 @@ depending on how many questions you answer live.
 | "Uncommitted cycle" | Resume it, or discard it (nothing was written to the record). `cycle discard` names what it removed, releases your own lock and says so if there was nothing to discard. In Cowork, delete the working files it lists by hand: Cowork can't delete files |
 | "Partial commit" | Retry only the same snapshot, working folder and confirmer. The same block from Cowork does this and says if it can't. Otherwise the owner must restore the complete base. Never start another cycle over partial work |
 | A diagram isn't rendered | Fine: the source is the artifact; run `diagrams draw` later on a PC with Edge or Chrome |
-| The skills can't write SharePoint or run the helper | Run the cycle with the helper on a private copy and hand it over with `cycle handoff`; without the helper there is no cycle |
+| The skills can't write SharePoint | Draft mode: Cowork exports the reviewed cycle, and one block on your PC saves it after your Yes |
+| The skills can't run the helper | There is no cycle. Solve what Cowork names as missing; don't draft by hand |
 | `cycle import` says the record moved on | Someone committed after the draft started; start a new cycle from the current record |
 | Import refused or work already exists | Correct an invalid draft before importing. After an interruption run the same block again. Resume accepted work instead of reimporting; discard only by explicit choice. Run `cycle summary` again after changes. CP8 is a separate named human confirmation |
 | Legacy record or draft lacks a record ID | Finish or recover open work first, back up the idle record, run `readiness --write` once, sync and redraft. Never patch an ID into an existing draft |

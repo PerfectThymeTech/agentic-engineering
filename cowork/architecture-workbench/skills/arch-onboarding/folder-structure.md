@@ -2,7 +2,7 @@
 
 One folder per project in a **group-owned** library (the Team site of the
 engagement). `init` creates this tree; never use personal
-OneDrive as the record of a real project (design §6). A test record
+OneDrive as the record of a real project. A test record
 (`init --test-record`) may live there.
 
 ```text
@@ -31,8 +31,8 @@ OneDrive as the record of a real project (design §6). A test record
 │   └── DP-###-{slug}.md                  # Option assessment per decision point
 ├── 04-Diagrams/
 │   ├── diagrams.json                     # DIA-###
-│   ├── components.json                   # COMP-### (workbench addition)
-│   ├── flows.json                        # FLW-### (workbench addition)
+│   ├── components.json                   # COMP-###
+│   ├── flows.json                        # FLW-###
 │   ├── src/DIA-###-{slug}.mmd | .drawio
 │   ├── rendered/{cycle}/DIA-###-{slug}.png
 │   └── icons/VERSION.txt                 # Informational copy of capabilities.iconPackageVersion ("none"), refreshed at commit
@@ -60,18 +60,14 @@ OneDrive as the record of a real project (design §6). A test record
     └── {cycle}/ (cycle.json, cycle-summary.md, delta.md, envelopes/)
 ```
 
-`components.json`, `flows.json`, and `envelopes/` weren't in the v2 design's
-tree; design v3 adds them (gaps 11, 14). The design gives components and
-flows IDs (§6.3) and uses them in diagrams and traceability, so they need a
-register; the envelopes are the audit trail of each skill run (§8.10, §22).
-
-Next to the record, two folders may appear, and neither is part of it:
+Two more folders may appear, and neither is part of the record:
 
 - `{project}/Architecture-work/`: the working copy of the open cycle
-  (`cycle start`, or `cycle import` on the PC). Never edit the record while
-  one exists; the commit writes it.
+  (`cycle start`, or `cycle import` on the PC). For a synced record it's in a
+  private folder outside sync. Never edit the record while one exists; the
+  commit writes it.
 - `{project}/Architecture-drafts/{cycle}/`: a cycle Cowork drafted because it
-  couldn't write the record (draft mode, design §21.3).
+  couldn't write the record (draft mode).
   When Cowork can't write next to the record either, it drafts into its task
   output folder instead, for example
   `OneDrive\Documents\Cowork\Tasks\{task}\output\{project}\Architecture-drafts\{cycle}\`.
@@ -79,7 +75,7 @@ Next to the record, two folders may appear, and neither is part of it:
   folder, or the task's `output` folder. Delete the draft by hand after the
   commit (Cowork can't delete files).
 
-## Naming rules (§6.2)
+## Naming rules
 
 | Item | Pattern | Example |
 | --- | --- | --- |
@@ -91,7 +87,7 @@ Next to the record, two folders may appear, and neither is part of it:
 | Rendered diagrams | `{cycle}/{ID}-{slug}.png` | `C004/DIA-002-c4-container.png` |
 | Meeting packs | `{yyyy-mm-dd}-{slug}` | `2027-01-14-design-review-2` |
 
-## ID prefixes (§6.3)
+## ID prefixes
 
 `SRC` source · `EVD` evidence · `CFL` conflict · `DRV` driver · `QAS` quality
 scenario · `TOP` topic · `Q` question · `ASM` assumption · `RSK` risk · `ACT`
@@ -99,7 +95,7 @@ next action · `DP` decision point · `OPT` option · `ADR` decision · `DIA`
 diagram · `COMP` component · `FLW` flow · `SPK` spike · `F` finding · `DEM`
 demo · `C` cycle. Get the next free ID with `workbench.py next-id --root <work> <PREFIX>`.
 
-## Permissions (§6.4)
+## Permissions
 
 | Folder | Owners | Members (project team) | Visitors | Customer |
 | --- | --- | --- | --- | --- |

@@ -13,8 +13,7 @@ metadata:
 You review work that other skills produced. You're **read-only**: you never
 edit an artifact, accept an ADR, change a disposition, or fix what you find.
 You answer one question: *would this package mislead the customer or hide a
-gap?* Every finding you raise has a route back to the stage that can fix it
-(design §18, principles P5 and P6).
+gap?* Every finding you raise has a route back to the stage that can fix it.
 
 ## Hard rules
 
@@ -22,19 +21,17 @@ gap?* Every finding you raise has a route back to the stage that can fix it
   anything (the orchestrator asks CP6). Your report and summary are short
   and structured: a findings table, restrained icons, links to the details.
 - **Write only `08-Reviews/`:** `findings.json`, and in `<cycle>/` `review.json`,
-  `reading.json` and `review-report.md`. Nothing else (CT-10). The
+  `reading.json` and `review-report.md`. Nothing else. The
   orchestrator rejects an envelope that writes anywhere else.
 - **Stable IDs.** A finding keeps its `F-###` across cycles (`firstSeen`,
   `lastSeen`). A finding that comes back after `resolved` is **reopened** with
   history, never duplicated.
 - **Every finding is complete:** type, severity, dimension, description,
   evidence (IDs or file paths), affected artifacts, consequence, suggested
-  route (from the routing table, never another), and, where a person must
+  route (from `finding-types.md`, never another), and, where a person must
   answer, a suggested question.
-- **Never decide.** New findings are `open`. Dispositions (resolved, accepted
-  risk, deferred, converted) are a person's decision at CP6, except that the
-  orchestrator settles non-blocking findings a re-review no longer detects
-  (D1). You only report them as no longer detected; you never resolve one.
+- **Never decide.** New findings are `open`. You only report those no longer
+  detected; the orchestrator settles them or asks a person (CP6).
 - **Evidence for every claim.** Cite the artifact and ID. If you can't find
   the evidence, report it as missing; don't assume it exists.
 - **Fewer, sharper findings.** Merge duplicates. Severity follows
@@ -45,10 +42,9 @@ gap?* Every finding you raise has a route back to the stage that can fix it
 ## The helper
 
 Run `python3 scripts/workbench.py <command>` from this skill's folder (use
-`python` if `python3` isn't available). In the source repository the same
-script is `cowork/architecture-workbench/tools/workbench.py`. It prints JSON.
+`python` if `python3` isn't available). It prints JSON.
 
-## When you run (§18.1)
+## When you run
 
 | Trigger | Scope |
 | --- | --- |
@@ -96,7 +92,10 @@ Review the brief normally; this is not a waiver of any finding or approval.
    more are: a point called open or not known that has an answer, also one from
    an earlier cycle; a number, date, person, condition or rule that is different
    now; an answer or must that a newer one limits or replaces; a risk or reason
-   measured against a choice that has changed. Record every entry with
+   measured against a choice that has changed. Compare each promise on a page for
+   the customer with every open risk, question and contradiction, also the old
+   ones: if one stands against it, mark the promise as `changed` with its condition
+   ("once the evening contact is named"), or as `closed`. Record every entry with
    `review checks --root <work> --results -` and
    `{"right": ["DRV-001"], "changed": {"RSK-002": "EVD-031: now ten years"}, "closed": {"Q-004": "answered in Q-009"}}`.
    `changed` needs new words, `closed` doesn't count any more; both name the
@@ -119,7 +118,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    --scope <scope> --trigger "<why>" [--no-longer-detected F-###=Q-###,EVD-### ...]
    [--rechecked F-### ...]` writes
    `review.json` for the next iteration (`limit`: three after the
-   newest approved source) with outcome (§18.6), counts and routes. In
+   newest approved source) with outcome, counts and routes. In
    `noLongerDetected` the helper lists the deterministic findings itself. Name
    each other judgement finding that you no longer see, with what
    resolved it: a new question linked by `raisedBy`, a changed register item
@@ -132,7 +131,7 @@ Review the brief normally; this is not a waiver of any finding or approval.
    <base>` on a private copy without a working marker). If that fails,
    preserve the prior review and report the defect to the orchestrator.
    Never override a live deterministic hit. Non-blocking ones leave the outcome,
-   counts and routes, because the orchestrator settles them (D1); blocking
+   counts and routes, because the orchestrator settles them; blocking
    ones stay until a person confirms (CP6). When in doubt, leave a finding open.
 7. **Report.** Write `08-Reviews/<cycle>/review-report.md` from
    `templates/review-report.template.md`: the outcome, the iteration, counts,
@@ -157,7 +156,7 @@ back up any additional edits outside the record, restore the reviewed bytes
 and take the edits into the next cycle. Never reset the counter; only a newly
 approved source allows more.
 
-## Outcomes (§18.6)
+## Outcomes
 
 The helper applies them in this order:
 

@@ -2,32 +2,9 @@
 
 The reviewer suggests a route for every finding; you, the orchestrator, do
 the routing. `workbench.py route --type <TYPE>` returns the route for one type,
-and `workbench.py route --root <work>` returns the plan for all open findings
-(design §18.4, §18.7).
-
-## Finding type → stage
-
-| Finding type | Example | Route to | Typical resolution |
-| --- | --- | --- | --- |
-| `MISSING_EVIDENCE` | Driver has no source | `arch-context` | Find a source or convert to a question |
-| `AMBIGUOUS_REQUIREMENT` | "Fast" without a measure | `arch-clarify` | Quality-scenario question |
-| `CONFLICT` | Two stakeholders disagree | `arch-clarify` (conflict variant) | Resolution question |
-| `INSUFFICIENT_DEPTH` | Topic at L1 but a decision needs L3 | `arch-discovery`, then `arch-clarify` | Deeper questions |
-| `WEAK_OPTIONS` | Options are variants of one | `arch-options` | Regenerate |
-| `UNSUPPORTED_RECOMMENDATION` | Recommendation contradicts the criteria | `arch-options` | Re-evaluate |
-| `DIAGRAM_NARRATIVE_MISMATCH` | Brief ≠ diagram | `arch-visualize` | Regenerate |
-| `DIAGRAM_ADR_MISMATCH` | ADR not reflected | `arch-visualize` | Update the diagram |
-| `STALE_DECISION` | New evidence invalidates an ADR | `arch-adr` | Supersede |
-| `UNVERIFIED_FEASIBILITY` | Uncertain product behavior | `arch-research` | Check scoped public documentation before considering a spike |
-| `COVERAGE_GAP` | A mandatory requirement without a part of the solution | `arch-options` or `arch-visualize` | Add a component or a decision point |
-| `UNNECESSARY_COMPONENT` | Component without rationale | `arch-visualize` or `arch-adr` | Remove or justify |
-| `MEETING_PACK_GAP` | Blocking question not on the agenda | `arch-meeting` | Regenerate the pack |
-| `RECORD_INCOMPLETE` | Missing cycle files | orchestrator commit | Re-commit |
-| `QUESTION_QUALITY` | Open question without owner or target meeting; question deeper than allowed | `arch-clarify` | Assign the role and meeting, or re-level |
-
-`QUESTION_QUALITY` isn't in the v2 design's §18.4 table. The checks QQ-01 to
-QQ-03 need a route, and none of the 14 types fits, so design v3 adds this
-one (gap 15).
+and `workbench.py route --root <work>` returns the plan for all open findings.
+What each type means and how it's usually resolved: `finding-types.md` of
+`arch-review`.
 
 ## How to route
 
@@ -57,12 +34,8 @@ one (gap 15).
    | 5 Explain | Explain the finding and its consequence; ask again |
    | 6 Free text | Record verbatim. For direct `Convert F-001 to Q-002` or `Convert F-001 to SPK-001` use `converted-question` or `converted-spike` with the matching `--ref`. Never infer a decision from narrative. |
 
-3. Send each routed finding to its stage. When several findings route to
-   different stages, start with the **earliest** stage in this order (later
-   stages run again anyway): `arch-context` → `arch-discovery` →
-   `arch-research` → `arch-clarify` → `arch-options` → spike gate → `arch-visualize` →
-   `arch-adr` → `arch-meeting` → commit. `route --root` returns that stage as
-   `nextStage`. The stage fixes the finding from the evidence it has, without
+3. Send each routed finding to its stage, and start with `nextStage`: later
+   stages run again anyway. The stage fixes the finding from the evidence it has, without
    asking the person unless the fix needs a gate or a blocking answer:
    `arch-clarify` writes the missing question for the meeting (a routed
    finding is never "blocked" by the live-question cap: the cap counts
@@ -82,7 +55,7 @@ one (gap 15).
 
 ## Loop guard
 
-At most **3** reviews after the newest source that a person approved (§18.7):
+At most **3** reviews after the newest source that a person approved:
 a new note continues the same cycle. `iteration` in `review.json` counts all,
 and `route --root` returns `action: carry-forward` at the limit. Then:
 
@@ -95,7 +68,7 @@ and `route --root` returns `action: carry-forward` at the limit. Then:
 - The reviewer creates and updates findings and suggests a route. It never
   edits artifacts, accepts ADRs, or sets dispositions. It reports the open
   findings a re-review no longer detects in `noLongerDetected`.
-- **You settle them (D1, design v3):** after each review iteration, run
+- **You settle them:** after each review iteration, run
   `workbench.py finding settle --root <work>`. Major, minor, and observation
   findings the re-review no longer detects become `resolved` with
   `dispositionBy: "arch-orchestrator (re-review)"` and the note "resolved by

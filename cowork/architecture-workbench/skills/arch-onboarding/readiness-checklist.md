@@ -1,7 +1,7 @@
 # Readiness checklist (R1–R12)
 
 `workbench.py readiness --root <record> --write` evaluates these checks from
-the manifest (design §10.2). Checks a script can't see (group ownership,
+the manifest. Checks a script can't see (group ownership,
 write permission, collaborator access) need an attestation from the platform
 or the person: `--attest R5=pass --attest R6=pass --attest R7=exception:"<note>" --by "<name>"`.
 
@@ -38,7 +38,7 @@ Never bootstrap a shortcut by attesting through the shortcut itself.
   onboarding summary and in `current-status.md`.
 - `ready`: everything passes.
 
-## Over-sharing (§22)
+## Over-sharing
 
 Before you attest R5, check the library's sharing. If it's shared with
 "Everyone", "Everyone except external users", or the whole organization,

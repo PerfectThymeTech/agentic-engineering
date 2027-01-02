@@ -572,7 +572,7 @@ model does in Cowork. That's why the live tests are needed.
 | Cowork can't delete files | Old drafts must be removed by a person |
 | The upload prompt shows the target folder only in the details of a file | The Workbench looks the folder up first and names it again after the upload. If you want to be sure, open the details of a file before you approve. |
 | No reliable lock across several devices | One person saves at a time |
-| Cowork didn't render our diagrams | The diagram source is saved; a picture is made elsewhere |
+| Pictures need a browser on the machine that draws them | `diagrams draw` uses an installed one. Without it, only the diagram source is saved |
 | A language model can miss a rule | The script checks what can be checked; people approve the rest |
 
 Details and links: [platform verification](platform-verification.md).
