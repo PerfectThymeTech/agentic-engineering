@@ -723,7 +723,7 @@ class StateOnThePages(MissingCase):
 
 
 class AnsweredChecks(MissingCase):
-    """A check goes away with its answer, and the review compares what nobody can match for sure (#550)."""
+    """A check goes away with its answer, and the reviewer reads what nobody can match for sure (#550)."""
 
     def setUp(self):
         super().setUp()
@@ -748,11 +748,6 @@ class AnsweredChecks(MissingCase):
         return [self.work.path(rel).read_text("utf-8") for rel in (
             self.work.item(self.dp)["file"], wb.BRIEF, (pack / "agenda.md").relative_to(self.work.root).as_posix())]
 
-    def compared(self):
-        code, result = self.cli("review", "checks", "--root", str(self.work.root))
-        self.assertEqual(code, 0, result)
-        return result["compare"]
-
     def test_an_answered_check_leaves_every_page(self):
         question = self.asked(self.licence, self.app)
         text = self.text(self.dp)
@@ -764,21 +759,6 @@ class AnsweredChecks(MissingCase):
             self.assertNotIn("The app is allowed", page)
             self.assertIn("Keys are rotated (RSK-001)", page)
 
-    def test_the_review_sees_what_left_the_page_for_the_same_evidence(self):
-        question = self.asked(self.licence, title="Who owns the flow?")
-        def removed():
-            return [entry for entry in self.compared() if "goneBecauseOf" in entry]
-
-        gone = [{"where": self.dp, "text": f"The licence covers flows ({self.licence})", "goneBecauseOf": [question]}]
-        self.assertEqual(removed(), gone, "an open question replaces the check, too")
-        self.say(question)
-        self.assertNotIn("The licence covers flows", self.text(self.dp))
-        self.assertEqual(removed(), gone)
-        path = self.work.path(self.work.item(self.record)["file"])
-        wb.write_text(path, path.read_text("utf-8") + f"\n- Check before acceptance: Ask the owner ({question})\n")
-        self.assertNotIn("Ask the owner", self.text(self.dp))
-        self.assertEqual(removed(), gone, "a check that names its question needs no second look")
-
     def test_a_partial_answer_leaves_only_the_rest(self):
         question, rest = self.asked(self.licence, self.app), self.asked(title="Is the app allowed?")
         wb.apply_answer(self.work, question, 6, "The licence covers them", PERSON, classification="partial", from_request=True,
@@ -788,7 +768,7 @@ class AnsweredChecks(MissingCase):
         self.assertNotIn("The licence covers flows", text)
         self.assertIn(f"Is the app allowed? (Operations lead can know it; {rest})", text)
 
-    def test_an_answer_that_nobody_can_match_for_sure_is_compared(self):
+    def test_an_answer_that_nobody_can_match_for_sure_stays(self):
         self.say(self.asked(self.licence, linked=False))
         earlier = self.asked(self.app)
         self.say(earlier)
@@ -797,10 +777,8 @@ class AnsweredChecks(MissingCase):
         text = self.text(self.dp)
         self.assertIn("The licence covers flows", text, "the question belongs to no decision")
         self.assertIn("The app is allowed", text, "the decision knew this answer")
-        self.assertEqual([(entry["where"], entry["text"]) for entry in self.compared()],
-                         [(self.dp, f"The licence covers flows ({self.licence})")])
 
-    def test_only_the_replacements_visible_check_is_compared(self):
+    def test_only_the_checks_of_the_replacement_are_shown(self):
         wb.accept_adr(self.work, self.record, PERSON)
         self.advise(self.dp, rec=1)
         check = f"The replacement can use the licence ({self.licence})"
@@ -809,12 +787,10 @@ class AnsweredChecks(MissingCase):
         self.assertEqual(point["status"], "decided")
         point["pendingSelection"]["at"] = "2026-01-17T08:00:00Z"
         self.work.save_register(wb.PREFIX_REGISTER["DP"])
-        question = self.asked(self.licence, linked=False)
-        self.say(question)
+        self.say(self.asked(self.licence, linked=False))
         text = wb.shown_decision(self.work, self.work.item(self.dp))
         self.assertIn(check, text)
         self.assertNotIn("The licence covers flows", text)
-        self.assertEqual(self.compared(), [{"where": self.dp, "text": check, "answered": [question]}])
 
     def test_a_check_of_the_record_appears_once_with_the_decision(self):
         path = self.work.path(self.work.item(self.record)["file"])
@@ -837,21 +813,6 @@ class AnsweredChecks(MissingCase):
         self.assertNotIn("Does the manual test pass? (Operations lead can know it;", page)
         self.assertIn(f"Who runs the test? (Operations lead can know it; {uncovered})", page)
         self.assertIn(f"Waits for {covered} (Operations lead), {uncovered} (Operations lead)", agenda)
-
-    def test_the_review_gets_old_sentences_next_to_a_decision(self):
-        path = self.work.path(wb.BRIEF)
-        wb.render_handoff(self.work)
-        path.write_text(path.read_text("utf-8") + "\n## Notes\n\n- Where it runs is not decided yet.\n", encoding="utf-8")
-        number = path.read_text("utf-8").splitlines().index("- Where it runs is not decided yet.") + 1
-        self.assertEqual(self.compared(), [{"where": f"{wb.BRIEF}:{number}", "text": "- Where it runs is not decided yet.",
-                                            "decided": [self.dp]}])
-
-    def test_a_choice_of_a_person_has_no_reason_to_compare(self):
-        rule = self.point(("Keep it", "Delete it", "Archive it"), title="Retention")
-        self.work.item(rule)["selection"] = {"option": self.work.item(rule)["options"][0], "by": PERSON,
-                                             "at": "2026-01-16T08:00:00Z", "question": "Q-001"}
-        self.work.save_register(wb.PREFIX_REGISTER["DP"])
-        self.assertEqual(self.compared(), [])
 
     def test_a_settled_contradiction_quotes_the_statement(self):
         question = wb.add_item_with_rules(self.work, "Q", {
@@ -908,7 +869,6 @@ class AnsweredChecks(MissingCase):
                  "- The earlier record ADR-099 is not accepted.", "- The first record was not accepted by the board.")
         wrong = "- This is her statement, not yet the recorded acceptance (CP5)."
         path = self.record_with(harmless, checkpoint, *risks, "<!-- Only a named decider accepts (CP5). -->", wrong)
-        self.assertEqual([entry["text"] for entry in self.compared() if "untilAccepted" in entry], [wrong])
         before = path.read_bytes()
         with self.assertRaisesRegex(wb.WorkbenchError, "isn't accepted yet.*not yet the recorded acceptance"):
             wb.accept_adr(self.work, self.record, PERSON)
@@ -927,40 +887,19 @@ class AnsweredChecks(MissingCase):
     def test_after_an_answer_the_old_state_is_gone_or_shown_to_the_reviewer(self):
         question = self.asked(self.licence, title="How many people approve?")
         path = self.record_with(f"- Depends on {question} (open)")
-        diagram = self.work.path("04-Views/approval.mmd")
-        wb.write_text(diagram, f"flowchart LR\n  A[Form] -->|one or two people, {question} open| B[Flow]\n")
+        wb.write_text(self.work.path("04-Views/approval.mmd"),
+                      f"flowchart LR\n  A[Form] -->|one or two people, {question} open| B[Flow]\n")
         self.assertIn(question, self.written()[0])
-        self.assertEqual([entry for entry in self.compared() if "settled" in entry], [])
+        self.assertNotIn("04-Views/approval.mmd:2", wb.reading(self.work)["read"])
         self.say(question)
         for page in self.written():
             self.assertNotIn(f"Waits for {question}", page)
             self.assertNotIn("How many people approve? (Operations lead can know it", page)
         self.assertIn("ADR-only checks: ", path.read_text("utf-8"))
         self.assertNotIn(f"ADR-only checks: {question}", path.read_text("utf-8"))
-        found = {entry["where"].split(":")[0]: entry for entry in self.compared() if "settled" in entry}
-        self.assertEqual(set(found), {self.work.item(self.record)["file"], "04-Views/approval.mmd"})
-        self.assertEqual(found["04-Views/approval.mmd"]["settled"], [question])
-        self.assertIn("one or two people", found["04-Views/approval.mmd"]["text"])
-
-    def test_an_open_finding_about_an_answered_question_is_shown_to_the_reviewer(self):
-        question, other = self.asked(title="How much may it cost a month?"), self.asked(title="Who pays?")
-        def finding(text, *evidence):
-            return wb.add_item_with_rules(self.work, "F", {
-                "type": "MISSING_EVIDENCE", "severity": "minor", "dimension": "evidence", "description": text,
-                "evidence": list(evidence), "affectedArtifacts": [wb.BRIEF], "consequence": "The costs may be too high."})["id"]
-
-        named = finding("The limit for the running costs is unknown.", question)
-        raised = finding("Nobody named a limit.", self.licence)
-        finding("Nobody named who pays.", other)
-        settled = finding("The amount is missing.", question)
-        self.change(question, raisedBy=raised)
-        self.change(settled, disposition="resolved")
-        def shown():
-            return {e["where"]: e["settled"] for e in self.compared() if e["where"].startswith("F-")}
-
-        self.assertEqual(shown(), {})
-        self.say(question)
-        self.assertEqual(shown(), {named: [question], raised: [question]})
+        read = wb.reading(self.work)["read"]
+        self.assertIn("one or two people", read["04-Views/approval.mmd:2"])
+        self.assertTrue([text for text in read.values() if f"Depends on {question} (open)" in text])
 
     def test_an_earlier_option_page_with_its_own_recommendation_still_works(self):
         self.written()
@@ -976,6 +915,80 @@ class AnsweredChecks(MissingCase):
         agenda = self.written()[2]
         for words in ("mandatory requirement", "Reviewer independence"):
             self.assertNotIn(words, agenda)
+
+
+class ReadWhatStillCounts(MissingCase):
+    """Before each save, every text that still counts is read against what this cycle brought (#684)."""
+
+    def setUp(self):
+        super().setUp()
+        self.must = wb.add_item_with_rules(self.work, "DRV", {
+            "type": "constraint", "statement": "Photos of the packages are never stored anywhere.", "priority": "must",
+            "evidence": ["EVD-001"]})["id"]
+
+    def read(self, **results):
+        return wb.reading(self.work, results or None)
+
+    def all_right(self, *but):
+        return self.read(right=[key for key in self.read()["read"] if key not in but])
+
+    def test_nothing_new_means_nothing_to_read(self):
+        with patch.object(wb.Project, "current_cycle", return_value="C099"):
+            self.assertEqual(self.read(), {"new": [], "read": {}, "correct": {}})
+
+    def test_an_outdated_text_stops_the_review_until_it_is_corrected(self):
+        fact = self.statement("Photos may be stored for a week.")
+        self.assertIn(f"{fact}: Photos may be stored for a week.", self.read()["new"])
+        self.assertIn(self.must, self.read()["read"])
+        with self.assertRaisesRegex(wb.WorkbenchError, "read every text") as refused:
+            wb.write_review(self.work, scope="full", trigger="test", version="2.0.0")
+        self.assertIn(self.must, refused.exception.details)
+        self.all_right(self.must)
+        result = self.read(changed={self.must: f"{fact}: a week is allowed"})
+        self.assertEqual((result["read"], list(result["correct"])), ({}, [self.must]))
+        with self.assertRaisesRegex(wb.WorkbenchError, "correct what"):
+            wb.write_review(self.work, scope="full", trigger="test", version="2.0.0")
+        self.change(self.must, statement="Photos of the packages are deleted after one week.")
+        result = self.read()
+        self.assertEqual((list(result["read"]), result["correct"]), ([self.must], {}), "the corrected text is read, too")
+        self.assertEqual(self.read(right=[self.must]), {"new": [], "read": {}, "correct": {}})
+        later = self.statement("Photos may be stored for a day only.")
+        result = self.read()
+        self.assertEqual(result["new"], [f"{later}: Photos may be stored for a day only."])
+        self.assertIn(self.must, result["read"], "a later fact can overtake a text that was right")
+
+    def test_a_result_needs_an_entry_of_the_list_and_a_source(self):
+        self.statement("Photos may be stored for a week.")
+        before = self.read()
+        for wrong in ({"right": ["DRV-999"]}, {"changed": {self.must: "it's different now"}}, {"closed": {self.must: None}},
+                      {"changed": [self.must]}, {"right": self.must}, {"fine": [self.must]}):
+            with self.subTest(wrong), self.assertRaises(wb.WorkbenchError):
+                wb.reading(self.work, {"right": [next(iter(before["read"]))], **wrong})
+            self.assertEqual(self.read(), before, "nothing was recorded")
+
+    def test_the_command_takes_the_results(self):
+        self.statement("Photos may be stored for a week.")
+        path = self.root / "results.json"
+        wb.write_json(path, {"right": list(self.read()["read"])})
+        code, result = self.cli("review", "checks", "--root", str(self.work.root), "--results", str(path))
+        self.assertEqual((code, result["read"], result["correct"]), (0, {}, {}), result)
+
+    def test_a_finding_and_a_choice_without_a_reason_are_read(self):
+        finding = wb.add_item_with_rules(self.work, "F", {
+            "type": "MISSING_EVIDENCE", "severity": "minor", "dimension": "evidence", "evidence": ["EVD-001"],
+            "description": "Nobody named a limit for the photos.", "affectedArtifacts": [wb.BRIEF],
+            "consequence": "The costs may be too high."})["id"]
+        self.change(finding, firstSeen="C000")
+        rule = self.point(("Keep it for the whole year", "Delete it", "Archive it"), title="How long photos stay")
+        self.work.item(rule)["selection"] = {"option": self.work.item(rule)["options"][0], "by": PERSON,
+                                             "at": "2026-01-16T08:00:00Z", "question": "Q-001"}
+        self.work.save_register(wb.PREFIX_REGISTER["DP"])
+        self.statement("Photos may be stored for a week.")
+        read = self.read()["read"]
+        self.assertIn("Nobody named a limit", read[finding])
+        self.assertIn("Keep it for the whole year", read[rule])
+        self.change(finding, disposition="resolved")
+        self.assertNotIn(finding, self.read()["read"])
 
 
 class ResolvedFinding(ProjectCase):

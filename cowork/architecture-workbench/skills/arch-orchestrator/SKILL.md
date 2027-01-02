@@ -179,9 +179,10 @@ the helper marks the pages. Personal OneDrive is for tests only.
    update affected proposals, then go to step 7.
 5. **Decide.** Route ready decisions, permitted first designs (`modes.md`),
    undecided technologies, `decideAgain`, corrected facts and objections to **`arch-options`**.
-   After a new or changed must, check every accepted decision against it, with the
-   product limits from `arch-research`. The agenda gets one line for each: it still
-   holds and why, or it's decided again.
+   After a new or changed must, check every decision against it, with the
+   product limits from `arch-research`: it holds, it holds with new facts and a
+   new *Why* (like a corrected fact), or it's decided again. A must that no
+   longer applies becomes `obsolete`.
    Has a result `ask`? Go on with **`arch-clarify`** before the review.
    Check feasibility with **`arch-research`**. Only rules and risks go to CP3.
    Run **`arch-spike`** for a material testable gap left after research, or
@@ -189,8 +190,10 @@ the helper marks the pages. Personal OneDrive is for tests only.
 6. **Show and record.** Run **`arch-visualize`** (C4 context and container,
    Microsoft solution view, key flows), then **`arch-adr`** (ADRs are
    `proposed`; a named decider accepts at CP5).
-7. **Review.** Run **`arch-review`** (read-only). It writes the iteration's
-   `review.json`, including `noLongerDetected`: open findings the re-review
+7. **Prepare and review.** Run **`arch-meeting`**: agenda, requested pages,
+   question sheet, slides. Then run **`arch-review`** (read-only). Send each text in
+   `correct` to the skill that owns it and the result back to the review. It writes the
+   iteration's `review.json`, including `noLongerDetected`: open findings the re-review
    no longer raises. Then settle them (D1):
    `workbench.py finding settle --root <work>`.
    - Major, minor, and observation findings in `autoResolved` are now
@@ -200,13 +203,9 @@ the helper marks the pages. Personal OneDrive is for tests only.
      (CP6) for each.
 
    Then `workbench.py route --root <work>`:
-   - `action: route`: send the findings to `nextStage` (see
-     `routing-table.md`), then review again. Routine findings (major, minor)
-     are fixed there from the evidence already available: `arch-clarify`
-     writes the missing question and carries it to the meeting,
-     `arch-context` corrects a statement against its source, `arch-meeting`
-     adds the item to the agenda. The re-review then names what resolved
-     each one (`--no-longer-detected F-###=Q-###`, or the pack's `agenda.md`). Never close a finding by
+   - `action: route`: send the findings to `nextStage`, which fixes routine ones
+     (major, minor) from the evidence already available (`routing-table.md`),
+     then review again. The re-review names what resolved each one. Never close a finding by
      hiding it, rewording the check, or accepting a risk on the person's
      behalf. For a **blocking** finding follow `routing-table.md`: bind
      `finding dispose` to the CP6 respondent, card and current review.
@@ -218,7 +217,8 @@ the helper marks the pages. Personal OneDrive is for tests only.
 
 8. **Demo.** Only if the person wants a demo or might want one, unless they said
    **No** to it in step 2: run **`arch-demo`**.
-9. **Prepare.** Run **`arch-meeting`**: agenda, question sheet, slides.
+9. **Refresh** the pack: `workbench.py render handoff --root <work>`. Text that
+   you change yourself now, such as a demo slide, goes back to step 7.
 10. **Commit** (§21). Check the final pack and
     `11-Cycle-History/<cycle>/cycle-summary.md`; the helper writes their states.
     Correct a register or your own text before CP8, never a generated part. In draft mode, hand over (`commit-modes.md`). In direct mode,

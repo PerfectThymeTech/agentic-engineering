@@ -527,7 +527,7 @@ Every skill follows the same envelope: **inputs** (read from state), **outputs**
 | `arch-spike` | Feasibility uncertainty + user approval | question, constraints | `07-Technical-Spikes/SPK-###-{slug}/*`, `07-Technical-Spikes/spikes.json` | Spike approval (six-choice), results review | Spike closed with outcome |
 | `arch-review` | End of cycle; material change; before customer review | all registers + artifacts | `08-Reviews/findings.json`, `08-Reviews/{cycle}/review.json`, `review-report.md` | Findings presentation | Outcome + routes |
 | `arch-demo` | Explicit user request | design, diagrams, storyboard | `10-Demonstrations/DEM-###-{slug}/*`, `10-Demonstrations/demos.json` | Demo type, storyboard approval, final approval | Demo with disclosures |
-| `arch-meeting` | Cycle end | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`, `slides.pptx`; `11-Cycle-History/{cycle}/cycle-summary.md` (the helper writes the summary and the question sheet) | Optional prioritization | Pack generated |
+| `arch-meeting` | Before the review of every cycle | questions, findings, decisions, diagrams | `09-Meeting-Packs/{yyyy-mm-dd}-{slug}/agenda.md`, `question-sheet.md`, `slide-outline.md`, `slides.pptx`; `11-Cycle-History/{cycle}/cycle-summary.md` (the helper writes the summary and the question sheet) | Optional prioritization | Pack generated |
 
 ### 4.3 Skill composition rules
 
@@ -2231,7 +2231,6 @@ flowchart TD
 | Decision | DQ-05 | Options are materially different, not variants of one → `WEAK_OPTIONS` (added in v3) |
 | Decision | DQ-06 | Recommendation is consistent with the musts, the weighted criteria and an earlier condition that came true → `UNSUPPORTED_RECOMMENDATION` (added in v3) |
 | Decision | DQ-08 | No technology decision is provisional although none of its facts is missing → `UNSUPPORTED_RECOMMENDATION`, major (#450) |
-| Decision | DQ-09 | After a new or changed must, the agenda has one line for every accepted decision → `STALE_DECISION`, major (#624) |
 | Question | QQ-01 | Every open question has owner/role and target meeting |
 | Question | QQ-02 | Questions are neutral and answerable by the stakeholder |
 | Question | QQ-03 | No question deeper than topic allowed level, including the L3 and L4 rules of §12.2 (extended in v3) |
@@ -2246,6 +2245,7 @@ Notes (v3):
 - QQ-01 to QQ-03 raise the new finding type `QUESTION_QUALITY` (§18.4). Checkpoint questions (`TOP-process`) are out of their scope.
 - With the added checks, every §18.4 finding type has at least one check that raises it (P6).
 - **Deterministic checks** (`workbench.py review checks`): EV-01, EV-03, EV-04, EV-05, EV-06, CV-01, CV-02, CV-03, CS-02, CS-03, DQ-01, DQ-03, DQ-04, DQ-08, QQ-01, QQ-03, MP-01, PR-01, PR-02 (v3.1 adds EV-06 and makes PR-02 deterministic). All other checks, including DQ-05, DQ-06, and FE-01, are the reviewer's judgement.
+- **Reading against what is new (#684).** `review checks` returns what the cycle brought (`new`) and every text that still counts (`read`): musts, risks, findings, contradictions, answers, choices, and the written lines of the brief, the meeting pages, open choices and proposed records. The reviewer records a result for each with `--results`; a changed or closed one names the ID that says so. `review outcome --write` refuses while an entry has no result or an outdated text isn't corrected (`correct`). `08-Reviews/<cycle>/reading.json` keeps the results. A result counts for one wording and the facts known then, so a corrected text and a later fact come back. Generated text isn't listed, because it only repeats the registers. This replaces CS-06, DQ-09 and the earlier `compare` list.
 - **EV-06 (v3.1, source fidelity, §11.4).** It flags names and terms (capitalized words and acronyms) that a statement uses and its quote, snapshot, or stored source document doesn't contain. It skips inferred items and stays silent when no source text is available.
 - **Wording.** Every finding names the requirement, question, component or decision in its own words, with the ID behind them. A finding is recognized by its check, evidence and affected items, not by its text. `review checks --write` refreshes the text until a person decides about the finding.
 - **Findings of earlier cycles.** A finding that a changed check no longer reports is settled by the re-review of the next cycle.
@@ -2822,7 +2822,7 @@ metadata:
 
 ## Procedure
 1. Load artifacts + previous findings; determine delta.
-2. Run checklist (review-checklist.md); `review checks` covers the deterministic ones, including EV-06 and PR-02.
+2. Run checklist (review-checklist.md); `review checks` covers the deterministic ones, including EV-06 and PR-02. Read every text in `read` against `new` and record the results (#684).
 3. Assign severity (severity-rubric.md) and route (finding-types.md).
 4. Determine outcome (§18.6 precedence): `review outcome --write [--no-longer-detected F-###=Q-###,EVD-###]` writes review.json (with `resolutionRefs`); write review-report.md.
 ```
