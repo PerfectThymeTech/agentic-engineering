@@ -203,8 +203,8 @@ keep the original report, record named CP6 actions against its digest and
 show remaining counts/routes separately. Material edits still require
 review; restore the reviewed bytes or restart safely without erasing history.
 
-Every draft comes from `cycle handoff` (#642). `cycle import` and `save` refuse any other
-one before they write anything. Never move an active cycle between builds.
+Every draft comes from `cycle handoff` (#642). `upload prepare` refuses any
+other one before the upload, `cycle import` and `save` before they write anything. Never move an active cycle between builds.
 
 | Area | Invariant and operator action |
 |---|---|

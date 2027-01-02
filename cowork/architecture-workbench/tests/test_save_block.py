@@ -342,7 +342,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
                                ({"handoffDigest": None}, "doesn't come from `cycle handoff`")):
             with self.subTest(error=error):
                 wb.write_json(path, {key: value for key, value in {**original, **changes}.items() if value is not None})
-                self.command("upload", "prepare", "--folder", str(self.target()))
+                wb._write_transfer_list(self.target(), wb._upload_digests(self.target()))
                 code, text = self.run_save("yes")
                 self.assertNotEqual(code, 0, text)
                 self.assertIn(error, text)
@@ -377,7 +377,7 @@ class SaveCycle(SaveMixin, uploads.UploadCase):
 
     def test_a_draft_written_by_hand_is_refused_before_anything_is_written(self):
         draft = self.manual_draft(handoffDigest=None)
-        self.command("upload", "prepare", "--folder", str(draft))
+        wb._write_transfer_list(draft, wb._upload_digests(draft))
         upload(draft, self.target())
         before = tree(self.project.root)
         code, text = self.run_save("yes")

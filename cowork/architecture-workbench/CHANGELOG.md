@@ -9,8 +9,9 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
-- Save only what `cycle handoff` has exported. `cycle import` and the block refuse every other
-  draft before they write anything, and say what to do. `cycle stage`, `cycle preflight
+- Save only what `cycle handoff` has exported. `upload prepare` refuses every other draft
+  before the upload, `cycle import` and the block before they write anything. All say what
+  to do. `cycle stage`, `cycle preflight
   --before-review` and `cycle start --draft-only` are gone: they only served drafts written
   by hand (#642).
 - Remove the rehearsal of saves through a connector, which only tests used. `mediated check`

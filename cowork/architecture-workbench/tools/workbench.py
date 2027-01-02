@@ -10943,6 +10943,12 @@ def resolve_draft(record: Project, path: Path) -> Path:
                          f"<task>\\output\\{slug}\\{DRAFTS_DIR}\\{expected}", EXIT_USAGE)
 
 
+def _require_handoff(entry: dict) -> None:
+    if not all(entry.get(key) for key in ("handoffDigest", "buildId", "skillVersions", "baseDigest", "baseFilesDigest")):
+        raise WorkbenchError(f"the draft of {entry['id']} doesn't come from `cycle handoff`, so nothing was written. Start the "
+                             "cycle in Cowork with `cycle start`, hand it over with `cycle handoff` and upload that folder")
+
+
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
                  *, preview: bool = False, replace_work_id: str | None = None) -> dict:
@@ -11015,9 +11021,7 @@ def _import_draft(record: Project, draft: Path, work: Project, user: str, take_o
     if (errors or entry["commit"]["status"] != "pending" or entry["commit"]["writtenFiles"]
             or entry.get("committedAt") or entry.get("publishedWorkId")):
         raise WorkbenchError("expected a valid pending draft cycle with zero writes", EXIT_FAIL, errors)
-    if not all(entry.get(key) for key in ("handoffDigest", "buildId", "skillVersions", "baseDigest", "baseFilesDigest")):
-        raise WorkbenchError(f"the draft of {cycle} doesn't come from `cycle handoff`, so nothing was written. Start the cycle in "
-                             "Cowork with `cycle start`, hand it over with `cycle handoff` and upload that folder")
+    _require_handoff(entry)
     _compatible_build(entry)
     lock = record_manifest["state"]["lock"]
     replace_lock = replace_work_id if (lock.get("workId") == replace_work_id and lock["heldBy"] == user
@@ -13757,7 +13761,9 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
-    _compatible_build(entry)  # The save refuses another build, too: then nothing is uploaded for nothing.
+    _compatible_build(entry)  # The save refuses both, too: then nothing is uploaded for nothing.
+    if cycle != "C000":
+        _require_handoff(entry)
     # A draft has no manifest, but the test agent started its cycle.
     test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
     user = TEST_AGENT if test and args.user else args.user

@@ -117,6 +117,16 @@ class ListOfFiles(UploadCase):
                 self.assertIn("incompatible", self.refused("upload", "prepare", "--folder", str(draft))["error"])
                 self.assertEqual(files_of(draft), before)
 
+    def test_a_draft_without_the_mark_of_the_handoff_is_refused_before_the_upload(self):
+        draft = self.manual_draft(handoffDigest=None)
+        before = tree(draft)
+        refused = self.refused("upload", "prepare", "--folder", str(draft))["error"]
+        self.assertIn("doesn't come from `cycle handoff`, so nothing was written", refused)
+        self.assertEqual(refused, self.refused("cycle", "import", "--record", str(self.root), "--draft", str(draft),
+                                               "--work", str(self.tmp / "pc"), "--user", PERSON)["error"])
+        self.assertEqual(tree(draft), before)
+        self.command("upload", "prepare", "--folder", str(seal(draft)))
+
     # AC-004 of #472
     def test_the_result_before_an_upload_says_how_to_upload_with_one_prompt(self):
         _, handoff = self.handoff()
