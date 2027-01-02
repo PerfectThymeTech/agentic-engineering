@@ -601,19 +601,16 @@ class NextConversation(UploadCase):
         slug = self.project.require_manifest()["project"]["id"].removeprefix("PRJ-")
         return f"Continue architecture design for {slug}."
 
-    def assert_continuation(self, result, expected):
-        self.assertEqual((result["continueWith"], result["afterSave"]), (expected, expected))
-
     def test_it_is_for_after_the_save(self):
-        self.assert_continuation(self.handoff()[1], self.expected())
+        self.assertEqual(self.handoff()[1]["continueWith"], self.expected())
         self.assertIn("After the save, open a new conversation", wb.render_start_here(self.project))
 
     def test_the_preparation_of_a_draft_returns_it(self):
         draft = self.manual_draft()
-        self.assert_continuation(self.command("upload", "prepare", "--folder", str(draft)), self.expected())
+        self.assertEqual(self.command("upload", "prepare", "--folder", str(draft))["continueWith"], self.expected())
         path = draft / "11-Cycle-History/C001/cycle.json"
         wb.write_json(path, {key: value for key, value in wb.read_json(path).items() if key != "projectId"})
-        self.assert_continuation(self.command("upload", "prepare", "--folder", str(draft)), None)
+        self.assertIsNone(self.command("upload", "prepare", "--folder", str(draft))["continueWith"])
 
 
 class SkillTexts(unittest.TestCase):
@@ -637,7 +634,7 @@ class SkillTexts(unittest.TestCase):
         step = self.words("arch-orchestrator/commit-modes.md").split("### Upload the files")[1].split("### Choose a mode")[0]
         for part in ("Never ask on a card of your own whether to save or upload", "On **Not now** show `details`",
                      'End with "Write go on"',
-                     '"Open a new conversation and write: {`afterSave`}"', "say nothing else about deleting"):
+                     '"Open a new conversation and write: {`continueWith`}"', "say nothing else about deleting"):
             self.assertIn(part, step)
         self.assertNotRegex(step, "names contradictions, open questions and decisions")
 
