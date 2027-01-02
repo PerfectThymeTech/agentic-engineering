@@ -2699,7 +2699,7 @@ def next_batch(project: Project, limit: int = 1, include_non_blocking: bool = Fa
                 and (e["id"] in budget["liveBlockers"] or include_non_blocking)]
     blockers = budget["unresolvedBlockers"]
     reviewed = _last_review_done(project)
-    if reviewed:
+    if reviewed or budget["leftToYou"]:
         cap = 0
     pending = [q["id"] for q in project.items("Q") if q.get("status") in ("asked", "explained")]
     partial = [q["id"] for q in _open_information(project) if (q.get("answer") or {}).get("classification") == "partial"
@@ -2857,12 +2857,12 @@ def question_budget(project: Project, cycle: str | None = None, *, entry: dict |
         count = len(asked) - (number - 1) * cap
         remaining = max(0, cap - count)
         # As long as something that decides is open, nothing else uses up a question.
-        eligible = deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
+        eligible = [] if left_open else deciding or ([] if unasked else _lead_questions_left(project, cycle, sparse))
         state = ("stopped" if stop else "pending" if any(q["status"] in ("asked", "explained") for q in questions)
-                 else "complete" if not (eligible or unasked or left_open)
-                 else "decision" if not remaining and (eligible or unasked) else "active")
+                 else "active" if left_open else "complete" if not (eligible or unasked)
+                 else "decision" if not remaining else "active")
         extra = {"round": number, "roundAsked": count, "roundState": state, "eligibleLead": eligible}
-    elif stop.get("stopReason") != "person-stopped":
+    elif not left_open and stop.get("stopReason") != "person-stopped":
         # Once a live card was asked, it's too late to start a round. Use the remaining legacy slots instead.
         ready = deciding if asked else []
         live.extend(list(dict.fromkeys([*ready, *(q["id"] for q in queued)]))[:remaining])
@@ -3039,6 +3039,8 @@ def mark_asked(project: Project, question_id: str, person_requested: bool = Fals
         if (entry.get("clarification") or {}).get("stopReason") == "person-stopped" and not person_requested:
             raise WorkbenchError("the person stopped clarification; do not ask another question")
         budget = question_budget(project, cycle)
+        if budget["leftToYou"]:
+            raise WorkbenchError(LEFT_TO_YOU.format(", ".join(budget["leftToYou"])))
         if "round" in budget:
             if budget["roundState"] != "active" or question_id not in budget["eligibleLead"]:
                 raise WorkbenchError("not an eligible technical question or round stopped; wait for Stop or Continue")

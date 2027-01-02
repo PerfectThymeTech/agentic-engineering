@@ -555,6 +555,29 @@ class LookedAtInEachCycle(DecidingCase):
         self.assertIn(handed, self.line(result["text"], "Check before acceptance"))
         self.assertEqual(self.envelope(), (0, ""))
 
+    def test_questions_wait_until_a_delegated_fact_is_passed_on(self):
+        self.start("Integration", known=self.all_but("QB-INT-08", technology="Integration"))
+        other = self.lead(self.OTHER, "QB-INT-08")
+        unrelated = self.lead("Who signs the contract?")
+        self.left_to_us(other)
+        batch = self.ok("next")
+        self.assertEqual((batch["leftToYou"], batch["ask"], batch["batch"]), ([other], [], []))
+        self.refuse(f"{other} was left to you", "card", "--id", unrelated, "--mark-asked")
+
+        handed = self.question(self.OTHER)
+        self.assertIn(f"with {handed} in `blockedBy`", self.envelope()[1])
+        self.assertEqual([entry["id"] for entry in self.ok("next")["ask"]], [unrelated])
+        self.answer(unrelated)
+
+    def test_legacy_questions_also_wait_for_a_delegated_deciding_fact(self):
+        other = self.unlinked(self.OTHER)
+        self.waiting(other)
+        unrelated = self.unlinked("Who signs the contract?")
+        self.left_to_us(other)
+        batch = self.ok("next", "--include-non-blocking")
+        self.assertEqual((batch["leftToYou"], batch["ask"], batch["batch"]), ([other], [], []))
+        self.refuse(f"{other} was left to you", "card", "--id", unrelated, "--mark-asked", "--person-requested")
+
     def test_a_question_that_became_pointless_holds_up_no_save(self):
         self.start("Integration", known=self.all_but("QB-INT-08", technology="Integration"))
         other = self.lead(self.OTHER, "QB-INT-08")
