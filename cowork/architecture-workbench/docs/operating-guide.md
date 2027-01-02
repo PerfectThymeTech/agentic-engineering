@@ -676,10 +676,12 @@ The card before the save names them in one line. Once an experiment is closed or
 a demo is approved, the brief shows it under "What we tried and what we showed".
 Sections 2 (constraints), 5 (building blocks), 6 (flows), 10 (quality scenarios),
 11 (risks) and 12 (assumptions) of the brief come from the registers. Change an
-entry there, not in the brief. Section 11 has the risks with a high impact, the
-backlog has all of them. Your own text in these sections stays below. Only the
-first `render handoff` of a project from an earlier build removes the rows and list
-items that copy a registered entry.
+entry there, not in the brief. Section 11 shows open and accepted risks with a
+high impact or an immediate action to stop them from growing. If none meet either
+condition, it shows all open and accepted risks. The backlog always shows all
+open and accepted risks. Your own text in these sections stays below. Only the
+first `render handoff` of a project from an earlier build removes the rows and
+list items that copy a registered entry.
 
 Add `--objection "<words>" --objection-by "<name>"` for an objection. An open
 question of an earlier cycle that asks for a technology is replaced with
