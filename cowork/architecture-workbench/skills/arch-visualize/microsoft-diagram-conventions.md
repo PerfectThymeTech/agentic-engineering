@@ -25,8 +25,8 @@ swimlanes, containers, and (once approved) product icons.
   named `swimlane` cells in reading order; the legend is not a product lane.
 - Use separate security/data-flow XML. Name each dashed container
   `Trust boundary: <scope>` with `dashed=1`. Make the component vertices
-  children of their actual boundaries. Show at least two distinct scopes;
-  only one of several security views may stay inside one.
+  children of their actual boundaries. At least one security view shows
+  two distinct scopes.
   Do not put a disputed relay inside a confirmed customer boundary.
 - Draw **one arrow** between two boxes for all their steps, with the correct
   `source` and `target` cell IDs: `2.1 · 2.2 approval · 4.3`. If steps go

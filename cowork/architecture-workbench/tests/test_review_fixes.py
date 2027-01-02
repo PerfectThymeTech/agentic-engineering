@@ -906,54 +906,39 @@ class ViewCoverage(ProjectCase):
         wb.write_text(path, original)
         self.assertIn("arrow 1.3: dashed only if", str(wb.check_diagrams(self.work)["problems"]))
 
-    def test_one_of_several_security_views_can_stay_inside_a_boundary(self):
+    def test_at_least_one_security_view_crosses_a_trust_boundary(self):
+        """#682: a flow that stays inside a boundary can have its own view beside another one."""
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
         path = self.work.path(diagram["source"])
-        original = path.read_text("utf-8")
-        page = ET.fromstring(original)
-        boundaries = [cell for cell in page.iter("mxCell") if "Trust boundary" in cell.get("value", "")]
+        crossing = path.read_text("utf-8")
+        page = ET.fromstring(crossing)
+        outer, inner = [cell.get("id") for cell in page.iter("mxCell") if "Trust boundary" in cell.get("value", "")]
         for cell in page.iter("mxCell"):
-            if cell.get("parent") == boundaries[1].get("id"):
-                cell.set("parent", boundaries[0].get("id"))
-        single_scope = ET.tostring(page, encoding="unicode")
-        wb.write_text(path, single_scope)
-        self.assertIn("across explicit trust boundaries", str(wb.check_diagrams(self.work)["problems"]))
+            if cell.get("parent") == inner:
+                cell.set("parent", outer)
+        wb.write_text(path, ET.tostring(page, encoding="unicode"))
+        missing = "both sides of a flow"
+        self.assertIn(missing, str(wb.check_diagrams(self.work)["problems"]))
+        other = {**diagram, "id": "DIA-099", "source": "04-Diagrams/src/DIA-099-security.drawio"}
+        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append(other)
+        for source, refused in ((path.read_text("utf-8"), True), (crossing, False)):
+            wb.write_text(self.work.path(other["source"]), source.replace(diagram["id"], other["id"]))
+            self.assertEqual(missing in str(wb.check_diagrams(self.work)["problems"]), refused)
 
-        extra_id = "DIA-099"
-        extra_source = diagram["source"].replace(diagram["id"], extra_id)
-        self.work.register(wb.PREFIX_REGISTER["DIA"])["items"].append(
-            {**diagram, "id": extra_id, "source": extra_source})
-        extra_path = self.work.path(extra_source)
-        for first, second, ok in ((single_scope, original, True), (original, single_scope, True),
-                                  (single_scope, single_scope, False)):
-            with self.subTest(first_single=first == single_scope, second_single=second == single_scope):
-                wb.write_text(path, first)
-                wb.write_text(extra_path, second.replace(diagram["id"], extra_id))
-                result = wb.check_diagrams(self.work)
-                self.assertEqual(result["ok"], ok, result)
-                if not ok:
-                    self.assertIn(f"{extra_id}: map the data flow across explicit trust boundaries", result["problems"])
-
-    def test_drawio_solution_and_security_views_allow_at_most_two_flows(self):
-        flow = self.work.items("FLW")[0]
-        step = {**flow["steps"][2], "n": 1}
-        extra_ids = [wb.add_item_with_rules(self.work, "FLW", {"name": name, "steps": [step]})["id"]
-                     for name in ("Send a reminder", "Send a status update")]
-        views = [d for d in self.work.items("DIA") if d["type"] in ("ms-solution", "security-dataflow")]
-        sources = {d["id"]: self.work.path(d["source"]).read_text("utf-8") for d in views}
-        for extra in (extra_ids[:1], extra_ids):
-            with self.subTest(flow_count=1 + len(extra)):
-                label = " · ".join(["1.3", *(f"{int(ref[4:])}.1" for ref in extra)])
-                for d in views:
-                    d["flows"] = [flow["id"], *extra]
-                    text = sources[d["id"]].replace('value="1.3"', f'value="{label}"')
-                    wb.write_text(self.work.path(d["source"]), text)
-                result = wb.check_diagrams(self.work)
-                self.assertEqual(result["ok"], len(extra) == 1, result)
-                if len(extra) == 2:
-                    for d in views:
-                        self.assertIn(f"{d['id']}: register at most two flows per view; split the flows into separate views",
-                                      result["problems"])
+    def test_more_than_two_flows_in_a_view_warn(self):
+        diagram = next(d for d in self.work.items("DIA") if d["type"] == "security-dataflow")
+        path, flow = self.work.path(diagram["source"]), self.work.items("FLW")[0]
+        page = ET.fromstring(path.read_text("utf-8"))
+        edges = [(cell, cell.get("value")) for cell in page.iter("mxCell") if cell.get("edge")]
+        for number in (2, 3):
+            self.work.register(wb.PREFIX_REGISTER["FLW"])["items"].append({**flow, "id": f"FLW-00{number}"})
+            diagram["flows"].append(f"FLW-00{number}")
+            for edge, label in edges:
+                edge.set("value", " · ".join(re.sub(r"\b1\.", f"{n}.", label) for n in range(1, number + 1)))
+            wb.write_text(path, ET.tostring(page, encoding="unicode"))
+            result = wb.check_diagrams(self.work)
+            self.assertFalse([p for p in result["problems"] if diagram["id"] in p], result)
+            self.assertEqual("of its 3 flows" in str(result["warnings"]), number == 3)
 
     def test_sequence_note_cannot_split_into_an_invalid_mermaid_statement(self):
         diagram = next(d for d in self.work.items("DIA") if d["type"] == "sequence")
