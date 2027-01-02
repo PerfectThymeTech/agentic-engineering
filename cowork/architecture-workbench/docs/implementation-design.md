@@ -65,9 +65,10 @@ precedence over older text about CP3, facts and test projects below.
   `selectionHistory` and counts for nothing.
 - **Age is a check, not a blocker (#701).** A `possibly-stale` statement counts until
   a newer one replaces it or somebody says that its source is no longer right. For
-  each old source behind a choice, the helper adds one question (`ref: SRC-###`), and
-  the acceptance waits for it. A yes sets its old statements to `current`, any
-  other answer to `superseded`. Only product documentation has to be current, because Cowork can read it again.
+  each old source behind a technology choice made by the Workbench, the helper
+  adds one question (`ref: SRC-###`), and the acceptance waits for it. A yes sets
+  its old statements to `current`, any other answer to `superseded`. Only product
+  documentation has to be current, because Cowork can read it again.
 - **Building blocks follow their decisions (#692).** `adr accept` and `diagrams draw`
   turn a `proposed` component into `confirmed` once every ADR that names it is
   accepted. Open questions and assumptions keep their own state.

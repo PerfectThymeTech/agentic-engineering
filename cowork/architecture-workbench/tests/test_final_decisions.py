@@ -2326,6 +2326,20 @@ class IndependentReview(TextCase):
                 wb.accept_adr(self.work, adr, PERSON)
                 self.assertEqual(self.work.item(dp)["status"], "decided")
 
+    def test_accepting_a_human_choice_does_not_ask_about_an_old_source(self):
+        fact = self.statement("The office keeps the paper records for five years.", freshness="possibly-stale")
+        source = self.work.item(fact)["sourceId"]
+        dp = self.point(("Keep it", "Delete it", "Archive it"), kind="rule", facts=[fact])
+        card = wb.add_item_with_rules(self.work, "Q", {
+            "purpose": "CP3", "ref": dp, "title": "Which rule?", "whyItMatters": "Test.", "blocks": [dp],
+            "topic": "TOP-business", "depthLevel": "L0"})["id"]
+        wb.mark_asked(self.work, card)
+        wb.apply_answer(self.work, card, 2, None, PERSON)
+        wb.select_option(self.work, dp, self.work.item(dp)["options"][0], PERSON)
+
+        self.assertTrue(wb.accept_adr(self.work, self.adr(dp), PERSON)["accepted"])
+        self.assertFalse(any(q.get("ref") == source for q in self.work.items("Q")))
+
     def test_a_condition_that_starts_with_its_question_is_that_question(self):
         question = self.unlinked()
         dp = self.waiting(f"{question} resolves to few steps")

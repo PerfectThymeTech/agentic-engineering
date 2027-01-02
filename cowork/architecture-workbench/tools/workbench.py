@@ -4695,7 +4695,7 @@ def accept_adr(project: Project, adr_id: str, by: str | None = None, on: str | N
         _preserve_dependencies(record, project, dp)
         _preserve_dependencies(record, project, adr)
     blockers = set(unresolved(project, adr))
-    if dp and project.open_cycle():
+    if dp and project.open_cycle() and _own_decision(project, dp):
         _ask_about_sources(project, dp)
     if dp:
         blockers.update(_waits_for(project, dp))
