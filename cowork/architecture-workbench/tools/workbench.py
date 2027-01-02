@@ -5032,7 +5032,7 @@ def reading(project: Project, results: dict | None = None) -> dict:
     path = project.path(f"{REVIEWS_DIR}/{project.current_cycle()}/reading.json")
     saved = read_json(path) if path.is_file() else {"facts": [], "read": {}}
     facts = list(dict.fromkeys([*saved["facts"], *map(_fingerprint, new)]))
-    entries = {key: _fingerprint((key, text)) for key, text in texts.items()}
+    entries = {key: _fingerprint((key.split(":")[0], text)) for key, text in texts.items()}  # A line may move.
     if results is not None:
         kinds = {"right": list, "changed": dict, "closed": dict}
         if not isinstance(results, dict) or not all(isinstance(value, kinds.get(key, ())) for key, value in results.items()):

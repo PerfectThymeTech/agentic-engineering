@@ -987,6 +987,8 @@ class ReadWhatStillCounts(MissingCase):
         self.assertEqual((result["read"], result["correct"]), ({line: corrected}, {}))
         wb.write_text(wb.meeting_pack(self.work) / brief.name, f"# Meeting note\n\n{corrected}\n")
         self.assertEqual(list(self.read(right=[line])["read"].values()), [corrected])
+        wb.write_text(brief, f"# Brief\n\nPhotos help the driver.\n\n{corrected}\n")
+        self.assertNotIn(f"{wb.BRIEF}:5", self.read()["read"], "a line that only moved keeps its result")
 
     def test_a_result_needs_an_entry_of_the_list_and_a_source(self):
         self.statement("Photos may be stored for a week.")
