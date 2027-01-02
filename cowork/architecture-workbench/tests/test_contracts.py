@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -1216,7 +1217,8 @@ class RendererAndRouting(ProjectCase):
         return rel
 
     def test_slides_say_what_the_outline_says_and_show_only_current_pictures(self):
-        first, second = self.picture("DIA-001"), self.picture("DIA-002")
+        first = self.picture("DIA-001")
+        self.picture("DIA-002")
         source = self.project.path(self.project.item("DIA-001")["source"])
         svg = self.project.path(str(Path(first).with_suffix(".svg")))
         wb.write_text(svg, '<svg xmlns="http://www.w3.org/2000/svg"/>')
@@ -1227,24 +1229,111 @@ class RendererAndRouting(ProjectCase):
                             "| 2 | Architecture | Provisional | DIA-001, DIA-002 |", "| (opt) | Demo | | DEM-001 |",
                             "| (opt) | Diagram only | | DIA-002 |")
         name = self.project.item("DIA-002")["title"]
-        expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], first),
-                    (f"Architecture: {name}", [], second), ("Diagram only", [], second)]
+        expected = [("Decide on hosting", ["Cost", "Skills | time"], ""), ("Architecture", ["Provisional"], "DIA-001"),
+                    (f"Architecture: {name}", [], "DIA-002"), ("Diagram only", [], "DIA-002")]
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected)
-        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
-        self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md")[1], ("Architecture", ["Provisional"], second))
-        del self.project.item("DIA-001")["hardToRead"]
         source = self.project.path(self.project.item("DIA-002")["source"])
         wb.write_text(source, source.read_text(encoding="utf-8") + "%% changed\n")
         self.assertEqual(wb._deck_slides(self.project, pack / "slide-outline.md"), expected[:2])
 
-    def test_a_deck_with_only_an_unreadable_picture_warns_without_leaving_slides(self):
-        self.picture("DIA-001")
-        pack = self.outline("| 1 | Architecture | | DIA-001 |")
-        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
-        wb.write_text(pack / "slides.pptx", "old")
-        result = wb.build_deck(self.project)
-        self.assertIn("Not on the slides, because the picture is hard to read: DIA-001.", result["warnings"][0])
-        self.assertFalse((pack / "slides.pptx").exists())
+    def test_a_customer_sees_no_marks_of_the_team(self):
+        """#700: no legend, question mark, ID, element type, approval mark or sign-in; what says something stays."""
+        parts = [("COMP-001", "person", "external"), ("COMP-002", "container", "proposed"), ("COMP-003", "external-system", "unresolved")]
+        self.project.register(wb.PREFIX_REGISTER["COMP"])["items"][:] = [
+            {"id": ref, "kind": kind, "status": status, "name": ref} for ref, kind, status in parts]
+        sequence = """%% DIA-002 · component map: D = COMP-001 · S = COMP-002 · X = COMP-003
+sequenceDiagram
+    autonumber
+    actor D as Drivers
+    participant S as Report app ?
+    participant X as Planning (vendor-run) ? Q-016
+    Note over D,X: Legend: solid = sync · ? Q-### = unresolved · statuses in DIA-001
+    X-->>S: Planned tours for the next day ? Q-016
+    Note right of D: Identity: the driver's account (user-delegated)
+    alt Number differs ? Q-017
+    D->>S: FLW-001:2 Human approval: confirms the number (? Q-018) | Teams | user-delegated
+    end
+    Note over D,S: Kept ten years (DRV-020), as agreed.<br/>Backup not yet checked (RSK-008)
+    Note over D,S: App down: who phones? The office #40;as today#41;
+"""
+        flow = """%% DIA-001 · component map: d = COMP-001 · s = COMP-002 · x = COMP-003
+flowchart LR
+    d["Drivers<br/>[Person]"]:::external
+    subgraph T["Our tenant"]
+        s["Report app ?<br/>[Container: Power Apps] Q-014"]:::proposed
+    end
+    x["Planning ?<br/>[External] until June, Q-016"]:::unresolved
+    d -- "Confirms deliveries" --> s
+    s -. "Reads tours ? Q-016" .-> x
+    subgraph Legend
+        lg1["Confirmed"]:::confirmed
+    end
+    classDef confirmed fill:#DDEBF7
+"""
+        cell = '<mxCell id="{}" value="{}" style="{}" {} parent="{}"/>'.format
+        view = "<mxfile><diagram><mxGraphModel><root>" + "".join([
+            cell("title", "&lt;b&gt;DIA-009 · cycle C004&lt;/b&gt;", "text;", 'vertex="1"', "1"),
+            cell("area", "Trust boundary: Our tenant", "dashed=1;", 'vertex="1"', "1"),
+            cell("a", "Drivers&lt;br&gt;[Person] [COMP-001] external", "fillColor=#EDEDED;", 'vertex="1"', "1"),
+            cell("b", "Proposed tours – Power Apps ?&lt;br&gt;[COMP-002] proposed Q-014", "dashed=1;fillColor=#E2F0D9;", 'vertex="1"', "area"),
+            cell("e", "1.1 · 1.8 approval", "dashed=1;endArrow=block;", 'edge="1" source="a" target="b"', "1"),
+            cell("legend", "Legend", "swimlane;", 'vertex="1"', "1"), cell("lg", "Confirmed", "", 'vertex="1"', "legend"),
+        ]) + "</root></mxGraphModel></diagram></mxfile>"
+        made = {}
+        for name, text in (("sequence.mmd", sequence), ("flow.mmd", flow), ("view.drawio", view)):
+            wb.write_text(self.tmp / name, text)
+            made[name] = wb._customer_source(self.project, self.tmp / name)
+            with self.subTest(name):
+                self.assertNotRegex(made[name][0].replace("part=COMP", ""),
+                                    r"(?i) \?|\b(?:Q|DIA|FLW|DRV|RSK|COMP)-|legend|identity|delegated|human approval|\[person|trust b|unresolved|-->>|-\.")
+        text, blue = made["sequence.mmd"]
+        self.assertEqual(blue, ["S"])
+        for line in ("participant X as Planning (vendor-run)\n", "X->>S: Planned tours for the next day\n", "alt Number differs\n",
+                     "D->>S: Confirms the number\n", "Note over D,S: Kept ten years, as agreed.\n",
+                     "Note over D,S: App down: who phones? The office #40;as today#41;"):
+            self.assertIn(line, text + "\n")
+        for line in ('d["Drivers"]:::around', 's["Report app<br/>Power Apps"]:::built', 'x["Planning<br/>until June"]:::around',
+                     's -- "Reads tours" --> x', 'subgraph T["Our tenant"]'):
+            self.assertIn(line, made["flow.mmd"][0])
+        cells = {c.get("id"): c for c in ET.fromstring(made["view.drawio"][0]).iter("mxCell")}
+        self.assertEqual({key: c.get("value") for key, c in cells.items()},
+                         {"area": "Our tenant", "a": "Drivers", "b": "Proposed tours – Power Apps", "e": ""})
+        self.assertIn("fillColor=#DCEBF9", cells["b"].get("style"))
+        self.assertNotIn("dashed", cells["b"].get("style") + cells["e"].get("style"))
+
+    def test_a_slide_gets_its_own_picture_and_a_failure_is_named(self):
+        self.addCleanup(shutil.rmtree, wb._slide_folder(self.project), True)
+        before, results = self.copy_tree("before"), {"DIA-001": ("", []), "DIA-002": ("", ["its smallest text is 9 pixels high"])}
+
+        def draw(_browser, _script, source, picture, blue):
+            self.assertNotIn("Legend", source.read_text("utf-8"))
+            self.assertIsNotNone(blue)
+            drawn.append(source)
+            picture.write_bytes(b"picture")
+            return results["DIA-001" if len(drawn) % 2 else "DIA-002"]
+
+        drawn = []
+        with mock.patch.object(wb, "_browser", return_value=["browser"]), mock.patch.object(wb, "_draw", draw):
+            for _ in range(2):  # The second time, nothing is drawn.
+                pictures, warnings = wb._slide_pictures(self.project, ["DIA-001", "DIA-002"])
+                self.assertEqual((list(pictures), pictures["DIA-001"].read_bytes(), len(drawn)), (["DIA-001"], b"picture", 2))
+                self.assertEqual([w.partition(". ")[0] for w in warnings],
+                                 ["Not on the slides, because the picture is hard to read: DIA-002"])
+            source = self.project.path(self.project.item("DIA-001")["source"])
+            wb.write_text(source, source.read_text("utf-8").replace("flowchart", "flowchart ", 1))
+            results["DIA-001"] = ("no picture after 60 seconds", [])
+            pictures, warnings = wb._slide_pictures(self.project, ["DIA-001"])
+        self.assertEqual((pictures, [w.partition(". ")[0] for w in warnings]),
+                         ({}, ["Not on the slides, because its version for a customer could not be drawn: DIA-001"]))
+        self.assertEqual(list(wb._slide_folder(self.project).iterdir()), [])
+        self.assertEqual({p.relative_to(self.root) for p in self.root.rglob("*")}, {p.relative_to(before) for p in before.rglob("*")})
+
+    def test_the_version_for_a_customer_can_be_drawn(self):
+        self.working_browser()
+        self.addCleanup(shutil.rmtree, wb._slide_folder(self.project), True)
+        refs = [d["id"] for d in self.project.items("DIA")]
+        pictures, warnings = wb._slide_pictures(self.project, refs)
+        self.assertEqual((list(pictures), warnings), (refs, []))
 
     def test_the_handoff_makes_the_powerpoint_file(self):
         try:
@@ -1256,8 +1345,19 @@ class RendererAndRouting(ProjectCase):
         drawn, body = Image.new("RGB", (160, 90), "white"), io.BytesIO()
         drawn.paste("navy", (40, 30, 120, 50))
         drawn.save(body, "PNG")
-        self.picture("DIA-001", body.getvalue())
+        self.picture("DIA-001")
         self.project = self.start_cycle()
+        self.addCleanup(shutil.rmtree, wb._slide_folder(self.project), True)
+        found = []
+
+        def draw(_browser, _script, _source, picture, _blue):
+            picture.write_bytes(body.getvalue())
+            return "", found
+
+        for name, value in (("_browser", mock.Mock(return_value=["browser"])), ("_draw", draw)):
+            patch = mock.patch.object(wb, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         wb.set_meeting(self.project, "2030-01-15", "Workshop")
         pack = self.outline("| 1 | Goals | EUR 90: a day<br>1 June: start | agenda.md |",
                             "| 2 | Steps | 1 June: start<br>Then more | agenda.md |", "| 3 | Architecture | Provisional | DIA-001 |")
@@ -1278,12 +1378,14 @@ class RendererAndRouting(ProjectCase):
         shown = next(x for x in deck.slides[3].shapes if x.shape_type == 13)
         self.assertEqual([round(x, 3) for x in (shown.width.inches, shown.crop_left, shown.crop_right, shown.crop_top)],
                          [12.1, 0.25, 0.25, 0.333])  # Only the drawing, as wide as the slide.
-        self.project = wb.Project(self.project.root)
-        self.project.item("DIA-001")["hardToRead"] = ["its smallest text is 9 pixels high"]
-        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
+        found.append("its smallest text is 9 pixels high")
+        shutil.rmtree(wb._slide_folder(self.project))
         _, result = self.cli("render", "handoff", "--root", str(self.project.root))
         self.assertIn("Not on the slides, because the picture is hard to read: DIA-001.", result["warnings"][0])
         self.assertFalse([x for s in Presentation(pack / "slides.pptx").slides for x in s.shapes if x.shape_type == 13])
+        self.outline("| 1 | Architecture | | DIA-001 |")
+        _, result = self.cli("render", "handoff", "--root", str(self.project.root))
+        self.assertEqual((len(result["warnings"]), (pack / "slides.pptx").exists()), (1, False))
 
     def test_without_a_powerpoint_file_the_handoff_goes_on_and_keeps_no_old_one(self):
         long = "| 2 | Risks | " + "<br>".join(["Risk"] * 15) + " | risks.json |"
@@ -1341,15 +1443,6 @@ class RendererAndRouting(ProjectCase):
         self.assertEqual(diagrams["DIA-001"]["currentRenders"], [])
         self.assertEqual(old_picture.read_text(encoding="utf-8"), "previous picture")
         self.assertEqual(diagrams["DIA-002"]["renderStatus"], "rendered")
-        self.assertEqual([self.reload().item(f"DIA-00{n}").get("hardToRead") for n in (1, 2)],
-                         [None, ["arrow 1.1 runs through COMP-002"]])
-        del self.project.item("DIA-002")["hardToRead"]  # As an older build left it.
-        self.project.save_register(wb.PREFIX_REGISTER["DIA"])
-        for browser, remarks in ((None, None), (["browser"], ["arrow 1.1 runs through COMP-002"])):
-            with mock.patch.object(wb, "_browser", return_value=browser), mock.patch.object(wb, "_draw", draw):
-                wb.draw_diagrams(self.reload(), "C002")
-            self.assertEqual(self.reload().item("DIA-002").get("hardToRead"), remarks)
-        self.assertEqual(wb.validate_tree(self.project)["problems"].get("04-Diagrams/diagrams.json", []), [])
 
     def test_the_package_carries_the_drawing_scripts_as_recorded(self):
         packager = load_tool("package_skills", "package-skills.py")

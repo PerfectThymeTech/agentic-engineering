@@ -6227,7 +6227,7 @@ def check_envelope(project: Project, envelope: object) -> dict:
 
 
 def record_render(project: Project, cycle: str, identifier: str, names: list[str],
-                  source_digest: str, *, staged: Path | None = None, remarks: Sequence[str] = ()) -> dict:
+                  source_digest: str, *, staged: Path | None = None) -> dict:
     diagram = project.item(identifier)
     if (not diagram or prefix_of(identifier) != "DIA" or not CYCLE_RE.fullmatch(cycle) or not names
             or (staged is not None and names != [staged.name])):
@@ -6248,7 +6248,6 @@ def record_render(project: Project, cycle: str, identifier: str, names: list[str
         if staged is not None:
             staged.replace(destination)
     diagram.setdefault("renderProof", {}).update(outputs)
-    diagram["hardToRead"] = list(remarks)
     project.save_register(PREFIX_REGISTER["DIA"])
     return {"id": identifier, "outputs": outputs}
 
@@ -6562,13 +6561,14 @@ DRAWING_PAGE = """<!doctype html><meta charset="utf-8">
 style-src 'unsafe-inline'; img-src data:; font-src data:">
 <body style="margin:0;background:#fff"><div id="d" style="width:1920px;height:1080px"></div>
 <script src="%s"></script><script nonce="page">
-const source = %s, box = document.getElementById("d"), remarks = new Set();
+const source = %s, blue = %s, box = document.getElementById("d"), remarks = new Set();
 const fit = area => Math.min(1920 / (area.width + 32), 1080 / (area.height + 32));
 // The lines as draw.io leads them: does one run through a box of another component, or along another line?
 const follow = graph => {
   const states = Object.values(graph.model.cells).map(cell => graph.view.getState(cell)).filter(Boolean);
   const text = state => String(state.cell.value || "").replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
-  const boxes = states.filter(state => state.cell.vertex && /\\bCOMP-\\d+/.test(text(state)));
+  const part = state => (text(state) + " " + state.cell.style).match(/\\bCOMP-\\d+/);
+  const boxes = states.filter(state => state.cell.vertex && part(state));
   const lines = states.filter(state => state.cell.edge).map(state => ({state, points: state.absolutePoints.flatMap(
     (to, n, all) => { const from = all[n - 1]; if (!from || !to) return [];
       const steps = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 5) || 1;
@@ -6576,7 +6576,7 @@ const follow = graph => {
   lines.forEach(({state, points}, n) => {
     for (const b of boxes) if (![state.cell.source, state.cell.target].includes(b.cell) && points.some(
         ([x, y]) => x > b.x + 3 && x < b.x + b.width - 3 && y > b.y + 3 && y < b.y + b.height - 3))
-      remarks.add(`arrow ${text(state)} runs through ${text(b).match(/COMP-\\d+/)[0]}`);
+      remarks.add(`arrow ${text(state)} runs through ${part(b)[0]}`);
     for (const other of lines.slice(n + 1)) if (points.filter(
         ([x, y]) => other.points.some(p => Math.hypot(p[0] - x, p[1] - y) < 4)).length > 5)
       remarks.add(`arrows ${text(state)} and ${text(other.state)} lie on top of each other`);
@@ -6589,7 +6589,10 @@ const follow = graph => {
     let best = 0, drawing;
     // Mermaid breaks the texts at this width. Take the one that leaves the largest text.
     for (const width of sequence ? [150, 180, 210, 250, 300] : [200, 260, 340, 430]) {
-      mermaid.initialize({startOnLoad: false, ...(sequence ? {} : {themeVariables: {fontSize: "24px"}}),
+      mermaid.initialize({startOnLoad: false, ...(blue ? {theme: "base"} : {}), themeVariables: {
+                            ...(sequence ? {} : {fontSize: "24px"}), ...(blue ? {
+                              primaryColor: "#F2F2F2", primaryBorderColor: "#8A8A8A", primaryTextColor: "#1A1A1A", lineColor: "#404040",
+                              clusterBkg: "#FFFFFF", clusterBorder: "#8A8A8A", noteBkgColor: "#FFFFFF", noteBorderColor: "#8A8A8A"} : {})},
                           flowchart: {wrappingWidth: width, nodeSpacing: 15, rankSpacing: 15, padding: 8}, sequence: {wrap: true, width, actorMargin: 30, messageMargin: 30, mirrorActors: false,
                                                          messageFontSize: 16, actorFontSize: 16, noteFontSize: 16}});
       box.innerHTML = (await mermaid.render("g" + width, source.replaceAll("###", "#35;#35;#35;"))).svg;
@@ -6597,6 +6600,14 @@ const follow = graph => {
       if (size > best) [best, drawing] = [size, box.innerHTML];
     }
     box.innerHTML = drawing;
+    for (const person of box.querySelectorAll("g.actor-man")) {  // A name of two lines would stand in the legs.
+      const [figure, name] = person.children, more = name.querySelectorAll("tspan").length - 1;
+      if (more > 0) { figure.setAttribute("transform", `translate(0 ${-17 * more})`); name.setAttribute("transform", `translate(0 ${-8.5 * more})`); }
+    }
+    for (const name of blue || []) for (const part of box.querySelectorAll(`[data-id="${name}"] rect.actor`))
+      Object.assign(part.style, {fill: "#DCEBF9", stroke: "#0F6CBD"});
+    for (const label of blue ? box.querySelectorAll(".edgeLabel rect") : [])
+      Object.assign(label.style, {fill: "#fff", stroke: "none"});
     area = box.querySelector("svg").getBBox();
     for (const text of box.querySelectorAll(".messageText"))  // No lifeline through a word.
       Object.assign(text.style, {paintOrder: "stroke", stroke: "#fff", strokeWidth: "5px"});
@@ -6620,6 +6631,15 @@ const follow = graph => {
 </script>"""
 
 
+DRAWING_SCRIPTS = {".mmd": "mermaid.min.js", ".drawio": "viewer.min.js"}
+
+
+def _drawing_script(source: Path) -> Path | None:
+    here, name = Path(__file__).resolve().parent, DRAWING_SCRIPTS[source.suffix]
+    return next((folder / name for folder in (here, here / "vendor", here.parent.parent / "arch-visualize/scripts")
+                 if (folder / name).is_file()), None)
+
+
 def _browser() -> list[str] | None:
     """Cowork's headless shell (its full Chromium hangs there), or Edge or Chrome on a PC."""
     shells = sorted(Path("/opt/docgen-browsers").glob("chromium_headless_shell-*/*/*headless*shell"))
@@ -6633,12 +6653,83 @@ def _browser() -> list[str] | None:
                  for place in places if place and Path(place).is_file()), None)
 
 
-def _draw(browser: list[str], script: Path, source: Path, picture: Path) -> tuple[str, list[str]]:
-    """Draw one source without a network. Returns what went wrong, or nothing, and what makes the picture hard to read."""
+TEAM_ID = rf"(?:{'|'.join(NUMBERED_PREFIXES)})-(?:\d{{3,}}|###)"
+TEAM_NOTE = re.compile(r"(?i)\blegend\b|^\s*identity\s*:|user-delegated|app[- ]identity|\bnot (?:yet )?(?:checked|verified|confirmed)\b")
+ELEMENT_TYPE = re.compile(r"(?i)\[(?:person|external|software system|system|container|component|data store|channel|foundation)\b"
+                          r"[^\]:]*(?::\s*([^\]]*))?\]")
+
+
+def _customer_label(text: str) -> str:
+    """A label without what only the team needs: IDs, "?" for an open point, the type of an element, the mark of an
+    approval, and protocol and sign-in after " | "."""
+    text = re.sub(rf"\b{TEAM_ID}(?:[:.]\d+)?", "", ELEMENT_TYPE.sub(lambda kind: kind[1] or "", text.partition(" | ")[0]))
+    text = re.sub(r"(?i)^\s*human approval:\s*(\w)", lambda start: start[1].upper(), text)
+    text = re.sub(r"[(\[][\s,;?]*[)\]]", "", re.sub(r"\s\?(?=[\s,<)]|$)", "", text))
+    lines = [re.sub(r" (?=[.,;:])", "", re.sub(r"^[ ,;·]+|(?: [,;·]+)+$|,$", "", " ".join(line.split())))
+             for line in re.split(r"(?i)<br\s*/?>", text)]
+    return "<br/>".join(filter(None, lines)) or " "
+
+
+def _customer_source(project: Project, source: Path) -> tuple[str, list[str]]:
+    """The source of a picture for a slide (#700), and which elements of a sequence are blue. Blue is what is built and
+    grey what is around it, so the picture needs no legend. The picture in the project keeps the marks of the team."""
+    built = {part["id"] for part in project.items("COMP")
+             if part["kind"] not in ("person", "external-system") and part["status"] != "external"}
+    text = source.read_text(encoding="utf-8-sig")
+    if source.suffix == ".drawio":
+        root = ET.fromstring(text)
+        cells = next(root.iter("root"))
+        gone = {cell.get("id") for cell in cells
+                if re.search(r"(?i)^legend|\bDIA-\d|\bsolid (?:arrow|line)\s*=", cell.get("value", ""))}
+        for cell in list(cells):
+            value, style = cell.get("value", ""), cell.get("style", "")
+            if gone & {cell.get("id"), cell.get("parent")}:
+                cells.remove(cell)
+                continue
+            if part := re.search(r"\[?\b(COMP-\d+)\b\]?\s*(?:confirmed|proposed|assumed|unresolved|external)?", value, re.I):
+                value = value[:part.start()] + value[part.end():]
+                fill, line = ("#DCEBF9", "#0F6CBD") if part[1] in built else ("#F2F2F2", "#8A8A8A")
+                style = re.sub(r"(?:dashed|dashPattern|fillColor|strokeColor)=[^;]*;?", "", style).rstrip(";")
+                style += f";fillColor={fill};strokeColor={line};part={part[1]};"
+            elif cell.get("edge") == "1":
+                # The texts of these steps are in other pictures, so their numbers say nothing here.
+                value = "" if re.fullmatch(rf"\s*(?:{ARROW_STEP}[\s·,]*)+", value, re.I) else value
+                style = re.sub(r"(?:dashed|dashPattern)=[^;]*;?", "", style)
+            cell.set("value", _customer_label(re.sub(r"(?i)^trust boundary:\s*", "", value)).strip())
+            cell.set("style", style)
+        return ET.tostring(root, encoding="unicode"), []
+    blue = [name for name, ref in re.findall(r"([\w-]+)\s*=\s*(COMP-\d+)", text) if ref in built]
+    text = re.sub(r"(?m)^[ \t]*%%.*\n?", "", text)
+    if re.search(r"(?m)^\s*sequenceDiagram", text):
+        lines = []
+        for line in text.splitlines():
+            if note := re.match(r"(?i)(\s*note\s+[^:]+:)(.*)", line):
+                said = [part for part in re.split(r"(?i)<br\s*/?>", note[2]) if not TEAM_NOTE.search(part)]
+                said = _customer_label(" ".join(said)).strip()
+                line = f"{note[1]} {said}" if said else ""
+            elif message := re.match(r"(\s*[\w-]+?\s*)--?(>>?\s*[\w-]+\s*:)(.*)", line):  # A dashed line says nothing either.
+                line = f"{message[1]}-{message[2]} {_customer_label(message[3])}"
+            elif part := re.match(r"(\s*(?:(?:actor|participant)\s+\S+\s+as|alt|else|opt|loop|par|and|critical|option|break)\s+)(.+)", line):
+                line = part[1] + _customer_label(part[2])
+            lines.append(line)
+        return "\n".join(lines), blue
+    text = re.sub(r"(?m)^[ \t]*classDef .*$", "", text)
+    text = re.sub(r"(?ims)^[ \t]*subgraph\s[^\n]*\blegend\b.*?^[ \t]*end[ \t]*$", "", text)
+    text = re.sub(r'"([^"\n]*)"', lambda label: f'"{_customer_label(label[1])}"', text)
+    text = re.sub(r'(>\s*\|)([^|"\n]+)\|', lambda label: f"{label[1]}{_customer_label(label[2])}|", text)
+    text = re.sub(r"(?m)^(\s*([\w-]+)\s*[\[({].*):::\w+", lambda node: f"{node[1]}:::{'built' if node[2] in blue else 'around'}", text)
+    text = re.sub(r"-\.->", "-->", re.sub(r"(?m)-\.(\s.*?)\.->", r"--\1-->", text))
+    return (f"{text}\n    classDef built fill:#DCEBF9,stroke:#0F6CBD,stroke-width:2px\n"
+            "    classDef around fill:#F2F2F2,stroke:#8A8A8A\n"), blue
+
+
+def _draw(browser: list[str], script: Path, source: Path, picture: Path, blue: list[str] | None = None) -> tuple[str, list[str]]:
+    """Draw one source without a network. Returns what went wrong, or nothing, and what makes the picture hard to read.
+    With `blue`, it's the version for a customer."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         page, shot, log = (Path(temp, name) for name in ("page.html", "picture.png", "log"))
         text = json.dumps(source.read_text(encoding="utf-8-sig")).replace("</", "<\\/")
-        page.write_text(DRAWING_PAGE % (script.as_uri(), text), encoding="utf-8")
+        page.write_text(DRAWING_PAGE % (script.as_uri(), text, json.dumps(blue)), encoding="utf-8")
         for seconds in (DRAWING_SECONDS // 3, DRAWING_SECONDS):  # Edge hangs now and then, and a second start helps.
             with log.open("wb") as out:  # A file, because a child of the browser can keep a pipe open.
                 try:
@@ -6718,17 +6809,12 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
     """Draw a PNG for every diagram without a current one. The source stays the artifact, so a failure only warns."""
     _confirm_parts(project)
     sync_rendered(project, cycle)
-    here, browser, warnings = Path(__file__).resolve().parent, _browser(), []
+    browser, warnings = _browser(), []
     for diagram in list(project.items("DIA")):
         source = project.path(diagram["source"])
-        name = {".mmd": "mermaid.min.js", ".drawio": "viewer.min.js"}.get(source.suffix)
-        if not name:
+        if source.suffix not in DRAWING_SCRIPTS or diagram["currentRenders"]:
             continue
-        script = next((folder / name for folder in (here, here / "vendor", here.parent.parent / "arch-visualize/scripts")
-                       if (folder / name).is_file()), None)
-        # An older build didn't say whether its picture can be read: draw that one again.
-        if diagram["currentRenders"] and ("hardToRead" in diagram or not browser or not script):
-            continue
+        script = _drawing_script(source)
         if not browser or not script:
             why = "this package has no drawing scripts. The individual packages have them" if browser else (
                 "there is no browser here")
@@ -6742,7 +6828,7 @@ def draw_diagrams(project: Project, cycle: str) -> dict:
             problem, remarks = _draw(browser, script, source, staged)
             if not problem:
                 try:
-                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged, remarks=remarks)
+                    record_render(project, cycle, diagram["id"], [picture], digest, staged=staged)
                 except WorkbenchError as exc:
                     problem = str(exc)
         if problem:
@@ -7952,7 +8038,7 @@ def check_handoff(project: Project) -> dict:
 
 
 def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], str]]:
-    """Title, points and picture of each slide in the table of `slide-outline.md`. A second diagram gets its own slide."""
+    """Title, points and diagram of each slide in the table of `slide-outline.md`. A second diagram gets its own slide."""
     slides = []
     for line in _authored_text(outline.read_text(encoding="utf-8")).splitlines():
         row = [cell.strip() for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
@@ -7961,14 +8047,52 @@ def _deck_slides(project: Project, outline: Path) -> list[tuple[str, list[str], 
         title, content = (html.unescape(re.sub(r"\[([^\]]+)\]\([^)]*\)|[`*]", r"\1", cell).replace("\\|", "|")) for cell in row[1:3])
         title = re.sub(rf"\s*[(\[]?\b(?:{'|'.join(NUMBERED_PREFIXES)})-\d{{3,}}\b[)\]]?", "", title).strip(" :,-–")
         points = [point for part in re.split(r"(?i)<br\s*/?>", content) if (point := part.strip(" -•"))]
-        shown = [(d["title"], picture) for d in project.items("DIA")
-                 if d["id"] in re.findall(r"DIA-\d+", row[3]) and not d.get("hardToRead")
-                 and (picture := next((r for r in reversed(_current_renders(project, d)) if r.endswith(".png")), ""))]
+        shown = [(d["title"], d["id"]) for d in project.items("DIA") if d["id"] in re.findall(r"DIA-\d+", row[3])
+                 and any(r.endswith(".png") for r in _current_renders(project, d))]
         if not points and not shown:
             continue
         slides.append((title, points, shown[0][1] if shown else ""))
-        slides += [(f"{title}: {name}", [], picture) for name, picture in shown[1:]]
+        slides += [(f"{title}: {name}", [], ref) for name, ref in shown[1:]]
     return slides
+
+
+def _slide_folder(project: Project) -> Path:
+    """Pictures for slides are copies, so they stay outside the project: nobody saves, uploads or reviews them."""
+    return Path(tempfile.gettempdir(), f"workbench-slides-{hashlib.sha256(str(project.root.resolve()).encode()).hexdigest()[:16]}")
+
+
+def _slide_pictures(project: Project, refs: list[str]) -> tuple[dict[str, Path], list[str]]:
+    """Draw the version for a customer of each diagram, unless the same one is there already, and say which ones failed."""
+    browser, folder, pictures, kept = _browser(), _slide_folder(project), {}, set()
+    hard, failed = [], []
+    folder.mkdir(mode=0o700, exist_ok=True)
+    for ref in refs:
+        source = project.path(project.item(ref)["source"])
+        try:
+            text, blue = _customer_source(project, source)
+        except (ET.ParseError, StopIteration, UnicodeError):
+            failed.append(ref)
+            continue
+        name = hashlib.sha256(json.dumps([DRAWING_PAGE, text, blue]).encode()).hexdigest()
+        picture, found, copied = (folder / f"{name}{suffix}" for suffix in (".png", ".json", source.suffix))
+        if not found.is_file():
+            script = _drawing_script(source)
+            write_text(copied, text)
+            problem, remarks = _draw(browser, script, copied, picture, blue) if browser and script else ("no browser", [])
+            if problem:
+                failed.append(ref)
+                continue
+            write_json(found, remarks)
+        kept |= {picture, found}
+        if read_json(found):
+            hard.append(ref)
+        else:
+            pictures[ref] = picture
+    for old in set(folder.iterdir()) - kept:
+        old.unlink()
+    return pictures, [f"Not on the slides, because {why}: {', '.join(names)}. {todo}, or say in words what it shows." for why, names, todo in (
+        ("the picture is hard to read", hard, "Correct it and draw it again"),
+        ("its version for a customer could not be drawn", failed, "Run `render handoff` again")) if names]
 
 
 def _deck_rows(points: list[str], lines: int) -> tuple[list[list[str]], list[float], int]:
@@ -7996,13 +8120,8 @@ def build_deck(project: Project) -> dict:
     outline = pack / "slide-outline.md"
     target, slides = pack / "slides.pptx", _deck_slides(project, outline)
     target.unlink(missing_ok=True)
-    table = _authored_text(outline.read_text(encoding="utf-8"))
-    hidden = [d["id"] for d in project.items("DIA") if d.get("hardToRead") and d.get("currentRenders") and d["id"] in table]
-    warnings = {"warnings": [
-        f"Not on the slides, because the picture is hard to read: {', '.join(hidden)}. Correct it and draw it again, "
-        "or say in words what it shows."]} if hidden else {}
     if not slides:
-        return warnings
+        return {}
     full = [title for title, points, picture in slides if len(title) > 110
             or (len(" · ".join(points)) > 110 if picture else not _deck_rows(points, 1 + len(title) // 72)[2])]
     slide_count = 1 + len(slides)  # Include the title slide.
@@ -8019,6 +8138,11 @@ def build_deck(project: Project) -> dict:
         from pptx.util import Inches, Pt
     except ImportError:
         return {"warnings": ["The slides are saved as an outline only, because this environment can't make a PowerPoint file."]}
+    pictures, problems = _slide_pictures(project, list(dict.fromkeys(ref for *_, ref in slides if ref)))
+    warnings = {"warnings": problems} if problems else {}
+    slides = [(title, points, pictures.get(ref)) for title, points, ref in slides if points or ref in pictures]
+    if not slides:
+        return warnings
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
     # The colors stand in the theme, so that a company's template can replace them.
@@ -8075,12 +8199,12 @@ def build_deck(project: Project) -> dict:
                 line = slide.shapes.add_textbox(*map(Inches, (0.6, top, 12.1, 0.4)))
                 write(line.text_frame, " · ".join(points), 18)
                 top += 0.55
-            with Image.open(project.path(picture)) as drawn:
+            with Image.open(picture) as drawn:
                 width, height = drawn.size
                 left, above, right, below = ImageOps.invert(drawn.convert("L")).getbbox() or (0, 0, width, height)
             # Leave out the white margin, so that the text in the diagram is as large as possible.
             scale = min(Inches(12.1) / (right - left), Inches(6.85 - top) / (below - above))
-            image = slide.shapes.add_picture(str(project.path(picture)), 0, 0,
+            image = slide.shapes.add_picture(str(picture), 0, 0,
                                              int((right - left) * scale), int((below - above) * scale))
             image.crop_left, image.crop_right = left / width, 1 - right / width
             image.crop_top, image.crop_bottom = above / height, 1 - below / height
@@ -9790,6 +9914,7 @@ def _temporary_folder(parent: Path | None = None):
 def _remove_work(record: Project, work: Project) -> None:
     _require_removable(record, work)
     if _work_mode(work):
+        shutil.rmtree(_slide_folder(work), ignore_errors=True)
         _remove_tree(work.root)
 
 
