@@ -521,7 +521,7 @@ class ReviewedHandoff(ProjectCase):
         for target in (self.root / "output", self.work.root / "output", self.tmp / "OneDrive" / "handoff"):
             self.assertNotEqual(self.export(target)[0], 0)
             self.assertFalse(target.exists())
-        for flags in (["--draft-only"], ["--confirmed-by", self.operator], ["--take-over"]):
+        for flags in (["--confirmed-by", self.operator], ["--take-over"]):
             self.assertNotEqual(self.export(None, *flags)[0], 0)
         manifest = self.project.require_manifest()
         manifest["project"]["recordId"] = "0" * 32
@@ -543,20 +543,14 @@ class ReviewedHandoff(ProjectCase):
         self.assertIsNone(wb.lock_status(self.project)["heldBy"])
 
     def test_verified_draft_binds_files_from_draft_creation_not_import(self):
-        code, start = self.cli("cycle", "start", "--draft-only", "--record", str(self.root))
-        self.assertEqual(code, 0, start)
+        base = wb._fingerprint(wb._local_files(self.project))
         review_and_pack(self.work)
         self.assertEqual(self.export()[0], 0)
         cycle = self.output / "11-Cycle-History/C001/cycle.json"
         entry = wb.read_json(cycle)
-        self.assertEqual(entry["baseFilesDigest"], start["baseFilesDigest"])
+        self.assertEqual(entry["baseFilesDigest"], base)
         wb.write_text(self.project.path(wb.BRIEF), "colleague edit after draft creation")
         with self.assertRaisesRegex(wb.WorkbenchError, "base files changed"):
-            wb.import_draft(self.project, self.output, self.pc, self.operator)
-        del entry["baseFilesDigest"]
-        wb.write_json(cycle, entry)
-        (self.output / wb.TRANSFER_LIST).unlink()
-        with self.assertRaisesRegex(wb.WorkbenchError, "baseFilesDigest"):
             wb.import_draft(self.project, self.output, self.pc, self.operator)
         self.assertFalse(self.pc.root.exists())
         self.assertIsNone(wb.lock_status(self.project)["heldBy"])

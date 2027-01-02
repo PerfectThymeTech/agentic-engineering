@@ -119,12 +119,6 @@ class SwitchedOn(ProjectCase):
                 with self.assertRaisesRegex(wb.WorkbenchError, "spike and demo"):
                     wb.upload_card(wb.Project(self.work), "X/Y")
 
-    def test_a_draft_only_start_returns_the_entry(self):
-        code, result = self.start("--draft-only", "--enable", "demo")
-        self.assertEqual((code, result["enabled"]), (0, ["demo"]), result)
-        self.assertFalse(self.work.exists())
-        self.assertEqual(self.on(), [])
-
     def test_the_gates_say_how(self):
         self.assertEqual(self.start()[0], 0)
         work = wb.Project(self.work)
@@ -183,26 +177,6 @@ class SavedWithTheCycle(uploads.UploadCase):
         self.commit(wb.Project(pc))
         self.assertEqual((self.on(), self.words(self.project)), (["spike", "demo"], [WISH]))
 
-    def test_a_draft_written_by_hand_can_do_it_too(self):
-        draft = self.manual_draft(buildId=None, skillVersions=None, baseDigest=None, baseFilesDigest=None)
-        staged = self.tmp / "staged"
-        self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(staged),
-                     "--user", PERSON)
-        self.assertEqual((self.on(), self.on(staged)), ([], ["spike", "demo"]))
-        demo = wb.Project(staged).items("DEM")[0]
-        self.assertEqual(wb.demo_gate(wb.Project(staged), demo, "request")["reasons"], [])
-        entry = draft / "11-Cycle-History/C001/cycle.json"
-        shutil.rmtree(staged)
-        manifest = self.project.require_manifest()
-        manifest["capabilities"]["demo"]["enabled"] = True  # It was on before, so the cycle didn't switch it on.
-        self.project.save_manifest(manifest)
-        self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(staged),
-                     "--user", PERSON)
-        self.assertEqual((self.on(staged), wb.Project(staged).cycle_record("C001")["enabled"]),
-                         (["spike", "demo"], ["spike"]))
-        wb.write_json(entry, {**wb.read_json(entry), "enabled": ["mcp"]})
-        self.command("cycle", "stage", "--record", str(self.root), "--draft", str(draft), "--work", str(self.tmp / "no"),
-                     "--user", PERSON, ok=False)
 
 
 class ANewVersion(uploads.UploadCase):

@@ -5662,7 +5662,6 @@ def _finding_inputs(project: Project, finding: dict) -> set[str]:
 
 def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
     required = {}
-    floor = read_json(project.path(WORK_MARKER)).get("reviewFloor", 0) if project.exists(WORK_MARKER) else 0
     latest = history[-1].get("items", {}) if history else {}
     for revision in history:
         for fid, refs in revision.get("resolutionRefs", {}).items():
@@ -5672,8 +5671,7 @@ def _rechecks(project: Project, history: list[dict]) -> dict[str, list[str]]:
             if finding.get("dispositionBy") != AUTO_RESOLVER:
                 continue
             tracked = set(refs) | _finding_inputs(project, finding)
-            staged = revision["iteration"] <= floor and not any(fid in r.get("rechecked", []) for r in history[floor:])
-            changed = sorted(ref for ref in tracked if staged or _item_digest(project, ref) != latest.get(ref))
+            changed = sorted(ref for ref in tracked if _item_digest(project, ref) != latest.get(ref))
             if changed:
                 required[fid] = changed
     return required
@@ -10219,7 +10217,7 @@ def _interrupted_run(record: Project, work: Project, user: str, cycle: str) -> s
 
 
 @contextmanager
-def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *, isolated: bool = False,
+def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: str, *,
            preview: bool = False, draft: Path | None = None, replace_work_id: str | None = None):
     """Publish a complete working copy only after staging and validation succeed."""
     _require_removable(record, work)
@@ -10229,15 +10227,15 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
     if replace_work_id and lock["heldBy"] and (not replace_lock or lock["heldBy"] != user
                                               or lock["cycle"] != cycle or lock["flag"]):
         raise WorkbenchError("the working copy's lock changed before staging the replacement", EXIT_LOCKED)
-    work_id = (None if isolated or preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
+    work_id = (None if preview else _interrupted_run(record, work, user, cycle)) or uuid.uuid4().hex
     inputs = (record.root, draft) if draft else (record.root,)
     parent = _check_staging_path(work.root, *inputs)
     with _staging_folder(parent if preview else work.root.parent) as temp:
         staged = Project(Path(temp) / "tree")
-        if not isolated and not preview:
+        if not preview:
             write_json(Path(temp) / WORK_MARKER, _run_identity(record, work, cycle, work_id))
             _acquire_lock(record, user, take_over, cycle, work_id, replace_lock=replace_lock)
-        published = released = False
+        published = False
         try:
             shutil.copytree(record.root, staged.root, ignore=_ignore_copy)
             write_json(staged.root / WORK_MARKER, {"record": str(record.root.resolve()), **_identity(manifest),
@@ -10252,20 +10250,14 @@ def _stage(record: Project, work: Project, user: str, take_over: bool, cycle: st
                 marker = read_json(work.root / WORK_MARKER)
                 if marker.get("workId") != replace_work_id or marker.get("uploadSnapshot") != _snapshot(work, cycle):
                     raise WorkbenchError("the older working copy changed while staging and was kept", EXIT_UNCOMMITTED)
-            if isolated and replace_lock:
-                if record.require_manifest()["state"]["lock"] != manifest["state"]["lock"]:
-                    raise WorkbenchError("the working copy's lock changed while staging the replacement", EXIT_LOCKED)
-                _release_lock(record, user)
-                released = True
             previous = work.root.with_name(f"previous-{work_id[:8]}")
             _replace_folder(staged.root, work.root, previous)
             published = True
             _delete_previous(previous)
         finally:
-            if not published and (released or not isolated and not preview):
+            if not published and not preview:
                 current = record.require_manifest()
-                lock = current["state"]["lock"]
-                if (released and not lock.get("heldBy") and not lock.get("workId")) or lock.get("workId") == work_id:
+                if current["state"]["lock"].get("workId") == work_id:
                     current["state"]["lock"] = manifest["state"]["lock"]
                     record.save_manifest(current)
 
@@ -10450,10 +10442,6 @@ def start_cycle(record: Project, work: Project, user: str, trigger: str | None, 
             status = lock_status(record)
             marker = read_json(work.root / WORK_MARKER)
             if status["heldBy"] != user or status["cycle"] != pending:
-                if "reviewFloor" in marker:
-                    if user != entry["lockHolder"]:
-                        raise WorkbenchError("the original staging operator must resume after fresh review")
-                    _preflight(record, work, pending)
                 _acquire_lock(record, user, take_over, pending, marker["workId"])
             elif record.require_manifest()["state"]["lock"].get("workId") != marker["workId"]:
                 raise WorkbenchError("lock is not bound to this working copy", EXIT_LOCKED)
@@ -10724,7 +10712,7 @@ def prepare_handoff(record: Project, work: Project, destination: Path, user: str
             own = None if _in_sync_folder(record.root.resolve()) else read_json(work.path(WORK_MARKER)).get("workId")
             checked = import_draft(record, output.root, Project(Path(temp) / "check"), user, preview=True,
                                    replace_work_id=own)
-            if checked["skipped"] or _snapshot(work, cycle) != original or destination.exists():
+            if _snapshot(work, cycle) != original or destination.exists():
                 raise WorkbenchError("handoff changed during preparation; keep the original work and check again")
             _move_folder(output.root, destination, destination, "--draft", "nothing was handed off")
     except OSError as exc:
@@ -10776,26 +10764,6 @@ def _ps_path(path: str) -> str:
     if profile:
         return "$env:USERPROFILE" + (f" + {_ps(rest)}" if rest else "")
     return _ps(path + "\\" if path.endswith(":") else path)
-
-
-def _review_verified(draft: Path, cycle: str) -> bool:
-    """The import's check of the review rounds, and the draft's own files as they were reviewed.
-
-    Questions, risks and files that aren't in the draft need the record, so only the import can check them.
-    """
-    with suppress(WorkbenchError, OSError, ValueError, TypeError, AttributeError, KeyError):
-        review = read_json(draft / REVIEWS_DIR / cycle / "review.json")
-        reviewed = review["reviewedInputs"]
-        with _temporary_folder() as rounds:
-            for rel in (f"11-Cycle-History/{cycle}", f"{REVIEWS_DIR}/{cycle}"):
-                shutil.copytree(draft / rel, rounds / rel)
-            for rel, content in _unpack_history(draft, cycle).items():
-                _write_bytes(rounds / rel, content)
-            verified = bool(_verify_rounds(Project(rounds), review))
-        return verified and all(
-            reviewed.get(rel) == digest for rel, digest in _design_files(draft).items()
-            if rel not in (PREFIX_REGISTER["Q"], PREFIX_REGISTER["RSK"]))
-    return False
 
 
 def _pc_commands(cycle: str, entry: dict, pc_path: str, user: str, helper: str | None = None) -> dict[str, str]:
@@ -10975,29 +10943,29 @@ def resolve_draft(record: Project, path: Path) -> Path:
                          f"<task>\\output\\{slug}\\{DRAFTS_DIR}\\{expected}", EXIT_USAGE)
 
 
+def _require_handoff(entry: dict) -> None:
+    if not all(entry.get(key) for key in ("handoffDigest", "buildId", "skillVersions", "baseDigest", "baseFilesDigest")):
+        raise WorkbenchError(f"the draft of {entry['id']} doesn't come from `cycle handoff`, so nothing was written. Start the "
+                             "cycle in Cowork with `cycle start`, hand it over with `cycle handoff` and upload that folder")
+
+
 @_serialized
 def import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False,
-                 *, isolated: bool = False, preview: bool = False, before_review: bool = False,
-                 replace_work_id: str | None = None) -> dict:
-    return _import_draft(record, draft, work, user, take_over, isolated=isolated, preview=preview,
-                         before_review=before_review, replace_work_id=replace_work_id)
+                 *, preview: bool = False, replace_work_id: str | None = None) -> dict:
+    return _import_draft(record, draft, work, user, take_over, preview=preview, replace_work_id=replace_work_id)
 
 
 def _import_draft(record: Project, draft: Path, work: Project, user: str, take_over: bool = False, *,
-                  isolated: bool = False, preview: bool = False, before_review: bool = False,
-                  replace_work_id: str | None = None) -> dict:
-    """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record or run
-    Python, so it drafted the cycle in its output folder (synced by OneDrive).
+                  preview: bool = False, replace_work_id: str | None = None) -> dict:
+    """D2 (design v3, gaps 26 and 31): Cowork couldn't write the record, so it
+    handed the cycle over in a folder (synced by OneDrive).
     On the PC this turns the draft into a working copy of the record, after the
     optimistic lock checks: the record is still at the draft's base cycle and
     nobody else holds the lock. `cycle summary` (CP8) and `cycle commit` follow."""
     _guard_record(record)
     _mapping_access(record, record.require_manifest(), user=user, write=not preview, inspect_tree=True)
-    if (before_review and not preview) or (preview and isolated):
-        raise WorkbenchError("use preflight --before-review only for an outstanding review", EXIT_USAGE)
     draft = resolve_draft(record, Path(draft))
-    uploaded = (draft / TRANSFER_LIST).is_file()
-    if uploaded:
+    if (draft / TRANSFER_LIST).is_file():
         _require_upload(draft)
     _check_work_location(record, work)
     rec, drf = record.root.resolve(), draft.resolve()
@@ -11005,9 +10973,8 @@ def _import_draft(record: Project, draft: Path, work: Project, user: str, take_o
         raise WorkbenchError("the draft must be a separate folder, not the record or a folder inside or around it",
                              EXIT_USAGE)
     wrk = work.root.resolve()
-    if (isolated or preview) and (take_over or not is_named_person(user)
-                                  or not (replace_work_id or _work_is_free(work))):
-        raise WorkbenchError("stage and preflight require a named operator and fresh local folder; no takeover")
+    if preview and (take_over or not is_named_person(user) or not (replace_work_id or _work_is_free(work))):
+        raise WorkbenchError("preflight requires a named operator and fresh local folder; no takeover")
     if wrk == drf or wrk in drf.parents or drf in wrk.parents:
         raise WorkbenchError("the draft and the working copy must be separate folders: pass another --work",
                              EXIT_USAGE)
@@ -11054,44 +11021,27 @@ def _import_draft(record: Project, draft: Path, work: Project, user: str, take_o
     if (errors or entry["commit"]["status"] != "pending" or entry["commit"]["writtenFiles"]
             or entry.get("committedAt") or entry.get("publishedWorkId")):
         raise WorkbenchError("expected a valid pending draft cycle with zero writes", EXIT_FAIL, errors)
-    if not isolated and (not entry.get("buildId") or not entry.get("skillVersions")):
-        raise WorkbenchError("verified transfer needs the creating helper's buildId and role versions; "
-                             "use private stage for manual drafts, never supply a guessed build")
-    if entry.get("buildId") or entry.get("checkedByBuild"):
-        _compatible_build(entry)
-    elif entry.get("skillVersions") and entry["skillVersions"] != skill_versions():
-        raise WorkbenchError("incompatible skill versions in manual draft")
+    _require_handoff(entry)
+    _compatible_build(entry)
     lock = record_manifest["state"]["lock"]
     replace_lock = replace_work_id if (lock.get("workId") == replace_work_id and lock["heldBy"] == user
                                       and lock["cycle"] == cycle and not lock["flag"]) else None
-    if (isolated or preview) and ((lock["heldBy"] and not replace_lock) or record.open_cycle()):
-        raise WorkbenchError("record is busy; do not stage, preflight or take over", EXIT_LOCKED)
-    if entry.get("baseDigest") and entry["baseDigest"] != _base_digest(record):
+    if preview and ((lock["heldBy"] and not replace_lock) or record.open_cycle()):
+        raise WorkbenchError("record is busy; do not preflight or take over", EXIT_LOCKED)
+    if entry["baseDigest"] != _base_digest(record):
         raise WorkbenchError("draft base manifest or registers changed; start from the current record", EXIT_LOCKED)
-    if not isolated and not entry.get("baseDigest"):
-        raise WorkbenchError("verified transfer needs the original baseDigest; use private stage for manual drafts")
-    if entry.get("baseFilesDigest") and entry["baseFilesDigest"] != _fingerprint(_local_files(record)):
+    if entry["baseFilesDigest"] != _fingerprint(_local_files(record)):
         raise WorkbenchError("draft base files changed; start from the current record", EXIT_LOCKED)
-    if not isolated and not entry.get("baseFilesDigest"):
-        raise WorkbenchError("verified transfer needs the original baseFilesDigest; use private stage for manual "
-                             "drafts")
-    with _stage(record, work, user, take_over, cycle, isolated=isolated, preview=preview, draft=draft,
-                replace_work_id=replace_work_id) as staged:
-        result = _overlay(record, staged, draft, entry, user, isolated=isolated, preview=preview,
-                          before_review=before_review)
-        if not preview and (not isolated or uploaded):
+    with _stage(record, work, user, take_over, cycle, preview=preview, draft=draft, replace_work_id=replace_work_id) as staged:
+        result = _overlay(record, staged, draft, entry, user, preview=preview)
+        if not preview:
             marker = read_json(staged.root / WORK_MARKER)
             marker["uploadSnapshot"] = _snapshot(staged, cycle)
-            if isolated:
-                marker["uploadStagedBy"] = user
             write_json(staged.root / WORK_MARKER, marker)
     if preview:
-        if "imported" in result:
-            result["checkedFiles"] = result.pop("imported")
-        return {**result, "status": "review outstanding; not transferable" if before_review else
-                "verified pending draft; not imported or committed",
-                "next": "Complete review and repeat final preflight." if before_review else
-                "Import the unchanged draft against the same base. No lock or CP8 was taken."}
+        result["checkedFiles"] = result.pop("imported")
+        return {**result, "status": "verified pending draft; not imported or committed",
+                "next": "Import the unchanged draft against the same base. No lock or CP8 was taken."}
     return {**result, "work": str(work.root)}
 
 
@@ -11101,12 +11051,12 @@ def _upload_id(draft: Path, entry: dict) -> str:
     return entry.get("handoffDigest") or (_digest(listed) if listed.is_file() else str(draft.resolve()))
 
 
-def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *, isolated: bool,
-             preview: bool = False, before_review: bool = False) -> dict:
+def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str, *,
+             preview: bool = False) -> dict:
     cycle, base = entry["id"], entry["baseCycle"]
     record_manifest = record.require_manifest()
     tops = {f.split("/")[0] for f in FOLDERS}
-    imported, skipped, fingerprints = [], [], {}
+    imported, fingerprints = [], {}
     bundle = _review_history(cycle)[0]
     for path in sorted(draft.rglob("*")):
         if not path.is_file():
@@ -11115,13 +11065,10 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
         if rel == TRANSFER_LIST:
             continue
         parts = rel.split("/")
-        history = parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
-        if history and (not record.path(rel).is_file() or _shared_digest(path) != _shared_digest(record.path(rel))):
-            raise WorkbenchError(f"preserve original cycle history: {rel}")
-        if parts[0] not in tops or any(p.startswith(".") or p == ".." for p in parts) or history \
-                or rel in DRAFT_SKIP or path.name.endswith(".tmp-workbench"):
-            skipped.append(rel)
-            continue
+        if (parts[0] not in tops or any(p.startswith(".") for p in parts) or rel in DRAFT_SKIP
+                or parts[0] == "11-Cycle-History" and (len(parts) < 3 or parts[1] != cycle)
+                or path.name.endswith(".tmp-workbench")):
+            raise WorkbenchError(f"{rel} isn't part of a handoff; request the original complete folder")
         content = path.read_bytes()
         fingerprints[rel] = _shared_digest(path)
         for name, data in _unpack_history(draft, cycle).items() if rel == bundle else [(rel, content)]:
@@ -11130,14 +11077,10 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     manifest = work.require_manifest()
     if work.cycle_record(cycle) != entry:
         raise WorkbenchError("cycle changed during transfer; retry with a stable draft")
-    if "handoffDigest" in entry:
-        if skipped or entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
-            raise WorkbenchError("the reviewed handoff changed or isn't complete yet; wait until OneDrive has "
-                                 "finished, then run it again, or request the original complete folder")
+    if entry["handoffDigest"] != _handoff_digest(entry, fingerprints):
+        raise WorkbenchError("the reviewed handoff changed or isn't complete yet; wait until OneDrive has "
+                             "finished, then run it again, or request the original complete folder")
     entry = {**entry, "id": cycle, "baseCycle": base, "lockHolder": user}
-    entry.setdefault("baseFilesDigest", read_json(work.root / WORK_MARKER)["baseFilesDigest"])
-    if isolated:
-        entry.setdefault("baseDigest", _base_digest(record))
     entry["startMode"] = select_mode(record)["mode"]
     entry["maturityBefore"] = record_manifest["state"]["maturity"]
     entry["commit"] = {"status": "pending", "writtenFiles": 0, "errors": [], "attempts": 0}
@@ -11156,30 +11099,14 @@ def _overlay(record: Project, work: Project, draft: Path, entry: dict, user: str
     if pc_path and manifest["locations"].get("localPath") != pc_path:
         manifest["locations"]["localPath"] = pc_path
         work.save_manifest(manifest)
-    lint = _preflight(record, work, cycle, stage_only=isolated, before_review=before_review)
-    evidence = {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
-                "buildId": entry.get("buildId"), "checkedByBuild": entry["checkedByBuild"],
-                "reviewIndependence": "unverified"}
-    if isolated or before_review:
-        marker = read_json(work.root / WORK_MARKER)
-        review = _review_for_preparation(work, cycle)
-        marker["reviewFloor"] = review.get("iteration", 0)
-        if marker["reviewFloor"] >= review_limit(work):
-            raise WorkbenchError("manual review limit reached; preserve the draft and start a fresh cycle")
-        if before_review:
-            history = _verify_rounds(work, review, preparing=True) if marker["reviewFloor"] else []
-            return {**evidence, "cycle": cycle, "reviewStatus": "outstanding", "lintWarnings": lint["warnings"],
-                    "recheckRequired": sorted(_rechecks(work, history))}
-        write_json(work.root / WORK_MARKER, marker)
-        return {**evidence, "cycle": cycle, "draft": str(draft), "status": "staged locally; unverified, no lock or CP8",
-                "reviewStatus": "unverified", "lintWarnings": lint["warnings"],
-                "next": "Run fresh independent review and record its report and envelope in this local copy. "
-                        "Then resume to lock and recheck the base before showing the PC summary."}
+    lint = _preflight(record, work, cycle)
     if preview and (problem := _commit_blocker(work, lint["review"])):
         raise WorkbenchError(problem)  # `cycle handoff` and `cycle preflight`: nothing is uploaded that can't be saved.
-    return {**evidence, "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
+    return {"draftDigest": _fingerprint(fingerprints), "baseDigest": entry["baseDigest"],
+            "buildId": entry["buildId"], "checkedByBuild": entry["checkedByBuild"], "reviewIndependence": "unverified",
+            "cycle": cycle, "draft": str(draft), "reviewStatus": "verified",
             "status": f"{cycle} imported, not saved yet. The record is still at {base}.",
-            "imported": imported, "skipped": skipped,
+            "imported": imported,
             "valid": True, "problems": [], "lint": lint["problems"],
             "lintWarnings": lint["warnings"], "project": manifest["project"]["id"],
             "next": "Run `cycle summary` and show CP8. Stop for a separate named confirmation."}
@@ -11345,8 +11272,7 @@ def _envelopes(project: Project, cycle: str) -> list[Path]:
 
 def _can_retry_review(work: Project, cycle: str, iteration: int) -> bool:
     entry = work.cycle_record(cycle) or {}
-    marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
-    received = max(entry.get("reviewIterations", 0), marker.get("reviewFloor", 0))
+    received = entry.get("reviewIterations", 0)
     results = [s["result"] for s in entry.get("skillsRun", []) if s["skill"] == "arch-review"]
     if (iteration != received + 1 or not results or results[-1] not in ("failed", "blocked")
             or results.count("ok") > received):
@@ -11385,30 +11311,20 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
     if any(r["cycle"] != cycle or r["iteration"] != i for i, r in enumerate(history, 1)):
         raise WorkbenchError("missing or mismatched review iterations")
     entry = work.cycle_record(cycle)
-    marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
-    floor = marker.get("reviewFloor", 0)
-    if len(history) < floor:
-        raise WorkbenchError("cannot reset staged review history")
     envelopes = [read_json(p) for p in _envelopes(work, cycle)]
     if any(schemas().validate(e, "result-envelope") for e in envelopes):
         raise WorkbenchError(f"{cycle}: invalid handoff envelope")
     delivered = [e for e in envelopes if e.get("skill") == "arch-review"]
     runs = [s for s in entry["skillsRun"] if s["skill"] == "arch-review"]
-    verified = len(history) - floor
-    if not verified:
-        if preparing:
-            return history
-        raise WorkbenchError("unverified stage: obtain a fresh checked review before settling findings")
     if not runs or not delivered or not preparing and (
             runs[-1]["result"] != "ok" or delivered[-1]["status"] != "ok"):
         raise WorkbenchError(f"{cycle}: missing or unsuccessful review handoff")
     delivered = [e for e in delivered if e["status"] == "ok"]
     runs = [s for s in runs if s["result"] == "ok"]
-    if (entry["reviewIterations"] != len(history) or not verified <= len(delivered) <= len(history)
-            or not verified <= len(runs) <= len(history)):
+    if not entry["reviewIterations"] == len(delivered) == len(runs) == len(history):
         raise WorkbenchError(f"{cycle}: missing or mismatched review handoff; never infer a reviewer run")
     version = skill_versions()["arch-review"]
-    for index, (envelope, run) in enumerate(zip(delivered[-verified:], runs[-verified:]), floor):
+    for index, (envelope, run) in enumerate(zip(delivered, runs)):
         revision = history[index]
         receipt = envelope.get("reviewReceipt") or {}
         folder = _round_folder(work, cycle, index + 1)
@@ -11432,7 +11348,6 @@ def _verify_rounds(work: Project, review: dict, *, preparing: bool = False) -> l
 
 def _check_settlements(work: Project, history: list[dict], hits: set) -> None:
     cycle = history[-1]["cycle"]
-    floor = read_json(work.path(WORK_MARKER)).get("reviewFloor", 0) if work.exists(WORK_MARKER) else 0
     for finding in work.items("F"):
         for event in finding.get("history", []):
             if (event.get("cycle") != cycle or event.get("by") != AUTO_RESOLVER
@@ -11446,9 +11361,6 @@ def _check_settlements(work: Project, history: list[dict], hits: set) -> None:
             outcome = _round_folder(work, cycle, index) / "review.json"
             if not outcome.is_file() or event.get("reviewDigest") != _digest(outcome):
                 raise WorkbenchError(f"{fid}: settlement does not match the reviewed revision")
-            if (index <= floor and finding.get("origin") != "deterministic"
-                    and not any(fid in r.get("rechecked", []) for r in history[floor:])):
-                raise WorkbenchError(f"{fid}: fresh recheck of staged settlement required")
             evidence = {**history[index - 1], "priorReviews": history[:index - 1]}
             _check_resolution(work, evidence, fid, hits, tuple(history[index:]))
 
@@ -11458,10 +11370,6 @@ def _review_snapshot(work: Project, cycle: str) -> dict:
     if not path.is_file():
         raise WorkbenchError(f"{cycle}: independent review required before CP8")
     review = read_json(path)
-    marker = read_json(work.root / WORK_MARKER) if work.exists(WORK_MARKER) else {}
-    if "reviewFloor" in marker and (review["iteration"] <= marker["reviewFloor"]
-                                    or review.get("stagingId") != marker["workId"]):
-        raise WorkbenchError("unverified manual stage: fresh independent review and matching handoff required")
     history = _verify_rounds(work, review)
     _check_review_inputs(work, review)
     hits = deterministic_checks(work)
@@ -11581,8 +11489,7 @@ def _only_corrected(record: Project, work: Project, prior: dict, dp: dict) -> bo
             and bool(_correction(work, dp) or _correction(record, prior)))
 
 
-def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool = False,
-               before_review: bool = False) -> dict:
+def _preflight(record: Project, work: Project, cycle: str, *, before_review: bool = False) -> dict:
     record, work = Project(record.root, record.mapping_evidence), Project(work.root)
     base = _ready(record)
     check = validate_tree(work)
@@ -11615,7 +11522,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
         raise WorkbenchError("change test status or source permissions on the idle record, not inside a cycle")
     for approval in entry["approvals"]:
         _validate_approval(work, record, approval)
-    _check_timeline(record, work, entry, before_review=stage_only or before_review)
+    _check_timeline(record, work, entry, before_review=before_review)
     scripted = _check_cp6(work, entry)
     if any(q["status"] in ("asked", "explained") for q in work.items("Q")):
         raise WorkbenchError("a card is pending; wait for its answer or Skip before CP8")
@@ -11771,7 +11678,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
     for demo in work.items("DEM"):
         if demo.get("status") == "final-approved":
             _media_manifest(work, demo, published=True)
-    lint = lint_tree(work, before_review=stage_only or before_review)
+    lint = lint_tree(work, before_review=before_review)
     lint["warnings"] += _kept_versions(record, work)
     if not lint["ok"]:
         raise WorkbenchError("cycle lint failed; nothing committed", EXIT_FAIL, lint["problems"])
@@ -11783,9 +11690,7 @@ def _preflight(record: Project, work: Project, cycle: str, *, stage_only: bool =
             if errors:
                 raise WorkbenchError("invalid review history", EXIT_FAIL, errors)
             _check_baseline(record, work, (outcome.get("priorReviews") or [outcome])[0],
-                            final=not stage_only and not before_review)
-    if stage_only:
-        return lint
+                            final=not before_review)
     pack = latest_meeting_pack(work)
     if before_review and not pack and review_iterations(work) < review_limit(work) - 1:
         return lint
@@ -12407,7 +12312,7 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
     path = project.path(f"{REVIEWS_DIR}/{cycle}/review.json")
     marker = read_json(project.root / WORK_MARKER) if project.exists(WORK_MARKER) else {}
     current_entry = project.cycle_record(cycle) or {}
-    if max(current_entry.get("reviewIterations", 0), marker.get("reviewFloor", 0)) > previous:
+    if current_entry.get("reviewIterations", 0) > previous:
         raise WorkbenchError("missing previous review; restore the history, never reset the round count")
     if previous:
         _verify_rounds(project, old, preparing=True)
@@ -12467,8 +12372,6 @@ def write_review(project: Project, scope: str, trigger: str | None, version: str
         [{"finding": r["finding"], "to": r["to"][0]} for r in route_plan(project, settling)["routes"]],
         "counts": counts, "reviewer": {"skill": "arch-review", "version": version},
         "previousOutcomes": (old.get("previousOutcomes", []) + [old.get("outcome")]) if old else []}
-    if "reviewFloor" in marker:
-        record["stagingId"] = marker["workId"]
     errors = schemas().validate(record, "finding", "review")
     if errors:
         raise WorkbenchError("review.json doesn't match its schema", EXIT_USAGE, errors)
@@ -13088,7 +12991,7 @@ def _work_dir(args: argparse.Namespace) -> Path:
 
 
 def mediated_path_key(rel: str) -> str:
-    """Use a portable collision key, even on case-sensitive rehearsal hosts."""
+    """Use a portable collision key, also on a host that tells capital letters apart."""
     for part in rel.split("/"):
         if (not part or part != part.strip() or part.startswith(".") or part.endswith((".", ".tmp-workbench"))
                 or re.search(r'[\\:*?"<>|\x00-\x1f]', part)
@@ -13097,7 +13000,7 @@ def mediated_path_key(rel: str) -> str:
     return unicodedata.normalize("NFC", rel).casefold()
 
 
-def _mediated_inventory(root: Path, *, working: bool = False) -> tuple[list[str], dict[str, dict]]:
+def _mediated_inventory(root: Path) -> tuple[list[str], dict[str, dict]]:
     folders, files, seen = [], {}, set()
     pending = [root]
     try:
@@ -13107,8 +13010,6 @@ def _mediated_inventory(root: Path, *, working: bool = False) -> tuple[list[str]
                 raise WorkbenchError("linked content in mediated inventory")
             if path != root:
                 rel = path.relative_to(root).as_posix()
-                if working and rel == WORK_MARKER and path.is_file() and path.stat().st_nlink == 1:
-                    continue
                 key = mediated_path_key(rel)
                 if key in seen:
                     raise WorkbenchError("colliding paths in mediated inventory")
@@ -13126,384 +13027,6 @@ def _mediated_inventory(root: Path, *, working: bool = False) -> tuple[list[str]
     except OSError as exc:
         raise WorkbenchError("cannot read the complete mediated inventory") from exc
     return sorted(folders), files
-
-
-def _check_mediated_target(target: dict) -> None:
-    if (not isinstance(target, dict)
-            or not all(isinstance(target.get(k), str) and target[k].strip()
-                       for k in ("driveId", "folderId", "revision"))
-            or not all(target.get(k) is True for k in ("private", "exclusive", "complete"))
-            or not isinstance(target.get("items"), list)):
-        raise WorkbenchError("expected an identified private target with exclusive ownership and complete inventory")
-
-
-def _mediated_entries(folders: list[str], files: dict[str, dict], cycle: str, prior: dict) -> list[dict]:
-    entries = [{"path": rel, "group": "folders", "condition": "absent"} for rel in folders if rel not in prior]
-    changed = [rel for rel in sorted(files) if files[rel]["sha256"] != prior.get(rel, {}).get("sha256")]
-    for group, paths in commit_groups(changed, cycle).items():
-        for rel in paths:
-            old = prior.get(rel)
-            condition = {"itemId": old["itemId"], "version": old["version"]} if old else "absent"
-            entries.append({"path": rel, "group": group, "condition": condition, **files[rel]})
-    return entries
-
-
-def _mediated_request(request: dict) -> dict:
-    return {"status": "rehearsal-only", "cloudVerified": False, "binding": _fingerprint(request), **request}
-
-
-def prepare_mediated_onboarding(project: Project, target: dict) -> dict:
-    """Bind a synthetic C000 candidate to an empty test target. Never authorizes a write."""
-    _check_mediated_target(target)
-    if target["items"] or not is_named_person(target.get("onboardingBy")):
-        raise WorkbenchError("expected an authorized, private, exclusively held and completely empty test target")
-    project = Project(project.root)
-    folders, files = _mediated_inventory(project.root)
-    required = {MANIFEST, START_HERE, CURRENT_STATUS, BRIEF, RACI, CONTEXT_SUMMARY, QAS_MD, BACKLOG,
-                ICON_VERSION, *REGISTERS, "11-Cycle-History/C000/cycle.json",
-                "11-Cycle-History/C000/cycle-summary.md", "11-Cycle-History/C000/delta.md"}
-    if not required.issubset(files) or not validate_tree(project)["ok"]:
-        raise WorkbenchError("incomplete or invalid onboarding candidate")
-    manifest = _ready(project)
-    state = manifest["state"]
-    cycle = project.cycle_record("C000")
-    if (manifest["project"].get("testRecord") is not True or state["currentCycle"] != "C000"
-            or any(state["lock"].values()) or project.cycle_dirs() != ["C000"] or not cycle
-            or cycle.get("mode") != "onboarding" or cycle["commit"]["status"] != "committed"):
-        raise WorkbenchError("expected an idle onboarded C000 test record")
-    _compatible_build(manifest)
-    _compatible_build(cycle)
-    sources = {s["location"] for s in project.items("SRC") if is_project_path(s.get("location"))}
-    allowed_folders = set(FOLDERS) | {parent.as_posix() for rel in files for parent in Path(rel).parents}
-    if (set(files) != required | sources or set(folders) - allowed_folders
-            or any(not rel.startswith(SOURCE_FILES + "/") for rel in sources) or not lint_tree(project)["ok"]):
-        raise WorkbenchError("unexpected or missing onboarding content; check the source inventory")
-    if (folders, files) != _mediated_inventory(project.root):
-        raise WorkbenchError("candidate changed during onboarding checks")
-    entries = _mediated_entries(folders, files, "C000", {})
-    request = {"operationId": uuid.uuid4().hex, "target": copy.deepcopy(target), **_identity(manifest),
-               "baseCycle": None, "cycle": "C000", "workId": uuid.uuid4().hex, "buildId": manifest["buildId"],
-               "operator": target["onboardingBy"], "snapshot": _fingerprint(entries), "entries": entries}
-    return _mediated_request(request)
-
-
-def _mediated_base(record: Project, target: dict) -> dict:
-    _check_mediated_target(target)
-    folders, files = _mediated_inventory(record.root)
-    expected = {rel: {"kind": "folder"} for rel in folders}
-    expected.update({rel: {"kind": "file", **info} for rel, info in files.items()})
-    prior, identities = {}, set()
-    for item in target["items"]:
-        if not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k].strip()
-                                                for k in ("path", "itemId", "version")):
-            raise WorkbenchError("missing base item identity or version")
-        rel = item["path"]
-        if (rel not in expected or rel in prior or item["itemId"] in identities
-                or any(item.get(k) != v for k, v in expected[rel].items())):
-            raise WorkbenchError("base inventory conflicts with the test record")
-        prior[rel] = item
-        identities.add(item["itemId"])
-    if prior.keys() != expected.keys():
-        raise WorkbenchError("incomplete base inventory")
-    return prior
-
-
-def mediated_update_summary(record: Project, work: Project, target: dict, review: dict) -> dict:
-    """Show a rehearsal summary bound to the destination, reviewer and exact pending work."""
-    _check_work_location(record, work)
-    _mediated_base(record, target)
-    _mediated_inventory(work.root, working=True)
-    _check_work_belongs(record, work)
-    manifest = record.require_manifest()
-    lock = manifest["state"]["lock"]
-    cycle = work.open_cycle()
-    if (manifest["project"].get("testRecord") is not True or not cycle or lock.get("flag")
-            or not lock.get("workId") or lock.get("cycle") != cycle or not is_named_person(lock.get("heldBy"))):
-        raise WorkbenchError("expected a locked test record with a pending cycle")
-    _compatible_build(manifest)
-    entry = work.cycle_record(cycle)
-    _compatible_build(entry)
-    owner = lock["heldBy"]
-    authors = {" ".join(name.split()).casefold() for name in (owner, entry["startedBy"])}
-    if (not isinstance(review, dict) or not is_named_person(review.get("reviewer"))
-            or " ".join(review["reviewer"].split()).casefold() in authors
-            or not isinstance(review.get("runId"), str) or not review["runId"].strip()
-            or review["runId"].strip().casefold() == lock["workId"].casefold()):
-        raise WorkbenchError("a separate reviewer and run are required")
-    folder = work.path(f"{REVIEWS_DIR}/{cycle}")
-    outcome, report = folder / "review.json", folder / "review-report.md"
-    if not outcome.is_file() or not report.is_file():
-        raise WorkbenchError("missing review delivery")
-    expected = {"cycle": cycle, "workId": lock["workId"], "recordId": entry["recordId"],
-                "inputs": _fingerprint(read_json(outcome).get("reviewedInputs")),
-                "outcome": _digest(outcome), "report": _digest(report)}
-    if set(review) != set(expected) | {"reviewer", "runId"} or any(review.get(k) != v for k, v in expected.items()):
-        raise WorkbenchError("review does not match this work and its reviewed inputs")
-    if open_findings(work, ("blocking",)) or _check_cp6(work, entry):
-        raise WorkbenchError("resolve blocking findings with human CP6 decisions")
-    summary = summarize_cycle(record, work)
-    marker = read_json(work.root / WORK_MARKER)
-    summary["mediated"] = {"target": _fingerprint(target), "review": _fingerprint(review),
-                           "operator": owner, "buildId": entry["buildId"], "workId": marker["workId"],
-                           "baseCycle": entry["baseCycle"], "snapshot": marker["shownSnapshot"], **_identity(manifest)}
-    summary["mediated"]["operationId"] = _fingerprint(summary)
-    marker["shownMediated"] = _fingerprint(summary)
-    write_json(work.root / WORK_MARKER, marker)
-    return summary
-
-
-@contextmanager
-def prepare_mediated_update(record: Project, work: Project, target: dict, review: dict, confirmation: dict):
-    """Render the native publication in a disposable mirror, never in the caller's record."""
-    _check_work_location(record, work)
-    prior = _mediated_base(record, target)
-    work_inventory = _mediated_inventory(work.root, working=True)
-    _check_work_belongs(record, work)
-    marker = read_json(work.root / WORK_MARKER)
-    shown = marker.get("shownMediated")
-    operator = record.require_manifest()["state"]["lock"].get("heldBy")
-    if not shown or confirmation != {"checkpoint": "CP8", "source": "human", "by": operator,
-                                     "decision": "confirm", "summary": shown}:
-        raise WorkbenchError("explicit human CP8 for the displayed mediated summary is required")
-    with _temporary_folder() as tmp:
-        candidate = Project(Path(tmp) / "record")
-        pending = Project(Path(tmp) / "work")
-        shutil.copytree(record.root, candidate.root, symlinks=True)
-        shutil.copytree(work.root, pending.root, symlinks=True)
-        if _mediated_inventory(pending.root, working=True) != work_inventory:
-            raise WorkbenchError("working copy changed during preparation")
-        marker.update(record=str(candidate.root.resolve()), work=str(pending.root.resolve()))
-        write_json(pending.root / WORK_MARKER, marker)
-        summary = mediated_update_summary(candidate, pending, target, review)
-        if _fingerprint(summary) != shown:
-            raise WorkbenchError("target, work or review changed after confirmation")
-        commit_cycle(candidate, pending, operator)
-        folders, files = _mediated_inventory(candidate.root)
-        cycle = summary["cycle"]
-        entries = _mediated_entries(folders, files, cycle, prior)
-        request = {**summary["mediated"], "cycle": cycle,
-                   "target": copy.deepcopy(target), "review": copy.deepcopy(review),
-                   "confirmation": dict(confirmation), "entries": entries}
-        yield _mediated_request(request), candidate
-
-
-def _check_mediated_candidate(request: dict, candidate: Project) -> dict:
-    payload = {k: v for k, v in request.items() if k not in ("status", "cloudVerified", "binding")}
-    if (request.get("cloudVerified") is not False or request.get("status") != "rehearsal-only"
-            or request.get("binding") != _fingerprint(payload)):
-        raise WorkbenchError("mediated rehearsal request changed")
-    target = request["target"]
-    _check_mediated_target(target)
-    prior = {item["path"]: item for item in target["items"]}
-    folders, files = _mediated_inventory(candidate.root)
-    cycle = request["cycle"]
-    entries = _mediated_entries(folders, files, cycle, prior)
-    if (set(prior) - set(folders) - files.keys() or not entries or entries[-1]["path"] != MANIFEST
-            or entries != request["entries"]):
-        raise WorkbenchError("candidate inventory differs from the ordered request")
-    manifest = candidate.require_manifest()
-    entry = candidate.cycle_record(cycle)
-    if (manifest["project"].get("testRecord") is not True or manifest["buildId"] != request["buildId"]
-            or any(request.get(k) != v for k, v in _identity(manifest).items())
-            or manifest["state"]["currentCycle"] != cycle or any(manifest["state"]["lock"].values())
-            or not entry or entry.get("commit", {}).get("status") != "committed"):
-        raise WorkbenchError("candidate lacks the matching final cycle and released lock")
-    if cycle != "C000" and (entry.get("publishedWorkId") != request["workId"]
-                            or entry.get("baseCycle") != request["baseCycle"]
-                            or entry.get("recordId") != request["recordId"]):
-        raise WorkbenchError("final cycle belongs to another publication")
-    return prior
-
-
-class _MissingEvidence(WorkbenchError):
-    """The connector supplied no usable evidence for the requested operation."""
-
-
-class _MissingDownload(WorkbenchError):
-    """The original bytes are unavailable as a separate download."""
-
-
-def _mediated_exchange(context: dict, action: str, *, before_send=None, **fields):
-    """Yield one challenge to the rehearsal driver. Never execute a connector operation here."""
-    challenge = {**context, "action": action, "nonce": uuid.uuid4().hex, **fields}
-    if before_send is not None:
-        before_send(challenge)
-    response = yield copy.deepcopy(challenge)
-    if (not isinstance(response, dict) or response.get("ok") is not True or "notApplied" in response
-            or any(response.get(k) != v for k, v in challenge.items())):
-        raise _MissingEvidence(f"missing, failed or mismatched {action} evidence; stop and reconcile")
-    return response
-
-
-def _check_mediated_listing(items: dict, listing: dict) -> None:
-    if (not all(listing.get(k) is True for k in ("complete", "private", "exclusive"))
-            or not isinstance(listing.get("items"), list)):
-        raise WorkbenchError("incomplete inventory or lost exclusive access; preserve the checkpoint")
-    remaining = items.copy()
-    for observed in listing["items"]:
-        if not isinstance(observed, dict) or not isinstance(observed.get("path"), str):
-            raise WorkbenchError("invalid mediated inventory entry")
-        if remaining.pop(observed["path"], None) != observed:
-            raise WorkbenchError("unexpected, duplicate or changed item after read-back")
-    if remaining:
-        raise WorkbenchError("missing item after read-back")
-
-
-def _mediated_item(entry: dict, result: dict, identities: set[str]) -> dict:
-    item_id, version = result.get("itemId"), result.get("version")
-    if not all(isinstance(v, str) and v.strip() for v in (item_id, version)):
-        raise _MissingEvidence("write did not identify the saved item and revision")
-    condition = entry["condition"]
-    if condition == "absent":
-        if item_id in identities:
-            raise WorkbenchError("create returned an existing item")
-    elif item_id != condition["itemId"] or version == condition["version"]:
-        raise WorkbenchError("replacement must advance the expected item version")
-    identities.add(item_id)
-    item = {"path": entry["path"], "kind": "folder" if entry["group"] == "folders" else "file",
-            "itemId": item_id, "version": version}
-    if item["kind"] == "file":
-        item.update(bytes=entry["bytes"], sha256=entry["sha256"])
-    return item
-
-
-def _read_mediated_item(context: dict, candidate: Project, item: dict):
-    identity = {key: item[key] for key in ("path", "kind", "itemId", "version")}
-    observed = yield from _mediated_exchange(context, "read", **identity)
-    if observed.get("fresh") is not True or observed.get("versionBound") is not True:
-        raise _MissingEvidence("fresh version-bound read-back required")
-    if item["kind"] == "file":
-        download = observed.get("download")
-        if (not isinstance(download, Path) or not download.is_file() or download.is_symlink()
-                or download.resolve().is_relative_to(candidate.root.resolve())):
-            raise _MissingDownload("separate original download required")
-        comparison = compare_download(candidate.path(item["path"]), download)
-        for key in ("bytes", "sha256"):
-            if comparison[key] != item[key] or observed.get(key) != item[key]:
-                raise WorkbenchError("saved content does not match the bound entry")
-
-
-def _mediated_progress(request: dict, prefix: list[dict], outstanding: dict | None) -> dict:
-    state = {"binding": request["binding"], "owner": request["operator"],
-             "prefix": prefix, "outstanding": outstanding}
-    return {**copy.deepcopy(state), "checksum": _fingerprint(state)}
-
-
-def _restore_mediated_progress(request: dict, progress: dict, operator: str, context: dict, identities: set[str]):
-    entries = request["entries"]
-    if (not isinstance(progress, dict) or operator != request["operator"]
-            or not isinstance(progress.get("prefix"), list) or len(progress["prefix"]) > len(entries)
-            or progress != _mediated_progress(request, progress["prefix"], progress.get("outstanding"))):
-        raise WorkbenchError("missing or changed rehearsal checkpoint, request or original operator")
-    prefix = copy.deepcopy(progress["prefix"])
-    for entry, item in zip(entries, prefix):
-        if not isinstance(item, dict) or _mediated_item(entry, item, identities) != item:
-            raise WorkbenchError("checkpoint no longer matches the ordered publication")
-    pending = copy.deepcopy(progress["outstanding"])
-    listing = yield from _mediated_exchange(context, "inventory", phase="resume")
-    if pending is not None:
-        if not isinstance(pending, dict) or len(prefix) == len(entries):
-            raise WorkbenchError("invalid outstanding operation")
-        entry = entries[len(prefix)]
-        receipt = listing.get("receipt")
-        if (not isinstance(receipt, dict) or not pending.get("nonce") or pending.get("path") != entry["path"]
-                or any(pending.get(k) != v for k, v in context.items())
-                or any(receipt.get(k) != v for k, v in pending.items())):
-            raise WorkbenchError("uncertain delivery: recover the original operation receipt before retrying")
-        if receipt.get("ok") is True and "notApplied" not in receipt:
-            prefix.append(_mediated_item(entry, receipt, identities))
-        elif not (receipt.get("ok") is False and receipt.get("notApplied") is True
-                  and "itemId" not in receipt and "version" not in receipt):
-            raise WorkbenchError("uncertain delivery: stop without replaying the write")
-    return prefix, listing
-
-
-def rehearse_mediated_save(request: dict, candidate: Project, *, checkpoint=None,
-                           progress: dict | None = None, operator: str | None = None):
-    """Drive a controlled exchange. The harness persists checkpoints before dispatch, never cloud credentials."""
-    boundary = {"stage": "candidate", "checked": 0}
-    try:
-        return (yield from _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary))
-    except (WorkbenchError, OSError) as exc:
-        # Report only this run's completed reads. Neither a checkpoint nor an acknowledgment proves a read.
-        reason = {_MissingEvidence: "missing-evidence", _MissingDownload: "missing-download"}.get(
-            type(exc), "verification-failed")
-        details = {"status": "interrupted", "cloudVerified": False, **boundary, "reason": reason,
-                   "next": "Preserve the original checkpoint and reconcile the destination before retrying."}
-        raise WorkbenchError(f"rehearsal interrupted at {boundary['stage']}; preserve the checkpoint",
-                             EXIT_FAIL, details) from None
-
-
-def _rehearse_mediated_save(request, candidate, checkpoint, progress, operator, boundary):
-    request = copy.deepcopy(request)
-    items = _check_mediated_candidate(request, candidate)
-    identities = {item["itemId"] for item in items.values()}
-    target = request["target"]
-    context = {"operationId": request["operationId"], "binding": request["binding"],
-               "driveId": target["driveId"], "folderId": target["folderId"],
-               "owner": request["operator"], "baseRevision": target["revision"]}
-    if progress is not None or operator is not None:
-        boundary["stage"] = "recovery"
-        prefix, listing = yield from _restore_mediated_progress(request, progress, operator, context, identities)
-    else:
-        boundary["stage"] = "initial-inventory"
-        prefix = []
-        listing = yield from _mediated_exchange(context, "inventory", phase="start")
-    items.update({item["path"]: item for item in prefix})
-    _check_mediated_listing(items, listing)
-
-    def save(outstanding=None):
-        if checkpoint is not None:
-            previous = boundary["stage"]
-            boundary["stage"] = "checkpoint"
-            checkpoint(_mediated_progress(request, prefix, outstanding))
-            boundary["stage"] = previous
-
-    verified = set()
-
-    def verify(item):
-        boundary["stage"] = "read-back"
-        yield from _read_mediated_item(context, candidate, item)
-        verified.add(item["itemId"])
-        boundary["checked"] = len(verified)
-
-    for item in prefix:
-        yield from verify(item)
-    already_completed = len(prefix) == len(request["entries"])
-    for entry in request["entries"][len(prefix):]:
-        rel, condition = entry["path"], entry["condition"]
-        if rel == MANIFEST:
-            boundary["stage"] = "before-manifest"
-            listing = yield from _mediated_exchange(context, "inventory", phase="before-manifest")
-            _check_mediated_listing(items, listing)
-            _check_mediated_candidate(request, candidate)
-        kind = "folder" if entry["group"] == "folders" else "file"
-        boundary["stage"] = "write"
-        result = yield from _mediated_exchange(context, "write", before_send=save,
-                                               path=rel, kind=kind, condition=condition)
-        item = _mediated_item(entry, result, identities)
-        save({**context, "action": "write", "nonce": result["nonce"], "condition": condition,
-              "path": rel, "kind": kind, "itemId": item["itemId"], "version": item["version"]})
-        yield from verify(item)
-        items[rel] = item
-        prefix.append(item)
-        save()
-
-    # Even unchanged history needs a fresh byte read; listing metadata alone can be stale.
-    boundary["stage"] = "final-inventory"
-    listing = yield from _mediated_exchange(context, "inventory", phase="final")
-    _check_mediated_listing(items, listing)
-    for item in items.values():
-        if item["kind"] == "file":
-            yield from verify(item)
-    boundary["stage"] = "final-inventory"
-    _check_mediated_candidate(request, candidate)
-    if already_completed:
-        save()
-    return {"status": "rehearsed", "cloudVerified": False, "cycle": request["cycle"],
-            "recordRef": _fingerprint(["mediated-record", request["recordId"]])[:16],
-            "alreadyCompleted": already_completed, "checked": boundary["checked"],
-            "next": "Stop. Controlled evidence cannot verify a cloud save."}
 
 
 def compare_download(source: Path, download: Path) -> dict:
@@ -14036,12 +13559,10 @@ def reconcile_base(record: Project, backup: Project, owner: str) -> dict:
 
 def cmd_cycle(args: argparse.Namespace) -> int:
     record = Project(args.record, args.mapping_evidence)
-    if args.before_review and args.action != "preflight":
-        raise WorkbenchError("--before-review is only for cycle preflight", EXIT_USAGE)
     if args.enable and args.action != "start":
         raise WorkbenchError("--enable is only for cycle start", EXIT_USAGE)
     if args.action == "reconcile":
-        if not args.backup or args.draft_only or args.take_over or args.discard or args.resume or args.confirmed_by:
+        if not args.backup or args.take_over or args.discard or args.resume or args.confirmed_by:
             raise WorkbenchError("reconcile requires --backup and --user; it does not confirm a save", EXIT_USAGE)
         emit(reconcile_base(record, Project(args.backup), args.user))
         return EXIT_OK
@@ -14053,28 +13574,13 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         if recovery:
             raise WorkbenchError(recovery["next"], EXIT_LOCKED, recovery)
         _mapping_access(record, record.require_manifest(), user=args.user or None, inspect_tree=True,
-                        write=args.action == "start" and not args.draft_only)
-    if args.draft_only:
-        if args.action != "start" or args.take_over or args.resume or args.discard:
-            raise WorkbenchError("draft-only is a read-only start, not a lock, resume or commit", EXIT_USAGE)
-        manifest = _ready(record)
-        if lock_status(record)["heldBy"] or record.open_cycle():
-            raise WorkbenchError("record is busy; do not start or take over", EXIT_LOCKED)
-        emit({"mode": "draft-only", **_identity(manifest), "baseCycle": manifest["state"]["currentCycle"],
-              **build_info(), "baseDigest": _base_digest(record),
-              "baseFilesDigest": _fingerprint(_local_files(record)),
-              "baselineChecks": sorted(_baseline_checks(record)),
-              "nextCycle": next_id(record, "C"), "assessment": select_mode(record),
-              **({"enabled": _newly_enabled(manifest, args.enable)} if args.enable else {}),
-              "next": "Write only to a private task output folder. No probe, lock, import, approval or commit."})
-        return EXIT_OK
+                        write=args.action == "start")
     if args.action == "preflight":
         if not args.draft:
             raise WorkbenchError("preflight requires the actual --draft folder; for a private working copy, "
                                  "the last review runs the same check itself", EXIT_USAGE)
         destination = Path(args.work) if args.work else Path(tempfile.gettempdir()) / f"wb-check-{uuid.uuid4().hex}"
-        emit(import_draft(record, Path(args.draft), Project(destination), args.user, args.take_over,
-                          preview=True, before_review=args.before_review))
+        emit(import_draft(record, Path(args.draft), Project(destination), args.user, args.take_over, preview=True))
         return EXIT_OK
     work = Project(_work_dir(args))
     if args.action == "handoff":
@@ -14117,14 +13623,10 @@ def cmd_cycle(args: argparse.Namespace) -> int:
         emit({"written": rel})
     elif args.action == "commit":
         emit(commit_cycle(record, work, args.confirmed_by))
-    elif args.action in ("import", "stage"):
+    elif args.action == "import":
         if not args.draft:
             raise WorkbenchError("import needs --draft (the folder where Cowork drafted the cycle)", EXIT_USAGE)
-        if args.action == "stage" and not args.work:
-            raise WorkbenchError("stage needs an explicit private local --work folder", EXIT_USAGE)
-        result = import_draft(record, Path(args.draft), work, args.user, args.take_over, isolated=args.action == "stage")
-        emit(result)
-        return EXIT_OK
+        emit(import_draft(record, Path(args.draft), work, args.user, args.take_over))
     else:
         emit(discard_cycle(record, work, args.user))
     return EXIT_OK
@@ -14245,28 +13747,6 @@ def _confirm_access(root: Path, by: str, out: Path, what: str = "command") -> di
     return {"written": str(out), "validUntil": evidence["validUntil"], "next": "Go on with the next command."}
 
 
-def _prepare_test_upload(project: Project, cycle: str, entry: dict) -> list[Path]:
-    pages = list(_unmarked_test_pages(project, cycle))
-    if not pages:
-        return []
-    review_rel = f"{REVIEWS_DIR}/{cycle}/"
-    has_review = project.exists(review_rel + "review.json")
-    if has_review:
-        review = read_json(project.path(review_rel + "review.json"))
-        reviewed = {rel for round_ in [*review.get("priorReviews", []), review]
-                    for rel in round_.get("reviewedInputs", {})}
-    else:
-        reviewed = set()
-    blocked = [rel for path, _ in pages if (rel := path.relative_to(project.root).as_posix()) in reviewed
-               or entry.get("handoffDigest") or (has_review and rel.startswith(review_rel))]
-    if blocked:
-        raise WorkbenchError(f"test notice missing from reviewed pages ({_listed_names(blocked)}); add it before "
-                             "reviewing again and prepare a fresh draft")
-    for path, text in pages:
-        _write_bytes(path, text.encode("utf-8"))
-    return [path for path, _ in pages]
-
-
 def cmd_upload(args: argparse.Namespace) -> int:
     folder = args.folder
     if args.action == "check":
@@ -14281,15 +13761,15 @@ def cmd_upload(args: argparse.Namespace) -> int:
         return EXIT_FAIL if any(found.values()) else EXIT_OK
     _guard_upload_root(folder)
     cycle, entry = _upload_content(folder)
-    _compatible_build(entry)  # The save refuses another build, too: then nothing is uploaded for nothing.
+    if cycle != "C000":
+        _require_handoff(entry)
+    _compatible_build(entry)  # The save refuses both, too: then nothing is uploaded for nothing.
     # A draft has no manifest, but the test agent started its cycle.
     test = entry["project"].get("testRecord") if cycle == "C000" else _is_test_agent(entry.get("startedBy"))
     user = TEST_AGENT if test and args.user else args.user
+    if cycle == "C000":
+        _add_test_note(Project(folder / "Architecture"))
     digests = _upload_digests(folder)
-    if test:
-        project = Project(folder / "Architecture" if cycle == "C000" else folder)
-        for path in _prepare_test_upload(project, cycle, entry):
-            digests[path.relative_to(folder).as_posix()] = _digest(path)
     commands = {}
     if args.pc_path is not None:
         path = _pc_path(args.pc_path)
@@ -14439,7 +13919,6 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
         run.say(f"{cycle} is already saved. Nothing was changed.")
         return line
     listed, list_digest = _require_upload(draft)
-    entry = Project(draft).cycle_record(cycle) or {}
     _require_save_terminal()
     run.say(_all_here(draft, listed))
     _confirm_access(record.root, by, run.access, "block")
@@ -14447,16 +13926,11 @@ def _save_cycle(run: _SaveRun, record: Project, by: str, cycle: str) -> str | No
         raise WorkbenchError("the upload changed while waiting for confirmation. Run the block again")
     free = _work_is_free(work)
     older = not free and not _from_upload(work, draft, cycle)
-    isolated = not (all(entry.get(key) for key in ("buildId", "baseDigest", "baseFilesDigest"))
-                    and _review_verified(draft, cycle))
     if older:
-        _replace_upload(run, record, draft, work, by, cycle, isolated=isolated)
+        _replace_upload(run, record, draft, work, by, cycle)
         run.say("A new upload is here. The unchanged private copy of the earlier one was deleted.")
     elif free:
-        _import_upload(record, draft, work, by, isolated=isolated)
-    if isolated:
-        run.say(f"The draft is ready for an independent review in {work.root}.")
-        raise WorkbenchError("the independent review of these files is missing. Review the cycle first")
+        _import_upload(record, draft, work, by)
     if not (older or free):
         run.say(f"An earlier run already copied this upload to {work.root}. This run goes on with it.")
         try:
@@ -14533,9 +14007,9 @@ def _save_cycle_summary(record: Project, work: Project, cycle: str) -> tuple[dic
         return summary, shown_snapshot, rendered, problem
 
 
-def _import_upload(record: Project, draft: Path, work: Project, by: str, *, isolated: bool = False) -> None:
+def _import_upload(record: Project, draft: Path, work: Project, by: str) -> None:
     try:
-        import_draft(record, draft, work, by, isolated=isolated)
+        import_draft(record, draft, work, by)
     except WorkbenchError as exc:
         raise _in_cowork(exc) from exc
 
@@ -14617,37 +14091,28 @@ def _discard_command(record: Project, work: Project, by: str) -> str:
             + (f" --mapping-evidence {_ps(str(access))}" if access and Path(access).is_file() else ""))
 
 
-def _why_copy_stays(record: Project, work: Project, by: str, cycle: str, *, older_upload: bool = False) -> str | None:
-    """Only discard untouched work that owns the lock, or an older upload staged by this operator without a lock."""
+def _why_copy_stays(record: Project, work: Project, by: str, cycle: str) -> str | None:
+    """Only discard untouched work that owns the lock."""
     marker = read_json(work.root / WORK_MARKER)
-    state = record.require_manifest()["state"]
-    lock = state["lock"]
-    if _pending_cycle(work) != cycle:
-        return "lock"
-    owned = lock.get("heldBy") == by and lock.get("cycle") == cycle and lock.get("workId") == marker["workId"]
-    entry = work.cycle_record(cycle) or {}
-    isolated = (older_upload and not lock.get("heldBy") and not lock.get("workId") and not record.open_cycle()
-                and marker.get("uploadStagedBy") == by and marker.get("cycle") == cycle
-                and marker.get("baseCycle") == state["currentCycle"] and entry.get("lockHolder") == by
-                and (entry.get("drafted") or {}).get("in") == "cowork")
-    if lock.get("flag") or not (owned or isolated):
+    lock = record.require_manifest()["state"]["lock"]
+    if (_pending_cycle(work) != cycle or lock.get("flag") or lock.get("heldBy") != by or lock.get("cycle") != cycle
+            or lock.get("workId") != marker["workId"]):
         return "lock"
     _check_work_belongs(record, work)
     return "changed" if marker.get("uploadSnapshot") != _snapshot(work, cycle) else None
 
 
-def _replace_upload(run: _SaveRun, record: Project, draft: Path, work: Project, by: str, cycle: str, *,
-                    isolated: bool) -> None:
+def _replace_upload(run: _SaveRun, record: Project, draft: Path, work: Project, by: str, cycle: str) -> None:
     """Keep the old upload until a replacement has passed import and staging."""
     with _local_writer(record), _local_writer(work):
-        if not work.exists(WORK_MARKER) or _why_copy_stays(record, work, by, cycle, older_upload=True) is not None:
+        if not work.exists(WORK_MARKER) or _why_copy_stays(record, work, by, cycle) is not None:
             run.say(f"{work.root} holds work that isn't from this upload. To delete it, run:",
                     _discard_command(record, work, by))
             raise WorkbenchError("other work is in the private folder on the PC. Delete it with the printed command "
                                  "if nobody needs it, then run the block again", EXIT_UNCOMMITTED)
         try:
             marker = read_json(work.root / WORK_MARKER)
-            _import_draft(record, draft, work, by, isolated=isolated, replace_work_id=marker["workId"])
+            _import_draft(record, draft, work, by, replace_work_id=marker["workId"])
         except WorkbenchError as exc:
             raise _in_cowork(exc) from exc
 
@@ -15005,13 +14470,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("cycle", help="start, summarize, commit, discard, or import a cycle drafted in Cowork")
     p.add_argument("--mapping-evidence", type=Path, help="private current group mapping verification JSON")
-    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import", "stage",
+    p.add_argument("action", choices=["start", "status", "summary", "delta", "commit", "discard", "import",
                                       "preflight", "provisional", "handoff", "reconcile"])
     p.add_argument("--backup", help="reconcile: trusted idle record backup after owner restoration")
     p.add_argument("--evidence", help="provisional: authorized EVD-### for the early brief")
-    p.add_argument("--before-review", action="store_true",
-                   help="preflight: check the draft before review; not a verified transfer")
-    p.add_argument("--draft-only", action="store_true", help="start: report draft identity without writes or a lock")
     p.add_argument("--record", required=True)
     p.add_argument("--work", help="working copy (default: <record>-work next to the record)")
     p.add_argument("--draft", help="import: the folder where Cowork drafted the cycle (D2)")
@@ -15060,8 +14522,7 @@ def _name_test_agent(args: argparse.Namespace) -> set[str]:
 
 def _remember(args: argparse.Namespace, names: set[str]) -> None:
     """Only the private working copy knows whom the test agent replaced, so that no page names this person (#513)."""
-    private = args.command == "cycle" and not args.draft_only
-    marker = Path(_work_dir(args) if private else getattr(args, "root", None) or "") / WORK_MARKER
+    marker = Path(_work_dir(args) if args.command == "cycle" else getattr(args, "root", None) or "") / WORK_MARKER
     if names and marker.is_file() and not names <= (old := set((data := read_json(marker)).get("signedIn", []))):
         write_json(marker, {**data, "signedIn": sorted(names | old)})
 

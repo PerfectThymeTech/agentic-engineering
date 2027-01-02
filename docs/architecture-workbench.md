@@ -653,13 +653,6 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    $OPERATOR = Read-Host "Your full name"
    ```
 
-   **A draft without a receipt, from an earlier build:** run `python $WB cycle stage --record $REC --draft $DRAFT --work $WORK --user $OPERATOR`.
-   The isolated local work is unverified. Have an independent reviewer run
-   a fresh review there with the helper, report and recorded envelope. This
-   counts toward the three rounds. After review, use `cycle start --resume`
-   with the same record, work path and operator, then `cycle summary`.
-   Do not run import as well. No stage, resume or CP8 for output-only tests.
-
    **Verified draft only:** Run `render handoff` on the private working
    draft before review and after final changes. Keep each review report,
    outcome and logged receipt. Require successful final preflight against
@@ -673,13 +666,8 @@ $WB = "cowork\architecture-workbench\tools\workbench.py"
    python $WB cycle summary --record $REC --work $WORK
    ```
 
-   `cycle import` names the draft it found and the pending status, lists what
-   it took and what it skipped (the manifest, START-HERE, current-status, the
-   cycle log, anything outside the numbered folders). The draft must copy
-   `projectId`, `recordId`, `baseCycle` from the manifest, retain the
-   creating helper's `buildId`, `skillVersions`, `baseDigest` and
-   `baseFilesDigest`, and record the
-   effective `mode` and Boolean `sparse` after discovery. Invalid imports
+   `cycle import` names the draft it found and the pending status and lists what
+   it took. It accepts only a folder from `cycle handoff`. Invalid imports
    fail without replacing work. Correct the draft first. Review EV-06
    warnings against the actual text: lexical checks can't prove meaning or
    attribution. Check the review outcome, unresolved routes, settlements,

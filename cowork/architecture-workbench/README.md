@@ -122,8 +122,7 @@ When browsing is unavailable, use approved references or report the gap.
 Refresh only the private working draft with `render handoff --root WORK`.
 Run `diagrams check --root WORK` and check the exact output before PC
 import with `cycle preflight --record BASE --draft OUTPUT --user "Operator Name"`.
-See the [operating guide](docs/operating-guide.md) for private `cycle stage`,
-the pre-review check and local writer limits. Receipt integrity is not proof
+See the [operating guide](docs/operating-guide.md) for the local writer limits. Receipt integrity is not proof
 of independent review. A pending import is not a commit.
 
 For a disposable golden draft use `tests/run-golden.py evaluate NAME

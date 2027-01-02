@@ -5,7 +5,7 @@ The mode says what this cycle should achieve. `workbench.py assess --root
 
 ## Before updating an existing design
 
-Read `baselineChecks` from `cycle start` (including `--draft-only`).
+Read `baselineChecks` from `cycle start`.
 On a follow-up, inspect the unchanged registers before context, discovery,
 assigning owners, refreshing pages or drawing views. If any baseline checks
 are listed, run `arch-review` on that untouched private copy as round one.

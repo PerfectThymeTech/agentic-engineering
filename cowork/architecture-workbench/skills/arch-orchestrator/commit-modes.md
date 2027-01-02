@@ -3,8 +3,7 @@
 **Before anything else:** an explicit draft-only or output-only request
 overrides all probing and PC instructions below. No writes, status generation,
 locks, imports or commits on the supplied record. No CP8. Work only in private
-task output. Read the manifest or stop. `cycle start --draft-only` is an
-optional read-only identity check, never required when even a probe is excluded.
+task output. Read the manifest or stop.
 
 **Agent-mediated saves (explicit opt-in only).** If combined with draft-only
 or output-only, stop without probing or choosing a mode. Otherwise use this
@@ -12,7 +11,7 @@ route only for one private synthetic test record. Before onboarding, locking,
 or writing, run `python3 scripts/workbench.py mediated check`. If unavailable,
 unsupported or uncertain, stop here; never fall back to direct or draft.
 This build has no trusted connector binding. Do not use the table below
-for a mediated request or treat a local rehearsal as a real save.
+for a mediated request.
 
 Start with **Unsupported: not saved**, give concise evidence and one next
 action. Name the missing guarantees, not private paths or identifiers.
@@ -291,7 +290,7 @@ deleted**, the working copy is current: ask the operator to delete the
 named folder.
 
 **A temporary folder that stays.** `cycle start`, `import`,
-`handoff`, `transfer apply` and a mediated rehearsal can warn that a
+`handoff` and `transfer apply` can warn that a
 temporary folder could not be deleted. The result of the command counts
 as usual, so don't repeat it. The folder can hold a private copy of the
 design: name it to the operator, who deletes it. The block deletes what its

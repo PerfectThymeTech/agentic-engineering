@@ -405,78 +405,25 @@ reused a cached copy. Only the first download in a conversation, or a
 separate read of the synced copy, counts as a fresh comparison. The version
 was available separately, not bound to the downloaded bytes. A matching metadata pair is not a version-pinned read.
 
-The local onboarding rehearsal inventories a ready C000 test tree against
-an explicitly empty simulated target, with the manifest last. It does not
-authorize any upload. A real cycle additionally needs authenticated item
-and version evidence, conditional changes, exclusive ownership, durable
-restart state, independent review and the person's separate confirmation
-of the exact summary. Never infer those from task scratch or pasted text.
-
-### Recovering an interrupted mediated rehearsal
-
-Only the controlled test driver can exercise this protocol. It saves the
-original request, exact generated candidate and a separate checkpoint. The
-checkpoint binds the original operator and confirmation to the request,
-the entries already verified in order, and any write awaiting proof.
-Save it before dispatch, after acknowledgment and after checking the bytes.
-If saving fails, stop. Never rebuild the candidate from a later summary.
-
-1. Reopen the same request and candidate as the original operator. Check
-   the private target, base revision and exclusive ownership against a fresh
-   complete listing. A missing checkpoint, changed owner, competing edit or
-   conflicting identity means **interrupted**, not permission to start over.
-2. Match an uncertain write to its original operation receipt. Only explicit
-   proof of non-delivery and an unchanged destination allow another attempt.
-   Otherwise verify the saved identity and revision, or stop for recovery.
-   Never infer non-delivery from a timeout or missing file alone.
-3. Recheck the original bytes of the verified entries and any recovered
-   write. Continue only with the remaining changes. Keep the check before
-   publishing the manifest. After the final listing, read every file at
-   its saved version, including unchanged files and earlier cycles. A
-   complete match, including the final manifest, released lock and exact
-   published work, returns `alreadyCompleted` on resume without another
-   write or CP8 decision.
-
-`checked` counts distinct items verified during this run, not read attempts.
-An acknowledgment or checkpoint alone never counts. Reading an item again
-does not increase the count, even when resuming.
-
-On interruption, `details.stage` and `details.checked` preserve the verified
-boundary. `details.reason` distinguishes missing or unbound connector
-evidence (`missing-evidence`) from an absent separate original download
-(`missing-download`). Other failures use `verification-failed`. These codes
-never include the original error text or private file details.
-
-Keep the original evidence on any failure. A checkpoint checksum detects
-accidental changes, not the identity of its author. The result remains
-`rehearsed` with `cloudVerified: false`; no live recovery path is enabled.
-
 ## Run a cycle
 
 **Output-only means no probe, lock, import, CP8 or record write.** Say this
 before the task starts. Use only the named inputs, save private output and
-report it as pending. For verified drafts hand over only the block; the person
-confirms on the PC. If review independence cannot be observed say so; manual output without verifiable review evidence needs
-a fresh independent review before committing.
+report it as pending. Otherwise hand over only the block; the person
+confirms on the PC. If review independence cannot be observed say so.
 
-**Check the exact output first.** When read-only checking is permitted, use
+**Check the exact output first.** Only a folder from `cycle handoff` can be checked and
+saved. When read-only checking is permitted, use
 `cycle preflight --record BASE --draft OUTPUT --user "Operator Name"` with
 the same helper build. Optionally add `--work PRIVATE_PATH` to check a fresh
-local destination. For a draft folder, add `--before-review` before the final
-review to catch existing defects; this cannot verify handoff. In a private
-working copy you don't need it: the last review runs the same check itself.
-Run again without that flag
-after the final review, envelope logging and pack. Only a successful final
+local destination. In a private working copy you don't need it: the last
+review runs the same check itself. Only a successful
 check indicates a verified pending draft. Match its `draftDigest`,
 `baseDigest` and `buildId` at import. Receipt integrity does not establish
 independence. A failed check is not permission to edit history or approvals.
 
-For a helper-created draft, retain `baseFilesDigest` from `cycle start
---draft-only` alongside `baseDigest`, `buildId` and the role versions.
-This binds files such as the brief to the moment drafting began. If any
-base file changed, start again from the current record. A missing original
-digest requires unverified private staging and a fresh review; never fill
-it in at import time. Private `.workbench-work.json` markers are excluded
+`cycle start` also binds files such as the brief to the moment the cycle began. If any
+base file changed, start again from the current record. Private `.workbench-work.json` markers are excluded
 at every folder depth.
 
 ### One reviewed transfer, one local commit
@@ -612,7 +559,7 @@ the current agenda, do the same with its full relative
 `09-Meeting-Packs/<instance>/agenda.md` path. A wrong question on the sheet
 is corrected in the question itself. Generated changes alone are not a
 correction. No extra review slot is
-granted by changing the input or staging the draft.
+granted by changing the input.
 
 **Check views before review.** `diagrams check --root WORK` reads the
 editable sources and reports required views, mismatches and image warnings.
@@ -700,17 +647,6 @@ records a named person's response; `finding dispose` checks it before
 acting. A fresh review requires a fresh response. Once a review no longer raises
 the finding, its card offers yes, no and later, and a plain yes closes it. A recorded name and matching hashes do
 not authenticate someone's identity.
-
-**PC recovery for an existing legacy draft only:** `cycle stage` is not a way
-to start a new Cowork draft or to bypass a refused helper start. To recover an
-older draft without a helper receipt, use it with the same draft, record and
-named operator arguments as import, plus an explicit fresh `--work` folder
-outside sync. This isolates the draft without writing the base. Obtain a new
-independent review on that folder including the actual report and `envelope
-check --record`. Only after that succeeds use `cycle start --resume` to acquire
-the lock and `cycle summary` for CP8. Do not reset review history. If the last
-permitted review was already used, keep a separate backup and restart from the
-original record.
 
 **One writer at a time.** The helper rejects overlapping local changes to
 the same record directory, even before a new holder appears in the manifest.

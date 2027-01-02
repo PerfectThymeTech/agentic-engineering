@@ -9,6 +9,12 @@ skill follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Workbench 2.0.0 candidate
 
+- Save only what `cycle handoff` has exported. `upload prepare` refuses every other draft
+  before the upload, `cycle import` and the block before they write anything. All say what
+  to do. `cycle stage`, `cycle preflight --before-review` and `cycle start --draft-only` are
+  gone: they only served drafts written by hand (#642).
+- Remove the rehearsal of saves through a connector, which only tests used. `mediated check`
+  and `mediated compare` stay, and such a save is still not enabled (#660).
 - Shorten the texts that Cowork reads: each rule stands in one place, and history is
   gone (#659). Remove the last descriptions of a way without the helper (#658).
 - Give a promise to the customer its condition, or take it out, if an open risk,
